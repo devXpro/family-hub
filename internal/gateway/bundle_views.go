@@ -92,7 +92,7 @@ func newViewCache(maxEntries int) *viewCache {
 }
 
 // get returns the server of k, building it with build once when none is kept: requests for k meanwhile wait for that
-// one build.
+// one build. A build that panics leaves nothing behind: the requests that waited for it, and later ones, build again.
 func (c *viewCache) get(k viewKey, holder viewHolder, build func() *mcp.Server) *mcp.Server {
 	c.mu.Lock()
 	if e, ok := c.entries[k]; ok {
@@ -103,27 +103,35 @@ func (c *viewCache) get(k viewKey, holder viewHolder, build func() *mcp.Server) 
 	if f, ok := c.inFlight[k]; ok {
 		c.mu.Unlock()
 		<-f.done
+		if f.srv == nil { // the build panicked
+			return c.get(k, holder, build)
+		}
 		return f.srv
 	}
 	f := &viewBuild{done: make(chan struct{})}
 	c.inFlight[k] = f
 	c.mu.Unlock()
 
-	defer close(f.done)
-	f.srv = build()
+	defer func() {
+		c.mu.Lock()
+		delete(c.inFlight, k)
+		c.mu.Unlock()
+		close(f.done)
+	}()
+	srv := build()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.inFlight, k)
+	f.srv = srv
 	if old, ok := c.holders[holder]; ok {
 		c.dropLocked(old)
 	}
-	e := &viewEntry{key: k, holder: holder, srv: f.srv, usedAt: c.lru.PushFront(k)}
+	e := &viewEntry{key: k, holder: holder, srv: srv, usedAt: c.lru.PushFront(k)}
 	c.entries[k] = e
 	c.holders[holder] = k
 	for c.lru.Len() > c.max {
 		c.dropLocked(c.lru.Back().Value.(viewKey))
 	}
-	return f.srv
+	return srv
 }
 
 func (c *viewCache) dropLocked(k viewKey) {

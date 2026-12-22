@@ -101,6 +101,13 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			g.refuseCall(c, e, refusal)
 			return
 		}
+		if refusal := checkRoutingHeaders(c.Request.Header, msg); refusal != nil {
+			if e.rpc == "tools/call" {
+				e.tool = "unknown"
+			}
+			g.refuseCall(c, e, refusal)
+			return
+		}
 		if msg.method == "tools/call" {
 			g.bundleCall(c, e, info, person, msg, body)
 			return
@@ -153,9 +160,7 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 					msg = "bundle: a module is left out: its definitions are larger than the bundle takes"
 					g.auditTooLarge(ctx, m)
 				}
-				g.log.Warn(msg,
-					zap.String("request_id", requestID), zap.String("module", string(m.Module.ID)),
-					zap.Error(withoutURL(failed[i])))
+				g.warnModule(msg, m.Module.ID, zap.String("request_id", requestID), zap.Error(withoutURL(failed[i])))
 			}
 		}
 	}
@@ -287,7 +292,7 @@ func refusedRPC(msg bundleMessage, r *rpcRefusal) string {
 	switch r {
 	case refuseNoMethod:
 		return "response"
-	case refuseUnparsable, refuseNotAnObject, refuseAmbiguous, refuseOddMethod:
+	case refuseUnparsable, refuseNotUTF8, refuseNotAnObject, refuseAmbiguous, refuseOddMethod:
 		return "invalid"
 	}
 	return msg.logName()

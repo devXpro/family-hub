@@ -128,23 +128,26 @@ Packages worth knowing:
   checks, one on the MCP Go SDK (stateless, event streams) and one answering JSON as fastmcp does:
   `TestBundleCurrentEra` (the SDK's client, 2026-07-28 `server/discover`: server info, tools without `listChanged`,
   the merged instructions, the calls and each one's identity, `Mcp-Name`, `Mcp-Param-*` and log line),
-  `TestBundleLegacyEra` (raw `initialize`, `tools/list`, `tools/call`: only the name rewritten), `TestBundleCacheHints`
+  `TestBundleLegacyEra` (raw `initialize`, `tools/list`, `tools/call`: only the id and the name rewritten), `TestBundleCacheHints`
   (`cacheScope` private, `ttlMs` 60000), `TestBundleEveryContentTypePasses` (the module's result, its `_meta`
-  included), `TestBundleModuleFailures` (a JSON-RPC error from JSON and from an event stream, `input_required` and a
-  5xx passed as they are, no answer in the door's time, a module that is down),
+  included), `TestBundleModuleFailures` (a JSON-RPC error from JSON and from an event stream, `input_required` passed,
+  a 5xx the hub's tool error, no answer in the door's time, a module that is down),
   `TestBundleLeavesOutAModuleThatCannotList` (and the failure kept 30 s), `TestBundleUnknownTools` (unticked, off,
   the person left out, also for a client that kept the list), `TestBundleTokens` (a module's token on `/mcp/all` and
   the bundle's on a module door are 401, a native app's 403, `/mcp/all/<x>` 404, GET and DELETE 405),
   `TestBundleOffWithoutASelector`, `TestBundleInFlight` (the bundle's places and the module's, shared with its own
-  door), `TestBundleLongCallStaysAlive` (the module's stream pinged at the interval until the result),
+  door), `TestBundleLongCallStaysAlive` (the hub's stream pinged at the interval until the result),
   `TestBundleClientGoneCancelsTheModule`,
   `TestBundleRecheckCutsACall`, `TestBundleSubscriptionsListen` (acknowledged with nothing and closed),
   `TestBundlePromptsAndResources` (-32601), `TestBundleDefinitionsArePerPerson` (no definitions shared between people
   or families), `TestBundleNewVersionReplacesTheDefinitions`, `TestBundleSpeaksTheLegacyEraToALegacyModule`,
-  `TestBundleSelectorFailure`, `TestBundleBuildsItsServerOnce` (one server per person and what it is made of);
+  `TestBundleSelectorFailure`, `TestBundleBuildsItsServerOnce` (one server per person and what it is made of),
+  `TestBundleWarnsOncePerModule` (a module that cannot be listed, logged once), `TestViewCacheForgetsABuildThatPanicked`;
   `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
-  the schema descriptions, the tool mapping (a tool listed twice, a member that could not list), names over 64
-  characters and the merged instructions.
+  the schema descriptions (cleaned, `TestBundleCleansSchemaDescriptions`), the tool mapping (a tool listed twice, a
+  member that could not list), `TestBundleLabelsNamesThatReadTheSame` (invisible characters and look-alikes: ids
+  shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), `TestBundleConsentCleansToolTitles`, names
+  over 64 characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
   consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
   module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
@@ -161,7 +164,8 @@ Packages worth knowing:
   structure-like lines of a module's instructions escaped, the rule repeated),
   `TestBundleModuleTextsCannotHideWhatTheyForge` (invisible characters, odd spaces, look-alike letters and markup:
   normalised, quoted, escaped; names that read the same get their ids), `TestBundleRelaysAnAnswerAsIs` (any size and
-  shape, byte for byte), `TestBundleStalledAnswersHoldNothingOfOthers` (a module that announces 4 MiB and goes
+  shape, byte for byte but for the id and the hub's framing), `TestBundleStalledAnswersHoldNothingOfOthers` (a module
+  that announces 4 MiB and goes
   silent: other calls pass, a write's answer is the module's), `TestBundleDefinitionsAreBounded` (only declared tools
   are kept; 512 KiB, 10 pages and 32 KiB of instructions, a module over them left out),
   `TestBundleCapsWhatItMakesOfTheDefinitions` (the caps after the rename), `TestBundleDefinitionsExpire` (10 minutes,
@@ -171,8 +175,21 @@ Packages worth knowing:
   (a module's data planted in unreadable definitions and answers, and a client's arguments, reach no log line),
   `TestBundleTellsTheAdminWhatItLeavesOut` (the `bundle.left_out` audit entries, once each). The bundle's memory
   under big answers and bursts is a measurement (`bundle_memory_test.go`: the scenarios of both security reviews, the
-  heap's peak printed; the answer shapes fail past a bound): run it alone and without `-race`,
-  `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
+  heap's peak printed; the answer shapes, JSON and event streams, fail past a bound): run it alone and without
+  `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
+- The bundle's framing of module answers (`internal/gateway`'s `bundle_relay_test.go`, the third review's findings,
+  on the MCP Go SDK's client where a connection is at stake): `TestBundleOneModuleCannotAnswerAnothersCall` (a module
+  that sprays responses for other ids, in an event stream or as its JSON answer, answers only its own call; the
+  other module's real answer reaches its call), `TestBundleModuleAnswersCannotBreakTheConnection` (a 4xx or 5xx
+  without a JSON-RPC error for the call, a refused protocol version, requests of the module, non-JSON events, event
+  ids and an early end, an empty, 202, HTML or batch answer: each the call's tool error or its answer with the rest
+  dropped, and the next call of another module works, with no GET), `TestBundlePassesOnlyTheCallsOwnProgress`,
+  `TestBundleTakesAResponseByItsID` (the id after the result), `TestBundleClosesAResponseBrokenOff`,
+  `TestBundleCallCaps` (the idle and total caps, the places free again), `TestBundleFramesItsOwnEventStream`,
+  `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`;
+  `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
+  JSON. `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
+  inside another `Update`'s transaction makes it decide again on what it replaces.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's

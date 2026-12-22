@@ -58,6 +58,10 @@ type logEntry struct {
 	tool       string
 	clientGone bool
 	streamCut  string // what of the caller's access ended while its answer was open (watchAccess)
+	// a bundle call's (bundleRelay): what of the module's answer was dropped, and why its answer was not the module's
+	// response
+	dropped   relayDrops
+	answerEnd string
 }
 
 // begin starts a call at door: its log entry, and the security headers of every answer (mcpguard.SecureHeaders:

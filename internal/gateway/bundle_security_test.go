@@ -349,8 +349,8 @@ func TestBundleDefinitionsAreBounded(t *testing.T) {
 			}
 			return nil, strconv.Itoa(n + 1)
 		}},
-		{name: "instructions of 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
-			instructions: strings.Repeat("a", 32<<10), kept: true},
+		{name: "instructions of 32 KiB, quoted", pages: func(string) ([]any, string) { return declared, "" },
+			instructions: strings.Repeat("a", 32<<10-len("> ")), kept: true},
 		{name: "instructions of more than 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
 			instructions: strings.Repeat("a", 32<<10+1)},
 	} {
@@ -662,29 +662,32 @@ func TestBundleDoorAndSDKReadOneMessage(t *testing.T) {
 }
 
 // TestBundleRelaysAnAnswerAsIs: a module's answer to a tool call reaches the assistant byte for byte, whatever its
-// size or shape, as at the module's own door: the bundle decodes nothing of it and writes nothing of it again, so no
-// shape of an answer costs the hub more memory than its own bytes in flight (numbers the SDK would write longer, items
-// it would fill in, characters it would escape, an answer past the old 4 MiB cap).
+// size or shape, but for its id (the module answers the hub's id, the assistant gets its own) and the hub's own
+// framing of an event stream (data-only events): the bundle decodes nothing of it and writes nothing of it again, so
+// no shape of an answer costs the hub more memory than its own bytes in flight (numbers the SDK would write longer,
+// items it would fill in, characters it would escape, an answer past the old 4 MiB cap).
 func TestBundleRelaysAnAnswerAsIs(t *testing.T) {
 	b := newBundleHarness(t, Options{})
 	items := func(item string, n int) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
 	for name, result := range map[string]string{
 		"numbers":   `{"content":[],"structuredContent":{"n":[` + items("1e20", 20000) + `]}}`,
 		"bare":      `{"content":[` + items(`{"type":"image"}`, 20000) + `]}`,
-		"escapes":   `{"content":[{"type":"text","text":"` + strings.Repeat("<&> ", 20000) + `"}]}`,
+		"escapes":   `{"content":[{"type":"text","text":"` + strings.Repeat("<&> ", 20000) + `"}]}`,
 		"bad utf-8": `{"content":[{"type":"text","text":"` + strings.Repeat("\xff", 20000) + `"}]}`,
 		"6 MiB":     `{"content":[{"type":"text","text":"` + strings.Repeat("a", 6<<20) + `"}]}`,
 	} {
 		for _, sse := range []bool{false, true} {
-			body := []byte(`{"jsonrpc":"2.0","id":5,"result":` + result + `}`)
+			want := []byte(`{"jsonrpc":"2.0","id":5,"result":` + result + `}`)
+			body := want // the module answers the id it got in place of the 5
 			if sse {
-				body = append(append([]byte("event: message\ndata: "), body...), "\n\n"...)
+				body = append(append([]byte("event: message\ndata: "), want...), "\n\n"...)
+				want = append(append([]byte("data: "), want...), "\n\n"...)
 			}
 			b.answerBig(body, sse, 0)
 			a := b.rpc(t, "tok-all-alice", "2025-06-18",
 				`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"photos_album_list"}}`)
 			require.Equal(t, http.StatusOK, a.status, name)
-			assert.True(t, bytes.Equal(body, a.body), "%s (sse %v): %d bytes in, %d out", name, sse, len(body),
+			assert.True(t, bytes.Equal(want, a.body), "%s (sse %v): %d bytes in, %d out", name, sse, len(body),
 				len(a.body))
 		}
 	}
@@ -802,12 +805,15 @@ func TestBundleLogsNoModuleData(t *testing.T) {
 					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+tc.discover+`}`)
 				case method == "tools/list" && tc.list != "":
 					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+tc.list+`}`)
-				case method == "tools/call":
-					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":5,"result":{"isError":"`+marker+`","content":[`+
-						marker+`]}}`)
 				default:
 					return false
 				}
+				return true
+			}
+			b.onPhotosCall = func(w http.ResponseWriter, _ string, id json.RawMessage) bool {
+				w.Header().Set("Content-Type", "application/json")
+				writeWithID(w, []byte(`{"jsonrpc":"2.0","id":5,"result":{"isError":"`+marker+`","content":[`+
+					marker+`]}}`), id)
 				return true
 			}
 			b.photosMu.Unlock()

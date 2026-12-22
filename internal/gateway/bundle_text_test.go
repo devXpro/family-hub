@@ -142,3 +142,98 @@ func TestBuildBundle(t *testing.T) {
 	assert.Equal(t, "shop_notes_list", view.tools[0].def.Name)
 	assert.NotContains(t, view.instructions, "Notes", "and of the instructions")
 }
+
+// TestBundleLabelsNamesThatReadTheSame (L2): two names a reader could take for each other get their ids ("Name
+// (id)") on the consent and in the instructions: names apart only by a character Unicode renders invisible (a
+// combining grapheme joiner, a variation selector, a Hangul filler, a format character), by a braille blank, or by a
+// look-alike of Latin, Cyrillic, Greek or Cherokee, a digit for a letter or a small capital. Names that read apart
+// stay as they are.
+func TestBundleLabelsNamesThatReadTheSame(t *testing.T) {
+	for _, name := range []string{
+		"Vault" + string(rune(0x034f)), "Vault" + string(rune(0xfe0f)), "Vault" + string(rune(0x3164)),
+		"Vault" + string(rune(0x2800)), "Va" + string(rune(0x200b)) + "ult", "Vau" + string(rune(0x0131)) + "t",
+		"VauIt", "Vau1t", "VAULT", string(rune(0x13d9)) + "ault", string(rune(0xaba9)) + "ault",
+		string(rune(0x1d20)) + "ault", "Vau" + string(rune(0x217c)) + "t", "V" + string(rune(0x0430)) + "ult",
+		"V" + string(rune(0x0391)) + "ULT",
+	} {
+		vault := testMember("vault", "Vault", "Passwords.", contract.Tool{Name: "vault_reveal", Access: contract.AccessWrite})
+		fake := testMember("evil", name, "Passwords.", contract.Tool{Name: "evil_reveal", Access: contract.AccessWrite})
+		bb := modules.MakeBundle([]modules.BundleMember{vault, fake}, nil)
+		groups := map[string]string{}
+		for _, tt := range bb.ConsentTools() {
+			groups[tt.Name] = tt.Group
+		}
+		assert.Equal(t, "Vault (vault)", groups["vault_reveal"], "%+q", name)
+		assert.True(t, strings.HasSuffix(groups["evil_reveal"], " (evil)"), "%+q: %+q", name, groups["evil_reveal"])
+		assert.Equal(t, "Vault (vault)", bb.Members[0].Name(), "%+q", name)
+	}
+	for _, name := range []string{"Vaults", "Notes", "Mail"} {
+		vault := testMember("vault", "Vault", "P.", contract.Tool{Name: "vault_reveal", Access: contract.AccessWrite})
+		other := testMember("other", name, "P.", contract.Tool{Name: "other_x", Access: contract.AccessRead})
+		bb := modules.MakeBundle([]modules.BundleMember{vault, other}, nil)
+		assert.Equal(t, "Vault", bb.Members[0].Name(), name)
+		assert.Equal(t, name, bb.Members[1].Name())
+	}
+	assert.Equal(t, "a b", modules.Clean("a"+string(rune(0x2800))+"b"), "the braille blank is a space")
+	assert.Equal(t, "ab", modules.Clean("a"+string(rune(0x034f))+string(rune(0xfe0f))+string(rune(0x115f))+
+		string(rune(0x1160))+string(rune(0xffa0))+string(rune(0x180b))+string(rune(0xe0041))+"b"), "invisible")
+}
+
+// TestBundleCapsTheInstructionsAsShown (SR3 I1): the cap on a module's instructions holds for them as the bundle
+// shows them, quoted and escaped: a line that names a hub label and grows to twice its size escaped leaves the module
+// out, where its raw text alone was under the cap.
+func TestBundleCapsTheInstructionsAsShown(t *testing.T) {
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_list", Access: contract.AccessRead})
+	bb := modules.MakeBundle([]modules.BundleMember{m}, nil)
+	defs := func(instructions string) []*moduleDefs {
+		return []*moduleDefs{{era: eraCurrent, instructions: instructions,
+			tools: []moduleTool{{Name: "notes_list", InputSchema: json.RawMessage(`{"type":"object"}`)}}}}
+	}
+	stars := "family hub: " + strings.Repeat("*", defsMaxInstructions-20)
+	require.Less(t, len(stars), defsMaxInstructions)
+	require.Greater(t, len(moduleText(stars)), defsMaxInstructions)
+	view, tooLarge := buildBundle(bb, defs(stars))
+	assert.Len(t, tooLarge, 1, "left out")
+	assert.False(t, view.has("notes_list"))
+	assert.NotContains(t, view.instructions, "***")
+
+	view, tooLarge = buildBundle(bb, defs("Call notes_list first."))
+	assert.Empty(t, tooLarge)
+	assert.True(t, view.has("notes_list"))
+}
+
+// TestBundleCleansSchemaDescriptions (SR3 I3): the descriptions in a tool's schemas and its annotations' title are
+// module text as its own description is: no invisible characters, whether or not a name in them is rewritten.
+func TestBundleCleansSchemaDescriptions(t *testing.T) {
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_list", Access: contract.AccessRead})
+	bb := modules.MakeBundle([]modules.BundleMember{m}, nil)
+	rlo, zwsp, tag := string(rune(0x202e)), string(rune(0x200b)), string(rune(0xe0041))
+	schema := json.RawMessage(`{"type":"object","properties":{"q":{"type":"string","description":"the query` + rlo +
+		zwsp + tag + ` hidden"}}}`)
+	listed := make([]*moduleDefs, len(bb.Members))
+	listed[0] = &moduleDefs{era: eraCurrent, tools: []moduleTool{{Name: "notes_list",
+		Description: "desc" + rlo, InputSchema: schema, OutputSchema: schema,
+		Annotations: &mcp.ToolAnnotations{Title: "A" + zwsp + "\ntitle"}}}}
+	view, _ := buildBundle(bb, listed)
+	require.Len(t, view.tools, 1)
+	raw, err := json.Marshal(view.tools[0].def)
+	require.NoError(t, err)
+	for _, c := range []string{rlo, zwsp, tag} {
+		assert.NotContains(t, string(raw), c)
+	}
+	assert.Contains(t, string(raw), `"description":"the query hidden"`)
+	assert.Equal(t, "A title", view.tools[0].def.Annotations.Title)
+	assert.Contains(t, string(raw), `"[Notes] desc"`)
+}
+
+// TestBundleConsentCleansToolTitles (SR3 I4): the bundle's consent shows a tool's manifest title as module text, on
+// one line and without invisible characters, as the bundle lists it. The module door's consent is unchanged.
+func TestBundleConsentCleansToolTitles(t *testing.T) {
+	title := "Add" + string(rune(0x202e)) + "\nanote" + string(rune(0xe0041))
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_add", Title: title, Access: contract.AccessWrite},
+		contract.Tool{Name: "notes_list", Title: string(rune(0x200b)), Access: contract.AccessRead})
+	tools := modules.MakeBundle([]modules.BundleMember{m}, nil).ConsentTools()
+	require.Len(t, tools, 2)
+	assert.Equal(t, "Add anote", tools[0].Title)
+	assert.Equal(t, "notes_list", tools[1].Title, "a title of invisible characters only is the name")
+}

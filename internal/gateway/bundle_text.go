@@ -73,8 +73,8 @@ func (v bundleView) has(name string) bool {
 // not this request). A member's tool is in it when the member lists it and b names it (modules.MakeBundle: the
 // manifest declares it, and no other tool has its bundle name); a tool the module lists twice is taken once. The caps
 // on a module's definitions hold for what the bundle makes of them too: a member whose tools, as the bundle lists
-// them, take more than defsMaxBytes, or whose instructions, with the bundle names, take more than defsMaxInstructions,
-// is left out whole (tooLarge).
+// them, take more than defsMaxBytes, or whose instructions, as the bundle shows them (the bundle names, quoted and
+// escaped: moduleText), take more than defsMaxInstructions, is left out whole (tooLarge).
 func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLarge []modules.BundleMember) {
 	named := make([]map[string]modules.BundleTool, len(b.Members)) // per member, tool name -> its bundle tool
 	for _, t := range b.Tools {
@@ -118,21 +118,21 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 			size += len(raw)
 			tools = append(tools, bundleTool{member: m, era: defs.era, original: x.tool.Name, def: def})
 		}
-		instructions := rewriteNames(modules.Clean(defs.instructions), renames)
-		if size > defsMaxBytes || len(instructions) > defsMaxInstructions {
+		section := moduleText(rewriteNames(modules.Clean(defs.instructions), renames))
+		if size > defsMaxBytes || len(section) > defsMaxInstructions {
 			tooLarge = append(tooLarge, m)
 			continue
 		}
 		view.tools = append(view.tools, tools...)
-		sections = append(sections, memberSection{member: m, section: moduleText(instructions)})
+		sections = append(sections, memberSection{member: m, section: section})
 	}
 	view.instructions = mergedInstructions(sections)
 	return view, tooLarge
 }
 
 // bundleToolDef is tool t of module m as the bundle lists it under name: the title "<module> · <tool title>", the
-// description "[<module>] <description>", the schemas with their descriptions rewritten (renames), the annotations as
-// sent but readOnlyHint, which is the manifest's access, as at the consent.
+// description "[<module>] <description>", the schemas with their descriptions cleaned and rewritten (renames), the
+// annotations as sent but their title cleaned and readOnlyHint, which is the manifest's access, as at the consent.
 func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name string,
 	renames map[string]string) *mcp.Tool {
 	desc := "[" + m.Name() + "]"
@@ -142,6 +142,7 @@ func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name s
 	ann := &mcp.ToolAnnotations{}
 	if t.Annotations != nil {
 		a := *t.Annotations
+		a.Title = modules.OneLine(a.Title) // module text, as the tool's own title
 		ann = &a
 	}
 	ann.ReadOnlyHint = d.Access == contract.AccessRead
@@ -202,9 +203,17 @@ func mergedInstructions(ms []memberSection) string {
 	return b.String()
 }
 
-// hubMarkers are how the hub's own lines of the merged instructions start (lower case): a module's line that starts
-// so, or names one with emphasis, is neutralised (moduleText).
-var hubMarkers = []string{"family hub:", "the services:", "rules for every service"}
+// hubMarkers are how the hub's own lines of the merged instructions start, as modules.Skeleton has them: a module's
+// line that starts so, or names one with emphasis, is neutralised (moduleText).
+var hubMarkers = skeletons("Family Hub:", "The services:", "Rules for every service")
+
+func skeletons(texts ...string) []string {
+	out := make([]string, len(texts))
+	for i, s := range texts {
+		out[i] = modules.Skeleton(s)
+	}
+	return out
+}
 
 // underline is a Markdown heading's underline (setext), which makes the line above it a heading.
 var underline = regexp.MustCompile(`^(=+|-+)$`)
@@ -290,10 +299,11 @@ func rewriteNames(s string, renames map[string]string) string {
 	})
 }
 
-// rewriteSchema is the JSON Schema raw with rewriteNames applied to the string of every "description" keyword. A
+// rewriteSchema is the JSON Schema raw with modules.Clean and rewriteNames applied to the string of every
+// "description" keyword (module text, as the tool's own description: no invisible characters). A
 // schema it changes nothing in, or cannot read, comes back as it was, byte for byte.
 func rewriteSchema(raw json.RawMessage, renames map[string]string) json.RawMessage {
-	if len(renames) == 0 || len(bytes.TrimSpace(raw)) == 0 {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -322,7 +332,7 @@ var (
 	schemaData = map[string]bool{"default": true, "examples": true, "const": true, "enum": true}
 )
 
-// rewriteSchemaNode rewrites the descriptions in schema v and below, reporting whether it changed any.
+// rewriteSchemaNode cleans and rewrites the descriptions in schema v and below, reporting whether it changed any.
 func rewriteSchemaNode(v any, renames map[string]string) bool {
 	changed := false
 	switch x := v.(type) {
@@ -331,7 +341,7 @@ func rewriteSchemaNode(v any, renames map[string]string) bool {
 			switch {
 			case k == "description":
 				if s, ok := val.(string); ok {
-					if n := rewriteNames(s, renames); n != s {
+					if n := rewriteNames(modules.Clean(s), renames); n != s {
 						x[k] = n
 						changed = true
 					}

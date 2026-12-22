@@ -328,6 +328,37 @@ func answerError(a moduleAnswer) error {
 
 // warnRefresh logs a refresh of module definitions in the background that failed: the old definitions are served.
 func (g *Gateway) warnRefresh(k defsKey, err error) {
-	g.log.Warn("bundle: a module's definitions could not be fetched again; the ones kept are served",
-		zap.String("module", string(k.module)), zap.String("person", string(k.person)), zap.Error(withoutURL(err)))
+	g.warnModule("bundle: a module's definitions could not be fetched again; the ones kept are served", k.module,
+		zap.Error(withoutURL(err)))
+}
+
+// moduleWarnEvery is how often the bundle logs one warning about one module while it holds: a module that is down
+// is met by every request of every person whose bundle has it, and by every refresh.
+const moduleWarnEvery = 10 * time.Minute
+
+// moduleWarning is when a warning about a module was last logged, and how many times it was held back since.
+type moduleWarning struct {
+	at   time.Time
+	held int
+}
+
+// warnModule logs msg about module at warn, at most once per moduleWarnEvery for the pair; the next line says how
+// many it held back meanwhile ("repeated").
+func (g *Gateway) warnModule(msg string, module core.ModuleID, fields ...zap.Field) {
+	key, now := msg+"|"+string(module), g.deps.Now()
+	g.warnedMu.Lock()
+	w, seen := g.warned[key]
+	if seen && now.Sub(w.at) < moduleWarnEvery {
+		w.held++
+		g.warned[key] = w
+		g.warnedMu.Unlock()
+		return
+	}
+	g.warned[key] = moduleWarning{at: now}
+	g.warnedMu.Unlock()
+	fields = append([]zap.Field{zap.String("module", string(module))}, fields...)
+	if w.held > 0 {
+		fields = append(fields, zap.Int("repeated", w.held))
+	}
+	g.log.Warn(msg, fields...)
 }
