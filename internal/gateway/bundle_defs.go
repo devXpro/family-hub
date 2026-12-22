@@ -245,7 +245,7 @@ func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, e
 		Instructions string `json:"instructions"`
 	}
 	if err := json.Unmarshal(a.result, &info); err != nil {
-		return moduleDefs{}, fmt.Errorf("%s: %w", r.method, err)
+		return moduleDefs{}, unreadable(r.method, err)
 	}
 	if len(info.Instructions) > defsMaxInstructions {
 		return moduleDefs{}, fmt.Errorf("%s: instructions of %d bytes: %w", r.method, len(info.Instructions),
@@ -279,7 +279,7 @@ func (g *Gateway) fetchDefs(ctx context.Context, r moduleRequest) (moduleDefs, e
 			NextCursor string       `json:"nextCursor"`
 		}
 		if err := json.Unmarshal(a.result, &page); err != nil {
-			return moduleDefs{}, fmt.Errorf("tools/list: %w", err)
+			return moduleDefs{}, unreadable("tools/list", err)
 		}
 		for _, t := range page.Tools {
 			if declared[t.Name] {
@@ -307,8 +307,10 @@ func defsError(err error) error {
 // answerError is the failure of an answer that holds no result.
 func answerError(a moduleAnswer) error {
 	switch {
+	case a.rpcErr != nil && a.rpcErr.Code >= -32768 && a.rpcErr.Code <= -32000:
+		return fmt.Errorf("JSON-RPC error %d", a.rpcErr.Code) // a code of the protocol, never the module's own words
 	case a.rpcErr != nil:
-		return fmt.Errorf("JSON-RPC error %d", a.rpcErr.Code)
+		return errors.New("a JSON-RPC error of the module's own")
 	case a.status >= 300:
 		return fmt.Errorf("HTTP %d", a.status)
 	case a.result == nil:

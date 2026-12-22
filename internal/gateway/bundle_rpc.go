@@ -53,6 +53,16 @@ type moduleAnswer struct {
 	rpcErr    *jsonrpc.Error  // the JSON-RPC error, or nil
 }
 
+// errUnreadable is a module's answer the bundle cannot decode. Its error never carries the decoder's own, which may
+// quote the answer: no byte of what a module sends reaches the hub's log (unreadable).
+var errUnreadable = errors.New("the module's answer cannot be read")
+
+// unreadable is errUnreadable for what of an answer could not be decoded, with the class of the decoder's error err
+// (its Go type), never its text.
+func unreadable(what string, err error) error {
+	return fmt.Errorf("%s: %w (%T)", what, errUnreadable, err)
+}
+
 // errModuleRefusedIdentity is a module's 401 to the hub's own identity.
 var errModuleRefusedIdentity = errors.New("the module refused the hub's identity")
 
@@ -177,7 +187,7 @@ func (e *envelope) take(data []byte) (bool, error) {
 		return false, nil
 	}
 	if err := json.Unmarshal(data, e); err != nil {
-		return false, fmt.Errorf("the module's answer is not a JSON-RPC response: %w", err)
+		return false, unreadable("the JSON-RPC response", err)
 	}
 	return true, nil
 }

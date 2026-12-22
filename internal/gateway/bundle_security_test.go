@@ -778,3 +778,53 @@ func TestBundleSDKNeverRunsACall(t *testing.T) {
 	assert.Empty(t, toolCalls(b.notes), "no module was called")
 	assert.Empty(t, toolCalls(b.photos))
 }
+
+// TestBundleLogsNoModuleData: what a module sends, and what a client sends as arguments, never reaches the hub's log,
+// not even through a decoder's error, which may quote the input: a module whose definitions cannot be read is logged
+// with the class of the failure only, and a tool call's answer is not decoded at all.
+func TestBundleLogsNoModuleData(t *testing.T) {
+	const marker = "98765.4321987" // encoding/json quotes a number it cannot take
+	for _, tc := range []struct{ name, discover, list string }{
+		{name: "an error code of another type", discover: `null,"error":{"code":` + marker + `,"message":"x"}`},
+		{name: "instructions of another type", discover: `{"instructions":` + marker + `}`},
+		{name: "a tool of another type", discover: `{}`, list: `{"tools":[{"name":"album_list","title":` + marker + `}]}`},
+		{name: "a broken page", discover: `{}`, list: `{"tools":` + marker + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.photosMu.Lock()
+			b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case method == "server/discover":
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+tc.discover+`}`)
+				case method == "tools/list" && tc.list != "":
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+tc.list+`}`)
+				case method == "tools/call":
+					_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":5,"result":{"isError":"`+marker+`","content":[`+
+						marker+`]}}`)
+				default:
+					return false
+				}
+				return true
+			}
+			b.photosMu.Unlock()
+			names := b.bundleNames(t, "tok-all-alice")
+			assert.NotContains(t, names, "photos_album_list", "the module is left out")
+			a := b.rpc(t, "tok-all-alice", "2025-06-18", `{"jsonrpc":"2.0","id":5,"method":"tools/call",`+
+				`"params":{"name":"photos_album_list","arguments":{"pin":`+marker+`,"note":"`+marker+`"}}}`)
+			require.Equal(t, http.StatusOK, a.status)
+			assert.Contains(t, string(a.body), marker, "the module's answer passes as it is")
+			a = b.rpc(t, "tok-all-alice", "2025-06-18", `{"jsonrpc":"2.0","id":6,"method":"tools/call",`+
+				`"params":{"name":"photos_album_list","arguments":{"pin":`+marker+`,}}}`)
+			require.Equal(t, http.StatusBadRequest, a.status, "a broken body is refused")
+			require.NotEmpty(t, b.logs.FilterMessage("bundle: a module is left out: its tools cannot be listed").All())
+			for _, e := range b.logs.All() {
+				assert.NotContains(t, e.Message, marker)
+				for k, v := range e.ContextMap() {
+					assert.NotContains(t, fmt.Sprint(v), marker, "%s: %s", e.Message, k)
+				}
+			}
+		})
+	}
+}
