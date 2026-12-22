@@ -873,3 +873,53 @@ func TestBundleRecheckCutIsLoggedOnTheSubCall(t *testing.T) {
 		return false
 	}, failsafe, 10*time.Millisecond)
 }
+
+// TestBundleDoorAndSDKReadOneMessage: the door decides by its own strict reading of the body, as the module door
+// reads one: a body the door and the MCP SDK could read differently (a case variant of a member, a second message
+// after the first, a member twice) is refused before the SDK and before any module, and a message without a method
+// (a response to a request of a service) is refused as one the bundle cannot route; the log names what was refused,
+// never what the caller wrote.
+func TestBundleDoorAndSDKReadOneMessage(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"photos_album_list"}}`
+	for _, tc := range []struct {
+		body, rpc string
+		code      int
+	}{
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/list","Method":"tools/call","params":{"name":"photos_album_list"}}`,
+			"invalid", -32600},
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"tools/list","params":{"name":"photos_album_list"}}`,
+			"invalid", -32600},
+		{call + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notes_list"}}`, "invalid", -32700},
+		{call + ` x`, "invalid", -32700},
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"photos_album_list","Name":"notes_list"}}`,
+			"tools/call", -32600},
+		{`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"photos_album_list"}}`, "tools/call", -32600},
+		{`{"jsonrpc":"2.0","id":1,"method":7}`, "invalid", -32600},
+		{`{"jsonrpc":"2.0","id":4,"result":{"action":"accept"}}`, "response", -32600},
+		{`"tools/call"`, "invalid", -32600},
+	} {
+		before := len(b.callEntries())
+		a := b.rpc(t, "tok-all-alice", "2025-06-18", tc.body)
+		require.Equal(t, http.StatusBadRequest, a.status, "%s: %s", tc.body, a.body)
+		var msg struct {
+			ID    json.RawMessage `json:"id"`
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(a.body, &msg), "%s", a.body)
+		assert.Equal(t, "null", string(msg.ID), tc.body)
+		assert.Equal(t, tc.code, msg.Error.Code, tc.body)
+		entries := b.callEntries()[before:]
+		require.Len(t, entries, 1, tc.body)
+		assert.Equal(t, tc.rpc, entries[0].ContextMap()["rpc"], tc.body)
+		assert.NotEqual(t, "photos_album_list", entries[0].ContextMap()["tool"], tc.body)
+	}
+	assert.Empty(t, toolCalls(b.photos), "no module is called")
+	assert.Empty(t, toolCalls(b.notes))
+
+	a := b.rpc(t, "tok-all-alice", "2025-06-18", " \n"+call+"\n ")
+	require.Equal(t, http.StatusOK, a.status, "white space around one message is fine: %s", a.body)
+	assert.Len(t, toolCalls(b.photos), 1)
+}

@@ -93,6 +93,16 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			writeInvalidRequest(c.Writer, "the Family Hub connector takes one JSON-RPC message per request")
 			return
 		}
+		msg, refusal := readBundleBody(body)
+		e.rpc = msg.logName()
+		if refusal != nil {
+			e.rpc = refusedRPC(msg, refusal)
+			if e.rpc == "tools/call" {
+				e.tool = "unknown"
+			}
+			g.refuseCall(c, e, refusal)
+			return
+		}
 		ctx, cut := context.WithCancelCause(r.Context())
 		defer cut(nil)
 		lease := g.budget.lease(info.AccountID)
@@ -104,7 +114,12 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 			g.internal(c, e, "list the bundle", err)
 			return
 		}
-		e.rpc, e.tool = bundleRPCSummary(body, view)
+		if e.rpc == "tools/call" {
+			e.tool = "unknown"
+			if view.has(msg.name) {
+				e.tool = msg.name
+			}
+		}
 		if e.rpc != "tools/call" {
 			bc.ping.deadline(g.bundleWriteTimeout) // the answer is ready now; a tool call's once it has the result
 		}
@@ -226,23 +241,16 @@ func (g *Gateway) addBundleTool(srv *mcp.Server, bc *bundleCall, t bundleTool) (
 	return true
 }
 
-// bundleRPCSummary names the JSON-RPC method of a bundle request and, for tools/call, the bundle tool, for the log:
-// a tool of the caller's bundle, else "unknown", so nothing a caller typed reaches the log.
-func bundleRPCSummary(body []byte, view bundleView) (method, tool string) {
-	method, _ = rpcSummary(body, contract.Manifest{})
-	if method != "tools/call" {
-		return method, ""
+// refusedRPC is how the log names a request the door refused: its method, "response" for a message without one, and
+// "invalid" for a body the door cannot read.
+func refusedRPC(msg bundleMessage, r *rpcRefusal) string {
+	switch r {
+	case refuseNoMethod:
+		return "response"
+	case refuseUnparsable, refuseNotAnObject, refuseAmbiguous, refuseOddMethod:
+		return "invalid"
 	}
-	var msg struct {
-		Params struct {
-			Name string `json:"name"`
-		} `json:"params"`
-	}
-	_ = json.Unmarshal(body, &msg)
-	if view.has(msg.Params.Name) {
-		return method, msg.Params.Name
-	}
-	return method, "unknown"
+	return msg.logName()
 }
 
 // isBatch reports whether body is a JSON-RPC batch: a JSON array. The bundle refuses batches: every call of one would
