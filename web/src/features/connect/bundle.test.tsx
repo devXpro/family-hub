@@ -343,7 +343,7 @@ describe('the consent of the bundle (consent.Description)', () => {
 
   it('says the hub’s own sentence under the title of the bundle, in the person’s language', async () => {
     consentPage({ id: 'all', name: 'Family Hub', description: 'One connector for the services you put in it on the Services page.' })
-    expect(await screen.findByText('Services you ticked in “All in one”')).toBeInTheDocument()
+    expect(await screen.findByText('Services you ticked in “All in one”.')).toBeInTheDocument()
     expect(screen.queryByText(/One connector for the services/)).toBeNull()
   })
 
@@ -352,7 +352,7 @@ describe('the consent of the bundle (consent.Description)', () => {
     try {
       consentPage({ id: 'all', name: 'Family Hub', description: 'One connector for the services you put in it on the Services page.' })
       expect(await screen.findByText(ru['bundle.consent'])).toBeInTheDocument()
-      expect(screen.queryByText('Services you ticked in “All in one”')).toBeNull()
+      expect(screen.queryByText('Services you ticked in “All in one”.')).toBeNull()
     } finally {
       await i18n.changeLanguage('en')
     }
@@ -361,6 +361,6 @@ describe('the consent of the bundle (consent.Description)', () => {
   it('keeps the server’s text for any other resource', async () => {
     consentPage({ id: 'notes', name: 'Notes', description: 'Notes service.' })
     expect(await screen.findByText('Notes service.')).toBeInTheDocument()
-    expect(screen.queryByText('Services you ticked in “All in one”')).toBeNull()
+    expect(screen.queryByText('Services you ticked in “All in one”.')).toBeNull()
   })
 })

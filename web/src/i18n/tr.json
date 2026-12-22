@@ -77,7 +77,7 @@
   "audit.action.person.erase": "Kişinin verileri hizmetlerden silindi",
   "audit.action.person.erase.fail": "Kişinin verileri silinemedi; yeniden denenecek",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "“Hepsi bir arada” içinde işaretlediğiniz hizmetler",
+  "bundle.consent": "“Hepsi bir arada” içinde işaretlediğiniz hizmetler.",
   "bundle.count": "{{on}} / {{all}}",
   "bundle.dupes": "Ayrıca ayrı ayrı bağlı olanlar: {{names}}. Tek bir sohbette hem bunları hem de “Hepsi bir arada”yı açarsanız araçlar iki kez görünür.",
   "bundle.heading": "Asistanınız yalnızca tek bir bağlayıcı alıyorsa",

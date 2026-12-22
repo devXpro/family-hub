@@ -77,7 +77,7 @@
   "audit.action.person.erase": "Person's data erased from the services",
   "audit.action.person.erase.fail": "Erasing a person's data failed; retrying",
   "bundle.connector": "Family Hub",
-  "bundle.consent": "Services you ticked in “All in one”",
+  "bundle.consent": "Services you ticked in “All in one”.",
   "bundle.count": "{{on}} of {{all}}",
   "bundle.dupes": "Already connected on their own: {{names}}. If one chat has both them and “All in one” on, the tools will appear twice.",
   "bundle.heading": "If your assistant takes only one connector",

@@ -199,6 +199,11 @@ function configured(accountId: string, moduleId: string) {
   return required.every((f) => s.set[f.key]) && !s.error
 }
 
+/** mockMcpUrl is a module's address; localStorage `fh.mock.mcpurl` (a test hook) swaps it for a long one, to check wrapping. */
+function mockMcpUrl(moduleId: string): string {
+  return window.localStorage.getItem('fh.mock.mcpurl') ?? `${window.location.origin}/mcp/${moduleId}`
+}
+
 function accountModule(accountId: string, moduleId: string): AccountModule {
   const m = db.modules.find((x) => x.id === moduleId)
   const s = switchOf(accountId, moduleId)
@@ -210,7 +215,7 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     enabled: s.enabled,
     configured: configured(accountId, moduleId),
     healthy: s.healthy && m?.state === 'running',
-    mcp_url: `${window.location.origin}/mcp/${moduleId}`,
+    mcp_url: mockMcpUrl(moduleId),
     // The manifest's tab (label per language, icon), only when the module declares one.
     // The viewer's pin joins it on a hub that knows pins; a pin never set is off.
     ...(man?.tab ? { tab: db.pins ? { ...man.tab, pinned: db.pins[moduleId] === true } : man.tab } : {}),

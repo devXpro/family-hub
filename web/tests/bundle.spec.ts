@@ -135,7 +135,7 @@ test('consent for the bundle: services collapsed with their counts, the write wa
   await open(page, '/consent?txn=txn_all', 'bundle-clean')
   await expect(page.getByRole('heading', { name: 'Claude wants access to “Family Hub”' })).toBeVisible()
   // The sentence under the title is the hub's own (the mock's server text is English and different).
-  await expect(page.getByText('Services you ticked in “All in one”')).toBeVisible()
+  await expect(page.getByText('Services you ticked in “All in one”.')).toBeVisible()
   await expect(page.getByText('One connector for the services you put in it on the Services page.')).toHaveCount(0)
   await expect(page.getByText('In: Photo album and School diary.', { exact: false })).toBeVisible()
   const school = page.getByRole('button', { name: /School diary/ })
@@ -159,4 +159,25 @@ test('consent for an empty bundle: nothing to allow, a link to the services, can
   await expect(page.getByRole('link', { name: 'Open services' })).toHaveAttribute('href', '/connect#all')
   await page.getByRole('button', { name: 'Cancel' }).click()
   await page.waitForURL(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?error=access_denied/)
+})
+
+// A realistic long address on an existing service's card and on its ChatGPT sheet, on a phone: nothing overflows the
+// card or the sheet, and the address is drawn in whole segments (set `fh.mock.mcpurl` to swap the mock's address).
+test('a long address wraps inside the card and the ChatGPT sheet on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ userAgent: IPAD, viewport: { width: 390, height: 844 }, locale: 'en-US', timezoneId: 'Europe/Warsaw', baseURL: 'http://localhost:4175' })
+  await context.addInitScript(() => localStorage.setItem('fh.mock.mcpurl', 'https://family-hub.example-household.net/mcp/kindergarten-portal'))
+  const page = await context.newPage()
+  await open(page, '/connect', 'bundle-old-hub')
+  const card = await openCard(page, 'Photo album')
+  await openBlock(card)
+  await expect(card.locator('code')).toContainText('kindergarten-portal')
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(await fits()).toBe(true)
+  await card.getByRole('button', { name: 'Connect in ChatGPT' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Connect in ChatGPT' })
+  await expect(sheet.getByText('kindergarten-portal')).toBeVisible()
+  expect(await fits()).toBe(true)
+  const box = await sheet.getByText('kindergarten-portal').boundingBox()
+  expect((box?.x ?? 999) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
+  await context.close()
 })
