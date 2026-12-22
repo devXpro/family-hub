@@ -99,17 +99,73 @@ func BundleOf(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, 
 	if err != nil {
 		return Bundle{}, err
 	}
+	if br, ok := reg.(bundleRegistry); ok {
+		recs, err := br.bundleRecords(ctx)
+		if err != nil {
+			return Bundle{}, err
+		}
+		return MakeBundle(members, recs.known), nil
+	}
 	all, err := reg.List(ctx)
 	if err != nil {
 		return Bundle{}, fmt.Errorf("modules: list the modules of the bundle: %w", err)
 	}
+	return MakeBundle(members, knownNames(all)), nil
+}
+
+// knownNames are namesOf every module of all that has a manifest.
+func knownNames(all []core.Module) []contract.Manifest {
 	known := make([]contract.Manifest, 0, len(all))
 	for _, m := range all {
 		if man, ok := namesOf(m); ok {
 			known = append(known, man)
 		}
 	}
-	return MakeBundle(members, known), nil
+	return known
+}
+
+// bundleRegistry is a registry that keeps in memory what the bundle reads of the modules (Service): BundleOf and
+// BundleMembers read it there instead of the store, where every module record carries its manifest and its icon.
+type bundleRegistry interface {
+	bundleRecords(ctx context.Context) (*bundleRecords, error)
+	// mayIn is ModuleRegistry.May of the record m, which the bundle read already.
+	mayIn(ctx context.Context, p core.Person, m core.Module) (bool, error)
+}
+
+// bundleRecords are the module records as the bundle reads them: each record and its manifest without the manifest's
+// bytes and the icon, the names of every module (namesOf), and the modules whose manifest cannot be read.
+type bundleRecords struct {
+	byID  map[core.ModuleID]BundleMember
+	bad   map[core.ModuleID]error
+	known []contract.Manifest
+}
+
+// readBundleRecords builds bundleRecords of all.
+func readBundleRecords(all []core.Module) *bundleRecords {
+	r := &bundleRecords{byID: make(map[core.ModuleID]BundleMember, len(all)), bad: map[core.ModuleID]error{},
+		known: knownNames(all)}
+	for _, m := range all {
+		man, err := ManifestOf(m)
+		if err != nil {
+			r.bad[m.ID] = err
+			continue
+		}
+		man.Icon, m.Manifest = nil, nil
+		r.byID[m.ID] = BundleMember{Module: m, Manifest: man}
+	}
+	return r
+}
+
+// get is the record of id as reg.Get has it, from recs when the registry keeps them.
+func (r *bundleRecords) get(id core.ModuleID) (core.Module, contract.Manifest, error) {
+	if err := r.bad[id]; err != nil {
+		return core.Module{}, contract.Manifest{}, err
+	}
+	m, ok := r.byID[id]
+	if !ok {
+		return core.Module{}, contract.Manifest{}, fmt.Errorf("modules: get %s: %w", id, core.ErrNotFound)
+	}
+	return m.Module, m.Manifest, nil
 }
 
 // namesOf is what MakeBundle reads of module m's manifest, its id, namespace and tool names, without the rest (an
@@ -133,7 +189,8 @@ func namesOf(m core.Module) (contract.Manifest, bool) {
 }
 
 // BundleMembers returns the modules of p's bundle that run and that p may use now (ModuleRegistry.May): sel's
-// modules, re-checked one by one, each once, ordered by when their running version was deployed, the earlier first,
+// modules, re-checked one by one (a registry that keeps the records in memory, Service, without their icons), each
+// once, ordered by when their running version was deployed, the earlier first,
 // then by id. That order is the bundle's: it lists the modules in the merged instructions. A module the registry no
 // longer knows is left out; any other failure is an error.
 func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, p core.Person) ([]BundleMember,
@@ -142,6 +199,16 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 	if err != nil {
 		return nil, fmt.Errorf("modules: the bundle of %s: %w", p.ID, err)
 	}
+	get := reg.Get
+	may := func(ctx context.Context, p core.Person, m core.Module) (bool, error) { return reg.May(ctx, p, m.ID) }
+	if br, ok := reg.(bundleRegistry); ok {
+		recs, err := br.bundleRecords(ctx)
+		if err != nil {
+			return nil, err
+		}
+		get = func(_ context.Context, id core.ModuleID) (core.Module, contract.Manifest, error) { return recs.get(id) }
+		may = br.mayIn
+	}
 	var out []BundleMember
 	seen := map[core.ModuleID]bool{}
 	for _, id := range ids {
@@ -149,7 +216,7 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 			continue
 		}
 		seen[id] = true
-		m, man, err := reg.Get(ctx, id)
+		m, man, err := get(ctx, id)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
 			continue
@@ -158,11 +225,11 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 		case m.State != core.ModuleRunning:
 			continue
 		}
-		may, err := reg.May(ctx, p, id)
+		ok, err := may(ctx, p, m)
 		switch {
 		case err != nil:
 			return nil, fmt.Errorf("modules: access to %s of the bundle: %w", id, err)
-		case !may:
+		case !ok:
 			continue
 		}
 		out = append(out, BundleMember{Module: m, Manifest: man})
