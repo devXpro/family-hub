@@ -329,6 +329,19 @@ actor ScriptedHub: HubAPI {
         return try await base.setModuleAccess(id: id, access: access)
     }
 
+    func bundle() async throws -> BundleCard {
+        intercept("bundle")
+        try check("bundle")
+        return try await base.bundle()
+    }
+
+    func setBundle(modules: [String]) async throws -> BundleCard {
+        intercept("setBundle")
+        try check("setBundle")
+        await gate("setBundle")
+        return try await base.setBundle(modules: modules)
+    }
+
     func setup(moduleID: String) async throws -> SetupState {
         intercept("setup")
         try check("setup")

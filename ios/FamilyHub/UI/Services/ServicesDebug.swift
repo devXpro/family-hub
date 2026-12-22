@@ -8,6 +8,8 @@ import Foundation
 ///   Connect buttons and the connections);
 /// - `-servicesScreen <module id>`: pushes that module's screen (what "Open" and a notification for an unpinned tab do), over the
 ///   service's page when `-servicesOpen` names it too;
+/// - `-servicesBundle page|connect|sheet`: pushes the «all in one» page; `connect` opens its connect section, `sheet` also
+///   ChatGPT's sheet;
 /// - `-servicesSheet setup|browser-key|chatgpt|access`: on that page, opens the setup sheet (C3), the browser-key step,
 ///   ChatGPT's sheet or the owner's "Who can use it" sheet.
 enum ServicesDebug {
@@ -18,12 +20,19 @@ enum ServicesDebug {
         let service = (defaults.string(forKey: "servicesOpen") ?? defaults.string(forKey: "servicesConnect"))
             .map { [ServicesRoute.service($0)] } ?? []
         return service + (defaults.string(forKey: "servicesScreen").map { [.screen($0)] } ?? [])
+            + (defaults.string(forKey: "servicesBundle") != nil ? [.bundle] : [])
         #else
         []
         #endif
     }
 
     #if DEBUG
+    /// `-servicesBundle connect|sheet`: the bundle's page starts with its connect section open.
+    static var opensBundleConnect: Bool { ["connect", "sheet"].contains(UserDefaults.standard.string(forKey: "servicesBundle")) }
+
+    /// `-servicesBundle sheet`: ChatGPT's sheet of the bundle opens at once.
+    static var opensBundleSheet: Bool { UserDefaults.standard.string(forKey: "servicesBundle") == "sheet" }
+
     /// `-servicesConnect` names this service: its page starts with the connect section open.
     static func opensConnect(_ id: String) -> Bool {
         UserDefaults.standard.string(forKey: "servicesConnect") == id

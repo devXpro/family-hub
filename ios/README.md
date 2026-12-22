@@ -197,6 +197,40 @@ again). A member sees nothing new; a module they are left out of is gone from th
 school module is `all` and photos is `selected` with Bob; `-servicesSheet access` opens the sheet, and `-fakeTabLog`
 also writes the changes the fake hub received, `access:<module>:<mode>:<person,person>`.
 
+**«Всё в одном» (the bundle).** A hub that offers the one-connector bundle (`GET /api/account/bundle`; a 404 means it has
+none, and the app draws nothing and does not ask again) gives each person a card of the services they can tick into
+`<hub>/mcp/all`. HubKit: `BundleCard` (`name`, `mcpURL`, `saved`, `modules`) with `BundleModule` (`id`, `name`, `selected`,
+`new`, `needsSetup`), `HubAPI.bundle()` and `setBundle(modules:)` (`PUT`, the complete list of ticked ids; the answer is the
+card). `ServicesModel` reads it with the account and keeps it in memory only (not in the snapshot):
+- **Shown** when the card has at least two services (`bundleCard`). The Services list then ends with a section of its own:
+  the caption «Если ассистент берёт только один коннектор» and one row (`BundleListSection`, the purple stacked-layers
+  `BundleTile`), and the list's intro gets the second clause (`L.Services.bundleIntro`, the name's spaces non-breaking).
+  The row pushes `ServicesRoute.bundle` (`BundleView`).
+- **The page** (`UI/Services/BundleView.swift`): the 64 pt tile, the name and «Один коннектор вместо многих»; the duplicates
+  notice (only when a service that is ticked is also connected on its own by the viewer: `bundleDuplicates`, one calm callout,
+  the accent at 10 %); a section with a switch per service in the Services list's order (`bundleModules`), «новый» on a service
+  that appeared after the last save, «Нужна настройка» in the warning colour on a ticked one whose setup broke, and the hint as the
+  footer; then the same collapsed connect section as a service's page, whose address, ChatGPT and Claude buttons
+  (`AssistantLinks.claude(name: "Family Hub", …)`) and connections work on a `ServiceCard` made from the card
+  (`bundleServiceCard`, id `all`, `isBundle`). With nothing ticked both buttons are dimmed and one grey sentence says why.
+- **A switch never changes before the hub answers.** `ServicesModel.setBundle(_:on:)` shows the row with its old value,
+  disabled, with a small spinner (`bundlePending`) until the `PUT` returns. Adding a service goes through
+  `hub.call(stepUp: L.Services.stepUpBundleAdd(name))` (the hub's `403 step_up_required` → Face ID → the same write once more);
+  removing asks nothing. A cancelled Face ID changes nothing and says nothing; any other error is the alert, and `400 invalid`
+  reads the card again. Writes run one after the other (each sends the complete list on top of the one before).
+- **ChatGPT's sheet** for the bundle (`ChatGPTSheetModel.name`) asks to enter the name «Family Hub» in step 2 and shows it in
+  a box of its own with its own copy button above the address.
+- **Addresses** (the bundle's and every service's, and the sheet's) are footnote-sized monospace and may wrap after any `/`
+  except the last (`breakableAddress`), so `all` or a service id never hangs alone.
+- **Connections** with `resource: "all"` are the bundle's: they show on its page (never on a service's), and a list that names
+  them without the card (the access-restored notice) says «Family Hub» (`BundleCard.fallbackName`).
+- **The audit** has labels for `bundle.update`, `bundle.left_out` and `module.tools.added` (the Family tab's log, 14 languages).
+- DEBUG: `-servicesBundle page|connect|sheet` pushes the page (opens its connect section, and ChatGPT's sheet);
+  `-fakeBundle <a,b,…>` stages the fake hub (and the demo's): `older`, `none`, `new`, `nodups`, `dups`, `connected`, `slow`
+  (see `App/DebugLaunch.swift`); `-fakeTabLog` also records `bundle:<id,id>` for each saved write. Tests:
+  `BundleModelTests`, HubKit's `BundleTests`, `BundleUITests`, and `BundleShotsUITests` (the screenshots of the mock-ups,
+  skipped without `TEST_RUNNER_FH_SHOTS_DIR`).
+
 ### Calling the hub: the one helper
 
 Every screen calls the hub through `ActiveHub.call`, never through a client of its own. The active hub is in the

@@ -141,7 +141,7 @@ final class AssistantConnector {
 
     /// Shows ChatGPT's sheet for this service's address.
     func showChatGPT(_ card: ServiceCard) {
-        chatGPTSheet = ChatGPTSheetModel(address: card.mcpURL, copy: copy)
+        chatGPTSheet = ChatGPTSheetModel(address: card.mcpURL, name: card.isBundle ? card.name : nil, copy: copy)
     }
 
     /// ChatGPT's sheet was closed: the connect section opens, and the connections are read now and once more when the
