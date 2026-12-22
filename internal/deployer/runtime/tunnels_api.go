@@ -228,7 +228,7 @@ func (t *tunnels) statusOf() tunnel.Status {
 		case !t.runs(r.Source):
 			rs.State = tunnel.RoutePending
 		default:
-			rep, state, ok := t.report(rec, i)
+			rep, state, _, ok := t.report(rec, i) // the last report, also of a config before the route's change
 			switch {
 			case !ok:
 				rs.State = tunnel.RoutePending

@@ -688,7 +688,7 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems`. A new profile in place of another waits until the workers through the tunnel are gone (at most 45 s) |
 | `DELETE …` (step-up) | | 204: the profile, switches, rows and events go, once the workers through the tunnel are gone (at most 45 s) |
 | `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
-| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before |
+| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before; 409 `too_many_routes` for a new row of the hub's tunnel when the server routes as much as the deployer takes |
 | `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
 | `DELETE /api/admin/tunnel/families/{account}` (superadmin only, step-up) | | 204: a family's tunnel listed in `broken` goes, unread; 404 `not_found` for one that works, none, or an id that is no account's |
 

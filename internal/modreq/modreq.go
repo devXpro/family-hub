@@ -443,7 +443,7 @@ func (s *Service) busy(m core.ModuleID) bool {
 // take takes one request of module m and reports whether it was past the module's bucket or room (the poll then slows
 // down). Every request takes a token of the bucket first, whatever it is. A malformed id is dropped. A remembered id
 // gets its stored result again, at most once per Options.RepostEvery and only within the bucket, or nothing while it
-// runs; with another op than the one it was remembered with it is answered invalid. A new request past the bucket, the room in flight or the memory of ids is answered rate_limited and not
+// runs; with another op than the one it was remembered with it is dropped, unanswered. A new request past the bucket, the room in flight or the memory of ids is answered rate_limited and not
 // remembered (it ran nothing); any other is remembered and runs in a goroutine of its own.
 func (s *Service) take(m core.ModuleID, ref Ref, r contract.Request) (over bool) {
 	now := s.opts.Now()
@@ -461,12 +461,13 @@ func (s *Service) take(m core.ModuleID, ref Ref, r contract.Request) (over bool)
 	}
 	if e := st.seen[r.ID]; e != nil && e.op != r.Op {
 		s.mu.Unlock()
-		// The module reused an id for another op: the id keeps the first op's result, and this one runs nothing.
+		// The module reused an id for another op: this one runs nothing and gets nothing, since anything posted under
+		// the id would answer the first op's call; the id keeps the first op's result, and the module's own timeout
+		// ends the other call.
 		s.logged(m, func(muted int) {
-			s.log.Warn("modreq: a request came with the id of a request of another op; it is refused",
+			s.log.Warn("modreq: a request came with the id of a request of another op; it is dropped",
 				append([]zap.Field{zap.String("module", string(m)), zap.String("request", r.ID)}, mutedField(muted)...)...)
 		})
-		s.post(m, r.ID, contract.RequestResult{Status: 400, Error: contract.RequestInvalid})
 		return !allowed
 	}
 	if e := st.seen[r.ID]; e != nil {

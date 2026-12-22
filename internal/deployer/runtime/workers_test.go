@@ -447,6 +447,24 @@ func TestWorkersFollowTheVersion(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// Before Reconcile no firewall is applied, by a worker's delete or a recheck either: workers a deployer before this one
+// left may still run, and the firewall would hold none of their rules (SR2 N8).
+func TestNoFirewallBeforeReconcile(t *testing.T) {
+	u := newUnit(t)
+	ctx := t.Context()
+	require.NoError(t, u.h.prepare(ctx))
+	s := u.module("web", "a", browserManifest)
+	leftover := "fh-mod-web.w-00000000000000aa"
+	u.d.addContainer(leftover, map[string]string{LabelStack: u.h.stackID(), LabelModule: "web", LabelRole: RoleWorker,
+		LabelWorkerID: "w-00000000000000aa", LabelCommit: s.Commit})
+	require.NoError(t, u.rt.DeleteWorker(ctx, "w-00000000000000aa"))
+	assert.Nil(t, u.d.byName(leftover), "the container goes")
+	u.rt.recheckFirewall(ctx)
+	assert.Zero(t, u.countCalls("create fh-firewall-"), "no firewall before the reconcile")
+	require.NoError(t, u.rt.Reconcile(ctx, []jobs.Spec{s}))
+	assert.Equal(t, 1, u.countCalls("create fh-firewall-"))
+}
+
 // Every worker found at the deployer's start is a leftover: none is this run's.
 func TestReconcileRemovesLeftoverWorkers(t *testing.T) {
 	u := newUnit(t)

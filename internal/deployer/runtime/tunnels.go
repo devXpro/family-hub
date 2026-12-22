@@ -57,12 +57,13 @@ const defaultGateTimeout = 30 * time.Second
 const resolveTimeout = 5 * time.Second
 
 // resolveWait bounds how long a round waits for the lookups it started, all together: one that takes longer goes on
-// in the background, its tunnel keeps the address it had, and its answer asks for another round. So a family's dead
-// resolver delays no round, and no start, of anyone by more than that.
+// in the background and its tunnel keeps the address it had. So a family's dead resolver delays no round, and no
+// start, of anyone by more than that.
 const resolveWait = time.Second
 
-// After a failed lookup the next of that endpoint waits resolveRetry, doubled with each failure in a row up to
-// resolveRetryMax.
+// Every endpoint is looked up at most once per round interval (Every), whatever the answer, so a name that answers
+// something new each time drives no loop. After a lookup that failed or was refused the next waits resolveRetry,
+// doubled with each such lookup in a row up to resolveRetryMax, if that is longer.
 const (
 	resolveRetry    = 5 * time.Second
 	resolveRetryMax = time.Minute
@@ -130,8 +131,12 @@ type tunnels struct {
 	roundMu sync.Mutex  // one round at a time: the loop's, a PUT's, a module start's
 	file    *tunnelFile // tunnels.json
 
-	mu       sync.Mutex
-	written  *tunnel.Config       // the last config written, nil before the first
+	mu      sync.Mutex
+	written *tunnel.Config // the last config written, nil before the first
+	// routeSeq is, by source, the seq of the config in which the route's spec (routeSpec) last changed; goneSeq the
+	// seq of the config that dropped a source's route. A route is in place only in a status of that seq or later.
+	routeSeq map[netip.Prefix]uint64
+	goneSeq  map[netip.Prefix]uint64
 	status   *tunnel.DaemonStatus // the last status read
 	instance string               // the token of the daemon container that runs; "" when none does
 	resolved map[string]*resolution
@@ -155,8 +160,8 @@ type resolution struct {
 	// refused says that the last answer had addresses, but none the tunnel may use (tunnel.EndpointProblem): with no
 	// address before it, the tunnel is in error.
 	refused bool
-	// busy is closed when the lookup in flight ends; nil while none runs. fails counts the failed lookups in a row,
-	// and next is when the next may start after one.
+	// busy is closed when the lookup in flight ends; nil while none runs. fails counts the lookups in a row that
+	// failed or were refused, and next is when the next lookup may start.
 	busy  chan struct{}
 	fails int
 	next  time.Time
@@ -173,7 +178,7 @@ func newTunnels(r *Runtime) *tunnels {
 		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
 		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
-		pinned:   map[string]bool{},
+		pinned: map[string]bool{}, routeSeq: map[netip.Prefix]uint64{}, goneSeq: map[netip.Prefix]uint64{},
 		checking: map[string]bool{}, kick: make(chan struct{}, 1),
 	}
 }
@@ -210,6 +215,19 @@ func (h *Host) fwTun() bool {
 }
 
 func (t *tunnels) dir() string { return t.h.local(dirTunnel) }
+
+// redo writes the config last written again, as it is (its seq too), so the daemon reads a new file and runs a round
+// at once: what something else removed of its rules, routes and chains is back within a second, not at its next round.
+func (t *tunnels) redo() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.written == nil {
+		return
+	}
+	if err := tunnel.WriteJSON(filepath.Join(t.dir(), tunnel.ConfigFile), *t.written); err != nil {
+		t.log.Warn("write the tunnels' config again for the daemon", zap.Error(err))
+	}
+}
 
 // available tells whether the host can run WireGuard tunnels, and if not, why.
 func (t *tunnels) available() (bool, string) {
@@ -278,7 +296,7 @@ func (t *tunnels) round(ctx context.Context) {
 		return // nothing changes on a host without WireGuard; the status says so
 	}
 	if !t.h.fwTun() {
-		if err := t.h.applyFirewall(ctx, false); err != nil {
+		if err := t.r.applyFirewall(ctx, false); err != nil {
 			t.log.Error("apply the firewall with the tunnels' chain", zap.Error(err))
 			return
 		}
@@ -353,7 +371,7 @@ func (t *tunnels) finishCleanup(ctx context.Context) {
 		}
 		return
 	}
-	if err := t.h.applyFirewall(ctx, false); err != nil {
+	if err := t.r.applyFirewall(ctx, false); err != nil {
 		t.log.Error("apply the firewall without the tunnels' chain", zap.Error(err))
 	}
 	if err := t.h.removeContainer(ctx, t.daemonName()); err != nil {
@@ -365,6 +383,7 @@ func (t *tunnels) finishCleanup(ctx context.Context) {
 	t.mu.Lock()
 	t.written, t.status, t.instance = nil, nil, ""
 	t.resolved = map[string]*resolution{}
+	t.routeSeq, t.goneSeq = map[netip.Prefix]uint64{}, map[netip.Prefix]uint64{}
 	t.mu.Unlock()
 	t.log.Info("no tunnels any more: their interfaces, rules, routes and chains are gone")
 }
@@ -387,7 +406,7 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 	}
 	keep := map[string]bool{}
 	var started []chan struct{}
-	now := time.Now()
+	now := t.r.now()
 	for _, tun := range rec.State.Tunnels {
 		keep[tun.ID] = true
 		ep, err := tunnel.ParseEndpoint(tun.WireGuard.Peer.Endpoint)
@@ -412,7 +431,7 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 		case res.busy != nil || now.Before(res.next):
 		default:
 			done := make(chan struct{})
-			res.busy = done
+			res.busy, res.next = done, now.Add(t.lookupEvery()) // at most one a round interval, whatever it answers
 			started = append(started, done)
 			go t.lookup(context.WithoutCancel(ctx), tun.ID, ep.Host, res, done)
 		}
@@ -439,8 +458,17 @@ waiting:
 	t.mu.Unlock()
 }
 
-// lookup resolves host, tunnel id's endpoint, into res, and closes done. An answer that changes what res held asks
-// for another round: the round that started it may not have waited for it.
+// lookupEvery is the least time between two lookups of one endpoint: the round interval.
+func (t *tunnels) lookupEvery() time.Duration {
+	if t.o.Every > 0 {
+		return t.o.Every
+	}
+	return tunnel.DefaultEvery
+}
+
+// lookup resolves host, tunnel id's endpoint, into res, and closes done. The first address an endpoint gets asks for
+// another round, since the round that started the lookup may not have waited for it and the tunnel cannot be built
+// without one; a later change waits for the next round, so no answer drives the loop.
 func (t *tunnels) lookup(ctx context.Context, id, host string, res *resolution, done chan struct{}) {
 	defer close(done)
 	rctx, cancel := context.WithTimeout(ctx, resolveTimeout)
@@ -478,16 +506,18 @@ func (t *tunnels) lookup(ctx context.Context, id, host string, res *resolution, 
 		}
 		res.addr, res.err, res.refused = v4[0], "", false
 	}
-	if res.err != "" && !res.refused {
+	if res.err != "" { // failed or refused
 		res.fails++
-		res.next = time.Now().Add(min(resolveRetry<<min(res.fails-1, 10), resolveRetryMax))
+		if retry := t.r.now().Add(min(resolveRetry<<min(res.fails-1, 10), resolveRetryMax)); retry.After(res.next) {
+			res.next = retry
+		}
 	} else {
-		res.fails, res.next = 0, time.Time{}
+		res.fails = 0
 	}
 	res.busy = nil
-	changed := res.addr != before.addr || res.err != before.err || res.refused != before.refused
+	first := !before.addr.IsValid() && res.addr.IsValid()
 	t.mu.Unlock()
-	if changed {
+	if first {
 		t.poke()
 	}
 }
@@ -596,7 +626,7 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 			continue
 		}
 		cfg.Routes = append(cfg.Routes, tunnel.RouteConfig{Source: src, Kind: r.Source.Kind(), Tunnel: via,
-			KillSwitch: r.KillSwitch, LAN: r.LAN && via != tunnel.Blackhole})
+			KillSwitch: r.KillSwitch, LAN: r.LAN && via != tunnel.Blackhole, Owner: r.Source.Worker + r.Source.Module})
 		if r.Source.Kind() == tunnel.KindWorker {
 			routed[r.Source.Worker] = true
 			if r.KillSwitch {
@@ -631,7 +661,7 @@ func (t *tunnels) holdWorkers(routed map[string]bool) []tunnel.RouteConfig {
 			delete(t.pinned, id)
 		case !routed[id]:
 			out = append(out, tunnel.RouteConfig{Source: netip.PrefixFrom(a, 32), Kind: tunnel.KindWorker,
-				Tunnel: tunnel.Blackhole, KillSwitch: true})
+				Tunnel: tunnel.Blackhole, KillSwitch: true, Owner: id})
 		}
 	}
 	return out
@@ -721,8 +751,68 @@ func (t *tunnels) write(cfg tunnel.Config) (uint64, error) {
 	if err := tunnel.WriteJSON(filepath.Join(t.dir(), tunnel.ConfigFile), cfg); err != nil {
 		return 0, err
 	}
+	t.noteSpecs(t.written, &cfg)
 	t.written = &cfg
 	return cfg.Seq, nil
+}
+
+// routeSpec is what a route's rules depend on: the route as configured, and its tunnel's number, address and whether
+// it can be built. A change of it is a change of the route (routeSeq); the tunnel's peer (its endpoint and keys) and
+// the config's other parts are not.
+type routeSpec struct {
+	route  tunnel.RouteConfig
+	n      int
+	addr   netip.Prefix
+	broken bool
+}
+
+// routeSpecs are the routes of config c by source.
+func routeSpecs(c *tunnel.Config) map[netip.Prefix]routeSpec {
+	out := map[netip.Prefix]routeSpec{}
+	if c == nil {
+		return out
+	}
+	links := map[string]tunnel.LinkConfig{}
+	for _, l := range c.Tunnels {
+		links[l.ID] = l
+	}
+	for _, r := range c.Routes {
+		l := links[r.Tunnel]
+		out[r.Source] = routeSpec{route: r, n: l.N, addr: l.Address, broken: l.Error != ""}
+	}
+	return out
+}
+
+// noteSpecs records the seqs of config c, written after prev, in routeSeq and goneSeq; t.mu is held.
+func (t *tunnels) noteSpecs(prev, c *tunnel.Config) {
+	before, now := routeSpecs(prev), routeSpecs(c)
+	for src, spec := range now {
+		if old, ok := before[src]; !ok || old != spec || t.routeSeq[src] == 0 {
+			t.routeSeq[src] = c.Seq
+		}
+		delete(t.goneSeq, src)
+	}
+	for src := range before {
+		if _, ok := now[src]; !ok {
+			t.goneSeq[src] = c.Seq
+			delete(t.routeSeq, src)
+		}
+	}
+}
+
+// seqOf is the seq a status must reflect for what it says of source src to count: of the config in which src's route
+// last changed (or went), the last config's when this process has not seen it change; t.mu is held.
+func (t *tunnels) seqOf(src netip.Prefix) uint64 {
+	if s, ok := t.routeSeq[src]; ok {
+		return s
+	}
+	if s, ok := t.goneSeq[src]; ok {
+		return s
+	}
+	if t.written != nil {
+		return t.written.Seq
+	}
+	return 0
 }
 
 // normalized is a config as it compares: JSON round trips turn empty lists into nil.

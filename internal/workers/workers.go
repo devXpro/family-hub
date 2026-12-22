@@ -186,12 +186,12 @@ type Service struct {
 	opts Options
 	log  *zap.Logger
 
-	capMu sync.Mutex // one count of the running workers and insert of a new one at a time
-
 	mu        sync.Mutex
 	draining  map[core.ModuleID]int // the jobs in flight that drain a module: no new worker meanwhile
 	closing   map[string]int        // the tunnels whose profile is about to go or change (DrainTunnel): none through them
 	deadlines map[string]time.Time  // released workers, by id: removed by then at the latest
+	// modLocks, under mu, are one lock per module: a create's count and insert, and the start of a drain of it.
+	modLocks map[core.ModuleID]*sync.Mutex
 
 	routing sync.RWMutex // guards d.Router and d.Tunnels (SetRouting)
 
@@ -214,7 +214,8 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{d: d, opts: o.withDefaults(), log: d.Log, draining: map[core.ModuleID]int{},
-		closing: map[string]int{}, deadlines: map[string]time.Time{}, ctx: ctx, cancel: cancel}
+		closing: map[string]int{}, deadlines: map[string]time.Time{}, modLocks: map[core.ModuleID]*sync.Mutex{},
+		ctx: ctx, cancel: cancel}
 }
 
 func (s *Service) now() time.Time { return s.d.Now().UTC() }

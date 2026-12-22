@@ -2,7 +2,9 @@ package tunnels_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -126,6 +128,46 @@ func TestWorkersFollowTheTunnels(t *testing.T) {
 		defer fw.mu.Unlock()
 		return slices.ContainsFunc(fw.calls, func(c string) bool { return strings.HasPrefix(c, "drain "+fam) })
 	}, 5*time.Second, 10*time.Millisecond, "the workers of a tunnel left out are released")
+}
+
+// workerRoutes are the workers' routes the tunnels add to the desired state (ExtraRoutes), n of them through tunnel.
+type workerRoutes struct {
+	n      int
+	tunnel string
+}
+
+func (w workerRoutes) TunnelRoutes(context.Context) ([]deployclient.TunnelRoute, error) {
+	out := make([]deployclient.TunnelRoute, w.n)
+	for i := range out {
+		out[i] = deployclient.TunnelRoute{Source: deployclient.RouteSource{Worker: fmt.Sprintf("w-%016x", i)},
+			Tunnel: w.tunnel}
+	}
+	return out, nil
+}
+
+// TestModuleRowAtTheRouteCap (SR2 N5): with as many routes as the deployer takes, a new module row of the hub's
+// tunnel is refused (409 too_many_routes), so it never takes the place of a running worker's route; a row that goes
+// through already, or goes out, is no new route.
+func TestModuleRowAtTheRouteCap(t *testing.T) {
+	e := newEnv(t)
+	e.module("portal", ptr(true))
+	e.module("school", ptr(true))
+	_, super := e.account("Admins", true)
+	tok := e.session(super, true)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/profile",
+		map[string]string{"conf": conf("vpn.example.net:51820")}, tok).Code)
+	row := func(id string, on bool) *httptest.ResponseRecorder {
+		return e.do(http.MethodPut, "/api/admin/tunnel/modules/"+id, map[string]any{"on": on}, tok)
+	}
+	require.Equal(t, http.StatusOK, row("portal", true).Code)
+
+	e.svc.Extra = workerRoutes{n: tunnels.MaxRoutes - 1, tunnel: "hub"} // with portal's: the cap
+	w := row("school", true)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Equal(t, "too_many_routes", decode[map[string]any](t, w)["error"])
+	assert.Equal(t, http.StatusOK, row("portal", true).Code, "a row that goes through already")
+	assert.Equal(t, http.StatusOK, row("portal", false).Code, "a row that goes out")
+	assert.Equal(t, http.StatusOK, row("school", true).Code, "room again")
 }
 
 // Each route of the tunnel's JSON says its error's code, the deployer's own, and the superadmin its words.

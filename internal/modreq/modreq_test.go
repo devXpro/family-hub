@@ -298,7 +298,7 @@ func TestRefusals(t *testing.T) {
 }
 
 // TestSameIDOnce: a request handed out again runs once; while it runs the repeat gets nothing, once it is done the
-// repeat gets the stored result again, at most once per RepostEvery; the id with another op is refused.
+// repeat gets the stored result again, at most once per RepostEvery; the id with another op is dropped, unanswered.
 func TestSameIDOnce(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -334,14 +334,17 @@ func TestSameIDOnce(t *testing.T) {
 	assert.Len(t, e.client.got(), 2, "once per RepostEvery")
 	assert.Equal(t, int32(1), calls.Load(), "never run twice")
 
-	// The same id with another op: refused, and the id keeps its first op's result.
-	e.client.queue(contract.Request{ID: id(1), Op: "test.other"})
-	require.Eventually(t, func() bool { return len(e.client.got()) == 3 }, 5*time.Second, 5*time.Millisecond)
-	assert.Equal(t, contract.RequestResult{Status: 400, Error: contract.RequestInvalid}, e.client.got()[2].res)
+	// The same id with another op: dropped, with nothing posted under the id, which keeps its first op's result.
 	e.clock.add(contract.RequestResendSeconds * time.Second)
+	before = e.client.pollsOf("photos")
+	e.client.queue(contract.Request{ID: id(1), Op: "test.other"})
+	require.Eventually(t, func() bool { return e.client.pollsOf("photos") >= before+2 }, 5*time.Second,
+		5*time.Millisecond)
+	assert.Len(t, e.client.got(), 2, "nothing for it")
+	assert.Len(t, e.logs.FilterMessageSnippet("the id of a request of another op").All(), 1)
 	repeat()
-	require.Eventually(t, func() bool { return len(e.client.got()) == 4 }, 5*time.Second, 5*time.Millisecond)
-	assert.Equal(t, e.client.got()[0], e.client.got()[3], "the first op's stored result")
+	require.Eventually(t, func() bool { return len(e.client.got()) == 3 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(t, e.client.got()[0], e.client.got()[2], "the first op's stored result")
 	assert.Equal(t, int32(1), calls.Load())
 
 	// After contract.RequestRememberSeconds the id is forgotten.

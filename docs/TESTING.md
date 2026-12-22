@@ -159,14 +159,20 @@ Packages worth knowing:
   or reaches, another tunnel's, one not private, a family's private peer, a family's peer at the host's own address;
   `TestRefusedTunnels`), a host network that comes to hold a tunnel's address, the host's networks unreadable, a
   family's peer never roaming to a private address, the drop of the peer's address following its roaming, the
-  connections of a route that moved, changed tunnel or went forgotten (`TestRouteChangeForgetsTheConnections`), a
+  connections of a route that moved, changed tunnel or owner, or went forgotten, all of a round in one pass
+  (`TestRouteChangeForgetsTheConnections`, `TestConntrackFlushedOncePerRound`), also of a route that moved while no
+  daemon ran (`TestRestoreKeepsTheRoutesTunnelAndOwner`), the rules it could not delete reported as leftovers
+  (`TestLeftoverRules`), a failed filter chain as every route's error (`TestChainFailureLeavesNoPin`), a
   route's first rule naming another table as its error (`TestRuleVia`, `TestStrayRuleIsAnError`), the cleanup and the
   exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
   deployer's side with the test acting as the daemon: the strict no-op without tunnels (`runtime.json` untouched), the
   keys' files and `tunnels.json`, conflicts, a damaged `tunnels.json` failing closed, a PUT and a round never writing
   over each other, the compiled config and the daemon's container, the gate and the guard of the kill switch (a report
-  of an older config or with a failure of the daemon's own pins nothing), a status of another daemon process, the
-  status, the endpoints resolved again, a resolver that does not answer delaying no round (`TestTunnelSlowResolver`),
+  of a config before the route's own last change, or with an error of the route's, pins nothing; one of another
+  config's write never pauses a pinned module: `TestTunnelGuardLag`), the per-route seqs (`TestRouteSeqs`), a status
+  of another daemon process, the status, the endpoints resolved again, at most once a round interval, a name that
+  answers something new each time stalling no other tunnel's start (`TestTunnelEndpointSpin`,
+  `TestTunnelEndpointSpinSparesOthers`), a resolver that does not answer delaying no round (`TestTunnelSlowResolver`),
   the deployer's own refusals of a tunnel (the
   module pool, a Docker network, a resolver, another tunnel's address, a family's peer whose literal or name is not
   public, checked again on every resolution), the cleanup and the check.
@@ -186,7 +192,10 @@ Packages worth knowing:
   on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route
   is not in the state, its /32 gone with it, and a new worker on its address waiting until the daemon has dropped the
   old route there; `TestRestartRemovesLeftoverWorkers`: a deployer after a crash removes a paused kill-switch worker
-  before its first firewall apply and its first tunnels' config, and never unpauses it. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
+  before its first firewall apply and its first tunnels' config, and never unpauses it;
+  `TestReusedAddressWaitsForItsOwnRuleOnly`: a direct worker on a reused address waits for a leftover rule of it only,
+  not for the daemon's other errors; `TestResumeRewritesTheTunnelsConfig`: the firewall's resume writes the tunnels'
+  config again for the daemon. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
   workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
   family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
   the tunnels take the workers' routes and reach the workers on a change).
@@ -198,8 +207,11 @@ Packages worth knowing:
 - A worker's route fixed for its life: `internal/workers`' `reroute_test.go` (`TestReroute`: a change that gives a
   worker another route releases it once, reason `route`, its route kept in the desired state until it goes, and the
   reconcile does the same; `TestDrainTunnel`: the workers through one tunnel released and waited for, another
-  tunnel's left alone, no new worker through it meanwhile, the forced removal for a module that ignores the release)
-  and `internal/tunnels`' `workers_api_test.go` (`TestWorkersFollowTheTunnels`: a new or removed profile drains its
+  tunnel's left alone, no new worker through it meanwhile, the forced removal for a module that ignores the release;
+  `TestCreateFollowsAChange`, `TestCreateSeesADrainThatBeganMeanwhile`: a create that races a change or a drain with no
+  lock across them takes the route as it is now, or is refused) and `internal/tunnels`' `workers_api_test.go`
+  (`TestModuleRowAtTheRouteCap`: a new row of the hub's tunnel at 4096 routes refused; `TestWorkersFollowTheTunnels`: a
+  new or removed profile drains its
   workers while the old one still runs, the same profile again and a refused one drain nothing, every change
   reroutes, a tunnel the compile leaves out has its workers released; `TestRouteErrorCodeInTheAnswer` and
   `TestRouteErrorCode`: each route's `error_code`).
@@ -210,7 +222,8 @@ Packages worth knowing:
   the bridged report), `internal/deployer/runtime` (`workers_test.go` over the in-memory daemon: the worker box, the
   order address → rules → route → container, the addresses from `.128` past those in use, every refusal and its
   undo, delete, a delete while the start runs (before its container and once it started), the reaper, a swap, the
-  leftovers at start, the pause with the firewall and the resume of only the workers in the record),
+  leftovers at start, no firewall before the reconcile, the pause with the firewall and the resume of only the
+  workers in the record),
   `internal/deployer/api` (the
   routes over the real socket with the hub's client), `internal/workers` (the ops with the access checks, the cap
   under concurrent creates, the route, the release and the forced removal at 30 s on a settable clock, the drain, the
@@ -465,9 +478,11 @@ stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
 
 `e2e/localstack` (build tag `integration`, a command, no tests) runs the whole stack on a local Docker for a module's
 own end-to-end runs: what only the real stack does, the deployer's build from source, its sandbox, firewall and worker
-boxes, the tunnels and their daemon, the live relay, the MCP door. It is test tooling and never ships. It refuses to
-start next to another stack on the same Docker (the stack's names are fixed), and its runs create networks and
-firewall rules, so on a shared Docker take whatever lock the team uses. Everything is in one state directory
+boxes, the tunnels and their daemon, the live relay, the MCP door. It is test tooling and never ships. Every command
+that touches Docker refuses a Docker host that is not Docker Desktop's VM (on Linux the Docker host is the machine
+itself; set `FHI3_FORCE=1` on a machine made for tests) and refuses to run next to another stack on the same Docker
+(the stack's names are fixed), and its runs create networks and firewall rules, so on a shared Docker take whatever
+lock the team uses. Everything is in one state directory
 (`-dir`, default `/tmp/fhi3` or `$FHI3_DIR`); its secrets (passkeys, sessions, tokens, device keys, WireGuard keys) stay
 in 0600 files there, and no command prints one.
 

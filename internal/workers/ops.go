@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.uber.org/zap"
 
@@ -132,18 +133,37 @@ var errClosing = errors.New("workers: the worker's tunnel is being changed")
 var errRoute = errors.New("workers: the worker's route cannot be resolved")
 
 // reserve resolves the new worker's route, counts the module's workers of the kind against its limit and, below it,
-// records the worker as starting. busy is set at the limit. It holds capMu, as a drain does while it begins and
-// Reroute while it lists, so a worker is either recorded before they list the workers, or refused, or resolved after
-// the change they follow.
+// records the worker as starting. busy is set at the limit. It holds the module's lock, as a drain of the module does
+// while it begins (Drain), so a worker is either recorded before the drain lists the module's workers, or refused.
+// No lock spans the tunnels: once the record is in, the route is resolved again and the tunnel's closing checked again,
+// so a DrainTunnel or a change (Reroute) that began meanwhile either lists the record or is seen here, and then the
+// record goes again (and the create is tried once more with the route as it is now, or refused).
 func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Manifest, args contract.WorkerCreate,
 	requestID string) (Record, string, *contract.WorkerBusy, error) {
-	s.capMu.Lock()
-	defer s.capMu.Unlock()
+	unlock := s.lockModule(m)
+	defer unlock()
+	for try := 0; ; try++ {
+		rec, token, busy, err := s.reserveOnce(ctx, m, man, args, requestID)
+		if !errors.Is(err, errRouteMoved) || try > 0 {
+			if errors.Is(err, errRouteMoved) {
+				err = errClosing
+			}
+			return rec, token, busy, err
+		}
+	}
+}
+
+// errRouteMoved is a worker's route that the tunnels resolve otherwise once its record is in: a change came meanwhile.
+var errRouteMoved = errors.New("workers: the worker's route changed while it was recorded")
+
+func (s *Service) reserveOnce(ctx context.Context, m core.ModuleID, man contract.Manifest, args contract.WorkerCreate,
+	requestID string) (Record, string, *contract.WorkerBusy, error) {
 	if s.isDraining(m) {
 		return Record{}, "", nil, errDraining
 	}
 	router, _ := s.routes()
-	route, err := router.RouteForWorker(ctx, core.AccountID(args.Account), m)
+	acc := core.AccountID(args.Account)
+	route, err := router.RouteForWorker(ctx, acc, m)
 	if err != nil {
 		return Record{}, "", nil, fmt.Errorf("%w: %w", errRoute, err)
 	}
@@ -168,10 +188,43 @@ func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Man
 		return Record{}, "", &contract.WorkerBusy{Running: running, Limit: limit}, nil
 	}
 	token := newToken()
-	rec := Record{ID: newWorkerID(), Module: m, Kind: args.Worker, Account: core.AccountID(args.Account),
+	rec := Record{ID: newWorkerID(), Module: m, Kind: args.Worker, Account: acc,
 		Person: core.PersonID(args.Person), TokenHash: tokenHash(token), State: contract.WorkerStarting,
 		StartedAt: s.now(), Route: route, RequestID: requestID}
-	return rec, token, nil, s.d.Store.PutWorker(ctx, rec)
+	if err := s.d.Store.PutWorker(ctx, rec); err != nil {
+		return Record{}, "", nil, err
+	}
+	again, err := router.RouteForWorker(ctx, acc, m)
+	var why error
+	switch {
+	case s.isClosing(route.Tunnel):
+		why = errClosing
+	case err != nil:
+		why = fmt.Errorf("%w: %w", errRoute, err)
+	case again != route:
+		why = errRouteMoved
+	default:
+		return rec, token, nil, nil
+	}
+	if err := s.d.Store.DeleteWorker(context.WithoutCancel(ctx), rec.ID); err != nil {
+		s.log.Warn("workers: drop the record of a worker that did not start; the reconcile does it", zap.String("id",
+			rec.ID), zap.Error(err))
+	}
+	s.gone(rec)
+	return Record{}, "", nil, why
+}
+
+// lockModule takes module m's lock for a create's count and insert, and for the start of a drain of m.
+func (s *Service) lockModule(m core.ModuleID) (unlock func()) {
+	s.mu.Lock()
+	l := s.modLocks[m]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.modLocks[m] = l
+	}
+	s.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 // dropOffered removes the worker that module m's request requestID made before, if any, from the deployer and the

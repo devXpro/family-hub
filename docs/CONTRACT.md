@@ -1247,7 +1247,8 @@ hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"resul
   nothing. The hub keeps these ids in memory only, so **every op is idempotent by the request id** besides: the same
   id after a restart of the hub gets the effect of the first run, never a second one (`live.create` answers the
   session it made for the id; `workers.create` removes the worker the id made before and starts a new one, whose
-  token it can answer). Keep the id and the args of a request together, and make a new id for a new request.
+  token it can answer). Keep the id and the args of a request together, and make a new id for a new request: an id
+  that comes again with another op gets nothing (your timeout ends that call), and keeps its first op's result.
 - **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
   then fail the call yourself as `unavailable`.
 - **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that

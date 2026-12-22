@@ -60,9 +60,9 @@ type Kernel interface {
 	// (fh-firewall deletes it there).
 	DropChain(table string) error
 
-	// FlushConntrack forgets the connections that src opened, so none of them keeps a translation of the way it
-	// went before.
-	FlushConntrack(src netip.Prefix) error
+	// FlushConntrack forgets the connections that any of srcs opened, in one pass over the table, so none of them
+	// keeps a translation of the way it went before.
+	FlushConntrack(srcs []netip.Prefix) error
 
 	// Check asks url once through the link iface, within tunnel.CheckTimeout.
 	Check(ctx context.Context, iface, url string) tunnel.Check

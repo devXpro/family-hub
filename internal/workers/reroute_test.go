@@ -84,9 +84,11 @@ func (r *gateRouter) RouteForWorker(ctx context.Context, a core.AccountID, m cor
 	return route, err
 }
 
-// A create that races a change of the tunnels: it resolves its route under capMu, where Reroute lists the workers,
-// so the Reroute after a change stored while the create resolved the old route waits for its record and releases it.
-func TestRerouteWaitsForACreate(t *testing.T) {
+// A create that races a change of the tunnels, with no lock across them (SR2 N6): it resolved its route before the
+// change and records its worker after Reroute listed the workers; once its record is in it resolves the route again,
+// sees the change, takes the record back and is made with the route as it is now. No worker runs on the old route,
+// and none is released for it.
+func TestCreateFollowsAChange(t *testing.T) {
 	fam := Route{Tunnel: "f-0011223344556677", KillSwitch: true}
 	e := newTenv(t)
 	router := &gateRouter{swRouter: swRouter{route: fam}, entered: make(chan struct{}), gate: make(chan struct{})}
@@ -95,23 +97,40 @@ func TestRerouteWaitsForACreate(t *testing.T) {
 	go func() { created <- e.create("per_owner") }()
 	<-router.entered
 	router.set(Route{Tunnel: "hub"}) // the change is stored while the create holds the old route
-	rerouted := make(chan struct{})
-	go func() {
-		e.s.Reroute(t.Context())
-		close(rerouted)
-	}()
-	select {
-	case <-rerouted:
-		t.Fatal("Reroute listed the workers while a create resolved its route")
-	case <-time.After(200 * time.Millisecond):
-	}
+	e.s.Reroute(t.Context())         // and its reroute lists no record of it yet: it does not wait
 	close(router.gate)
 	r := <-created
 	require.Equal(t, http.StatusCreated, r.Status)
-	<-rerouted
-	calls := e.waitReleases(1)
-	assert.Equal(t, r.Result.(contract.WorkerCreated).ID, calls[0].id)
-	assert.Equal(t, contract.ReleaseRoute, calls[0].reason)
+	rec, ok := e.store.get(r.Result.(contract.WorkerCreated).ID)
+	require.True(t, ok)
+	assert.Equal(t, Route{Tunnel: "hub"}, rec.Route, "the route as it is now")
+	assert.Equal(t, 1, e.store.count(), "the record of the old route went again")
+	time.Sleep(50 * time.Millisecond)
+	assert.Empty(t, e.rel.all(), "nothing to release")
+}
+
+// A create that races a DrainTunnel the same way: the drain marks the tunnel closing and lists no record of it; the
+// create sees the mark once its record is in, takes the record back and is refused, so no worker starts through the
+// tunnel the drain is for.
+func TestCreateSeesADrainThatBeganMeanwhile(t *testing.T) {
+	fam := Route{Tunnel: "f-0011223344556677", KillSwitch: true}
+	e := newTenv(t)
+	router := &gateRouter{swRouter: swRouter{route: fam}, entered: make(chan struct{}), gate: make(chan struct{})}
+	e.s.SetRouting(router, &fakeSync{s: e.s, dep: e.dep})
+	created := make(chan Reply, 1)
+	go func() { created <- e.create("per_owner") }()
+	<-router.entered
+	done := e.s.DrainTunnel(t.Context(), fam.Tunnel) // lists nothing: it returns at once
+	close(router.gate)
+	r := <-created
+	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
+	assert.Equal(t, contract.WorkerUnavailable{Reason: "the worker's tunnel is being changed"}, r.Result)
+	assert.Zero(t, e.store.count(), "its record went again")
+	e.dep.mu.Lock()
+	assert.Empty(t, e.dep.requests, "the deployer was never asked")
+	e.dep.mu.Unlock()
+	done()
+	e.mustCreate("per_owner") // the tunnel is open again
 }
 
 // DrainTunnel releases the workers through one tunnel (reason route) and returns once they are gone; workers of

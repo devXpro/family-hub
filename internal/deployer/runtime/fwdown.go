@@ -50,6 +50,7 @@ func (r *Runtime) pauseModules(ctx context.Context) {
 // resumeModules unpauses them once the firewall is in place. A container that stays paused is tried again by the
 // next successful apply.
 func (r *Runtime) resumeModules(ctx context.Context) {
+	var resume []container.Summary
 	for _, c := range r.fenced(ctx, container.StatePaused) {
 		if c.Labels[LabelRole] == RoleWorker {
 			if _, own := r.h.workers.get(c.Labels[LabelWorkerID]); !own {
@@ -58,6 +59,14 @@ func (r *Runtime) resumeModules(ctx context.Context) {
 		} else if r.tun.holds(c.Labels[LabelModule]) {
 			continue // its kill-switch route is not pinned: the tunnels' guard unpauses it (tunnels_gate.go)
 		}
+		resume = append(resume, c)
+	}
+	if len(resume) > 0 {
+		// What flushed the firewall may have flushed the tunnels' chains too: the daemon reads its config again at once
+		// and puts them back within a second, not at its next round.
+		r.tun.redo()
+	}
+	for _, c := range resume {
 		if _, err := r.h.docker.ContainerUnpause(ctx, c.ID, client.ContainerUnpauseOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
 			r.log.Error("unpause a container", zap.String("container", firstName(c.Names)), zap.Error(err))
 		}
