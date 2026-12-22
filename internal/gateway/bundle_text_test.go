@@ -225,3 +225,15 @@ func TestBundleCleansSchemaDescriptions(t *testing.T) {
 	assert.Equal(t, "A title", view.tools[0].def.Annotations.Title)
 	assert.Contains(t, string(raw), `"[Notes] desc"`)
 }
+
+// TestBundleConsentCleansToolTitles (SR3 I4): the bundle's consent shows a tool's manifest title as module text, on
+// one line and without invisible characters, as the bundle lists it. The module door's consent is unchanged.
+func TestBundleConsentCleansToolTitles(t *testing.T) {
+	title := "Add" + string(rune(0x202e)) + "\nanote" + string(rune(0xe0041))
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_add", Title: title, Access: contract.AccessWrite},
+		contract.Tool{Name: "notes_list", Title: string(rune(0x200b)), Access: contract.AccessRead})
+	tools := modules.MakeBundle([]modules.BundleMember{m}, nil).ConsentTools()
+	require.Len(t, tools, 2)
+	assert.Equal(t, "Add anote", tools[0].Title)
+	assert.Equal(t, "notes_list", tools[1].Title, "a title of invisible characters only is the name")
+}

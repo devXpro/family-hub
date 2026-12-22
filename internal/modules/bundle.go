@@ -328,12 +328,13 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 }
 
 // ConsentTools are the tools of b as the consent screen of the bundle lists them: each under its bundle name, its
-// title, its access and, as its group, its module's name in the bundle, which is unique to the module.
+// title (OneLine: a manifest's title is module text, as the bundle lists it), its access and, as its group, its
+// module's name in the bundle, which is unique to the module.
 func (b Bundle) ConsentTools() []gk.ToolInfo {
 	var out []gk.ToolInfo
 	for _, t := range b.Tools {
-		out = append(out, gk.ToolInfo{Name: t.Name, Title: cmp.Or(t.Tool.Title, t.Tool.Name), Access: t.Tool.Access,
-			Group: b.Members[t.Member].Name()})
+		out = append(out, gk.ToolInfo{Name: t.Name, Title: cmp.Or(OneLine(t.Tool.Title), t.Tool.Name),
+			Access: t.Tool.Access, Group: b.Members[t.Member].Name()})
 	}
 	return out
 }
