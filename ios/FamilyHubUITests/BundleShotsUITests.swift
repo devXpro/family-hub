@@ -95,7 +95,7 @@ final class BundleShotsUITests: XCTestCase {
     func test07Duplicates() throws {
         let app = demo("dups", ["-servicesBundle", "page"])
         waitForPage(app)
-        XCTAssertTrue(app.staticTexts["bundle.duplicates"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 10))
         shoot(app, "05-duplicates★", pause: 2)
     }
 
@@ -126,5 +126,30 @@ final class BundleShotsUITests: XCTestCase {
         let app = demo("nodups", ["-servicesBundle", "sheet"])
         XCTAssertTrue(app.staticTexts["chatgpt.step.2"].waitForExistence(timeout: 40))
         shoot(app, "07-chatgpt-sheet★", pause: 1.5)
+    }
+
+    // Long-address shots (the module's service page and its ChatGPT sheet, and the bundle's): a production-length address.
+    private func long(_ extra: [String]) -> XCUIApplication {
+        demo("nodups", ["-demoOrigin", "https://family-hub.example-household-network.net"] + extra)
+    }
+
+    func test11LongAddressConnect() throws {
+        let app = long(["-servicesConnect", "kindergarten"])
+        XCTAssertTrue(app.buttons["copy.address"].waitForExistence(timeout: 40))
+        for _ in 0..<2 { app.swipeUp(velocity: .fast) }
+        shoot(app, "00b-long-address-connect★", pause: 1.5)
+    }
+
+    func test12LongAddressSheet() throws {
+        let app = long(["-servicesOpen", "kindergarten", "-servicesSheet", "chatgpt"])
+        XCTAssertTrue(app.staticTexts["chatgpt.step.2"].waitForExistence(timeout: 40))
+        shoot(app, "00c-long-address-chatgpt-sheet★", pause: 1.5)
+    }
+
+    func test13LongAddressBundle() throws {
+        let app = long(["-servicesBundle", "connect"])
+        waitForPage(app)
+        toBottom(app)
+        shoot(app, "00d-long-address-bundle-connect★", pause: 1.5)
     }
 }

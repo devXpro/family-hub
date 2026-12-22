@@ -27,7 +27,7 @@ final class BundleUITests: XCTestCase {
 
     func testTheRowSitsUnderItsCaptionAndPushesThePage() throws {
         let (app, _) = launch()
-        XCTAssertTrue(app.staticTexts["Connect them to ChatGPT or Claude — every service has its own address, and All\u{00A0}in\u{00A0}one is one for all."]
+        XCTAssertTrue(app.textViews["Connect them to ChatGPT or Claude — every service has its own address, and All\u{00A0}in\u{00A0}one is one for all."]
             .waitForExistence(timeout: 10), "the list's intro has the second clause")
         for _ in 0..<3 { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["If your assistant takes only one connector"].exists, "the caption")
@@ -65,8 +65,7 @@ final class BundleUITests: XCTestCase {
 
     func testTheNoticeNamesTheServicesAlsoConnectedOnTheirOwn() throws {
         let (app, _) = launch(["-servicesBundle", "page"])
-        let notice = app.staticTexts["bundle.duplicates"].exists ? app.staticTexts["bundle.duplicates"]
-            : app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Already connected separately'")).firstMatch
+        let notice = app.textViews.matching(NSPredicate(format: "label BEGINSWITH 'Already connected separately'")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 10), "the notice shows")
         XCTAssertTrue(notice.label.contains("“All in one”"), notice.label)
     }
@@ -86,7 +85,7 @@ final class BundleUITests: XCTestCase {
 
     func testAnOlderHubHasNoRow() throws {
         let (app, _) = launch(["-fakeBundle", "older"])
-        XCTAssertTrue(app.staticTexts["Connect them to ChatGPT or Claude — every service has its own address."]
+        XCTAssertTrue(app.textViews["Connect them to ChatGPT or Claude — every service has its own address."]
             .waitForExistence(timeout: 10), "the intro is the old one")
         for _ in 0..<3 { app.swipeUp() }
         XCTAssertFalse(app.staticTexts["If your assistant takes only one connector"].exists)

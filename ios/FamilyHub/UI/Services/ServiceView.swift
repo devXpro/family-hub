@@ -401,8 +401,13 @@ struct ConnectionRow: View {
 
     /// Whose (the owner, someone else's), since when, last used: joined by dots.
     private var subtitle: String {
+        Self.subtitle(connection, showsOwner: model.hub.isOwner && model.isOthers(connection))
+    }
+
+    /// The joined parts; an empty owner name leaves no stray separator.
+    static func subtitle(_ connection: Connection, showsOwner: Bool) -> String {
         var parts: [String] = []
-        if model.hub.isOwner, model.isOthers(connection) { parts.append(connection.person.name) }
+        if showsOwner { parts.append(connection.person.name) }
         if connection.isSite {
             parts.append(String(localized: L.Services.site))
         } else if let created = connection.createdAt {
@@ -411,7 +416,7 @@ struct ConnectionRow: View {
         if let used = connection.lastUsedAt {
             parts.append(String(localized: L.Services.used(ServicesFormat.relative(used))))
         }
-        return parts.joined(separator: " · ")
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var revokeButton: some View {

@@ -87,6 +87,7 @@ import UserNotifications
 ///   (the demo family runs `reminders`, `school`, `photos`, `notes`, `bank`, `chats`, `kindergarten`, `car`, `pets`,
 ///   `weather`, `shopping` and `passwords`; only the first two have a tab in the bar), `-fakeTabPageEdit YES`,
 ///   `-fakeTabForm <module>:<action>`, `-appearance light|dark`, `-AppleLanguages "(ru)"`.
+/// - `-demoOrigin https://long-address.example.net`: with `-demo`, the demo hub's address (long-address wrapping shots).
 /// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up. A module id opens
 ///   that module: its tab in the bar (`reminders`, `school`), else its screen in Services (`bank`, `chats`,
 ///   `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`: tabs that are not pinned), as «Open» does.

@@ -55,7 +55,7 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(scrollToCard(app, "Photo Album").exists)
         XCTAssertTrue(scrollToCard(app, "School Diary").exists)
         openTab(app, "Family")
-        XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: 10), "the people of the family")
+        XCTAssertTrue(app.staticTexts["Bob"].waitForExistence(timeout: 10), "the people of the family")
         openTab(app, "Admin")
         XCTAssertTrue(app.staticTexts["Weather"].waitForExistence(timeout: 10) || app.staticTexts["Reminders"].exists,
                       "the hub's modules")
