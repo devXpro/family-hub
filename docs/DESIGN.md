@@ -685,8 +685,8 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | Route | Body | Answer |
 |---|---|---|
 | `GET …` | | 200 the state below |
-| `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems` |
-| `DELETE …` (step-up) | | 204: the profile, switches, rows and events go |
+| `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems`. A new profile in place of another waits until the workers through the tunnel are gone (at most 45 s) |
+| `DELETE …` (step-up) | | 204: the profile, switches, rows and events go, once the workers through the tunnel are gone (at most 45 s) |
 | `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
 | `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before |
 | `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": ""}`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
@@ -721,7 +721,7 @@ there is none):
     {
       "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": null,
       "effective": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
-      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": ""}
+      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""}
     },
     {
       "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
@@ -761,8 +761,11 @@ there is none):
   without workers now): it can be turned off, not on. Each switch's `effective.*.source` says where the value comes
   from: `override` (this row), `module` (the module's default) or `tunnel` (the general switch). `route` is the
   deployer's view of an `on` module of the hub tunnel: `pending` (not running), `tunnel`, `direct` (the tunnel is
-  down, the kill switch off), `blocked` (down, kill switch on) or `error`. A family's rows have `route: null`: its
-  tunnel routes the module's workers, each by a route of its own, never the module.
+  down, the kill switch off), `blocked` (down, kill switch on) or `error`, with `error_code` `route_refused` (the
+  server cannot use the route) or `route_error`, the deployer's own codes; a family would get a fixed `error`. A
+  family's rows have `route: null`: its tunnel routes the module's workers, each by a route of its own, never the
+  module. A change that would move a running worker's traffic (a new or removed profile, a tick, a switch) ends that
+  worker's session (the module is told `route`).
 - **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
   `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
   The server puts one tunnel in `error` alone, the others going on, for what only it can check; `error_code` says

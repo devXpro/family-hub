@@ -42,7 +42,7 @@ type Record struct {
 	State      string // contract.WorkerStarting, WorkerRunning or WorkerStopping
 	StartedAt  time.Time
 	ReleasedAt *time.Time // when the release was sent: the worker goes at the latest ReleaseGrace later
-	Reason     string     // why it was released: contract.ReleaseAdmin, ReleaseModule or ReleaseAccess
+	Reason     string     // why it was released: contract.ReleaseAdmin, ReleaseModule, ReleaseAccess or ReleaseRoute
 	Route      Route      // resolved at its start; a tunnel's route joins the desired tunnel state (TunnelRoutes)
 	// RequestID is the id of the module's request that made the worker (r-<16 hex>), "" when none was given. The same
 	// request offered again (the hub restarted before its answer went out) removes this worker and makes a new one.
@@ -188,6 +188,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	draining  map[core.ModuleID]int // the jobs in flight that drain a module: no new worker meanwhile
+	closing   map[string]int        // the tunnels whose profile is about to go or change (DrainTunnel): none through them
 	deadlines map[string]time.Time  // released workers, by id: removed by then at the latest
 
 	routing sync.RWMutex // guards d.Router and d.Tunnels (SetRouting)
@@ -211,7 +212,7 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{d: d, opts: o.withDefaults(), log: d.Log, draining: map[core.ModuleID]int{},
-		deadlines: map[string]time.Time{}, ctx: ctx, cancel: cancel}
+		closing: map[string]int{}, deadlines: map[string]time.Time{}, ctx: ctx, cancel: cancel}
 }
 
 func (s *Service) now() time.Time { return s.d.Now().UTC() }

@@ -1080,6 +1080,21 @@ func TestTunnelErrorCode(t *testing.T) {
 	}
 }
 
+// TestRouteErrorCode: a route's error_code is the deployer's code; a code this hub does not know, or an error without
+// one, is the general one.
+func TestRouteErrorCode(t *testing.T) {
+	for _, tc := range []struct{ code, text, want string }{
+		{"", "", ""},
+		{deployclient.RouteCodeRefused, "unknown source kind \"family\"", RouteErrorRefused},
+		{deployclient.RouteCodeError, "the rules cannot be read", RouteErrorOther},
+		{"a_code_of_tomorrow", "x", RouteErrorOther},
+		{"", "the rules cannot be read", RouteErrorOther},
+	} {
+		assert.Equal(t, tc.want, routeErrorCode(deployclient.RouteStatus{Code: tc.code, Error: tc.text}),
+			"%q %q", tc.code, tc.text)
+	}
+}
+
 // TestTunnelErrorCodeOf: the words of the deployer's refusals of one tunnel, alone or joined, sort into their codes;
 // anything else, a kernel's failure that names an address among them, is the general code.
 func TestTunnelErrorCodeOf(t *testing.T) {

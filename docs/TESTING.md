@@ -181,7 +181,15 @@ Packages worth knowing:
   old route there. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
   workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
   family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
-  the tunnels take the workers' routes).
+  the tunnels take the workers' routes and reach the workers on a change).
+- A worker's route fixed for its life: `internal/workers`' `reroute_test.go` (`TestReroute`: a change that gives a
+  worker another route releases it once, reason `route`, its route kept in the desired state until it goes, and the
+  reconcile does the same; `TestDrainTunnel`: the workers through one tunnel released and waited for, another
+  tunnel's left alone, no new worker through it meanwhile, the forced removal for a module that ignores the release)
+  and `internal/tunnels`' `workers_api_test.go` (`TestWorkersFollowTheTunnels`: a new or removed profile drains its
+  workers while the old one still runs, the same profile again and a refused one drain nothing, every change
+  reroutes, a tunnel the compile leaves out has its workers released; `TestRouteErrorCodeInTheAnswer` and
+  `TestRouteErrorCode`: each route's `error_code`).
 - Workers: `pkg/contract` (`validate_workers_test.go`: every rule of the manifest's `workers` and the sizes with their
   defaults, and `requests: true` with them), `pkg/conformance` (`TestRunWithWorkers`: the release's refusals and its
   answer to an unknown worker, and `manifest: workers`),
@@ -295,8 +303,10 @@ direct line, and still reaches its main process and nothing else of its /24; wit
 and pinned before its container exists, and a worker whose very first request tries the direct line never gets
 through (the same command direct does: the positive control); a worker without a route of its own goes as its module
 does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that
-goes takes its /32 rule and its rules in `FAMILY-HUB-TUN` and `FAMILY-HUB-WRK` with it. It needs bridged traffic
-through iptables, as the workers' tests do.
+goes takes its /32 rule and its rules in `FAMILY-HUB-TUN` and `FAMILY-HUB-WRK` with it. With the daemon paused and
+the worker's ip rule deleted, its backstop still drops everything it sends (deleted too, the worker would leave by its
+module's way: the positive control), and the daemon, back, puts both again. It needs bridged traffic through
+iptables, as the workers' tests do.
 
 ### Deployer source: the GitHub test
 

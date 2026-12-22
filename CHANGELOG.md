@@ -36,7 +36,7 @@ module's image for one person each, and go through their family's tunnel when th
   stays unpinned. The deployer keeps the state in `data/deployer/tunnels.json` and refuses, per tunnel, an address
   the host or another tunnel uses and a family's peer that is not public; its status names each error by a machine
   `code` (`address_refused`, `endpoint_refused`, `endpoint_unresolved`, `tunnel_error`; a route's `route_refused`,
-  `route_error`), which is the hub's `status.error_code`. Nothing of it runs, and the firewall is as
+  `route_error`), which is the hub's `status.error_code` and each route's `error_code`. Nothing of it runs, and the firewall is as
   before, while the hub has no tunnel. The installer loads the kernel's `wireguard` module at boot and keeps
   systemd-networkd from deleting the daemon's rules (a drop-in).
 - **Workers** (CONTRACT.md, "Workers"; SECURITY.md "Workers"): a module that declares `workers` (and `requests: true`)
@@ -50,7 +50,9 @@ module's image for one person each, and go through their family's tunnel when th
 - **Workers through the tunnels**: a worker's route is resolved when it starts (the family's tunnel when the family
   ticked the module, else the hub's when it holds the module, else direct) and goes to the deployer in the desired
   state before the worker is asked for; with the kill switch on, the worker's container is made only once its /32 is
-  pinned, and its rule goes with it.
+  pinned, its backstop holds it even without the daemon, and its rule goes with it. The route is fixed for the
+  worker's life: a change that would move its traffic releases it (reason `route`); a removal or a new profile of a
+  tunnel waits until the workers through it are gone (at most 45 s).
 
 ### Changed
 

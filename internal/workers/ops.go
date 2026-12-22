@@ -89,6 +89,8 @@ func (s *Service) Create(ctx context.Context, m core.ModuleID, requestID string,
 	switch {
 	case errors.Is(err, errDraining):
 		return unavailable("the module is being updated or stopped")
+	case errors.Is(err, errClosing):
+		return unavailable("the worker's tunnel is being changed")
 	case err != nil:
 		s.log.Error("workers: record a worker", zap.String("module", string(m)), zap.Error(err))
 		return unavailable("the hub could not record the worker")
@@ -124,6 +126,9 @@ func (s *Service) mayUse(ctx context.Context, m core.ModuleID, a core.AccountID,
 // errDraining refuses a new worker of a module whose drain began meanwhile.
 var errDraining = errors.New("workers: the module is being drained")
 
+// errClosing refuses a new worker whose tunnel's profile is about to go or change (DrainTunnel).
+var errClosing = errors.New("workers: the worker's tunnel is being changed")
+
 // reserve counts the module's workers of the kind against its limit and, below it, records a new worker as starting.
 // busy is set at the limit. It holds capMu, as a drain does while it begins, so a worker is either recorded before a
 // drain lists the module's workers or refused.
@@ -133,6 +138,9 @@ func (s *Service) reserve(ctx context.Context, m core.ModuleID, man contract.Man
 	defer s.capMu.Unlock()
 	if s.isDraining(m) {
 		return Record{}, "", nil, errDraining
+	}
+	if s.isClosing(route.Tunnel) {
+		return Record{}, "", nil, errClosing
 	}
 	limits, err := s.limits(ctx, m, man)
 	if err != nil {

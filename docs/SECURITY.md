@@ -1313,6 +1313,16 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the worker
   is asked for and again once its record goes (§5, "Workers"). On the host a worker's /32 comes before its module's
   /24, so the family's tunnel beats the hub's for that worker alone and the module's processes stay in the hub's.
+- **A worker's route is fixed for its life.** A change that would move a running worker's traffic another way
+  releases the worker instead (reason `route`: the module saves what it must and ends the session with that reason),
+  and its route stays in the desired state until it goes; its next worker takes the new way. A removal or a new
+  profile of a tunnel (the family's, the hub's, the superadmin's removal of a family's broken one) first releases the
+  workers through it and waits until they are gone (their 30 s grace and the forced removal, at most 45 s), while the
+  old profile still runs, so none of their packets takes another way, and no new worker starts through it meanwhile
+  (503). After any other change (a family's tick, a switch, the hub tunnel's rows) the hub releases the workers whose
+  route it resolves otherwise now, and its reconcile does so every 30 s for a change that came another way. A tunnel
+  the compile leaves out (its profile does not open, is invalid or refused, or is past the cap) has its workers
+  released too.
 - **Alerts.** A route of a tunnel that goes `blocked` (kill switch) or `direct` because the tunnel is down is one
   incident: one alert, and a quiet one ("restored") once the routes have been back for 10 minutes without a break. A
   tunnel down again within those 10 minutes goes on with the same incident: no new alert and no "restored", so a
@@ -1771,6 +1781,14 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   when it holds the module, or direct); it waits, when the daemon still routes its address for a worker that went
   (an address is free again at once, its rule only after the daemon's next round), until that rule is gone, so it
   never leaves through another family's tunnel. Once a worker is gone the tunnels drop its /32 at their next round.
+- **The backstop holds without the daemon.** A worker's kill-switch route is enforced on the host by its backstop in
+  `FAMILY-HUB-TUN` (whatever does not leave out of its tunnel's interface and is no private destination is dropped)
+  besides its ip rule, so a daemon that is gone, or a rule deleted by something else, sends nothing of it another way:
+  `TestIntegrationWorkerTunnels` pauses the daemon and deletes the worker's ip rule, and the worker reaches nothing,
+  neither through its module's tunnel nor direct; with the backstop deleted too it would leave by its module's way;
+  the daemon, back, puts both again. The kill switch's guard therefore pauses only a module's main and process
+  containers, never a worker. The backstop is there as long as the route is in the daemon's config: a route the
+  hub's state no longer carries goes with it, which is why the hub releases the worker first (above, §4).
 - **The hub's part.** A worker is asked for over the requests channel the hub opens to the module, so a module still
   never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
   the account, active, and may use the module (switch and access list) at the start and again every 30 s, and
@@ -1864,8 +1882,10 @@ Open:
   removal request for at most the 30 s of grace and the forced removal. A worker whose `workers.create` answer the
   module never got holds a place of the limit until the module lists and deletes it, or the module's next update.
   The kill switch's guard pauses a module's main and process containers, not its workers: a running worker whose
-  kill-switch route the daemon stops reporting pinned keeps running, its traffic held by the rules already on the
-  host (the unreachable route behind its tunnel and the backstop).
+  kill-switch route the daemon stops reporting pinned keeps running, its traffic held by the backstop and the
+  unreachable route behind its tunnel, which stay on the host (above, "The backstop holds without the daemon"). A
+  released worker whose tunnel was left out of the compile (not a removal or new profile, which wait) has its route
+  gone with the tunnel for the rest of its grace.
 
 ## 6. The stack and install
 

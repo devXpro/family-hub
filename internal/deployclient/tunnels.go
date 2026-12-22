@@ -53,6 +53,12 @@ const (
 	TunnelCodeError              = deployapi.TunnelCodeError
 )
 
+// Codes of a route's error in the status (RouteStatus.Code), next to the deployer's words.
+const (
+	RouteCodeRefused = deployapi.RouteCodeRefused
+	RouteCodeError   = deployapi.RouteCodeError
+)
+
 // Route states of the status.
 const (
 	RoutePending = deployapi.RoutePending

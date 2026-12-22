@@ -57,7 +57,10 @@ const (
 	maxBody         = 16 << 10 // a profile is at most MaxProfileBytes, as a JSON string
 	checksPerMinute = 6        // exit checks per tunnel
 	syncTimeout     = 10 * time.Second
-	maxText         = 200 // the deployer's free texts, cut to this many bytes
+	// drainTimeout bounds the wait for the workers through a tunnel to go before its profile goes or changes: their
+	// grace and the forced removal (30 s, and 10 s more).
+	drainTimeout = 45 * time.Second
+	maxText      = 200 // the deployer's free texts, cut to this many bytes
 )
 
 // timeFormat is RFC 3339 in UTC with milliseconds, as the hub answers times.
@@ -264,9 +267,10 @@ type valueJSON struct {
 }
 
 type routeJSON struct {
-	State string  `json:"state"`
-	Since *string `json:"since"`
-	Error string  `json:"error"`
+	State     string  `json:"state"`
+	Since     *string `json:"since"`
+	Error     string  `json:"error"`
+	ErrorCode string  `json:"error_code"` // RouteError*, "" without an error
 }
 
 type tunnelStatusJSON struct {
@@ -320,6 +324,24 @@ const (
 	TunnelErrorUnresolved = deployclient.TunnelCodeEndpointUnresolved // the peer's host name does not resolve
 	TunnelErrorOther      = deployclient.TunnelCodeError
 )
+
+// Codes of a route's error on the server (route.error_code), in both scopes: the deployer's own (its status's code).
+const (
+	RouteErrorRefused = deployclient.RouteCodeRefused // the server cannot use the route (its source, or its tunnel)
+	RouteErrorOther   = deployclient.RouteCodeError
+)
+
+// routeErrorCode is the code of a route's error in the deployer's status: the deployer's own code, RouteErrorOther for
+// one this hub does not know or a deployer that says none; "" without an error.
+func routeErrorCode(r deployclient.RouteStatus) string {
+	switch {
+	case r.Code == RouteErrorRefused || r.Code == RouteErrorOther:
+		return r.Code
+	case r.Code == "" && r.Error == "":
+		return ""
+	}
+	return RouteErrorOther
+}
 
 // familyTunnelErrors are a family's texts of the codes.
 var familyTunnelErrors = map[string]string{
@@ -527,7 +549,7 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 			for _, r := range st.status.Routes {
 				if r.Tunnel == id && r.Source.Module == string(m) {
 					mj.Route = &routeJSON{State: r.State, Since: optTime(r.Since.Time),
-						Error: said(sc, r.Error, familyRouteError)}
+						Error: said(sc, r.Error, familyRouteError), ErrorCode: routeErrorCode(r)}
 				}
 			}
 		}
@@ -571,13 +593,60 @@ func (s *Service) putProfile(c *gin.Context, sc scope) error {
 		return invalid("conf is required: the profile's text")
 	}
 	ctx, v := c.Request.Context(), viewer(c)
+	s.drainBeforeReplace(ctx, sc, *body.Conf)
 	p, err := s.storeProfile(ctx, sc, *body.Conf, Change{By: v.Person.ID, At: s.now()})
 	if err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionProfile, map[string]string{"peer": fingerprint(p.PeerKey)})
 	s.syncAfterChange(ctx)
+	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
+}
+
+// drainBeforeReplace releases the workers through the tunnel of sc, and waits until they are gone, when conf is a
+// valid profile other than the one the tunnel has: their traffic must not move to the new one (WorkerRoutes).
+// storeProfile checks conf again under writeMu.
+func (s *Service) drainBeforeReplace(ctx context.Context, sc scope, conf string) {
+	if s.Workers == nil {
+		return
+	}
+	rec, err := s.record(ctx, sc.key)
+	if err != nil || !rec.hasProfile() {
+		return
+	}
+	recs, err := s.Store.Tunnels(ctx)
+	if err != nil {
+		return
+	}
+	p, _, ok := ParseProfile(conf, ParseOptions{PublicEndpoint: !sc.hub(), PrivateAddress: true,
+		Reserved: s.opts.Reserved, Taken: addressesBut(recs, sc.key)})
+	id := WireID(sc.key)
+	if !ok || rec.Profile != nil && specHash(spec(id, p)) == specHash(spec(id, *rec.Profile)) {
+		return // refused, or the same profile again: nothing moves
+	}
+	s.drainTunnel(ctx, sc.key)
+}
+
+// drainTunnel releases the workers through the tunnel of key and waits until they are gone (WorkerRoutes), also when
+// the client goes away meanwhile.
+func (s *Service) drainTunnel(ctx context.Context, key string) {
+	if s.Workers == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
+	defer cancel()
+	s.Workers.DrainTunnel(ctx, WireID(key))
+}
+
+// rerouteAfterChange releases the workers whose route a change made another (WorkerRoutes).
+func (s *Service) rerouteAfterChange(ctx context.Context) {
+	if s.Workers == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+	defer cancel()
+	s.Workers.Reroute(ctx)
 }
 
 // storeProfile parses conf against the tunnels as they are and stores it, all under writeMu, so two uploads cannot
@@ -639,11 +708,15 @@ func roomFor(recs []Record, sc scope) error {
 // through the tunnel takes the server's own line.
 func (s *Service) remove(c *gin.Context, sc scope) error {
 	ctx := c.Request.Context()
+	if rec, err := s.record(ctx, sc.key); err == nil && rec.hasProfile() {
+		s.drainTunnel(ctx, sc.key) // the workers through it go first: their traffic never takes another way
+	}
 	if err := s.deleteTunnel(ctx, sc.key); err != nil {
 		return err
 	}
 	s.audit(c, sc, ActionRemove, nil)
 	s.syncAfterChange(ctx)
+	s.rerouteAfterChange(ctx)
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -672,6 +745,9 @@ func (s *Service) removeBroken(c *gin.Context, _ scope) error {
 	}
 	ctx := c.Request.Context()
 	fam := scope{key: AccountKey(acc), account: acc}
+	if rec, err := s.record(ctx, fam.key); err == nil && s.brokenReason(rec) != "" {
+		s.drainTunnel(ctx, fam.key)
+	}
 	why, err := s.deleteBroken(ctx, fam.key)
 	if err != nil {
 		return err
@@ -679,6 +755,7 @@ func (s *Service) removeBroken(c *gin.Context, _ scope) error {
 	s.audit(c, fam, ActionRemove, map[string]string{"by": "superadmin", "why": why})
 	s.appendAudit(c, core.AuditEntry{Action: ActionRemove, Target: string(acc), Detail: map[string]string{"why": why}})
 	s.syncAfterChange(ctx)
+	s.rerouteAfterChange(ctx)
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -740,6 +817,7 @@ func (s *Service) putSettings(c *gin.Context, sc scope) error {
 	}
 	s.audit(c, sc, ActionSettings, detail)
 	s.syncAfterChange(ctx)
+	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
 }
 
@@ -799,6 +877,7 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 	s.audit(c, sc, ActionModule, map[string]string{"module": string(id), "on": onOff(*body.On),
 		"kill_switch": choice(body.KillSwitch), "lan": choice(body.LAN)})
 	s.syncAfterChange(ctx)
+	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
 }
 

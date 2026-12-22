@@ -150,7 +150,8 @@ func (s *Service) waitGone(ctx context.Context, id core.ModuleID, deadline time.
 
 // reconcile holds the records against the deployer's containers: a container the hub does not know is removed, a
 // record whose container is gone is dropped (one that is starting gets StartingGrace), a released worker of before a
-// restart gets its deadline back, and a person who may no longer use the module gets their workers released.
+// restart gets its deadline back, a person who may no longer use the module gets their workers released, and so does
+// a worker whose route the tunnels resolve otherwise now (Reroute).
 func (s *Service) reconcile(ctx context.Context) {
 	infos, err := s.d.Deployer.Workers(ctx)
 	if err != nil {
@@ -206,7 +207,9 @@ func (s *Service) reconcile(ctx context.Context) {
 					s.log.Warn("workers: release the worker of a person without access", zap.String("id", r.ID),
 						zap.Error(err))
 				}
+				continue
 			}
+			s.rerouteOne(ctx, r) // a change of the tunnels that came another way than their API
 		}
 	}
 }

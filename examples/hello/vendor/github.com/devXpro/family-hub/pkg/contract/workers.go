@@ -81,7 +81,7 @@ const WorkerReleaseGraceSeconds = 30
 
 // WorkerRelease is the body of POST /hub/v1/workers/{id}/release.
 type WorkerRelease struct {
-	Reason string `json:"reason"` // ReleaseAdmin, ReleaseModule or ReleaseAccess
+	Reason string `json:"reason"` // ReleaseAdmin, ReleaseModule, ReleaseAccess or ReleaseRoute
 }
 
 // Reasons of a release.
@@ -89,6 +89,10 @@ const (
 	ReleaseAdmin  = "admin"  // the superadmin stopped the worker
 	ReleaseModule = "module" // the module is being updated, rolled back, stopped or removed
 	ReleaseAccess = "access" // the person may no longer use the module (it was switched off, or they were left out)
+	// ReleaseRoute: the worker's way out would change (its tunnel's profile is removed or replaced, the family no
+	// longer puts the module through its tunnel, or the tunnel, kill switch or LAN of its route is another now). Its
+	// traffic keeps its way until it goes; a new worker takes the new one.
+	ReleaseRoute = "route"
 )
 
 // Ops of a module's requests channel for its workers. Each mirrors one call of the workers API: workers.create is

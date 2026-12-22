@@ -56,6 +56,16 @@ type ExtraRoutes interface {
 	TunnelRoutes(ctx context.Context) ([]deployclient.TunnelRoute, error)
 }
 
+// WorkerRoutes holds the workers whose traffic a change of the tunnels would move (internal/workers' Service): a
+// worker's route is fixed for its life, and a change that would move it releases the worker instead. A removal or a
+// new profile of a tunnel waits until the workers through it are gone (DrainTunnel), so none of their traffic takes
+// another way; after any other change, and once a tunnel is left out of the desired state, the workers whose route is
+// another now are released (Reroute, DrainTunnel in the background).
+type WorkerRoutes interface {
+	DrainTunnel(ctx context.Context, tunnel string)
+	Reroute(ctx context.Context)
+}
+
 // ErrUnavailable is a hub whose deployer does not manage tunnels.
 var ErrUnavailable = errors.New("tunnels: the deployer does not manage tunnels")
 
@@ -91,6 +101,7 @@ type Deps struct {
 	Notifier FamilyNotifier // nil: no pushes to the families
 	Admin    AdminNotifier  // nil: no Telegram messages
 	Extra    ExtraRoutes    // nil: none
+	Workers  WorkerRoutes   // nil: no workers to release
 	Sessions core.Sessions
 	Site     core.Site
 	Log      *zap.Logger
@@ -341,6 +352,14 @@ func (s *Service) noteBroken(broken map[string]brokenMark) {
 		if s.broken[key].why != m.why {
 			s.log.Warn("tunnels: a tunnel is left out of the desired state; the others go on", zap.String("tunnel", key),
 				zap.String("why", m.why))
+		}
+		if _, was := s.broken[key]; !was && s.Workers != nil {
+			// Its workers' routes cannot be applied any more: they go, for reason route.
+			s.wg.Go(func() {
+				ctx, cancel := context.WithTimeout(s.ctx, drainTimeout)
+				defer cancel()
+				s.Workers.DrainTunnel(ctx, WireID(key))
+			})
 		}
 	}
 	for key := range s.broken {

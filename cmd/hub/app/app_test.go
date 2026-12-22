@@ -382,8 +382,8 @@ func TestNotifyHearsAccessChanges(t *testing.T) {
 	assert.Equal(t, live.WithAccessWatcher(svc, relay), w)
 }
 
-// TestWorkersWiring: the request channel serves the workers' ops besides the live relay's, and the tunnels' desired
-// state takes the routes of the workers.
+// TestWorkersWiring: the request channel serves the workers' ops besides the live relay's, the tunnels' desired
+// state takes the routes of the workers, and a change of the tunnels reaches the workers.
 func TestWorkersWiring(t *testing.T) {
 	cfg := testConfig(t)
 	uri := filepath.Join(t.TempDir(), "mongo.uri")
@@ -403,4 +403,5 @@ func TestWorkersWiring(t *testing.T) {
 	assert.Subset(t, req.Ops(), []string{contract.OpWorkersCreate, contract.OpWorkersList, contract.OpWorkersDelete,
 		contract.OpLiveCreate, contract.OpLiveDelete})
 	assert.Same(t, ws, ts.Extra)
+	assert.Same(t, ws, ts.Workers)
 }

@@ -223,6 +223,29 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 		time.Second, "the direct early worker ends by itself")
 	assert.Contains(t, e.cli("logs", directName), "ok\n", "a direct worker reaches the direct target from its start")
 
+	// The kill switch holds without the daemon: with the daemon paused and the worker's ip rule deleted, its backstop
+	// in FAMILY-HUB-TUN still drops what it sends, also through its module's tunnel. The backstop is what holds it:
+	// deleted too, the worker leaves by its module's way. The daemon, back, puts both again.
+	daemon := "fh-tunnel-" + e.h.stackID()
+	e.cli("pause", daemon)
+	out, err := hostTool(ctx, "ip rule del from "+ip1+"/32 priority 9100")
+	require.NoError(t, err, out)
+	rules, err := hostTool(ctx, "ip rule show")
+	require.NoError(t, err, rules)
+	require.NotContains(t, rules, "from "+ip1+" lookup", "the worker's rule is gone")
+	assert.Equal(t, "", f.sees(name1, farIP), "the backstop drops it: not through the family's tunnel, nor the hub's")
+	assert.False(t, e.reach(name1, directIP+":8080"), "nor direct")
+	out, err = hostTool(ctx, "iptables -D FAMILY-HUB-TUN -s "+ip1+"/32 -j DROP")
+	require.NoError(t, err, out)
+	assert.Equal(t, far1GW, f.sees(name1, farIP), "without the backstop it would leave by its module's way")
+	e.cli("unpause", daemon)
+	require.Eventually(t, func() bool { return f.sees(name1, farIP) == far2GW }, 30*time.Second, time.Second,
+		"the daemon puts the rule and the backstop back")
+	out, err = hostTool(ctx, "ip rule show; iptables -S FAMILY-HUB-TUN")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "from "+ip1+" lookup")
+	assert.Contains(t, out, "-A FAMILY-HUB-TUN -s "+ip1+"/32 -j DROP")
+
 	// The worker goes: its /32 rule and its rules in FAMILY-HUB-TUN and FAMILY-HUB-WRK go with it, and the state the
 	// hub sends without it changes nothing more.
 	require.NoError(t, f.rt.DeleteWorker(ctx, w1))
@@ -240,7 +263,6 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 		require.NoError(t, f.rt.Stop(ctx, s))
 	}
 	f.put(tunnel.State{Generation: 5})
-	daemon := "fh-tunnel-" + e.h.stackID()
 	require.Eventually(t, func() bool {
 		_, err := dockerAPI.ContainerInspect(ctx, daemon, client.ContainerInspectOptions{})
 		return err != nil

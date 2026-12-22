@@ -1,0 +1,142 @@
+package tunnels_test
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/tunnels"
+)
+
+// fakeWorkers records what the tunnels ask of the workers, and whether the drained tunnel still had its profile then.
+type fakeWorkers struct {
+	st    *tunnels.MemStore
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeWorkers) DrainTunnel(ctx context.Context, tunnel string) {
+	held := "gone"
+	if recs, err := f.st.Tunnels(ctx); err == nil {
+		for _, r := range recs {
+			if tunnels.WireID(r.Key) == tunnel && (r.Profile != nil || r.Unreadable) {
+				held = "held"
+			}
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "drain "+tunnel+" "+held)
+}
+
+func (f *fakeWorkers) Reroute(context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "reroute")
+}
+
+// take returns the calls so far and forgets them.
+func (f *fakeWorkers) take() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.calls
+	f.calls = nil
+	return out
+}
+
+// A change of the tunnels that would move workers' traffic releases them: a new or removed profile of a tunnel waits
+// for the workers through it to go first (the drain sees the profile still there), every other change has the
+// workers whose route is another now released (reroute). A refused upload and the same profile again move nothing.
+func TestWorkersFollowTheTunnels(t *testing.T) {
+	e := newEnv(t)
+	fw := &fakeWorkers{st: e.tst}
+	e.svc.Workers = fw
+	acc, owner := e.account("Family", false)
+	tok := e.session(owner, true)
+	fam := tunnels.WireID(tunnels.AccountKey(acc.ID))
+	put := func(c string) int {
+		return e.do(http.MethodPut, "/api/account/tunnel/profile", map[string]string{"conf": c}, tok).Code
+	}
+
+	require.Equal(t, http.StatusOK, put(conf("home.example.net:51820")))
+	assert.Equal(t, []string{"reroute"}, fw.take(), "a first profile: the workers of its modules are another way now")
+	require.Equal(t, http.StatusOK, put(conf("home.example.net:51820")))
+	assert.Equal(t, []string{"reroute"}, fw.take(), "the same profile again: no drain")
+	require.Equal(t, http.StatusBadRequest, put(conf("192.168.1.1:51820")))
+	assert.Empty(t, fw.take(), "a refused profile changes nothing")
+	require.Equal(t, http.StatusOK, put(conf("other.example.net:51820")))
+	assert.Equal(t, []string{"drain " + fam + " held", "reroute"}, fw.take(),
+		"a new profile: its workers go while the old one still runs")
+
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/settings",
+		map[string]any{"kill_switch": true}, tok).Code)
+	assert.Equal(t, []string{"reroute"}, fw.take(), "a switch: the workers whose route it changes")
+
+	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, "/api/account/tunnel", nil, tok).Code)
+	assert.Equal(t, []string{"drain " + fam + " held", "reroute"}, fw.take(),
+		"a removal: its workers go before the tunnel does")
+
+	// The hub's tunnel the same way.
+	_, super := e.account("Admins", true)
+	superTok := e.session(super, true)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/profile",
+		map[string]string{"conf": confWith("10.66.0.3/32", "vpn.example.net:51820")}, superTok).Code)
+	fw.take()
+	require.Equal(t, http.StatusNoContent, e.do(http.MethodDelete, "/api/admin/tunnel", nil, superTok).Code)
+	assert.Equal(t, []string{"drain hub held", "reroute"}, fw.take())
+
+	// A family tunnel the compile leaves out (its profile does not open any more): its workers go too.
+	require.Equal(t, http.StatusOK, put(conf("home.example.net:51820")))
+	fw.take()
+	e.tst.MarkUnreadable(tunnels.AccountKey(acc.ID))
+	e.svc.Round(t.Context())
+	require.Eventually(t, func() bool {
+		fw.mu.Lock()
+		defer fw.mu.Unlock()
+		return slices.ContainsFunc(fw.calls, func(c string) bool { return strings.HasPrefix(c, "drain "+fam) })
+	}, 5*time.Second, 10*time.Millisecond, "the workers of a tunnel left out are released")
+}
+
+// Each route of the tunnel's JSON says its error's code, the deployer's own, and the superadmin its words.
+func TestRouteErrorCodeInTheAnswer(t *testing.T) {
+	e := newEnv(t)
+	e.module("portal", ptr(true))
+	_, super := e.account("Admins", true)
+	tok := e.session(super, true)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/profile",
+		map[string]string{"conf": conf("vpn.example.net:51820")}, tok).Code)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/modules/portal", map[string]any{"on": true},
+		tok).Code)
+	refused := "routes[0] has the same source already"
+	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
+		Tunnels: []deployclient.TunnelStatus{{ID: "hub", State: deployclient.TunnelUp}},
+		Routes: []deployclient.RouteStatus{{Source: deployclient.RouteSource{Module: "portal"}, Tunnel: "hub",
+			State: deployclient.RouteError, Error: refused, Code: deployclient.RouteCodeRefused}}})
+	e.svc.Round(t.Context())
+	type answer struct {
+		Modules []struct {
+			ID    string `json:"id"`
+			Route *struct {
+				State     string `json:"state"`
+				Error     string `json:"error"`
+				ErrorCode string `json:"error_code"`
+			} `json:"route"`
+		} `json:"modules"`
+	}
+	w := e.do(http.MethodGet, "/api/admin/tunnel", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code)
+	s := decode[answer](t, w)
+	require.Len(t, s.Modules, 1)
+	require.NotNil(t, s.Modules[0].Route)
+	assert.Equal(t, deployclient.RouteError, s.Modules[0].Route.State)
+	assert.Equal(t, tunnels.RouteErrorRefused, s.Modules[0].Route.ErrorCode)
+	assert.Equal(t, refused, s.Modules[0].Route.Error, "the superadmin reads the deployer's words")
+}

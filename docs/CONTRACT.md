@@ -1909,15 +1909,19 @@ error code and body of the call of the workers API it mirrors.
 ### Release: `POST /hub/v1/workers/{id}/release`
 
 Serve it with `workers`. The hub sends it when someone else needs a worker gone: the superadmin stopped it, your
-module is about to be updated, rolled back, stopped or removed, or the person may no longer use your module.
+module is about to be updated, rolled back, stopped or removed, the person may no longer use your module, or the
+worker's way out would change (its family's tunnel is removed or replaced, the family no longer puts your module
+there, or its kill switch or LAN is another now: a worker's route is fixed for its life).
 
 - Identity: `clt hub`, `scp workers`, `acc` and `sub` the worker's account and person, no `name` or `role`; `htm
-  POST`, `htu` the path. Body: `{"reason": "admin" | "module" | "access"}`.
+  POST`, `htu` the path. Body: `{"reason": "admin" | "module" | "access" | "route"}`. For `route`, end the session
+  with that reason (a site would see another address from now on); the next worker takes the new way.
 - Answer `202` at once, also for a worker you do not know (`404` is taken as done too), then save what you must and
   delete the worker (`workers.delete`).
 - The hub removes the worker 30 s after it sent the release, whatever you did. Before a job replaces or stops your
   module the hub waits for that (at most the 30 s and the forced removal), and creates no new worker until the job
-  has ended.
+  has ended; a removal or a new profile of a tunnel waits the same way for the workers through it, and no new worker
+  starts through it meanwhile (`503 unavailable`).
 
 `pkg/contract` has the names (`ScopeWorkers`, `PathWorkerRelease`, the `Op*`, `Env*` and `Worker*` constants and the
 types of the args and answers); conformance checks the release's refusals and its answer to an unknown worker.
