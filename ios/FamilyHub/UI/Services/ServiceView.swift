@@ -313,8 +313,8 @@ struct CopyFieldRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(verbatim: value.replacingOccurrences(of: "/", with: "/\u{200B}"))
-                .font(.callout.monospaced())
+            Text(verbatim: breakableAddress(value))
+                .font(.footnote.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(Text(verbatim: value))
@@ -323,6 +323,7 @@ struct CopyFieldRow: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(L.copy))
+            .accessibilityIdentifier("copy.address")
         }
         .contextMenu {
             Button(action: copy) { Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") } }
@@ -339,7 +340,7 @@ struct CopyFieldRow: View {
 
 /// The service's connections the person sees, each with its revoke button (or a Site key's); the rows of the connect
 /// section.
-private struct ConnectionsRows: View {
+struct ConnectionsRows: View {
     let card: ServiceCard
     let model: ServicesModel
 
@@ -372,7 +373,7 @@ private struct ConnectionsRows: View {
 
 /// One connection: the assistant's tile, its name, whose it is (to the owner), since when and when last used, and the
 /// revoke button with its confirmation.
-private struct ConnectionRow: View {
+struct ConnectionRow: View {
     let connection: Connection
     let card: ServiceCard
     let model: ServicesModel

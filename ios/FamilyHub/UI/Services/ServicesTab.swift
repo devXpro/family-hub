@@ -16,6 +16,8 @@ struct ServicesTab: View {
 enum ServicesRoute: Hashable {
     case service(String)
     case screen(String)
+    /// The «all in one» connector's page.
+    case bundle
 }
 
 /// The tab's stack. Its model is made with the view, so the first frame already draws the hub's snapshot.
@@ -38,6 +40,7 @@ private struct ServicesRoot: View {
                     switch route {
                     case .service(let id): ServiceView(id: id, model: model, home: { path = [] })
                     case .screen(let id): ModuleScreenPage(id: id)
+                    case .bundle: BundleView(model: model)
                     }
                 }
         }
@@ -97,14 +100,22 @@ private struct ServicesList: View {
                         }
                     }
                 } header: {
-                    Text(L.Services.intro)
+                    Text(model.bundleCard == nil ? L.Services.intro : L.Services.bundleIntro(Self.unbreakable(L.Services.bundleTitle)))
                         .font(.subheadline)
                         .foregroundStyle(Color(.secondaryLabel))
                         .textCase(nil)
                         .padding(.bottom, 4)
                 }
+                if model.bundleCard != nil {
+                    BundleListSection()
+                }
             }
         }
+    }
+
+    /// A name that never breaks across lines: its spaces are non-breaking.
+    private static func unbreakable(_ name: LocalizedStringResource) -> String {
+        String(localized: name).replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
     private func refresh() async {

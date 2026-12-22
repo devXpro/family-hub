@@ -505,6 +505,16 @@ public actor HubClient: HubAPI {
         try await perform("POST", "/api/me/confirms/\(Self.seg(id))", body: ["decision": "denied"])
     }
 
+    // MARK: The bundle
+
+    public func bundle() async throws -> BundleCard {
+        try await call(BundleCard.self, "GET", "/api/account/bundle")
+    }
+
+    public func setBundle(modules: [String]) async throws -> BundleCard {
+        try await call(BundleCard.self, "PUT", "/api/account/bundle", body: ["modules": modules])
+    }
+
     // MARK: Tabs
 
     public func tabPins() async throws -> [TabPin] {

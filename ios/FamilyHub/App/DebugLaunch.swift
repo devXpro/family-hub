@@ -90,6 +90,10 @@ import UserNotifications
 /// - `-demoTab services|family|admin|<module id>`: with `-demo`, selects that tab once the demo is up. A module id opens
 ///   that module: its tab in the bar (`reminders`, `school`), else its screen in Services (`bank`, `chats`,
 ///   `kindergarten`, `car`, `pets`, `weather`, `shopping`, `passwords`: tabs that are not pinned), as «Open» does.
+/// - `-fakeBundle <a,b,...>`: the «all in one» card on the fake hub (and the demo's): `older` (a hub without it: no row),
+///   `none` (nothing ticked), `new` (the first listed service is new: unticked, with its badge), `nodups` (the person's own
+///   separate connections go), `dups` (Chats and the diary are connected separately), `connected` (the person's own
+///   Claude and Bob's ChatGPT are connected to the bundle), `slow` (the hub takes 60 s to answer a switch).
 /// - `-demoBadge hidden`: the demo runs without its «Demo» badge (store screenshots).
 /// - `-demoPin <module>`: with `-demo`, that module's tab takes the diary's place in the bar (for example `passwords`,
 ///   the vault-like sample: monograms, statuses, previews and pages), so it shows as a tab with its large title.
@@ -232,6 +236,7 @@ enum DebugLaunch {
     /// this iPhone's are made and registered (`demoConfirms`), so the passwords module's forms and pairing run.
     @MainActor static func stageDemo(_ model: AppModel) async {
         let demoHub = await model.enterDemo(confirms: hubConfirms)
+        if let demoHub { await stageBundle(demoHub) }
         if hubConfirms, let demoHub, let demo = model.demo {
             Task { await demoConfirms(demoHub, demo) }
         }
@@ -288,6 +293,7 @@ enum DebugLaunch {
             if arg("fakeSaved") == "signed-out" { await hub.forgetSession() }
             if arg("fakeSaved") == "signed-out-second", hubs.count > 1 { await hubs[1].forgetSession() }
             await setState(hub)
+            await stageBundle(hub)
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
             model.restartFromSavedHubs()
@@ -447,7 +453,7 @@ enum DebugLaunch {
     }
 
     /// `-fakeTabLog <path>`: the tab actions the fake hub received, one `section:row:action` line each, then its forms,
-    /// `form:<form>:section:row:action`, then its access changes, `access:<module>:<mode>:<person,person>`, kept
+    /// `form:<form>:section:row:action`, then its access changes, `access:<module>:<mode>:<person,person>`, then its writes of the «all in one» card, `bundle:<id,id>`, kept
     /// written to that file (the UI tests read it from the simulator's file system).
     @MainActor private static func logTabActions(_ hub: FakeHub) {
         guard let path = arg("fakeTabLog") else { return }
@@ -458,17 +464,42 @@ enum DebugLaunch {
                 let actions = await hub.receivedTabActions()
                 let forms = await hub.receivedForms()
                 let accesses = await hub.receivedAccessChanges()
-                if actions.count + forms.count + accesses.count != written {
+                let bundles = await hub.receivedBundleWrites()
+                if actions.count + forms.count + accesses.count + bundles.count != written {
                     let lines = actions.map { "\($0.section):\($0.row):\($0.action)\n" }.joined()
                         + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
-                        + accesses.map { "access:\($0)\n" }.joined()
+                        + accesses.map { "access:\($0)\n" }.joined() + bundles.map { "bundle:\($0)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
                     let values = forms.map { "\($0.form):\($0.valuesLine)\n" }.joined()
                     try? Data(values.utf8).write(to: URL(filePath: path + ".values"), options: .atomic)
-                    written = actions.count + forms.count + accesses.count
+                    written = actions.count + forms.count + accesses.count + bundles.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+        }
+    }
+
+    /// `-fakeBundle`: the «all in one» card's states (see the list at the top).
+    @MainActor private static func stageBundle(_ hub: FakeHub) async {
+        let flags = Set((arg("fakeBundle") ?? "").split(separator: ",").map(String.init))
+        guard !flags.isEmpty else { return }
+        if flags.contains("older") { await hub.stageBundleRoutes(offered: false) }
+        if flags.contains("slow") { await hub.stageBundleDelay(.seconds(60)) }
+        var connections: [(module: String, assistant: String, person: String?, ago: TimeInterval)] = []
+        if flags.contains("dups") {
+            connections += [("chats", "claude", nil, 86400), ("school", "chatgpt", nil, 86400)]
+        }
+        if flags.contains("connected") {
+            connections += [(BundleCard.resourceID, "claude", nil, 6 * 86400),
+                            (BundleCard.resourceID, "chatgpt", "per_bob", 2 * 86400)]
+        }
+        if flags.contains("nodups") || flags.contains("dups") || !connections.isEmpty {
+            await hub.stageConnections(connections, replacingSeparate: flags.contains("nodups") || flags.contains("dups"))
+        }
+        let all = ((try? await hub.bundle())?.modules ?? [])
+        if flags.contains("none") { await hub.stageBundle(ticked: []) }
+        if flags.contains("new"), let first = all.last(where: { $0.id == "weather" }) ?? all.last {
+            await hub.stageBundle(ticked: all.filter { $0.selected && $0.id != first.id }.map(\.id), new: [first.id])
         }
     }
 

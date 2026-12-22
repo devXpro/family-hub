@@ -892,6 +892,10 @@ extension FakeData {
         s.push = .seed(.demo, now: now)
         s.push.tasks = demoTasks(now: now)
         s.push.tasksModule = "reminders"
+        // Alice saved her «all in one» card before the weather module came: it is on the card, new and unticked.
+        let onCard = ["bank", "car", "chats", "kindergarten", "notes", "passwords", "pets", "photos", "reminders",
+                      "school", "shopping"]
+        s.bundleChoices["per_alice"] = FakeHub.MBundleChoice(ticked: onCard, seen: onCard)
         return s
     }
 }
