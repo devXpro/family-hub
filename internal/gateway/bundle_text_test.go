@@ -178,3 +178,26 @@ func TestBundleLabelsNamesThatReadTheSame(t *testing.T) {
 	assert.Equal(t, "ab", modules.Clean("a"+string(rune(0x034f))+string(rune(0xfe0f))+string(rune(0x115f))+
 		string(rune(0x1160))+string(rune(0xffa0))+string(rune(0x180b))+string(rune(0xe0041))+"b"), "invisible")
 }
+
+// TestBundleCapsTheInstructionsAsShown (SR3 I1): the cap on a module's instructions holds for them as the bundle
+// shows them, quoted and escaped: a line that names a hub label and grows to twice its size escaped leaves the module
+// out, where its raw text alone was under the cap.
+func TestBundleCapsTheInstructionsAsShown(t *testing.T) {
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_list", Access: contract.AccessRead})
+	bb := modules.MakeBundle([]modules.BundleMember{m}, nil)
+	defs := func(instructions string) []*moduleDefs {
+		return []*moduleDefs{{era: eraCurrent, instructions: instructions,
+			tools: []moduleTool{{Name: "notes_list", InputSchema: json.RawMessage(`{"type":"object"}`)}}}}
+	}
+	stars := "family hub: " + strings.Repeat("*", defsMaxInstructions-20)
+	require.Less(t, len(stars), defsMaxInstructions)
+	require.Greater(t, len(moduleText(stars)), defsMaxInstructions)
+	view, tooLarge := buildBundle(bb, defs(stars))
+	assert.Len(t, tooLarge, 1, "left out")
+	assert.False(t, view.has("notes_list"))
+	assert.NotContains(t, view.instructions, "***")
+
+	view, tooLarge = buildBundle(bb, defs("Call notes_list first."))
+	assert.Empty(t, tooLarge)
+	assert.True(t, view.has("notes_list"))
+}

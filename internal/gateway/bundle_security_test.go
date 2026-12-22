@@ -349,8 +349,8 @@ func TestBundleDefinitionsAreBounded(t *testing.T) {
 			}
 			return nil, strconv.Itoa(n + 1)
 		}},
-		{name: "instructions of 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
-			instructions: strings.Repeat("a", 32<<10), kept: true},
+		{name: "instructions of 32 KiB, quoted", pages: func(string) ([]any, string) { return declared, "" },
+			instructions: strings.Repeat("a", 32<<10-len("> ")), kept: true},
 		{name: "instructions of more than 32 KiB", pages: func(string) ([]any, string) { return declared, "" },
 			instructions: strings.Repeat("a", 32<<10+1)},
 	} {

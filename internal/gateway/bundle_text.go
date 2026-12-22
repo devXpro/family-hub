@@ -73,8 +73,8 @@ func (v bundleView) has(name string) bool {
 // not this request). A member's tool is in it when the member lists it and b names it (modules.MakeBundle: the
 // manifest declares it, and no other tool has its bundle name); a tool the module lists twice is taken once. The caps
 // on a module's definitions hold for what the bundle makes of them too: a member whose tools, as the bundle lists
-// them, take more than defsMaxBytes, or whose instructions, with the bundle names, take more than defsMaxInstructions,
-// is left out whole (tooLarge).
+// them, take more than defsMaxBytes, or whose instructions, as the bundle shows them (the bundle names, quoted and
+// escaped: moduleText), take more than defsMaxInstructions, is left out whole (tooLarge).
 func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLarge []modules.BundleMember) {
 	named := make([]map[string]modules.BundleTool, len(b.Members)) // per member, tool name -> its bundle tool
 	for _, t := range b.Tools {
@@ -118,13 +118,13 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 			size += len(raw)
 			tools = append(tools, bundleTool{member: m, era: defs.era, original: x.tool.Name, def: def})
 		}
-		instructions := rewriteNames(modules.Clean(defs.instructions), renames)
-		if size > defsMaxBytes || len(instructions) > defsMaxInstructions {
+		section := moduleText(rewriteNames(modules.Clean(defs.instructions), renames))
+		if size > defsMaxBytes || len(section) > defsMaxInstructions {
 			tooLarge = append(tooLarge, m)
 			continue
 		}
 		view.tools = append(view.tools, tools...)
-		sections = append(sections, memberSection{member: m, section: moduleText(instructions)})
+		sections = append(sections, memberSection{member: m, section: section})
 	}
 	view.instructions = mergedInstructions(sections)
 	return view, tooLarge
