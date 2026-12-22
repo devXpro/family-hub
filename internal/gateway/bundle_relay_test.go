@@ -262,6 +262,20 @@ func TestBundleModuleAnswersCannotBreakTheConnection(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"error":{"code":"x","message":"m"},"jsonrpc":"2.0","id":`+string(id)+`}`)
 		}, notProperly},
+		{"a result that is a number", jsonAnswer(`"result":5`), notProperly},
+		{"a result that is an array", jsonAnswer(`"result":[{"content":[]}]`), notProperly},
+		{"a result that is a string, in an event", func(w http.ResponseWriter, id json.RawMessage) {
+			events(w, "data: {\"jsonrpc\":\"2.0\",\"id\":"+string(id)+",\"result\":\"text\"}\n\n")
+		}, notProperly},
+		{"a result of null before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":null,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, notProperly},
+		{"a result that is no object, past 64 KiB before its id", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":["`+strings.Repeat("a", relayMessageBytes)+`"],"jsonrpc":"2.0","id":`+
+				string(id)+`}`)
+		}, notProperly},
 		{"an error with data", jsonAnswer(`"error":{"message":"x","data":{"k":[1,"2"]},"code":-32020}`), ""},
 		{"a result that ends in a number", func(w http.ResponseWriter, id json.RawMessage) {
 			w.Header().Set("Content-Type", "application/json")
@@ -669,8 +683,8 @@ func TestBundleRefusesInvalidUTF8(t *testing.T) {
 func TestBundleRelaysAPayloadThatEndsInANumber(t *testing.T) {
 	ours := strconv.Quote(fuzzOurs)
 	for _, tc := range []struct{ kind, payload string }{
-		{"result", `{"content":[],"n":5}`}, {"result", `[1,2]`}, {"result", `{"a":{"b":[-1.5e3]},"c":0}`},
-		{"result", `5`}, {"error", `{"message":"m","code":-32602}`},
+		{"result", `{"content":[],"n":5}`}, {"result", `{"n":[1,2]}`}, {"result", `{"a":{"b":[-1.5e3]},"c":0}`},
+		{"error", `{"code":-1,"message":"m","data":7}`}, {"error", `{"message":"m","code":-32602}`},
 	} {
 		for _, msg := range []string{
 			`{"jsonrpc":"2.0","id":` + ours + `,"` + tc.kind + `":` + tc.payload + `}`,

@@ -325,7 +325,8 @@ func refRelay(mode byte, body []byte) refOutcome {
 		var got string
 		pay := members[iPay]
 		ours := members[iID].value[0] == '"' && json.Unmarshal(members[iID].value, &got) == nil && got == fuzzOurs
-		if !ours || (mode&fuzzFailure != 0 && pay.name != "error") || (pay.name == "error" && !jsonRPCError(pay.value)) {
+		if !ours || (mode&fuzzFailure != 0 && pay.name != "error") || (pay.name == "error" && !jsonRPCError(pay.value)) ||
+			(pay.name == "result" && pay.value[0] != '{') {
 			continue
 		}
 		res := append([]byte(`{"jsonrpc":"2.0","id":`), id...)
@@ -434,6 +435,8 @@ func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseReco
 		case toolError:
 		case mode&fuzzFailure != 0 && members[2].name != "error":
 			t.Fatalf("a result relayed from a module's failure status: %q", msg)
+		case members[2].name == "result" && members[2].value[0] != '{':
+			t.Fatalf("a result that is no object: %q", msg)
 		default:
 			payload := members[2].value
 			var stream []byte
@@ -525,6 +528,11 @@ func relaySeeds() []struct {
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":-32602,"message":"bad","data":{"k":[1]}}}`},
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"content":[]}}`},
 		{fuzzFailure, "404 page not found"},
+		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":5}`},
+		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":[{"content":[]}]}`},
+		{fuzzSSE, "data: {\"jsonrpc\":\"2.0\",\"id\":" + ours + ",\"result\":\"text\"}\n\ndata: " + goSDK + "\n\n"},
+		{0, `{"result":null,"jsonrpc":"2.0","id":` + ours + `}`},
+		{0, `{"result":["` + big + `"],"jsonrpc":"2.0","id":` + ours + `}`},
 		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"t":"` + "\xff\xfe" + `"}}`},
 		{fuzzSSE, "data: {\"jsonrpc\":\"2.0\",\"id\":" + ours + ",\"result\":{\"t\":\"\xe2\x82\"}}\n\n"},
 		{0, `{"result":{"t":"` + "\xed\xa0\x80" + `"},"jsonrpc":"2.0","id":` + ours + `}`},

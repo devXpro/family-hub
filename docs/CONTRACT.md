@@ -1698,8 +1698,9 @@ needs no change to be in the bundle.
   message (the JSON body, or each event's data) and passes on what is your answer to this call, as it comes, without
   decoding or holding your result:
   - **your response to the hub's id**, with your `result` or `error` byte for byte, goes to the assistant under the
-    assistant's own id, in the hub's envelope (`{"jsonrpc":"2.0","id":…,"result":…}`). An `error` passes only as a
-    JSON-RPC error object every client reads: an integer `code` that fits in 64 bits, a string `message`, optional
+    assistant's own id, in the hub's envelope (`{"jsonrpc":"2.0","id":…,"result":…}`). A `result` must be an
+    object (a `tools/call` result is one); any other is the hub's tool error, before any byte of it goes out. An
+    `error` passes only as a JSON-RPC error object every client reads: an integer `code` that fits in 64 bits, a string `message`, optional
     `data`, each once, at most 64 KiB; any other error is the hub's tool error. The message must be UTF-8 and nested
     at most 1000 deep, envelope included (the MCP Go SDK's client fails its whole connection on a deeper one): your
     response is cut short at the first byte that is neither, closed into valid JSON. That ends the call: the hub

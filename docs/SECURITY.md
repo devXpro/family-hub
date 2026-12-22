@@ -567,7 +567,9 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   nesting (`bundle_relay.go`, `bundle_scan.go`):
   - the JSON-RPC response with the call's own id is the call's answer: its `result` or `error` streams to the client
     byte for byte, never decoded, in the hub's envelope `{"jsonrpc":"2.0","id":<the client's id>,"result":…}`. After
-    it the call is over: the hub reads no more and ends the answer. A response that writes its result before its id
+    it the call is over: the hub reads no more and ends the answer. A result that is not an object (a `tools/call`
+    result is one) is dropped before any byte of it goes out, and the call gets the hub's tool error: the TypeScript
+    SDK's client would drop such a message and leave the call waiting. A response that writes its result before its id
     is held up to 64 KiB to see the id; a longer one is taken as the call's response whatever id follows, which still
     answers only the module's own call. A JSON-RPC error with the call's id passes byte for byte too, also from a
     4xx or 5xx, but it is held whole (at most 64 KiB) and passes only as an object every client decodes: an integer

@@ -21,7 +21,8 @@ import (
 //   - the module's answer, a JSON body or an event stream, is read message by message (the body, or an event's data);
 //   - the JSON-RPC response with the hub's id is the call's answer. It goes to the client under the client's id, in
 //     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result streamed
-//     through byte for byte as it comes, never decoded or held. An error is small: it is held whole (at most
+//     through byte for byte as it comes, never decoded or held; a result that is not an object (a tools/call's result
+//     is one) is dropped before any byte of it goes out. An error is small: it is held whole (at most
 //     relayMessageBytes) and passes, byte for byte, only when every client reads it (rpcError), as the MCP Go SDK's
 //     client fails its whole connection on an error it cannot decode. After the response the call is over: the hub
 //     reads no more and ends the answer;
@@ -506,6 +507,8 @@ func (r *bundleRelay) valueStarts(pos int) bool {
 			// a request, a notification, or a module's failure status with a result: dropped at its end
 		case m.idSeen && !m.idOurs:
 			r.dropMessage(&r.e.dropped.responses)
+		case m.idSeen && m.payload == "result" && m.buf[pos] != '{':
+			r.dropMessage(&r.e.dropped.invalid) // a tools/call's result is an object: none of its bytes go out
 		case m.idSeen && m.payload == "result":
 			r.respond(m.buf[pos:])
 			return true
@@ -546,7 +549,7 @@ func (r *bundleRelay) valueEnds(end int) {
 // is taken as the call's response; anything else is dropped, an error too.
 func (r *bundleRelay) overflow() {
 	m := &r.msg
-	if m.payload != "result" || !r.answers() || m.idSeen {
+	if m.payload != "result" || !r.answers() || m.idSeen || m.buf[m.payStart] != '{' {
 		r.dropMessage(&r.e.dropped.invalid)
 		return
 	}
@@ -557,12 +560,12 @@ func (r *bundleRelay) overflow() {
 	r.respond(m.buf[m.payStart:])
 }
 
-// respondHeld answers the call with the payload the message holds, whole; an error only when every client reads it
-// (rpcError), else the message is dropped.
+// respondHeld answers the call with the payload the message holds, whole: a result only when it is an object, an
+// error only when every client reads it (rpcError); else the message is dropped.
 func (r *bundleRelay) respondHeld() {
 	m := &r.msg
 	payload := m.buf[m.payStart:m.payEnd]
-	if m.payload == "error" && !rpcError(payload) {
+	if (m.payload == "result" && payload[0] != '{') || (m.payload == "error" && !rpcError(payload)) {
 		r.dropMessage(&r.e.dropped.invalid)
 		return
 	}
