@@ -72,6 +72,8 @@
   "audit.action.module.visibility": "模块访问权限已更改",
   "audit.action.person.erase": "某人的数据已从服务中抹掉",
   "audit.action.person.erase.fail": "抹掉某人的数据失败；将重试",
+  "bundle.connector": "Family Hub",
+  "bundle.consent": "你在“多合一”中勾选的服务",
   "bundle.count": "{{on}} / {{all}}",
   "bundle.dupes": "已单独连接：{{names}}。如果在同一个对话中同时开启它们和“多合一”，工具会重复出现。",
   "bundle.heading": "如果你的助手只接受一个连接器",

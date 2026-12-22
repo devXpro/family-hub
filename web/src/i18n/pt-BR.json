@@ -76,6 +76,8 @@
   "audit.action.module.visibility": "Acesso ao módulo alterado",
   "audit.action.person.erase": "Dados de uma pessoa apagados dos serviços",
   "audit.action.person.erase.fail": "Falha ao apagar os dados de uma pessoa; tentando de novo",
+  "bundle.connector": "Family Hub",
+  "bundle.consent": "Serviços que você marcou em “Tudo em um”",
   "bundle.count": "{{on}} de {{all}}",
   "bundle.dupes": "Já conectados separadamente: {{names}}. Se, em um mesmo chat, você ativar tanto eles quanto “Tudo em um”, as ferramentas aparecerão duplicadas.",
   "bundle.heading": "Se o seu assistente aceita apenas um conector",
