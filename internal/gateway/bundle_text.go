@@ -19,7 +19,8 @@ import (
 // tool of the module's own tools/list that its manifest declares, under its bundle name (contract.Manifest.BundleName),
 // titled and described with the module's name in front, and the modules' instructions merged under a preamble. A
 // module's texts name its tools by their own names; where the bundle renamed one, its whole-word mentions are
-// rewritten to the bundle name. Results are passed on as the module sends them.
+// rewritten to the bundle name (bundleRenames, rewriteNames), and so are they in the module's answers to tool calls,
+// as they stream (nameRewrite, bundle_rewrite.go).
 
 // moduleDefs is what a module lists about itself, as the bundle fetched it (bundle_defs.go).
 type moduleDefs struct {
@@ -94,7 +95,7 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 			bt   modules.BundleTool
 		}
 		var mine []exposed
-		renames := map[string]string{}
+		renames := bundleRenames(b, i)
 		taken := map[string]bool{}
 		for _, t := range defs.tools {
 			bt, ok := named[i][t.Name]
@@ -103,9 +104,6 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 			}
 			taken[t.Name] = true
 			mine = append(mine, exposed{tool: t, bt: bt})
-			if bt.Name != t.Name && strings.Contains(t.Name, "_") {
-				renames[t.Name] = bt.Name
-			}
 		}
 		var tools []bundleTool
 		size := 0
@@ -128,6 +126,19 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 	}
 	view.instructions = mergedInstructions(sections)
 	return view, tooLarge
+}
+
+// bundleRenames are the tools of b's member that the bundle names otherwise than the module, by their own names, each
+// with its bundle name: what the bundle rewrites in that module's texts and answers. A name without a "_" is left
+// out: a plain word ("list", "send") is far more often a word of a text than a mention of the tool.
+func bundleRenames(b modules.Bundle, member int) map[string]string {
+	renames := map[string]string{}
+	for _, t := range b.Tools {
+		if t.Member == member && t.Name != t.Tool.Name && strings.Contains(t.Tool.Name, "_") {
+			renames[t.Tool.Name] = t.Name
+		}
+	}
+	return renames
 }
 
 // bundleToolDef is tool t of module m as the bundle lists it under name: the title "<module> · <tool title>", the

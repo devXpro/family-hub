@@ -21,11 +21,12 @@ import (
 //   - the module's answer, a JSON body or an event stream, is read message by message (the body, or an event's data);
 //   - the JSON-RPC response with the hub's id is the call's answer. It goes to the client under the client's id, in
 //     the hub's own envelope ({"jsonrpc":"2.0","id":<the client's>,"result":...} or "error"), its result streamed
-//     through byte for byte as it comes, never decoded or held; a result that is not an object (a tools/call's result
-//     is one) is dropped before any byte of it goes out. An error is small: it is held whole (at most
-//     relayMessageBytes) and passes, byte for byte, only when every client reads it (rpcError), as the MCP Go SDK's
-//     client fails its whole connection on an error it cannot decode. After the response the call is over: the hub
-//     reads no more and ends the answer;
+//     through as it comes, never decoded or held; a result that is not an object (a tools/call's result is one) is
+//     dropped before any byte of it goes out. An error is small: it is held whole (at most relayMessageBytes) and
+//     passes only when every client reads it (rpcError), as the MCP Go SDK's client fails its whole connection on an
+//     error it cannot decode. Either payload passes byte for byte but for the mentions of the module's tools that the
+//     bundle renamed, rewritten as it streams (nameRewrite, bundle_rewrite.go). After the response the call is over:
+//     the hub reads no more and ends the answer;
 //   - a notifications/progress with the client's own progressToken passes, and a notifications/message when the
 //     client asked for log messages (the call's _meta has a log level), each at most relayMessageBytes and in the
 //     hub's envelope;
@@ -93,6 +94,9 @@ type bundleRelay struct {
 	clientID   json.RawMessage // the client's id
 	progress   json.RawMessage // the client's progressToken, or nil
 	logging    bool            // the client asked for log messages
+	// renames are the module's tools the bundle renamed, own name -> bundle name (bundleRenames): rewritten in the
+	// response's payload
+	renames map[string]string
 
 	w          http.ResponseWriter
 	rc         *http.ResponseController
@@ -100,6 +104,8 @@ type bundleRelay struct {
 	sse        bool // the answer to the client is an event stream
 	started    bool // its status and headers went out
 	out        []byte
+	names      *nameRewrite // the payload's rewrite of renamed names, once the response starts; nil: none
+	one        [1]byte
 	responding bool // the response's bytes are going out
 	done       bool // the call's answer is complete
 	errorsOnly bool // the module answered 4xx or 5xx: only a JSON-RPC error for the call passes
@@ -322,7 +328,7 @@ func (r *bundleRelay) flush() error {
 func (r *bundleRelay) feed(p []byte) {
 	for len(p) > 0 && !r.done && r.werr == nil {
 		if n := r.plainRun(p); n > 0 {
-			r.out = append(r.out, p[:n]...)
+			r.emit(p[:n])
 			p = p[n:]
 		} else {
 			if r.sse {
@@ -625,9 +631,11 @@ func (r *bundleRelay) respond(prefix []byte) {
 	r.out = append(r.out, `{"jsonrpc":"2.0","id":`...)
 	r.out = append(r.out, r.clientID...)
 	r.out = append(r.out, `,"`+r.msg.payload+`":`...)
-	for _, b := range prefix {
-		r.emit(b)
+	r.names = newNameRewrite(r.renames, r.msg.payload == "error")
+	for i, b := range prefix { // the message's own bytes, held, which the hub drops now
+		prefix[i] = r.oneLine(b)
 	}
+	r.emit(prefix)
 	r.responding = true
 	r.msg.buf = nil
 }
@@ -640,41 +648,65 @@ func (r *bundleRelay) streamByte(b byte) {
 		r.cutShort()
 		return
 	}
+	r.one[0] = r.oneLine(b)
 	if s.inMemberValue() {
-		r.emit(b)
+		r.emit(r.one[:])
 		return
 	}
 	if !number { // the payload's last byte; a byte that ends a number payload is not part of it
-		r.emit(b)
+		r.emit(r.one[:])
 	}
 	r.closeResponse()
 }
 
-// emit writes b of the payload; in an event stream a line break between its tokens (the module's own data lines)
-// becomes a space, as it must stay on the event's one data line.
-func (r *bundleRelay) emit(b byte) {
-	if r.sse && (b == '\n' || b == '\r') {
-		b = ' '
+// rewriteSliceBytes is how much of a payload the hub rewrites at once: a rewrite adds at most about 20 times the bytes
+// it takes (a two-character name between two boundaries, renamed to 64), so what it writes stays a few chunks long.
+const rewriteSliceBytes = 1 << 10
+
+// emit writes p, bytes of the response's payload, with the mentions of renamed tools rewritten (names), a slice at a
+// time, so that what the rewrite adds goes out as it grows; nothing more once the client cannot be written to.
+func (r *bundleRelay) emit(p []byte) {
+	if r.names == nil {
+		r.out = append(r.out, p...)
+		return
 	}
-	r.out = append(r.out, b)
+	for len(p) > 0 && r.werr == nil {
+		n := min(len(p), rewriteSliceBytes)
+		r.out = r.names.write(r.out, p[:n])
+		p = p[n:]
+		if len(r.out) >= relayChunkBytes {
+			_ = r.flush()
+		}
+	}
+}
+
+// oneLine is b of a message the hub passes on: in an event stream a line break between its tokens (the module's own
+// data lines) becomes a space, as it must stay on the event's one data line.
+func (r *bundleRelay) oneLine(b byte) byte {
+	if r.sse && (b == '\n' || b == '\r') {
+		return ' '
+	}
+	return b
 }
 
 // closeResponse ends the response after its payload: the call's answer is complete.
 func (r *bundleRelay) closeResponse() {
-	r.out = append(r.out, '}')
+	r.out = append(r.names.flush(r.out), '}')
 	if r.sse {
 		r.out = append(r.out, "\n\n"...)
 	}
+	r.e.renamed = r.names.replaced()
 	r.responding, r.done = false, true
 }
 
-// cutShort closes a response the module broke off into valid JSON where it stands, and ends the answer.
+// cutShort closes a response the module broke off into valid JSON where it stands, and ends the answer: what the
+// rewrite of names held back goes out as it came, then what closes the payload and the envelope.
 func (r *bundleRelay) cutShort() {
-	r.out = append(r.out, r.msg.js.complete()...) // the payload's rest and the envelope's end
+	r.out = append(r.names.flush(r.out), r.msg.js.complete()...)
 	if r.sse {
 		r.out = append(r.out, "\n\n"...)
 	}
-	r.e.answerEnd = answerCutShort
+	r.e.answerEnd, r.e.renamed = answerCutShort, r.names.replaced()
 	r.responding, r.done = false, true
 }
 
@@ -710,7 +742,7 @@ func (r *bundleRelay) notification(raw []byte) {
 	r.out = strconv.AppendQuote(r.out, method)
 	r.out = append(r.out, `,"params":`...)
 	for _, b := range params {
-		r.emit(b)
+		r.out = append(r.out, r.oneLine(b))
 	}
 	r.out = append(r.out, "}\n\n"...)
 }

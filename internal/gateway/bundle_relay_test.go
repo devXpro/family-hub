@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // The bundle frames what a module's answer may hand the assistant's one connection (bundle_relay.go): the regression
@@ -801,4 +802,107 @@ func toStrings(bs [][]byte) []string {
 		out[i] = string(b)
 	}
 	return out
+}
+
+// renamedAnswer is a result of photos that names its tools by their own names: two the bundle renamed in its text and
+// its structured result, one it keeps (photos_news), one of another module (notes' note_add), and the same names where
+// the rewrite never looks (an image's data, a member called data, _meta).
+const renamedAnswer = `{"content":[{"type":"text","text":"Call album_list, then album_show. photos_news stays, ` +
+	`and so does note_add of notes. xalbum_list too."},{"type":"image","data":"YWxidW1fbGlzdA==","mimeType":"image/png"}],` +
+	`"structuredContent":{"next":"album_list","data":"album_list","hint":{"tool":"album_show"}},"_meta":{"t":"album_list"}}`
+
+// TestBundleRewritesRenamedToolsInAnswers: a module's answer that names its tools by their own names reaches the
+// assistant with the bundle names in their place, in a JSON body or an event stream, its id first or after its result
+// (held, or past the hold), a name split across reads, and in a JSON-RPC error; only the module's own renamed tools,
+// never in an image's data, a member called data or _meta; the sub-call's log line counts them. The module's own door
+// passes the same answer as it came.
+func TestBundleRewritesRenamedToolsInAnswers(t *testing.T) {
+	text := "Call photos_album_list, then photos_album_show. photos_news stays, and so does note_add of notes. " +
+		"xalbum_list too."
+	split := strings.Index(renamedAnswer, "album_list") + len("album_")
+	big := strings.Repeat("z", relayMessageBytes)
+	for _, tc := range []struct {
+		name   string
+		answer func(w http.ResponseWriter, id json.RawMessage)
+		text   string
+	}{
+		{"JSON, id first", jsonAnswer(`"result":` + renamedAnswer), text},
+		{"JSON, result first", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":`+renamedAnswer+`,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, text},
+		{"event stream, a name split across reads", func(w http.ResponseWriter, id json.RawMessage) {
+			msg := `{"jsonrpc":"2.0","id":` + string(id) + `,"result":` + renamedAnswer + `}`
+			at := strings.Index(msg, `"result":`) + len(`"result":`) + split
+			events(w, "event: message\ndata: "+msg[:at], msg[at:]+"\n\n")
+		}, text},
+		{"result first, past the hold", func(w http.ResponseWriter, id json.RawMessage) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"result":`+strings.Replace(renamedAnswer, "Call album_list", big+" album_list", 1)+
+				`,"jsonrpc":"2.0","id":`+string(id)+`}`)
+		}, big + " photos_album_list" + text[len("Call photos_album_list"):]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBundleHarness(t, Options{})
+			b.photosAnswer(tc.answer)
+			cs := b.bundleClient(t, "tok-all-alice")
+			res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+			require.NoError(t, err)
+			require.Len(t, res.Content, 2)
+			assert.Equal(t, tc.text, res.Content[0].(*mcp.TextContent).Text)
+			img := res.Content[1].(*mcp.ImageContent)
+			assert.Equal(t, "album_list", string(img.Data), "an image's data is never rewritten")
+			assert.Equal(t, "image/png", img.MIMEType)
+			assert.Equal(t, map[string]any{"next": "photos_album_list", "data": "album_list",
+				"hint": map[string]any{"tool": "photos_album_show"}}, res.StructuredContent)
+			assert.Equal(t, "album_list", res.Meta["t"], "nor _meta")
+			var line map[string]any
+			for _, l := range b.moduleCalls() {
+				if m := l.ContextMap(); m["module"] == "photos" {
+					line = m
+				}
+			}
+			assert.EqualValues(t, 4, line["renamed"])
+		})
+	}
+
+	t.Run("a JSON-RPC error", func(t *testing.T) {
+		b := newBundleHarness(t, Options{})
+		b.photosAnswer(jsonAnswer(`"error":{"code":-32001,"message":"call album_list first","data":{"tool":"album_show"}}`))
+		cs := b.bundleClient(t, "tok-all-alice")
+		_, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+		var werr *jsonrpc.Error
+		require.ErrorAs(t, err, &werr)
+		assert.Equal(t, int64(-32001), werr.Code)
+		assert.Equal(t, "call photos_album_list first", werr.Message)
+		assert.JSONEq(t, `{"tool":"photos_album_show"}`, string(werr.Data))
+	})
+
+	t.Run("another module's own names, and the module's own door", func(t *testing.T) {
+		b := newBundleHarness(t, Options{})
+		cs := b.bundleClient(t, "tok-all-alice")
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "notes_note_add",
+			Arguments: map[string]any{"text": "see note_add, notes_list and album_list"}})
+		require.NoError(t, err)
+		assert.Equal(t, "added see notes_note_add, notes_list and album_list", res.Content[0].(*mcp.TextContent).Text,
+			"notes' renamed tool only: album_list is photos'")
+
+		b.photosAnswer(jsonAnswer(`"result":` + renamedAnswer))
+		b.tokens.set(func(f *fakeTokens) {
+			f.tokens["tok-photos-alice"] = core.AccessInfo{GrantID: "grt_photos_alice", PersonID: "per_alice",
+				AccountID: "acc_a", ResourceID: "photos", ClientID: "cli_chatgpt", Assistant: core.AssistantChatGPT,
+				Scope: contract.ScopeMCP}
+		})
+		b.grants.add("tok-photos-alice", "grt_photos_alice")
+		req := b.request(t, http.MethodPost, "/mcp/photos", "Bearer tok-photos-alice", strings.NewReader(
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"album_show"}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		a := b.do(t, req)
+		require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+		assert.Equal(t, "application/json", a.header.Get("Content-Type"), "the module door's answer as the module sent it")
+		assert.Contains(t, string(a.body), renamedAnswer, "the module's own names on its own door, byte for byte")
+		assert.NotContains(t, string(a.body), "photos_album_list")
+	})
 }

@@ -24,7 +24,9 @@ import (
 // and streams the module's answer back as it comes. The bundle holds no answer in memory and decodes none, but it
 // frames what reaches the assistant itself (bundleRelay, bundle_relay.go): all the modules of a bundle answer into
 // one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
-// to that id (and the call's own progress) reaches the assistant, under the assistant's own id.
+// to that id (and the call's own progress) reaches the assistant, under the assistant's own id. In that response the
+// mentions of the module's tools that the bundle renamed are rewritten to their bundle names as it streams
+// (bundleRenames, nameRewrite): the module names its tools by its own names, the assistant knows the bundle's.
 //
 // The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
 // (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
@@ -107,7 +109,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	watch := accessOf(r, info)
 	watch.module = m.Module.ID
 	relay := &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
-		clientID: msg.id, progress: msg.progress, logging: msg.logging}
+		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: bundleRenames(b, tool.Member)}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
@@ -216,6 +218,9 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 	}
 	if e.answerEnd != "" {
 		fields = append(fields, zap.String("answer_end", e.answerEnd))
+	}
+	if e.renamed > 0 {
+		fields = append(fields, zap.Int("renamed", e.renamed))
 	}
 	for _, d := range []struct {
 		key string

@@ -264,6 +264,19 @@ func shapedAnswer(shape string, size int) []byte {
 		b.WriteString(`"content":[{"type":"text","text":"see the structured result"}],"structuredContent":{"items":[`)
 		fill(`{"id":12345}`)
 		b.WriteString(`]}`)
+	case "mentions": // every word a renamed tool of photos: the rewrite replaces each
+		b.WriteString(`"content":[{"type":"text","text":"`)
+		b.WriteString(strings.Repeat("album_list ", (size-b.Len()-8)/len("album_list ")))
+		b.WriteString(`"}]`)
+	case "escaped mentions": // the same, each with an escape the rewrite holds back with it
+		mention := "album" + u("005f") + "list "
+		b.WriteString(`"content":[{"type":"text","text":"`)
+		b.WriteString(strings.Repeat(mention, (size-b.Len()-8)/len(mention)))
+		b.WriteString(`"}]`)
+	case "structured mentions":
+		b.WriteString(`"content":[],"structuredContent":{"items":[`)
+		fill(`{"next":"album_show","data":"album_list","t":["album_list"]}`)
+		b.WriteString(`]}`)
 	}
 	b.WriteString(`}}`)
 	return []byte(b.String())
@@ -272,7 +285,8 @@ func shapedAnswer(shape string, size int) []byte {
 func TestBundleMemoryOfAnswerShapes(t *testing.T) {
 	memoryScenarios(t)
 	size := 39 << 20 / 10
-	for _, shape := range []string{"text", "records", "ids", "texts", "images", "objects", "numbers"} {
+	for _, shape := range []string{"text", "records", "ids", "texts", "images", "objects", "numbers", "mentions",
+		"escaped mentions", "structured mentions"} {
 		for _, sse := range []bool{false, true} {
 			for _, calls := range []int{1, 2, 4} {
 				name := fmt.Sprintf("%s x%d", shape, calls)

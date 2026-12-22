@@ -62,6 +62,7 @@ type logEntry struct {
 	// response
 	dropped   relayDrops
 	answerEnd string
+	renamed   int // the mentions of renamed tools rewritten in its response (nameRewrite)
 }
 
 // begin starts a call at door: its log entry, and the security headers of every answer (mcpguard.SecureHeaders:

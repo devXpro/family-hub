@@ -20,10 +20,12 @@ import (
 
 // The fuzz targets of the bundle's relay (bundle_relay.go) and of its JSON scanner (bundle_scan.go), each checked
 // against encoding/json and, for what the client gets, against the MCP Go SDK's own message decoder, which fails the
-// whole client connection on a message it cannot decode. Run them one at a time, bounded:
+// whole client connection on a message it cannot decode; the rewrite of names (bundle_rewrite.go) has its own,
+// FuzzBundleRewrite, in bundle_rewrite_test.go. Run them one at a time, bounded:
 //
 //	go test -run '^$' -fuzz '^FuzzJSONScan$' -fuzztime 2m -parallel 4 ./internal/gateway/
 //	go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/
+//	go test -run '^$' -fuzz '^FuzzBundleRewrite$' -fuzztime 2m -parallel 4 ./internal/gateway/
 
 // depthOf is the deepest nesting of objects and arrays in a JSON text, counted as the MCP Go SDK counts it.
 func depthOf(text []byte) int {
@@ -97,6 +99,7 @@ const (
 	fuzzNumberToken             // the client's progressToken is 7, else "tok"
 	fuzzNoToken                 // the client sent no progressToken
 	fuzzNumberID                // the client's id is 42, else "c-1"
+	fuzzRenamed                 // the bundle renamed some of the module's tools (fuzzRenames)
 )
 
 // fuzzOurs is the id the module got for the call in the relay's fuzz inputs.
@@ -146,6 +149,9 @@ func relayOnce(t *testing.T, mode, chunks byte, body []byte) (*httptest.Response
 	e, status := &logEntry{}, 0
 	r := &bundleRelay{idle: time.Minute, ping: time.Hour, e: e, status: &status, name: "Photos", ours: fuzzOurs,
 		clientID: id, progress: token, logging: mode&fuzzLogging != 0}
+	if mode&fuzzRenamed != 0 {
+		r.renames = fuzzRenames
+	}
 	code, ct := http.StatusOK, "application/json"
 	if mode&fuzzSSE != 0 {
 		ct = "text/event-stream"
@@ -383,14 +389,16 @@ func jsonRPCError(raw json.RawMessage) bool {
 // checkRelayed checks what the client got from a module's answer, body in mode: the hub's framing; each message
 // strict JSON that the MCP Go SDK decodes; notifications only of the kinds that pass; one response, the last
 // message, in the hub's envelope under the client's id, holding the module's own result or error (a run of the
-// module's bytes, or such a run closed by complete when the module broke it off) or the hub's tool error; and,
-// when the reference reading knows the outcome, exactly what it expects.
+// module's bytes, or such a run closed by complete when the module broke it off; with renamed tools, the reference
+// below tells) or the hub's tool error; and, when the reference reading knows the outcome, exactly what it expects,
+// the payload's names rewritten as refRewrite rewrites them, as many as the log line counts.
 func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseRecorder, e *logEntry) {
 	t.Helper()
 	msgs, sse := clientMessages(t, w)
 	if want := mode&fuzzSSE != 0 && mode&fuzzFailure == 0; sse != want {
 		t.Fatalf("an event stream to the client: %v, the module's: %v", sse, want)
 	}
+	renamed := mode&fuzzRenamed != 0
 	if len(msgs) == 0 {
 		t.Fatalf("no response")
 	}
@@ -437,6 +445,7 @@ func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseReco
 			t.Fatalf("a result relayed from a module's failure status: %q", msg)
 		case members[2].name == "result" && members[2].value[0] != '{':
 			t.Fatalf("a result that is no object: %q", msg)
+		case renamed: // the payload is the module's bytes but for the names: the reference below tells
 		default:
 			payload := members[2].value
 			var stream []byte
@@ -465,6 +474,22 @@ func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseReco
 		t.Fatalf("the client got %d messages, the reference %d:\n%q\n%q", len(msgs), len(ref.msgs), msgs, ref.msgs)
 	}
 	for i := range msgs {
+		if renamed && i == len(msgs)-1 && !bytes.Equal(ref.msgs[i], toolErrorMessage(id, notProperly)) {
+			// the call's response: the hub's envelope as it is, its payload as the reference rewrite leaves the
+			// module's, with as many mentions replaced
+			got, _ := objectMembers(msgs[i])
+			want, _ := objectMembers(ref.msgs[i])
+			if len(got) != 3 || len(want) != 3 || got[2].name != want[2].name ||
+				!bytes.Equal(msgs[i][:len(msgs[i])-len(got[2].value)-1], ref.msgs[i][:len(ref.msgs[i])-len(want[2].value)-1]) {
+				t.Fatalf("the response:\n got %q\nwant %q", msgs[i], ref.msgs[i])
+			}
+			toks, n := refRewrite(t, want[2].value, fuzzRenames, want[2].name == "error")
+			if !reflect.DeepEqual(toks, tokensOf(t, got[2].value)) || n != e.renamed {
+				t.Fatalf("the response's payload, %d renamed (want %d):\n got %q\nwant %q rewritten", e.renamed, n,
+					msgs[i], ref.msgs[i])
+			}
+			continue
+		}
 		if !bytes.Equal(msgs[i], ref.msgs[i]) {
 			t.Fatalf("message %d:\n got %q\nwant %q", i, msgs[i], ref.msgs[i])
 		}
@@ -502,6 +527,8 @@ func relaySeeds() []struct {
 	logMsg := `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}`
 	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
 	big := strings.Repeat("a", relayMessageBytes+10)
+	named := `{"content":[{"type":"text","text":"call a_b, then x_ ` + u("0061") + `_b list_items."},{"type":"image",` +
+		`"data":"a_b","mimeType":"x_"}],"structuredContent":{"next":"a_b","_meta":"x_"},"_meta":{"a":"a_b"}}`
 	return []struct {
 		mode byte
 		body string
@@ -551,15 +578,24 @@ func relaySeeds() []struct {
 		{0, `{"result":{"t":"` + big + `"},"jsonrpc":"2.0","id":"other"}`},
 		{fuzzSSE, "\xef\xbb\xbfdata: " + goSDK + "\n\n"},
 		{fuzzSSE, "data: " + goSDK + "\r\rdata: " + goSDK + "\r"},
+		{fuzzRenamed, `{"jsonrpc":"2.0","id":` + ours + `,"result":` + named + `}`},
+		{fuzzRenamed, `{"result":` + named + `,"jsonrpc":"2.0","id":` + ours + `}`},
+		{fuzzRenamed | fuzzSSE, "data: {\"jsonrpc\":\"2.0\",\"id\":" + ours + ",\n" + "data: \"result\":" + named + "}\n\n"},
+		{fuzzRenamed | fuzzSSE, "data: {\"jsonrpc\":\"2.0\",\"id\":" + ours + ",\"result\":{\"content\":[{\"text\":\"a_"},
+		{fuzzRenamed | fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":-1,` +
+			`"message":"call a_b","data":{"t":"x_","uri":"a_b"}}}`},
+		{fuzzRenamed, `{"result":{"t":"` + big + ` a_b"},"jsonrpc":"2.0","id":` + ours + `}`},
 	}
 }
 
 // FuzzBundleRelay: whatever a module answers, the client gets what checkRelayed allows, and exactly what the
-// reference reading expects when it can tell.
+// reference reading expects when it can tell; with renamed tools (fuzzRenamed), the response's payload as the reference
+// rewrite of names leaves the module's (refRewrite).
 func FuzzBundleRelay(f *testing.F) {
 	for _, s := range relaySeeds() {
 		f.Add(s.mode, byte(0), []byte(s.body))
 		f.Add(s.mode, byte(1), []byte(s.body))
+		f.Add(s.mode|fuzzRenamed, byte(2), []byte(s.body))
 	}
 	f.Fuzz(func(t *testing.T, mode, chunks byte, body []byte) {
 		w, e := relayOnce(t, mode, chunks, body)
