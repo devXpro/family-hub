@@ -50,7 +50,9 @@ module's image for one person each, and go through their family's tunnel when th
 - **Workers through the tunnels**: a worker's route is resolved when it starts (the family's tunnel when the family
   ticked the module, else the hub's when it holds the module, else direct) and goes to the deployer in the desired
   state before the worker is asked for; with the kill switch on, the worker's container is made only once its /32 is
-  pinned, its backstop holds it even without the daemon, and its rule goes with it. The route is fixed for the
+  pinned, its backstop holds it even without the daemon, and its rule goes with it. A kill-switch route whose tunnel
+  is gone from the state (left out at the hub or removed) is held in the deployer's blackhole (table 47065: nothing
+  but an unreachable route, and the backstop): a worker's until it is gone, a module's while the hub still sends it. The route is fixed for the
   worker's life: a change that would move its traffic releases it (reason `route`); a removal or a new profile of a
   tunnel waits until the workers through it are gone (at most 45 s).
 

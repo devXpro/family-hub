@@ -183,7 +183,10 @@ func TestRouteProblem(t *testing.T) {
 		} else {
 			assert.Contains(t, s.RouteProblem(i), w, i)
 		}
+		assert.Equal(t, i == 3, s.MissingTunnel(i), "only a good source whose tunnel is not in the state: %d", i)
 	}
+	s.Routes = append(s.Routes, Route{Source: ModuleSource("school"), Tunnel: "f-0123456789abcdef"})
+	assert.False(t, s.MissingTunnel(len(s.Routes)-1), "the second route of a source is a problem of its own")
 }
 
 func TestParseEndpoint(t *testing.T) {

@@ -210,9 +210,10 @@ Nothing of the tunnels runs until the hub has one: no container, no file, no rul
 daemon in a container of its own, `fh-tunnel-<stack id>`, from the deployer's image: the host's network namespace,
 `NET_ADMIN` and `NET_RAW`, a read-only root, no Docker socket and only `data/deployer/tunnel` mounted (the keys,
 0600, and the daemon's config and status). It uses, on the host, the interfaces `fhwg-1` to `fhwg-64`, the routing
-tables 47001 to 47064, ip rules at priorities 9000, 9100 and 9200 (protocol 70), and a chain `FAMILY-HUB-TUN` in the
-filter, mangle and nat tables; keep these free on a host that runs other VPNs. When the hub removes its last tunnel,
-all of it goes again. `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
+tables 47001 to 47065 (the last one a blackhole that holds kill-switch traffic whose tunnel is gone), ip rules at
+priorities 9000, 9100 and 9200 (protocol 70), and a chain `FAMILY-HUB-TUN` in the filter, mangle and nat tables;
+keep these free on a host that runs other VPNs. When the hub removes its last tunnel, all of it goes again (once
+nothing is held in the blackhole). `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
 
 systemd-networkd, where it manages the server's network (Ubuntu's netplan default), deletes when it starts the ip rules
 and routes its `.network` files do not name, the daemon's among them. The installer writes

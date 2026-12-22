@@ -246,6 +246,43 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	assert.Contains(t, out, "from "+ip1+" lookup")
 	assert.Contains(t, out, "-A FAMILY-HUB-TUN -s "+ip1+"/32 -j DROP")
 
+	// A tunnel that drops out of the state while its workers run: the worker with the kill switch is held in the
+	// blackhole and reaches nothing, neither a tunnel nor the direct line, only its own main process, until it is
+	// gone; one without the kill switch goes its module's way (the positive control).
+	w5 := newWorkerID(t)
+	r5 := workerRouteVia(w5, familyID, false)
+	st.Generation, st.Routes = 4, append(st.Routes, r5)
+	f.put(st)
+	f.worker(m, "probe", w5, &r5)
+	name5 := WorkerName(m.ID, w5)
+	require.Eventually(t, func() bool { return f.sees(name5, farIP) == far2GW }, 30*time.Second, time.Second)
+	// The family's tunnel left out at the hub (its profile does not open, say): its routes come, to a tunnel the
+	// state does not hold.
+	f.put(f.state(5, home1IP+":51820", st.Routes...))
+	require.Eventually(t, func() bool { return f.sees(name5, farIP) == far1GW }, 30*time.Second, time.Second,
+		"without the kill switch: its module's way, the hub's tunnel")
+	heldNowhere := func(why string) {
+		t.Helper()
+		assert.Equal(t, "", f.sees(name1, farIP), "%s: no tunnel", why)
+		assert.False(t, e.reach(name1, directIP+":8080"), "%s: never direct", why)
+		got, ok := e.exec(name1, "/probe", "get", "http://"+main+":8080/")
+		assert.True(t, ok, got)
+		assert.Equal(t, "version main", got, "%s: its own main process still", why)
+		out, err := hostTool(ctx, "ip rule show")
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "from "+ip1+" lookup 47065", "%s: the blackhole's table", why)
+	}
+	require.Eventually(t, func() bool {
+		out, _ := hostTool(ctx, "ip rule show")
+		return strings.Contains(out, "from "+ip1+" lookup 47065")
+	}, 30*time.Second, time.Second, "the worker goes into the blackhole")
+	heldNowhere("the tunnel left out")
+	// The tunnel removed: the hub sends neither it nor the worker's route; the worker stays held while it runs.
+	f.put(f.state(6, home1IP+":51820", st.Routes[0]))
+	time.Sleep(3 * f.opts.Every)
+	heldNowhere("the tunnel removed")
+	assert.Equal(t, far1GW, f.sees(name5, farIP))
+
 	// The worker goes: its /32 rule and its rules in FAMILY-HUB-TUN and FAMILY-HUB-WRK go with it, and the state the
 	// hub sends without it changes nothing more.
 	require.NoError(t, f.rt.DeleteWorker(ctx, w1))
@@ -254,7 +291,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 		return err == nil && !strings.Contains(out, " "+ip1+" ") && !strings.Contains(out, ip1+"/32")
 	}, 30*time.Second, time.Second, "the worker's /32 is no longer routed")
 	assert.NotContains(t, e.show(), ip1+"/32", "nor in the workers' chain")
-	st.Generation, st.Routes = 4, []tunnel.Route{st.Routes[0], re}
+	st.Generation, st.Routes = 7, []tunnel.Route{st.Routes[0], re}
 	f.put(st)
 	assert.Equal(t, directGW, f.sees(name2, directIP), "the others are as they were")
 	assert.Equal(t, far1GW, f.sees(WorkerName(m.ID, w3), farIP))
@@ -262,7 +299,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	for _, s := range []jobs.Spec{m, u} {
 		require.NoError(t, f.rt.Stop(ctx, s))
 	}
-	f.put(tunnel.State{Generation: 5})
+	f.put(tunnel.State{Generation: 8})
 	require.Eventually(t, func() bool {
 		_, err := dockerAPI.ContainerInspect(ctx, daemon, client.ContainerInspectOptions{})
 		return err != nil

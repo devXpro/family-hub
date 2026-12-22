@@ -93,6 +93,37 @@ func validateTunnel(t Tunnel) error {
 	return nil
 }
 
+// MissingTunnel tells whether route i of the state names a tunnel the state does not hold, and nothing else is wrong
+// with it: the source is a good one, and the first route of its source. A kill-switch route of that kind is held in the
+// blackhole (Blackhole).
+func (s State) MissingTunnel(i int) bool {
+	r := s.Routes[i]
+	if r.Source.Problem() != "" {
+		return false
+	}
+	switch r.Source.Kind() {
+	case KindModule:
+		if !reModuleID.MatchString(r.Source.Module) {
+			return false
+		}
+	case KindWorker:
+		if !reWorkerID.MatchString(r.Source.Worker) {
+			return false
+		}
+	}
+	for _, t := range s.Tunnels {
+		if t.ID == r.Tunnel {
+			return false
+		}
+	}
+	for j := range i {
+		if s.Routes[j].Source.Key() == r.Source.Key() {
+			return false
+		}
+	}
+	return true
+}
+
 // RouteProblem says why route i of the state cannot be applied; "" when it can. A route that repeats an earlier
 // route's source is a problem; the earlier one stands.
 func (s State) RouteProblem(i int) string {

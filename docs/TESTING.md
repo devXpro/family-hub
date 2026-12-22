@@ -182,6 +182,11 @@ Packages worth knowing:
   workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
   family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
   the tunnels take the workers' routes and reach the workers on a change).
+- The blackhole: `internal/deployer/tunnel` (`TestRouteProblem`: `MissingTunnel`, a good source whose tunnel the
+  state does not hold) and `internal/deployer/runtime` (`TestTunnelBlackhole`: a module's and a worker's kill-switch
+  routes to a tunnel left out go into the blackhole, one without the kill switch is dropped; a worker stays held once
+  the hub no longer sends its route, also in a state without tunnels, which then keeps the daemon; the worker gone,
+  the config is empty).
 - A worker's route fixed for its life: `internal/workers`' `reroute_test.go` (`TestReroute`: a change that gives a
   worker another route releases it once, reason `route`, its route kept in the desired state until it goes, and the
   reconcile does the same; `TestDrainTunnel`: the workers through one tunnel released and waited for, another
@@ -305,8 +310,10 @@ through (the same command direct does: the positive control); a worker without a
 does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that
 goes takes its /32 rule and its rules in `FAMILY-HUB-TUN` and `FAMILY-HUB-WRK` with it. With the daemon paused and
 the worker's ip rule deleted, its backstop still drops everything it sends (deleted too, the worker would leave by its
-module's way: the positive control), and the daemon, back, puts both again. It needs bridged traffic through
-iptables, as the workers' tests do.
+module's way: the positive control), and the daemon, back, puts both again. A tunnel that drops out of the state (left
+out at the hub, then removed) holds the kill-switch worker in the blackhole: it reaches neither a tunnel nor the
+direct line, only its own main process, until it is gone, while a worker without the kill switch goes its module's
+way (the positive control). It needs bridged traffic through iptables, as the workers' tests do.
 
 ### Deployer source: the GitHub test
 

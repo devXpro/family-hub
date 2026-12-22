@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -126,6 +127,9 @@ type tunnels struct {
 	paused   map[string]bool      // modules whose containers the guard paused; nil until its first round
 	marks    map[string]routeMark // route key -> its state and since when, for the status
 	workers  WorkerLookup
+	// pinned are the workers a kill-switch route was applied for: one whose route goes from the state while it runs
+	// stays in the blackhole until it is gone (holdWorkers).
+	pinned   map[string]bool
 	checking map[string]bool // tunnels with an exit check running
 	daemon   restarts        // the backoff of the daemon's restarts
 	kick     chan struct{}
@@ -152,6 +156,7 @@ func newTunnels(r *Runtime) *tunnels {
 		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
 		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
+		pinned:   map[string]bool{},
 		checking: map[string]bool{}, kick: make(chan struct{}, 1),
 	}
 }
@@ -444,7 +449,7 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 	if t.o.Every > 0 {
 		cfg.EveryMS = t.o.Every.Milliseconds()
 	}
-	if len(rec.State.Tunnels) == 0 {
+	if len(rec.State.Tunnels) == 0 && !t.mayHold(rec) {
 		return cfg, nil // the cleanup
 	}
 	subnets, err := t.h.store.Subnets()
@@ -524,18 +529,79 @@ func (t *tunnels) compile(ctx context.Context, rec *tunnelRecord) (tunnel.Config
 		t.mu.Unlock()
 		cfg.Tunnels = append(cfg.Tunnels, tc)
 	}
+	routed := map[string]bool{} // the workers with a route of the state
 	for i, r := range rec.State.Routes {
+		via := r.Tunnel
 		if rec.State.RouteProblem(i) != "" {
-			continue
+			if !r.KillSwitch || !rec.State.MissingTunnel(i) {
+				continue
+			}
+			via = tunnel.Blackhole // its tunnel is gone from the state: the kill switch holds it with no way out
 		}
 		src, ok := t.source(r.Source, subnets)
 		if !ok {
 			continue
 		}
-		cfg.Routes = append(cfg.Routes, tunnel.RouteConfig{Source: src, Kind: r.Source.Kind(), Tunnel: r.Tunnel,
-			KillSwitch: r.KillSwitch, LAN: r.LAN})
+		cfg.Routes = append(cfg.Routes, tunnel.RouteConfig{Source: src, Kind: r.Source.Kind(), Tunnel: via,
+			KillSwitch: r.KillSwitch, LAN: r.LAN && via != tunnel.Blackhole})
+		if r.Source.Kind() == tunnel.KindWorker {
+			routed[r.Source.Worker] = true
+			if r.KillSwitch {
+				t.mu.Lock()
+				t.pinned[r.Source.Worker] = true
+				t.mu.Unlock()
+			}
+		}
+	}
+	cfg.Routes = append(cfg.Routes, t.holdWorkers(routed)...)
+	if slices.ContainsFunc(cfg.Routes, func(r tunnel.RouteConfig) bool { return r.Tunnel == tunnel.Blackhole }) {
+		cfg.Tunnels = append(cfg.Tunnels, tunnel.LinkConfig{ID: tunnel.Blackhole, N: tunnel.BlackholeN,
+			Error: "the deployer's blackhole: kill-switch routes whose tunnel is gone", Code: deployapi.TunnelCodeError})
 	}
 	return cfg, nil
+}
+
+// holdWorkers are the blackhole's routes of the pinned workers that run without a route in the state (routed): a
+// worker started with a kill-switch route keeps it for its life (the hub releases it before the route could move),
+// so one whose route went with its tunnel reaches nothing until it is gone. A pinned worker that is gone is forgotten.
+func (t *tunnels) holdWorkers(routed map[string]bool) []tunnel.RouteConfig {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []tunnel.RouteConfig
+	for _, id := range slices.Sorted(maps.Keys(t.pinned)) {
+		a, ok := netip.Addr{}, false
+		if t.workers != nil {
+			a, ok = t.workers.WorkerIP(id)
+		}
+		switch {
+		case !ok || !a.Is4():
+			delete(t.pinned, id)
+		case !routed[id]:
+			out = append(out, tunnel.RouteConfig{Source: netip.PrefixFrom(a, 32), Kind: tunnel.KindWorker,
+				Tunnel: tunnel.Blackhole, KillSwitch: true})
+		}
+	}
+	return out
+}
+
+// mayHold tells whether a state without tunnels still holds something in the blackhole: a kill-switch route whose
+// tunnel is gone, or a pinned worker that runs.
+func (t *tunnels) mayHold(rec *tunnelRecord) bool {
+	for i, r := range rec.State.Routes {
+		if r.KillSwitch && rec.State.MissingTunnel(i) {
+			return true
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id := range t.pinned {
+		if t.workers != nil {
+			if _, ok := t.workers.WorkerIP(id); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // source is the address of a route's source now: a module's /24 once its network exists, a worker's /32 once the

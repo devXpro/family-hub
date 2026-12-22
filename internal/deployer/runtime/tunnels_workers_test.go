@@ -140,3 +140,89 @@ func TestWorkersThroughTunnels(t *testing.T) {
 	assert.Equal(t, first.Addr(), got, "the address of the worker that went")
 	assert.True(t, e.d.byName(WorkerName("web", w4)).running)
 }
+
+// blackholed are the sources the config holds in the blackhole, and whether the blackhole is a tunnel of it.
+func blackholed(c tunnel.Config) ([]netip.Prefix, bool) {
+	var out []netip.Prefix
+	for _, r := range c.Routes {
+		if r.Tunnel == tunnel.Blackhole {
+			out = append(out, r.Source)
+		}
+	}
+	has := false
+	for _, tc := range c.Tunnels {
+		if tc.ID == tunnel.Blackhole {
+			has = tc.N == tunnel.BlackholeN && tc.Error != ""
+		}
+	}
+	return out, has
+}
+
+// A kill-switch route never leaks when its tunnel is gone from the state: a module's that the hub still sends (its
+// tunnel left out: unreadable, invalid, refused, past the cap) and a worker's, also once the hub no longer sends it,
+// are held in the blackhole (a tunnel in error of its own: an unreachable table, the backstop) until the module's
+// route goes or the worker is gone; a route without the kill switch is simply dropped. A state without tunnels keeps
+// the daemon while something is held.
+func TestTunnelBlackhole(t *testing.T) {
+	e := workerTunnelUnit(t)
+	ctx := t.Context()
+	w1, w2 := "w-0000000000000001", "w-0000000000000002"
+	family := "f-0000000000000009"
+	e.put(e.state(1, workerRoute(w1, true), tunnel.Route{Source: tunnel.WorkerSource(w2), Tunnel: "hub"},
+		tunnel.Route{Source: tunnel.ModuleSource("web"), Tunnel: "hub", KillSwitch: true}))
+	e.round()
+	e.answer(nil)
+	r1 := workerRoute(w1, true)
+	req := workerReq(w1)
+	req.Route = &r1
+	done := e.createWorkerAsync(req)
+	e.waitConfig(netip.MustParsePrefix("10.231.1.128/32"))
+	e.answer(nil)
+	require.NoError(t, <-done)
+	r2 := tunnel.Route{Source: tunnel.WorkerSource(w2), Tunnel: "hub"}
+	req = workerReq(w2)
+	req.Route = &r2
+	done = e.createWorkerAsync(req)
+	e.waitConfig(netip.MustParsePrefix("10.231.1.129/32"))
+	e.answer(nil)
+	require.NoError(t, <-done)
+	web := e.config().Routes[len(e.config().Routes)-1].Source // the module's /24: the state's last route
+	src1, src2 := netip.MustParsePrefix("10.231.1.128/32"), netip.MustParsePrefix("10.231.1.129/32")
+
+	// The hub tunnel is left out at the hub (its routes stay, to a tunnel the state does not hold): the kill-switch
+	// routes go into the blackhole, the other one goes.
+	s := e.state(2, tunnel.Route{Source: tunnel.WorkerSource(w1), Tunnel: family, KillSwitch: true},
+		tunnel.Route{Source: tunnel.WorkerSource(w2), Tunnel: family},
+		tunnel.Route{Source: tunnel.ModuleSource("web"), Tunnel: family, KillSwitch: true})
+	e.put(s)
+	e.round()
+	held, has := blackholed(e.config())
+	assert.ElementsMatch(t, []netip.Prefix{src1, web}, held)
+	assert.True(t, has, "the blackhole is a tunnel in error of its own")
+	assert.False(t, routesTo(ptrTo(e.config()), src2), "without the kill switch: no route, its module's way")
+	st := e.rt.Tunnels(ctx)
+	assert.Contains(t, st.Routes[0].Error, "its kill switch holds it with no way out")
+	assert.NotContains(t, st.Routes[1].Error, "kill switch")
+
+	// The hub no longer sends the worker's route (the tunnel was removed): the worker stays held while it runs; the
+	// module's route went with the hub, and with it the module's hold.
+	e.put(e.state(3))
+	e.round()
+	held, has = blackholed(e.config())
+	assert.Equal(t, []netip.Prefix{src1}, held)
+	assert.True(t, has)
+
+	// No tunnel at all: the daemon stays for the worker held.
+	e.put(tunnel.State{Generation: 4})
+	e.round()
+	held, _ = blackholed(e.config())
+	assert.Equal(t, []netip.Prefix{src1}, held)
+	assert.NotNil(t, e.daemonBox(), "no cleanup while something is held")
+
+	// The worker goes: nothing is held, and the host is cleaned up.
+	require.NoError(t, e.rt.DeleteWorker(ctx, w1))
+	e.round()
+	assert.True(t, e.config().Empty(), "an empty config: the daemon cleans up")
+}
+
+func ptrTo(c tunnel.Config) *tunnel.Config { return &c }

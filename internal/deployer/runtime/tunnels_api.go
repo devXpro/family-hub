@@ -218,6 +218,9 @@ func (t *tunnels) statusOf() tunnel.Status {
 		rs := tunnel.RouteStatus{Source: r.Source, Tunnel: r.Tunnel}
 		key := r.Source.Key() + ">" + r.Tunnel
 		switch p := rec.State.RouteProblem(i); {
+		case p != "" && r.KillSwitch && rec.State.MissingTunnel(i):
+			rs.State, rs.Error, rs.Code, key = tunnel.RouteError, p+": its kill switch holds it with no way out until "+
+				"the route goes", deployapi.RouteCodeRefused, "#"+strconv.Itoa(i)
 		case p != "":
 			rs.State, rs.Error, rs.Code, key = tunnel.RouteError, p, deployapi.RouteCodeRefused, "#"+strconv.Itoa(i)
 		case !st.Available:

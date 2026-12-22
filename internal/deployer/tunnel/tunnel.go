@@ -90,6 +90,17 @@ const (
 	Chain = "FAMILY-HUB-TUN"
 )
 
+// The blackhole: a pseudo-tunnel of the deployer's own, number BlackholeN, that holds the kill-switch routes whose
+// tunnel is gone from the state (unreadable, invalid, refused or past the cap at the hub, or removed): it is always in
+// error, so it has no interface, and its table holds nothing but the unreachable route. A source routed to it reaches
+// nothing outside (its backstop drops what would leave another way) but what the exclusions keep on the main table
+// (its own module's network), until its route goes: a module's when the hub no longer sends it, a worker's when the
+// worker is gone.
+const (
+	Blackhole  = "blackhole"
+	BlackholeN = MaxTunnels + 1
+)
+
 // Iface is the interface of tunnel n.
 func Iface(n int) string { return IfacePrefix + strconv.Itoa(n) }
 

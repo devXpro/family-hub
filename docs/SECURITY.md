@@ -1687,6 +1687,16 @@ sends the deployer a flat desired state; the deployer only applies it and report
   kill switch means: it fails closed, as the firewall-down pause does, and the hub sees the route `blocked` or in
   `error`. A status of another daemon process (an older container, one from before a reboot: the deployer moves the
   last status aside before it starts one) never counts.
+- **Kill switch on, its tunnel gone: the blackhole.** A kill-switch route never leaks when its tunnel is gone from
+  the state, whatever the reason (the hub left it out: its profile does not open, is invalid or refused, or is past
+  the cap; or it was removed). The deployer holds such a route in its blackhole: a pseudo-tunnel of its own, number
+  65, always in error, so it has no interface and its table (47065) holds nothing but the unreachable route; the
+  route's rule names that table and its backstop stays, so the source reaches nothing outside but what the exclusions
+  keep on the main table (its own module's network: a worker still reaches its main process, to save what it must).
+  A module's route is held as long as the hub sends it (it goes when the hub takes the module out of the tunnel, or
+  removes the tunnel with its rows); the module is paused meanwhile, as above. A worker started with a kill-switch
+  route is held until it is gone, also once the hub no longer sends its route (the hub releases it, reason `route`).
+  A route without the kill switch goes its module's way instead. With nothing held, the blackhole is gone too.
 - **Kill switch off.** After 180 s without a handshake, or none within 60 s of building the tunnel, the route's rule
   moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
   (conntrack), so none keeps the translation of the old way. Keepalives keep trying meanwhile, and the deployer
@@ -1787,8 +1797,7 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   `TestIntegrationWorkerTunnels` pauses the daemon and deletes the worker's ip rule, and the worker reaches nothing,
   neither through its module's tunnel nor direct; with the backstop deleted too it would leave by its module's way;
   the daemon, back, puts both again. The kill switch's guard therefore pauses only a module's main and process
-  containers, never a worker. The backstop is there as long as the route is in the daemon's config: a route the
-  hub's state no longer carries goes with it, which is why the hub releases the worker first (above, §4).
+  containers, never a worker.
 - **The hub's part.** A worker is asked for over the requests channel the hub opens to the module, so a module still
   never calls the hub; the module is the one polled, never a value of the args. The hub checks that the person is of
   the account, active, and may use the module (switch and access list) at the start and again every 30 s, and
@@ -1839,7 +1848,7 @@ Accepted:
   as an ISP would (TLS protects the contents), and may answer anything, but nothing it starts gets in. With the kill
   switch off a down tunnel fails the traffic for up to 180 s and a round before the fallback, and then sites see the
   server's address. On a host with iptables' legacy backend the daemon's writes and Docker's share no lock (as the
-  firewall helper's). The numbers on the host are fixed (interfaces `fhwg-1` to `fhwg-64`, tables 47001 to 47064, rule
+  firewall helper's). The numbers on the host are fixed (interfaces `fhwg-1` to `fhwg-64`, tables 47001 to 47065, rule
   priorities 9000, 9100 and 9200, protocol 70): another VPN that uses them conflicts. A tunnel's address is in the
   host's `local` table (a VRF per tunnel would keep it out of it): the checks above keep it off everything the host
   uses, but a network the host gains takes a tunnel's address back only at the daemon's next round (15 s), and a
@@ -1883,9 +1892,8 @@ Open:
   module never got holds a place of the limit until the module lists and deletes it, or the module's next update.
   The kill switch's guard pauses a module's main and process containers, not its workers: a running worker whose
   kill-switch route the daemon stops reporting pinned keeps running, its traffic held by the backstop and the
-  unreachable route behind its tunnel, which stay on the host (above, "The backstop holds without the daemon"). A
-  released worker whose tunnel was left out of the compile (not a removal or new profile, which wait) has its route
-  gone with the tunnel for the rest of its grace.
+  unreachable route behind its tunnel, which stay on the host (above, "The backstop holds without the daemon"), or
+  by the blackhole once its tunnel is gone from the state ("Kill switch on, its tunnel gone").
 
 ## 6. The stack and install
 

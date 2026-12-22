@@ -214,7 +214,7 @@ func (k *linuxKernel) tables() ([]netlink.Route, error) {
 }
 
 func ours(table int) bool {
-	return table > tunnel.TableBase && table <= tunnel.TableBase+tunnel.MaxTunnels
+	return table > tunnel.TableBase && table <= tunnel.TableBase+tunnel.BlackholeN
 }
 
 func (k *linuxKernel) Routes() ([]Route, error) {

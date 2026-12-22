@@ -30,7 +30,8 @@ type Kernel interface {
 	Device(name string) (Device, error)
 	Configure(name string, s Setup) error
 
-	// Routes are the routes of the tunnels' tables, TableBase+1 to TableBase+MaxTunnels.
+	// Routes are the routes of the tunnels' tables, TableBase+1 to TableBase+MaxTunnels, and the blackhole's
+	// (TableBase+BlackholeN).
 	Routes() ([]Route, error)
 	// MainPrivate are the main table's routes to private destinations (tunnel.IsPrivate): the host's own networks.
 	MainPrivate() ([]netip.Prefix, error)
