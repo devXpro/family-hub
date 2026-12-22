@@ -33,6 +33,8 @@ export const SCENARIOS = [
   'confirms',
   'bundle',
   'bundle-member',
+  'bundle-clean',
+  'bundle-empty',
   'bundle-old-hub',
   'demo',
 ] as const
@@ -545,6 +547,8 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { id: 'txn_photos', module: 'photos', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_photos', client_kind: 'cimd', started_from: 'assistant' },
       { id: 'txn_hello', module: 'hello', assistant: 'chatgpt', client_name: 'ChatGPT', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', state: 'st_hello', client_kind: 'cimd', started_from: 'assistant' },
       // Alice has no Claude connection to the school diary yet: a new grant, so Allow asks for Face ID.
+      // The bundle's consent: the services the person ticked, grouped by service (module "all").
+      { id: 'txn_all', module: 'all', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_all', client_kind: 'cimd', started_from: 'assistant' },
       { id: 'txn_school_claude', module: 'school', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_school_claude', client_kind: 'cimd', started_from: 'assistant' },
       // Consent phishing: a self-registered client with a per-connector callback, opened from a link someone sent.
       { id: 'txn_phish', module: 'school', assistant: 'chatgpt', client_name: 'Diary Helper', redirect_uri: 'https://chatgpt.com/connector/oauth/c_7f3k2m9q', state: 'st_phish', client_kind: 'dcr', started_from: 'elsewhere' },
@@ -664,6 +668,8 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
     }
     case 'bundle':
     case 'bundle-member':
+    case 'bundle-clean':
+    case 'bundle-empty':
     case 'bundle-old-hub': {
       // The family's card shows three services: the school diary (set up, ticked), the photo album (ticked, but its login
       // was lost, so it needs setting up) and the notes (running and set up since the last save: new, so unticked).
@@ -676,6 +682,12 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       // Alice's Claude is connected to the bundle (resource "all"); the connections list shows it as «Family Hub».
       if (scenario === 'bundle') s.grants.push({ grant_id: 'grt_alice_all', account: fam, person: 'per_alice', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
       if (scenario === 'bundle-member') s.session = 'per_bob'
+      // "bundle-clean": the services are not connected on their own (no «also connected separately» callout), the bundle is not either.
+      // "bundle-empty": the same, and Alice ticked nothing.
+      if (scenario === 'bundle-clean' || scenario === 'bundle-empty') {
+        s.grants = s.grants.filter((g) => g.person !== 'per_alice')
+        s.bundles = [{ account: fam, person: 'per_alice', modules: scenario === 'bundle-empty' ? [] : ['photos', 'school'], seen: ['photos', 'school'] }]
+      }
       if (scenario === 'bundle-old-hub') delete s.bundles
       break
     }
