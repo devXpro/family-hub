@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/pkg/contract"
@@ -261,4 +263,96 @@ func TestCatalogServesTheBundle(t *testing.T) {
 	ok, err = off.AllowedFor(ctx, alicePerson, contract.BundleID)
 	require.NoError(t, err)
 	assert.False(t, ok)
+}
+
+// countingModules is a module store that counts the full records read from it.
+type countingModules struct {
+	core.ModuleStore
+	mu         sync.Mutex
+	lists, get int
+}
+
+func (c *countingModules) List(ctx context.Context) ([]core.Module, error) {
+	c.mu.Lock()
+	c.lists++
+	c.mu.Unlock()
+	return c.ModuleStore.List(ctx)
+}
+
+func (c *countingModules) Get(ctx context.Context, id core.ModuleID) (core.Module, error) {
+	c.mu.Lock()
+	c.get++
+	c.mu.Unlock()
+	return c.ModuleStore.Get(ctx, id)
+}
+
+func (c *countingModules) reads() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lists + c.get
+}
+
+// countingStore is a store whose module store counts its reads.
+type countingStore struct {
+	*admintest.Store
+	mods *countingModules
+}
+
+func (c countingStore) Modules() core.ModuleStore { return c.mods }
+
+// TestBundleReadsALightSnapshotOfTheRegistry: the bundle reads the module records once, without their icons, and
+// again only after the service wrote a record (a sync, a visibility change, a module that went): a bundle request
+// costs no read of any module record, however many modules the hub has.
+func TestBundleReadsALightSnapshotOfTheRegistry(t *testing.T) {
+	inner, dep := admintest.NewStore(), admintest.NewDeployer()
+	st := countingStore{Store: inner, mods: &countingModules{ModuleStore: inner.Modules()}}
+	s := modules.New(st, dep, nil, nil, modules.Options{})
+	t.Cleanup(func() { require.NoError(t, s.OnStop(context.Background())) })
+	ctx := t.Context()
+	require.NoError(t, st.Accounts().Create(ctx, core.Account{ID: "acc_a", Name: "a", CreatedAt: time.Now()}))
+	icon := []byte("\x89PNG an icon of the module")
+	for _, id := range []string{"school", "notes", "photos"} {
+		i := info(id, strings.Repeat("1", 40), "running")
+		i.Manifest.Icon = icon
+		i.Manifest.Tools = []contract.Tool{{Name: id + "_list", Access: contract.AccessRead}}
+		dep.SetInfo(i)
+	}
+	require.NoError(t, s.Sync(ctx))
+	for _, id := range []core.ModuleID{"school", "notes", "photos"} {
+		_, err := s.SetVisibility(ctx, id, core.Visibility{All: true}, "", "")
+		require.NoError(t, err)
+		require.NoError(t, s.SetEnabled(ctx, "acc_a", id, true, "per_alice", ""))
+	}
+	sel := staticSelector{ids: []core.ModuleID{"school", "notes"}}
+
+	b, err := modules.BundleOf(ctx, s, sel, alicePerson)
+	require.NoError(t, err)
+	require.Len(t, b.Members, 2)
+	for _, m := range b.Members {
+		assert.Nil(t, m.Manifest.Icon, "no icon in what the bundle keeps")
+		assert.Nil(t, m.Module.Manifest)
+	}
+	assert.Len(t, b.Tools, 2)
+	before := st.mods.reads()
+	for range 5 {
+		_, err = modules.BundleOf(ctx, s, sel, alicePerson)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, before, st.mods.reads(), "no module record is read again")
+
+	i := info("school", strings.Repeat("2", 40), "running")
+	i.Manifest.Name = "School 2"
+	i.Manifest.Tools = []contract.Tool{{Name: "school_list", Access: contract.AccessRead}}
+	dep.SetInfo(i)
+	require.NoError(t, s.Sync(ctx))
+	b, err = modules.BundleOf(ctx, s, sel, alicePerson)
+	require.NoError(t, err)
+	assert.Equal(t, "School 2", b.Members[len(b.Members)-1].Name(), "a sync's write is seen at once")
+
+	dep.DropInfo("school")
+	require.NoError(t, s.Sync(ctx))
+	b, err = modules.BundleOf(ctx, s, sel, alicePerson)
+	require.NoError(t, err)
+	require.Len(t, b.Members, 1, "a module that went is gone at once")
+	assert.Equal(t, core.ModuleID("notes"), b.Members[0].Module.ID)
 }

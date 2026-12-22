@@ -17,15 +17,20 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+
+	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
-// The bundle's memory under big answers: the scenarios of the security review (docs/TESTING.md, "The bundle's
-// memory"). They measure the heap, which the race detector and other tests running at once distort, so they run only
-// with FH_BUNDLE_MEMORY=1, without -race and alone:
+// The bundle's memory under big answers and bursts: the scenarios of the security reviews (docs/TESTING.md, "The
+// bundle's memory"). They measure the heap, which the race detector and other tests running at once distort, so they
+// run only with FH_BUNDLE_MEMORY=1, without -race and alone:
 //
 //	FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/
 //
-// Each prints the heap in use at its peak over a settled base, the calls that passed and the calls the hub refused.
+// Each prints the heap in use at its peak over a settled base and the calls that passed. A tool call's answer streams
+// through as at a module door, so its heap does not grow with the answer's size or shape; the shapes' scenario
+// fails when it does (more than memoryBound).
 
 func memoryScenarios(t *testing.T) {
 	t.Helper()
@@ -207,5 +212,130 @@ func TestBundleMemoryOfUnreadAnswers(t *testing.T) {
 				_ = rc.Close()
 			}
 		})
+	}
+}
+
+// memoryBound is the most the heap may grow by in the shapes' scenario: the copies of a streamed answer in flight are
+// small buffers, whatever the answer's size.
+const memoryBound = 48 << 20
+
+// shapedAnswer is a tools/call answer of about size bytes made of the given shape (the second review's shapes, which
+// cost the SDK's decoding ten to forty times their bytes).
+func shapedAnswer(shape string, size int) []byte {
+	var b strings.Builder
+	b.Grow(size + 256)
+	b.WriteString(`{"jsonrpc":"2.0","id":1,"result":{`)
+	fill := func(item string) {
+		for first := true; b.Len()+len(item)+8 < size; first = false {
+			if !first {
+				b.WriteByte(',')
+			}
+			b.WriteString(item)
+		}
+	}
+	switch shape {
+	case "text":
+		b.WriteString(`"content":[{"type":"text","text":"`)
+		b.WriteString(strings.Repeat("a", size-b.Len()-8))
+		b.WriteString(`"}]`)
+	case "images":
+		b.WriteString(`"content":[`)
+		fill(`{"type":"image"}`)
+		b.WriteString(`]`)
+	case "texts":
+		b.WriteString(`"content":[`)
+		fill(`{"type":"text","text":"a"}`)
+		b.WriteString(`]`)
+	case "objects":
+		b.WriteString(`"content":[],"structuredContent":[`)
+		fill(`{}`)
+		b.WriteString(`]`)
+	case "numbers":
+		b.WriteString(`"content":[],"structuredContent":[`)
+		fill(`1e20`)
+		b.WriteString(`]`)
+	case "records":
+		b.WriteString(`"content":[{"type":"text","text":"see the structured result"}],"structuredContent":{"items":[`)
+		fill(`{"id":"m_0123456789","date":"2026-12-01","title":"Lunch","kind":"meal","price":12.5,"paid":true,"n":3,` +
+			`"by":"Bob"}`)
+		b.WriteString(`]}`)
+	case "ids":
+		b.WriteString(`"content":[{"type":"text","text":"see the structured result"}],"structuredContent":{"items":[`)
+		fill(`{"id":12345}`)
+		b.WriteString(`]}`)
+	}
+	b.WriteString(`}}`)
+	return []byte(b.String())
+}
+
+func TestBundleMemoryOfAnswerShapes(t *testing.T) {
+	memoryScenarios(t)
+	size := 39 << 20 / 10
+	for _, shape := range []string{"text", "records", "ids", "texts", "images", "objects", "numbers"} {
+		for _, calls := range []int{1, 2, 4} {
+			t.Run(fmt.Sprintf("%s x%d", shape, calls), func(t *testing.T) {
+				b := newBundleHarness(t, Options{})
+				b.gw.log = zap.NewNop()
+				body := shapedAnswer(shape, size)
+				b.answerBig(body, false, calls)
+				base := settledHeap()
+				stop := make(chan struct{})
+				peak := heapPeak(stop)
+				var wg sync.WaitGroup
+				var passed atomic.Int64
+				tokens := []string{"tok-all-alice", "tok-all-bob", "tok-all-carol", "tok-all-carol"}
+				for i := range calls {
+					wg.Go(func() {
+						if b.callAlbums(t, tokens[i], i+1, size/2) {
+							passed.Add(1)
+						}
+					})
+				}
+				wg.Wait()
+				close(stop)
+				grew := max(<-peak, base) - base
+				t.Logf("%s x%d: answer %d KiB; heap in use +%d MiB at its peak; %d passed", shape, calls,
+					len(body)>>10, grew>>20, passed.Load())
+				require.EqualValues(t, calls, passed.Load())
+				require.Less(t, grew, uint64(memoryBound), "the heap grows with the answer")
+			})
+		}
+	}
+}
+
+func TestBundleMemoryOfAListBurst(t *testing.T) {
+	memoryScenarios(t)
+	b := newBundleHarness(t, Options{})
+	b.gw.log = zap.NewNop()
+	id := "abcdefghijklmnopqrstuvwxyzabcde" // a module whose renamed mentions grow its definitions twelve times
+	man := contract.Manifest{Contract: contract.Version, ID: id, Name: "Inflate", Version: "1.0.0",
+		HTTP:  contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
+		Tools: []contract.Tool{{Name: "a_", Title: "A", Access: contract.AccessRead}}}
+	b.addModule(t, man, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), []any{map[string]any{"name": "a_",
+		"description": strings.Repeat("a_ ", (499<<10)/3), "inputSchema": map[string]any{"type": "object"}}})
+	list := `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	for _, ids := range [][]core.ModuleID{{"notes", "photos"}, {"notes", "photos", core.ModuleID(id)}} {
+		b.sel.set("per_alice", ids...)
+		first := b.rpc(t, "tok-all-alice", "2025-06-18", list)
+		require.Equal(t, http.StatusOK, first.status)
+		base := settledHeap()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		stop := make(chan struct{})
+		peak := heapPeak(stop)
+		start := time.Now()
+		for range 10 {
+			var wg sync.WaitGroup
+			for range 16 { // the in-flight cap of one account in "all"
+				wg.Go(func() { b.rpc(t, "tok-all-alice", "2025-06-18", list) })
+			}
+			wg.Wait()
+		}
+		took := time.Since(start)
+		close(stop)
+		runtime.ReadMemStats(&after)
+		t.Logf("modules %v: the answer %d KiB; 10 bursts of 16 tools/list in %v, heap in use +%d MiB at its peak, "+
+			"%d KiB allocated per request", ids, len(first.body)>>10, took, (max(<-peak, base)-base)>>20,
+			(after.TotalAlloc-before.TotalAlloc)/160>>10)
 	}
 }

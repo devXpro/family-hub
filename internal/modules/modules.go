@@ -99,6 +99,12 @@ type Service struct {
 	syncMu sync.Mutex             // one sync, visibility change or removal at a time
 	legacy map[core.ModuleID]bool // under syncMu: the modules whose legacy_rest was logged (warnLegacy)
 
+	// What the bundle reads of the module records (bundleRecords), kept until a record is written: the service is the
+	// only writer of the records, and every write moves recGen on.
+	recMu   sync.Mutex
+	recGen  uint64
+	records *bundleRecords // read at recGen; nil: not read since the last write
+
 	life    sync.Mutex
 	ctx     context.Context // background work: the periodic sync and the job watchers
 	cancel  context.CancelFunc
@@ -246,6 +252,37 @@ func (s *Service) List(ctx context.Context) ([]core.Module, error) {
 		return nil, fmt.Errorf("modules: list: %w", err)
 	}
 	return ms, nil
+}
+
+// bundleRecords implements bundleRegistry: the records as the bundle reads them, read again from the store after a
+// write of any record. A read that a write overtook is served once and not kept.
+func (s *Service) bundleRecords(ctx context.Context) (*bundleRecords, error) {
+	s.recMu.Lock()
+	if r := s.records; r != nil {
+		s.recMu.Unlock()
+		return r, nil
+	}
+	gen := s.recGen
+	s.recMu.Unlock()
+	all, err := s.st.Modules().List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("modules: list the modules of the bundle: %w", err)
+	}
+	r := readBundleRecords(all)
+	s.recMu.Lock()
+	if s.recGen == gen {
+		s.records = r
+	}
+	s.recMu.Unlock()
+	return r, nil
+}
+
+// recordsChanged drops what bundleRecords kept: a module record was written.
+func (s *Service) recordsChanged() {
+	s.recMu.Lock()
+	s.recGen++
+	s.records = nil
+	s.recMu.Unlock()
 }
 
 // Enabled implements core.ModuleRegistry: the module exists, is visible to account a, and a switched it on.
@@ -421,6 +458,7 @@ func (s *Service) SetVisibility(ctx context.Context, id core.ModuleID, v core.Vi
 	v.Accounts = accounts
 	now := s.now()
 	var out core.Module
+	defer s.recordsChanged()
 	err := s.st.Tx(ctx, func(ctx context.Context) error {
 		m, err := s.st.Modules().Get(ctx, id)
 		if err != nil {
@@ -488,7 +526,7 @@ func (s *Service) sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := s.st.Tx(ctx, func(ctx context.Context) error {
+		err = s.st.Tx(ctx, func(ctx context.Context) error {
 			if err := s.st.Modules().Put(ctx, m); err != nil {
 				return fmt.Errorf("modules: put %s: %w", id, err)
 			}
@@ -498,7 +536,9 @@ func (s *Service) sync(ctx context.Context) error {
 				}
 			}
 			return nil
-		}); err != nil {
+		})
+		s.recordsChanged()
+		if err != nil {
 			return err
 		}
 	}
@@ -569,7 +609,9 @@ func (s *Service) forget(ctx context.Context, id core.ModuleID, now time.Time) e
 	if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: pull %s from the bundle choices: %w", id, err)
 	}
-	if err := s.st.Modules().Delete(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) {
+	err := s.st.Modules().Delete(ctx, id)
+	s.recordsChanged()
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return fmt.Errorf("modules: delete %s: %w", id, err)
 	}
 	s.log.Info("modules: dropped a module the deployer no longer has", zap.String("module", string(id)))

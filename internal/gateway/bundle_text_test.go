@@ -79,7 +79,7 @@ func TestBuildBundle(t *testing.T) {
 
 	ro := true
 	b := modules.MakeBundle([]modules.BundleMember{notes, shop, other}, nil)
-	view := buildBundle(b, []*moduleDefs{
+	view, _ := buildBundle(b, []*moduleDefs{
 		{era: eraCurrent, instructions: "Use note_add after list.", tools: []moduleTool{
 			{Name: "list", Title: "Notes list", InputSchema: json.RawMessage(`{"type":"object","description":"see note_add"}`),
 				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, OpenWorldHint: &ro, Title: "kept"}},
@@ -131,13 +131,13 @@ func TestBuildBundle(t *testing.T) {
 	assert.Equal(t, "Family Hub: one connector for several services of this person. Every tool belongs to one "+
 		"service: its title starts with the service's name, its description with that name in brackets.\n\n"+
 		"The services:\n- Notes: The family notebook.\n- Shop\n- Other: Other things.\n\n"+bundleRule+
-		"\n\n## Notes\n\nUse notes_note_add after list.\n\n"+bundleRuleAfter, view.instructions)
+		"\n\n## Notes\n\n> Use notes_note_add after list.\n\n"+bundleRuleAfter, view.instructions)
 
 	assert.Equal(t, []modules.LeftOut{{Module: "shop", Tool: "cart_" + strings.Repeat("x", 55),
 		Name: "shop_cart_" + strings.Repeat("x", 55), Reason: modules.LeftOutNameTooLong}}, b.LeftOut)
 	assert.False(t, view.has("undeclared"))
 
-	view = buildBundle(b, []*moduleDefs{nil, {era: eraCurrent, tools: []moduleTool{{Name: "notes_list"}}}, nil})
+	view, _ = buildBundle(b, []*moduleDefs{nil, {era: eraCurrent, tools: []moduleTool{{Name: "notes_list"}}}, nil})
 	require.Len(t, view.tools, 1, "a member that could not list is left out of this request")
 	assert.Equal(t, "shop_notes_list", view.tools[0].def.Name)
 	assert.NotContains(t, view.instructions, "Notes", "and of the instructions")

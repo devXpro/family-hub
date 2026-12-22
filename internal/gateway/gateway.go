@@ -55,6 +55,13 @@ type Deps struct {
 	// Bundle says which modules are in each person's bundle (package bundle's Selection), which /mcp/all serves
 	// (bundle.go); nil leaves the bundle out: /mcp/all is 404 and the catalog knows no resource "all".
 	Bundle modules.BundleSelector
+	// Audit hears what the bundle leaves out, for the admin (ActionBundleLeftOut); nil audits nothing.
+	Audit Auditor
+}
+
+// Auditor appends audit entries; core.AuditStore implements it.
+type Auditor interface {
+	Append(ctx context.Context, e core.AuditEntry) error
 }
 
 // People finds the person behind a token; core.PersonStore implements it.
@@ -73,9 +80,6 @@ type Options struct {
 	AccessRecheck time.Duration
 	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
 	Version string
-	// BundleCallTimeout bounds one call of the bundle to a module, from the request to the last byte of the answer;
-	// 0 means 3 minutes. The definitions a module lists (tools/list, instructions) have 5 s.
-	BundleCallTimeout time.Duration
 }
 
 const defaultHeaderTimeout = 90 * time.Second
@@ -111,11 +115,10 @@ type Gateway struct {
 
 	// the bundle (bundle.go)
 	defs               *defsCache
+	views              *viewCache
 	leftOutLogged      sync.Map // what warnLeftOut logged
-	budget             *answerBudget
+	leftOutAudited     sync.Map // what auditLeftOut audited
 	bundleWriteTimeout time.Duration
-	bundleTimeout      time.Duration
-	pingInterval       time.Duration
 	version            string
 }
 
@@ -160,10 +163,8 @@ func New(d Deps, o Options) *Gateway {
 		recheck:  o.AccessRecheck,
 
 		defs:               newDefsCache(time.Now, defsMaxEntries),
-		budget:             newAnswerBudget(defaultAnswerBudget, defaultAccountAnswerBudget),
+		views:              newViewCache(viewsMaxEntries),
 		bundleWriteTimeout: defaultBundleWriteTimeout,
-		bundleTimeout:      cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
-		pingInterval:       cmp.Or(o.PingInterval, defaultPingInterval),
 		version:            cmp.Or(o.Version, "dev"),
 	}
 	g.defs.warn = g.warnRefresh

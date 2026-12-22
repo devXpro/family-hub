@@ -48,13 +48,11 @@ func (m BundleMember) Name() string {
 // Description is the manifest's description as the bundle shows it, on one line (OneLine).
 func (m BundleMember) Description() string { return OneLine(m.Manifest.Description) }
 
-// OneLine is s as one line of text: every run of white space, line breaks and other control characters is one space,
-// and none is left at either end. A module's name or description put into the bundle's texts cannot start a line
-// there, so it cannot open a section or write a rule of its own.
+// OneLine is s, Clean, as one line of text: every run of white space and line breaks is one space, and none is left
+// at either end. A module's name or description put into the bundle's texts cannot start a line there, so it cannot
+// open a section or write a rule of its own.
 func OneLine(s string) string {
-	// unicode.IsSpace holds for the line and paragraph separators (U+2028, U+2029) and NEL too.
-	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }),
-		" ")
+	return strings.Join(strings.FieldsFunc(Clean(s), unicode.IsSpace), " ")
 }
 
 // Bundle is a person's bundle now: its members, in the bundle's order, and its tools under their bundle names. The
@@ -78,7 +76,7 @@ type LeftOut struct {
 	Module core.ModuleID
 	Tool   string
 	Name   string          // the bundle name the tool would have had
-	Reason string          // LeftOutServiceWord, LeftOutNameTaken or LeftOutNameTooLong
+	Reason string          // LeftOutServiceWord, LeftOutNameTaken, LeftOutNameTooLong or LeftOutTooLarge
 	Others []core.ModuleID // the other modules of the same service word or bundle name, sorted
 }
 
@@ -90,6 +88,9 @@ const (
 	LeftOutNameTaken = "name_taken"
 	// LeftOutNameTooLong: the bundle name is longer than MCP allows.
 	LeftOutNameTooLong = "name_too_long"
+	// LeftOutTooLarge: the module's definitions, as it lists them or as the bundle would list them, are larger than
+	// the bundle takes (the gateway's caps). MakeBundle does not decide it.
+	LeftOutTooLarge = "definitions_too_large"
 )
 
 // BundleOf returns p's bundle now: BundleMembers, with its tools named by MakeBundle against every module the
@@ -99,17 +100,73 @@ func BundleOf(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, 
 	if err != nil {
 		return Bundle{}, err
 	}
+	if br, ok := reg.(bundleRegistry); ok {
+		recs, err := br.bundleRecords(ctx)
+		if err != nil {
+			return Bundle{}, err
+		}
+		return MakeBundle(members, recs.known), nil
+	}
 	all, err := reg.List(ctx)
 	if err != nil {
 		return Bundle{}, fmt.Errorf("modules: list the modules of the bundle: %w", err)
 	}
+	return MakeBundle(members, knownNames(all)), nil
+}
+
+// knownNames are namesOf every module of all that has a manifest.
+func knownNames(all []core.Module) []contract.Manifest {
 	known := make([]contract.Manifest, 0, len(all))
 	for _, m := range all {
 		if man, ok := namesOf(m); ok {
 			known = append(known, man)
 		}
 	}
-	return MakeBundle(members, known), nil
+	return known
+}
+
+// bundleRegistry is a registry that keeps in memory what the bundle reads of the modules (Service): BundleOf and
+// BundleMembers read it there instead of the store, where every module record carries its manifest and its icon.
+type bundleRegistry interface {
+	bundleRecords(ctx context.Context) (*bundleRecords, error)
+	// mayIn is ModuleRegistry.May of the record m, which the bundle read already.
+	mayIn(ctx context.Context, p core.Person, m core.Module) (bool, error)
+}
+
+// bundleRecords are the module records as the bundle reads them: each record and its manifest without the manifest's
+// bytes and the icon, the names of every module (namesOf), and the modules whose manifest cannot be read.
+type bundleRecords struct {
+	byID  map[core.ModuleID]BundleMember
+	bad   map[core.ModuleID]error
+	known []contract.Manifest
+}
+
+// readBundleRecords builds bundleRecords of all.
+func readBundleRecords(all []core.Module) *bundleRecords {
+	r := &bundleRecords{byID: make(map[core.ModuleID]BundleMember, len(all)), bad: map[core.ModuleID]error{},
+		known: knownNames(all)}
+	for _, m := range all {
+		man, err := ManifestOf(m)
+		if err != nil {
+			r.bad[m.ID] = err
+			continue
+		}
+		man.Icon, m.Manifest = nil, nil
+		r.byID[m.ID] = BundleMember{Module: m, Manifest: man}
+	}
+	return r
+}
+
+// get is the record of id as reg.Get has it, from recs when the registry keeps them.
+func (r *bundleRecords) get(id core.ModuleID) (core.Module, contract.Manifest, error) {
+	if err := r.bad[id]; err != nil {
+		return core.Module{}, contract.Manifest{}, err
+	}
+	m, ok := r.byID[id]
+	if !ok {
+		return core.Module{}, contract.Manifest{}, fmt.Errorf("modules: get %s: %w", id, core.ErrNotFound)
+	}
+	return m.Module, m.Manifest, nil
 }
 
 // namesOf is what MakeBundle reads of module m's manifest, its id, namespace and tool names, without the rest (an
@@ -133,7 +190,8 @@ func namesOf(m core.Module) (contract.Manifest, bool) {
 }
 
 // BundleMembers returns the modules of p's bundle that run and that p may use now (ModuleRegistry.May): sel's
-// modules, re-checked one by one, each once, ordered by when their running version was deployed, the earlier first,
+// modules, re-checked one by one (a registry that keeps the records in memory, Service, without their icons), each
+// once, ordered by when their running version was deployed, the earlier first,
 // then by id. That order is the bundle's: it lists the modules in the merged instructions. A module the registry no
 // longer knows is left out; any other failure is an error.
 func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelector, p core.Person) ([]BundleMember,
@@ -142,6 +200,16 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 	if err != nil {
 		return nil, fmt.Errorf("modules: the bundle of %s: %w", p.ID, err)
 	}
+	get := reg.Get
+	may := func(ctx context.Context, p core.Person, m core.Module) (bool, error) { return reg.May(ctx, p, m.ID) }
+	if br, ok := reg.(bundleRegistry); ok {
+		recs, err := br.bundleRecords(ctx)
+		if err != nil {
+			return nil, err
+		}
+		get = func(_ context.Context, id core.ModuleID) (core.Module, contract.Manifest, error) { return recs.get(id) }
+		may = br.mayIn
+	}
 	var out []BundleMember
 	seen := map[core.ModuleID]bool{}
 	for _, id := range ids {
@@ -149,7 +217,7 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 			continue
 		}
 		seen[id] = true
-		m, man, err := reg.Get(ctx, id)
+		m, man, err := get(ctx, id)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
 			continue
@@ -158,11 +226,11 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 		case m.State != core.ModuleRunning:
 			continue
 		}
-		may, err := reg.May(ctx, p, id)
+		ok, err := may(ctx, p, m)
 		switch {
 		case err != nil:
 			return nil, fmt.Errorf("modules: access to %s of the bundle: %w", id, err)
-		case !may:
+		case !ok:
 			continue
 		}
 		out = append(out, BundleMember{Module: m, Manifest: man})
@@ -182,7 +250,8 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 //     one, is left out, and so is that other tool;
 //   - a tool whose bundle name is longer than MCP allows is left out.
 //
-// Two members with the same name are shown with their id: "Photos (photos)", "Photos (evil)".
+// Two members with the same name, or names a reader could take for each other (Skeleton), are shown with their id:
+// "Photos (photos)", "Photos (evil)".
 func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	mans := map[string]contract.Manifest{}
 	for _, m := range known {
@@ -222,13 +291,13 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	}
 
 	b := Bundle{Members: slices.Clone(members)}
-	byName := map[string]int{}
+	byName := map[string]int{} // by the names' Skeleton: two names a reader could take for each other are one
 	for _, m := range members {
-		byName[m.Name()]++
+		byName[Skeleton(m.Name())]++
 	}
 	for i, m := range b.Members {
 		name := m.Name()
-		if byName[name] > 1 {
+		if byName[Skeleton(name)] > 1 {
 			b.Members[i].label = name + " (" + string(m.Module.ID) + ")"
 		}
 		man := m.Manifest
