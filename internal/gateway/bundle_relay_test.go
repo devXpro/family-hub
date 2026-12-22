@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -740,4 +741,50 @@ func TestBundleKeepsMessagesWithinTheClientsNesting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestBundleRelaysOnlyUTF8: a byte of a module's response that is not UTF-8 (RFC 8259, section 8.1) ends it there,
+// closed into valid JSON, whatever the reads cut; valid characters pass byte for byte, also when a read cuts them.
+func TestBundleRelaysOnlyUTF8(t *testing.T) {
+	ours := strconv.Quote(fuzzOurs)
+	text := "caf\xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80 \xed\x9f\xbf \xef\xbf\xbd"
+	for _, mode := range []byte{0, fuzzSSE} {
+		for chunks := range byte(8) {
+			frame := func(msg string) string {
+				if mode == fuzzSSE {
+					return "data: " + msg + "\n\n"
+				}
+				return msg
+			}
+			w, e := relayOnce(t, mode, chunks, []byte(frame(`{"jsonrpc":"2.0","id":`+ours+`,"result":{"t":"`+text+`"}}`)))
+			msgs, _ := clientMessages(t, w)
+			assert.Equal(t, []string{`{"jsonrpc":"2.0","id":"c-1","result":{"t":"` + text + `"}}`}, toStrings(msgs))
+			assert.Empty(t, e.answerEnd)
+
+			for _, bad := range []string{"\xff", "\xc0\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x82x", "\xe2\x82\""} {
+				w, e = relayOnce(t, mode, chunks, []byte(frame(`{"jsonrpc":"2.0","id":`+ours+`,"result":{"t":"`+
+					text+bad+`tail"}}`)))
+				msgs, _ = clientMessages(t, w)
+				require.Len(t, msgs, 1)
+				assert.True(t, utf8.Valid(msgs[0]) && json.Valid(msgs[0]), "%q: %q", bad, msgs[0])
+				assert.True(t, strings.HasPrefix(string(msgs[0]), `{"jsonrpc":"2.0","id":"c-1","result":{"t":"`+text),
+					"%q: %q", bad, msgs[0])
+				assert.Equal(t, answerCutShort, e.answerEnd, "%q", bad)
+			}
+		}
+	}
+	w, _ := relayOnce(t, fuzzSSE, 0, []byte("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\","+
+		"\"params\":{\"progressToken\":\"tok\",\"message\":\"\xff\"}}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":"+ours+
+		",\"result\":{}}\n\n"))
+	msgs, _ := clientMessages(t, w)
+	assert.Equal(t, []string{`{"jsonrpc":"2.0","id":"c-1","result":{}}`}, toStrings(msgs),
+		"a notification that is not UTF-8 is dropped")
+}
+
+func toStrings(bs [][]byte) []string {
+	out := make([]string, len(bs))
+	for i, b := range bs {
+		out[i] = string(b)
+	}
+	return out
 }

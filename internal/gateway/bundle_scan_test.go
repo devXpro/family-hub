@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,8 @@ func scanAll(text string) (taken, complete bool) {
 func TestJSONScanFollowsRFC8259(t *testing.T) {
 	for _, text := range []string{
 		`{}`, `[]`, `{"a":1}`, ` { "a" : [ 1 , -2.5e+3 , 0 , 0.1 , 1E9 ] , "b" : { } } `, `"x\u00e9\n\"\\\/"`,
-		`[true,false,null]`, `{"":""}`, `[[[[]]]]`, `{"a":{"b":{"c":[{"d":"e"}]}}}`, `-0`, `12`, "\"\xff\"",
+		`[true,false,null]`, `{"":""}`, `[[[[]]]]`, `{"a":{"b":{"c":[{"d":"e"}]}}}`, `-0`, `12`,
+		"\"\xc2\x80 \xe2\x82\xac \xed\x9f\xbf \xee\x80\x80 \xf0\x90\x80\x80 \xf4\x8f\xbf\xbf\"",
 	} {
 		taken, complete := scanAll(text)
 		assert.True(t, json.Valid([]byte(text)), text)
@@ -36,6 +38,14 @@ func TestJSONScanFollowsRFC8259(t *testing.T) {
 	} {
 		taken, complete := scanAll(text)
 		assert.False(t, taken && complete, text)
+	}
+	for _, text := range []string{ // encoding/json takes these, but they are not UTF-8 (RFC 8259, section 8.1)
+		"\"\xff\"", "\"\x80\"", "\"\xc0\xaf\"", "\"\xc1\xbf\"", "\"\xe0\x9f\xbf\"", "\"\xed\xa0\x80\"",
+		"\"\xf0\x8f\xbf\xbf\"", "\"\xf4\x90\x80\x80\"", "\"\xf5\x80\x80\x80\"", "\"\xe2\x82\"", "\"\xe2\x82x\"",
+		"{\"\xff\":1}",
+	} {
+		taken, complete := scanAll(text)
+		assert.False(t, taken && complete, "%q", text)
 	}
 	deep := strings.Repeat("[", maxJSONDepth+1)
 	taken, _ := scanAll(deep)
@@ -50,6 +60,7 @@ func TestJSONScanCompletesEveryPrefix(t *testing.T) {
 		`{"jsonrpc":"2.0","id":"x","result":{"content":[{"type":"text","text":"a\"b\\c\u00e9d"}],` +
 			`"structuredContent":{"n":[-1.5e+10,0,true,false,null,{},[]],"":{"k":"v"}},"isError":false}}`,
 		`{"a":[[[{"b":[1,2,{"c":"\ud83d\ude00"}]}]]]}`,
+		"{\"caf\xc3\xa9\":\"\xe2\x82\xac \xf0\x9f\x98\x80 \xed\x9f\xbf\"}",
 	} {
 		for i := 0; i <= len(text); i++ {
 			var s jsonScan
@@ -58,7 +69,7 @@ func TestJSONScanCompletesEveryPrefix(t *testing.T) {
 				require.NoError(t, s.feed(prefix[j]), "%q", prefix)
 			}
 			closed := prefix + string(s.complete())
-			assert.True(t, json.Valid([]byte(closed)), "%q closed as %q", prefix, closed)
+			assert.True(t, json.Valid([]byte(closed)) && utf8.Valid([]byte(closed)), "%q closed as %q", prefix, closed)
 			assert.True(t, s.rootDone, "%q", prefix)
 		}
 	}

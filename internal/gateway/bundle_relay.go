@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 )
 
 // Every module of a bundle answers into one connection of the assistant, and an assistant's client matches an answer
@@ -340,13 +341,22 @@ func (r *bundleRelay) feed(p []byte) {
 // they change nothing the hub follows, and go out as they are.
 func (r *bundleRelay) plainRun(p []byte) int {
 	s := &r.msg.js
-	if !r.responding || s.scalar != scString || s.esc || s.hex > 0 ||
+	if !r.responding || s.scalar != scString || s.esc || s.hex > 0 || s.cont > 0 ||
 		(r.sse && (r.line != lineValue || !r.isData || r.skipSpace)) {
 		return 0
 	}
-	for i, b := range p {
-		if b == '"' || b == '\\' || b < 0x20 {
+	for i := 0; i < len(p); {
+		switch b := p[i]; {
+		case b == '"' || b == '\\' || b < 0x20:
 			return i
+		case b < utf8.RuneSelf:
+			i++
+		default: // a whole, valid character; a byte that is not one, or a character the read cuts, goes byte by byte
+			c, size := utf8.DecodeRune(p[i:])
+			if c == utf8.RuneError && size <= 1 {
+				return i
+			}
+			i += size
 		}
 	}
 	return len(p)

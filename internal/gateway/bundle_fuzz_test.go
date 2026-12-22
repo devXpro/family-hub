@@ -60,7 +60,8 @@ func strictJSON(text []byte) bool {
 func FuzzJSONScan(f *testing.F) {
 	for _, s := range []string{
 		`{}`, `[]`, `{"a":1}`, ` { "a" : [ 1 , -2.5e+3 , 0 , 0.1 , 1E9 ] , "b" : { } } `, `"x\u00e9\n\"\\\/"`,
-		`[true,false,null]`, `{"":""}`, `-0`, `12`, "\"\xe2\x82\xac\"",
+		`[true,false,null]`, `{"":""}`, `-0`, `12`, "\"\xe2\x82\xac\"", "\"\xff\"", "\"\xed\xa0\x80\"", "\"\xf4\x90\x80\x80\"",
+		"\"\xc0\xaf\"", "\"\xe0\xa0\x80\xf0\x90\x80\x80\"",
 		`"\ud83d\ude00"`, `{"a":"b`, `[1e`, `[-`, `{"a"`, `{"a":`, `{"a":1,`, `[tr`,
 		strings.Repeat("[", maxJSONDepth) + strings.Repeat("]", maxJSONDepth),
 		strings.Repeat("[", maxJSONDepth+1) + strings.Repeat("]", maxJSONDepth+1),
@@ -524,6 +525,9 @@ func relaySeeds() []struct {
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":-32602,"message":"bad","data":{"k":[1]}}}`},
 		{fuzzFailure, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"content":[]}}`},
 		{fuzzFailure, "404 page not found"},
+		{0, `{"jsonrpc":"2.0","id":` + ours + `,"result":{"t":"` + "\xff\xfe" + `"}}`},
+		{fuzzSSE, "data: {\"jsonrpc\":\"2.0\",\"id\":" + ours + ",\"result\":{\"t\":\"\xe2\x82\"}}\n\n"},
+		{0, `{"result":{"t":"` + "\xed\xa0\x80" + `"},"jsonrpc":"2.0","id":` + ours + `}`},
 		{0, `{"jsonrpc":"2.0","id":` + ours + `,"error":5}`},
 		{0, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":"x","message":"m"}}`},
 		{0, `{"jsonrpc":"2.0","id":` + ours + `,"error":{"code":1.5,"message":"m"}}`},
