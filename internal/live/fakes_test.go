@@ -491,12 +491,18 @@ func (e *env) dialViewer(m core.ModuleID, id, token string, extra ...string) (*w
 	return c, got, err
 }
 
-// view opens a viewer of the browser module that must connect.
+// view opens a viewer of the browser module that must connect, and reads the hub's own first message, the session's
+// (contract.LiveSessionInfo).
 func (e *env) view(id, token string, extra ...string) *websocket.Conn {
 	e.t.Helper()
 	c, _, err := e.dialViewer("browser", id, token, extra...)
 	require.NoError(e.t, err)
 	e.t.Cleanup(func() { _ = c.CloseNow() })
+	first := read(e.t, c)
+	require.Equal(e.t, websocket.MessageText, first.typ)
+	var info contract.LiveSessionInfo
+	require.NoError(e.t, json.Unmarshal(first.data, &info), "%s", first.data)
+	require.Equal(e.t, contract.LiveMsgSession, info.T, "the hub's message comes first")
 	return c
 }
 

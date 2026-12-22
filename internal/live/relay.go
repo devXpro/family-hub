@@ -1,7 +1,9 @@
 package live
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -76,6 +78,7 @@ type relay struct {
 	closed chan struct{} // closed once both connections are
 
 	active                 atomic.Int64 // UnixNano of the last frame or input
+	forged                 atomic.Int64 // the module's messages of the hub's own type, dropped
 	frames, dropped, input atomic.Int64
 
 	// The meters of each direction, each used by its pump alone.
@@ -166,9 +169,17 @@ func closeConn(c *websocket.Conn, code websocket.StatusCode, reason string) {
 	_ = c.Close(code, reason)
 }
 
-// run serves the viewer of r until the relay ends: it takes the session's place from an older viewer (which is closed
-// with contract.LiveCloseReplaced), opens the module's WebSocket and relays both ways.
+// run serves the viewer of r until the relay ends: it sends the hub's own first message (sendSession), takes the
+// session's place from an older viewer (which is closed with contract.LiveCloseReplaced), opens the module's
+// WebSocket and relays both ways.
 func (s *Service) run(r *relay) {
+	// The hub's own message comes first, before the viewer takes the session's place: one that cannot take it is gone,
+	// and the viewer it would replace stays.
+	if !r.sendSession() {
+		closeConn(r.vc, 0, "")
+		r.log.Info("live: a viewer was gone before it got the session")
+		return
+	}
 	s.mu.Lock()
 	old := s.relays[r.sess.ID]
 	s.relays[r.sess.ID] = r
@@ -214,6 +225,49 @@ func (s *Service) run(r *relay) {
 	r.log.Info("live: a viewer left", zap.String("ended", r.ending().what), zap.Duration("took", time.Since(start)),
 		zap.Int64("frames", r.frames.Load()), zap.Int64("dropped", r.dropped.Load()),
 		zap.Int64("input", r.input.Load()))
+}
+
+// sendSession sends the viewer the hub's own first message, contract.LiveSessionInfo with the session's stored title,
+// before anything of the module; false when the viewer cannot take it.
+func (r *relay) sendSession() bool {
+	msg, err := json.Marshal(contract.LiveSessionInfo{T: contract.LiveMsgSession, Title: r.sess.Title})
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.s.ctx, r.s.opts.WriteTimeout)
+	defer cancel()
+	return r.vc.Write(ctx, websocket.MessageText, msg) == nil
+}
+
+// hubOnly reports whether a text message of the module claims a type only the hub sends (contract.LiveMsgSession):
+// a top-level "t" of that value, or more than one "t" (a viewer's parser could take either). The keys and values are
+// compared as JSON reads them, escapes resolved. Text that is no JSON object passes, as the hub reads nothing else of
+// it.
+func hubOnly(msg []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(msg))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	ts := 0
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return false
+		}
+		if k != "t" {
+			continue
+		}
+		ts++
+		var s string
+		if json.Unmarshal(v, &s) == nil && s == contract.LiveMsgSession {
+			return true
+		}
+	}
+	return ts > 1
 }
 
 // supervise ends the relay at the session's end, when it has been idle for Options.Idle, when the viewer's access
@@ -297,6 +351,14 @@ func (r *relay) moduleToViewer() {
 				r.log.Warn("live: the module sends far past the limits", zap.Int64("dropped", r.dropped.Load()))
 				r.end(moduleFlood)
 				return
+			}
+			r.dropped.Add(1)
+			continue
+		}
+		if typ == websocket.MessageText && hubOnly(msg) {
+			// The hub's own type: a module never speaks as the hub.
+			if r.forged.Add(1) == 1 {
+				r.log.Warn("live: the module sent a message of a type only the hub sends; it is dropped")
 			}
 			r.dropped.Add(1)
 			continue

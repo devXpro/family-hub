@@ -1294,8 +1294,9 @@ Go types.
 
 A live session streams a module's screen, one JPEG frame after another, to **one person's** viewer (the hub's web
 page or the iPhone app), and sends that person's pointer, keys and text back: a person solves a captcha or types a code
-in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged and enforces the
-limits below; it never reads a frame or an input. The wire types are `pkg/contract`'s `Live…` (`live.go`).
+in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged (it sends one of its
+own first, below) and enforces the limits below; it never reads a frame or an input. The wire types are
+`pkg/contract`'s `Live…` (`live.go`).
 
 ```
 module ──request live.create──▶ hub      {"session":"l-…","expires_at":"…","path":"/live/<module>/<session>"}
@@ -1351,11 +1352,19 @@ the session ends or a limit is broken. Your normal close (1000, or 4000) ends th
 connection with 4009. End a session with `live.delete` (or let it expire), not by closing the WebSocket: the viewer
 could connect again.
 
-**Messages.** Module → viewer:
+**Messages.** Hub → viewer, first (since v1.18.0): `{"t":"session","title":"…"}` (`contract.LiveSessionInfo`), the
+`title` you gave `live.create` as the hub stored it, cleaned (`""` without one), before anything of yours. The viewers
+draw it as plain text in their words card, with no words of their own around it: write whose words they are into
+the title yourself, as for the [attention card](#the-attention-card) ("Your assistant says: “…”" for a hand-off;
+"You opened the screen: your assistant waits until you close it." for a screen the person opened).
+
+Module → viewer:
 
 - binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…;
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
+- The type `session` is the hub's: a text message of yours whose top-level `t` is `session` (however it is spelled in
+  JSON), or that carries `t` more than once, is dropped. The hub reads nothing else of your messages.
 
 Viewer → module, text JSON only:
 
