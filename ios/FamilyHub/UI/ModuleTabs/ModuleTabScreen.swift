@@ -11,6 +11,17 @@ struct TabScreen: Equatable {
     var empty: Empty?
     /// The document's own actions, buttons in the screen's header (at most `TabDocument.maxActions`).
     var actions: [Action] = []
+    /// What waits for the person: a card above the sections under the hub's «Ждёт вас» (UI0 §1.1); nil: none.
+    var attention: Attention?
+
+    /// The attention card: the module's words (never the hub's voice), the tone's glyph and one action.
+    struct Attention: Equatable {
+        var title: String
+        var subtitle: String?
+        /// `warning` or `danger`.
+        var tone: TabTone
+        var action: Action
+    }
 
     struct Empty: Equatable {
         var title: String
@@ -24,6 +35,8 @@ struct TabScreen: Equatable {
         var rows: [Row]
         /// The first rows the tab shows before «Show all (N)»; 0: every row.
         var preview = 0
+        /// A magnifier in the header opens the section's page with its search focused; nil: none.
+        var search: TabSearch?
 
         /// The rows the tab shows: the first `preview` when that saves more than one row, else all of them.
         var shownRows: [Row] { foldsRows ? Array(rows.prefix(preview)) : rows }
@@ -91,6 +104,20 @@ struct TabScreen: Equatable {
             !page && url == nil && !actions.isEmpty && !(actions.count == 1 && tap != nil)
         }
 
+        /// The red twin of the call-to-action row (R6): a tap row whose lead has the danger tone draws its title red.
+        var isDangerAction: Bool {
+            guard tap != nil, case .symbol(_, .danger, _) = lead else { return false }
+            return true
+        }
+
+        /// The meta line is a status or error line (R5): it wraps in full and never hyphenates. A row whose lead is a
+        /// status symbol, or whose lead or badge is in the warning or danger tone.
+        var isStatusLine: Bool {
+            if let badge, badge.tone == .warning || badge.tone == .danger { return true }
+            if case let .symbol(_, tone, status) = lead, status || tone == .warning || tone == .danger { return true }
+            return false
+        }
+
         /// A call-to-action row: its tap's lead is in the accent, so its title is too (Settings' «Add…» rows).
         var isCallToAction: Bool {
             guard tap != nil, case .symbol(_, .accent, _) = lead else { return false }
@@ -126,22 +153,28 @@ struct TabScreen: Equatable {
         var form: String?
         /// The SF Symbol of the action's `icon`; nil: a text button. A name this app does not know is nil too.
         var symbol: String?
+        /// What the app does itself on a tap (copy, a link, a live session), with no request to the module; nil: the
+        /// action is posted, or opens its form.
+        var kind: TabAction.Kind?
 
         init(id: String, title: String, isDestructive: Bool, confirm: String?, form: String? = nil,
-             symbol: String? = nil) {
+             symbol: String? = nil, kind: TabAction.Kind? = nil) {
             self.id = id
             self.title = title
             self.isDestructive = isDestructive
             self.confirm = confirm
             self.form = form
             self.symbol = symbol
+            self.kind = kind
         }
 
         init(_ action: TabAction) {
-            // A form is the question itself: an action that opens one asks nothing first.
+            // A form is the question itself: an action that opens one asks nothing first, and neither does one the app
+            // handles itself (the contract allows no `confirm` with `copy`, `url` or `live`).
+            let kind = action.kind
             self.init(id: action.id, title: action.title, isDestructive: action.style == .destructive,
-                      confirm: action.form == nil ? action.confirm : nil, form: action.form,
-                      symbol: action.icon.flatMap(TabIcons.sfSymbol))
+                      confirm: action.form == nil && kind == nil ? action.confirm : nil, form: action.form,
+                      symbol: action.icon.flatMap(TabIcons.sfSymbol), kind: kind)
         }
     }
 
@@ -161,8 +194,16 @@ struct TabScreen: Equatable {
         title = document.title ?? label
         empty = document.empty.map { Empty(title: $0.title, text: $0.text) }
         actions = document.actions.prefix(TabDocument.maxActions).map(Action.init)
+        attention = document.attention.map {
+            var action = Action($0.action)
+            // The card's button is never destructive (the hub refuses it; this guards).
+            action.isDestructive = false
+            return Attention(title: $0.title, subtitle: $0.subtitle, tone: $0.tone == .danger ? .danger : .warning,
+                             action: action)
+        }
+        // The app is a phone: a section's phone footer replaces its own (UI0 §1.4).
         sections = document.sections.map { section in
-            Section(id: section.id, header: section.title, footer: section.footer, rows: section.rows.map { row in
+            Section(id: section.id, header: section.title, footer: section.phoneFooter, rows: section.rows.map { row in
                 let actions = row.actions.map(Action.init)
                 let page = pages && row.page
                 let url = row.httpsURL
@@ -172,7 +213,7 @@ struct TabScreen: Equatable {
                            detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
                            url: url, actions: actions, people: Array(row.people.prefix(TabLimits.maxPeople)),
                            page: page, lead: row.lead?.drawable, tap: tap)
-            }, preview: section.preview)
+            }, preview: section.preview, search: section.search)
         }
     }
 

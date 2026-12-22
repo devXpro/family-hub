@@ -32,6 +32,8 @@ final class ModuleTabModel {
     var confirmingDocument: TabScreen.Action?
     /// The form an action opened, shown in a sheet.
     var openForm: ModuleFormModel?
+    /// A link shown inside the app (`SafariView`, R9).
+    var opened: OpenedLink?
 
     /// The reads that follow an event (a confirmation or a form closed), at these times after it: at once, then twice
     /// more, as the module may learn the decision a moment later (the hub posts the result to it).
@@ -167,9 +169,12 @@ final class ModuleTabModel {
 
     // MARK: Actions
 
-    /// The person chose an action of a row (a swipe or the menu): its form, else the question first when it has one.
+    /// The person chose an action of a row (a swipe or the menu): what the app does itself (copy, a link, a live
+    /// session), else its form, else the question first when it has one.
     func choose(_ action: TabScreen.Action, on row: TabScreen.Row) {
-        if let form = action.form {
+        if let kind = action.kind {
+            run(kind)
+        } else if let form = action.form {
             open(form, title: action.title, opener: TabActionRequest(section: row.section, row: row.id, action: action.id))
         } else if action.confirm != nil {
             confirming = PendingAction(row: row, action: action)
@@ -181,12 +186,33 @@ final class ModuleTabModel {
     /// The person chose one of the document's own actions (a header button): its form, else the question first when
     /// it has one, else it is sent with no section and no row.
     func chooseDocument(_ action: TabScreen.Action) {
-        if let form = action.form {
+        if let kind = action.kind {
+            run(kind)
+        } else if let form = action.form {
             open(form, title: action.title, opener: .document(action.id))
         } else if action.confirm != nil {
             confirmingDocument = action
         } else {
             Task { await perform(.document(action.id)) }
+        }
+    }
+
+    /// The attention card's button: its action is a document action (no section, no row), of any kind.
+    func chooseAttention() {
+        guard let action = screen?.attention?.action else { return }
+        chooseDocument(action)
+    }
+
+    /// What the app does itself for an action (UI0 §1.2): copies with the hub's capsule, opens the link (R9), or opens
+    /// the live session's viewer. Nothing is posted to the module.
+    func run(_ kind: TabAction.Kind) {
+        switch kind {
+        case .copy(let text):
+            CopyFeedback.copy(text, app: app)
+        case .url(let url):
+            open(url)
+        case .live(let session):
+            app?.openLive(module: moduleID, session: session, hub: hub)
         }
     }
 
@@ -248,6 +274,11 @@ final class ModuleTabModel {
            await confirms.openAnswered(id, context: context, on: hub) {
             return
         }
+        // A live session the action just made: its viewer instead of the toast, on a hub that serves it (UI0 §1.2).
+        if let live = result.live, hub.document?.live == true, LiveEntry.present != nil {
+            app?.openLive(module: moduleID, session: live, hub: hub)
+            return
+        }
         if let toast = result.toast { app?.showToast(verbatim: toast) }
     }
 
@@ -286,10 +317,30 @@ final class ModuleTabModel {
 
     // MARK: Links
 
-    /// A row with a link was tapped: its host is shown, and the person decides.
+    /// A row with a link was tapped: its host is shown, and the person decides (R9).
     func tap(_ row: TabScreen.Row) {
-        guard let url = row.url, let host = row.host else { return }
-        linking = PendingLink(host: host, url: url)
+        guard let url = row.url else { return }
+        open(url)
+    }
+
+    /// A link of the tab (R9): the module's own public sub-path on this hub opens at once, any other shows its host
+    /// first. It opens inside the app (`SafariView`); the demo explains it instead.
+    func open(_ url: URL) {
+        if TabLinks.opensAtOnce(url, origin: hub.origin, module: moduleID) {
+            show(url)
+        } else if let host = LinkHost.ascii(url) {
+            linking = PendingLink(host: host, url: url)
+        }
+    }
+
+    /// «Open» of the host's question, or a link that needs none.
+    func show(_ url: URL) {
+        linking = nil
+        if let app, app.isDemo {
+            app.explainDemo(L.Demo.cantOpenLink)
+            return
+        }
+        opened = OpenedLink(url: url)
     }
 }
 

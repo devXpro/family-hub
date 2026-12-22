@@ -16,7 +16,7 @@ extension L {
 
         static func from(_ module: String) -> LocalizedStringResource {
             .init("confirm.from", defaultValue: "Request from \(module)", table: "Confirm",
-                  comment: "Small line above a confirmation's title: which service asks. Placeholder: the service's name as the hub knows it, e.g. \"Vault\".")
+                  comment: "Small line above a confirmation's title: which service asks. Placeholder: the service's name as the hub knows it, e.g. \"Vault\", followed by its id. Write it so the name stays in its plain form (no case ending), e.g. Russian «Запрос: %@».")
         }
 
         static var code: LocalizedStringResource {

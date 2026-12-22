@@ -10,6 +10,7 @@ import Foundation
 /// - `-fakeTabSection <module>:<section>`: once that module's tab has its document, pushes that section's own page, as
 ///   «Show all» would (for example `passwords:logins` in the demo); `-fakeTabSearch <text>` types the text into its
 ///   search field.
+/// - `-fakeTabSectionFocus YES`: that section's page opens with its search focused, as the header's magnifier opens it.
 /// - `-fakeNoAutoFaceID YES`: a confirmation in a form's sheet never starts Face ID by itself (screenshots of it).
 /// - `-fakeTabPage <module>:<section>:<row>`: once that module's tab has its document, pushes that row's page (for
 ///   example `school:today:t1` on `-fakePeople YES`); with `-fakeTabPageEdit YES` the page then opens its "Edit" form.
@@ -75,8 +76,21 @@ enum ModuleTabDebug {
         }
         for _ in 0..<4 {
             try? await Task.sleep(for: .milliseconds(600))
-            push(SectionPageRoute(section: parts[1]))
+            push(SectionPageRoute(section: parts[1],
+                                  focused: UserDefaults.standard.string(forKey: "fakeTabSectionFocus") == "YES"))
         }
+    }
+
+    /// `-fakeTabScroll <section>`: once the tab has its document, scrolls that section to the top (the lower half of a
+    /// long tab, for screenshots).
+    @MainActor
+    static func scroll(_ model: ModuleTabModel, to: (String) -> Void) async {
+        guard let section = UserDefaults.standard.string(forKey: "fakeTabScroll") else { return }
+        for _ in 0..<100 where model.document == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        try? await Task.sleep(for: .milliseconds(900))
+        to(section)
     }
 
     /// `-fakeTabSearch`: the text a section page's search field starts with.

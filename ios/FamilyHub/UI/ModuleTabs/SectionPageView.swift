@@ -6,9 +6,11 @@ import SwiftUI
 // shows here too), with the same rows, actions and pages, a search field on top that filters on the device by title,
 // subtitle and detail, and the section's footer under them. Inline title: the section's title, else the tab's.
 
-/// Where a pushed section page is: the section's id in the tab's document.
+/// Where a pushed section page is: the section's id in the tab's document, and whether its search opens focused (the
+/// header's magnifier; «Show all» opens it unfocused).
 struct SectionPageRoute: Hashable {
     let section: String
+    var focused = false
 }
 
 struct SectionPageView: View {
@@ -21,6 +23,8 @@ struct SectionPageView: View {
         ""
         #endif
     }()
+    /// The search field has the focus: at once when the header's magnifier opened the page.
+    @State private var searching = false
 
     private var section: TabScreen.Section? { model.screen?.sections.first { $0.id == route.section } }
 
@@ -28,13 +32,23 @@ struct SectionPageView: View {
         content
             .navigationTitle(Text(verbatim: section?.header ?? model.screen?.title ?? model.label))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: section?.search?.placeholder.map { Text(verbatim: $0) } ?? Text(L.Tabs.search))
+            // The title and the way back stay while the search is focused.
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .refreshable { await model.load(force: true) }
+            .task {
+                guard route.focused else { return }
+                // Once the push has settled, or the field takes no focus.
+                try? await Task.sleep(for: .milliseconds(450))
+                searching = true
+            }
     }
 
     @ViewBuilder private var content: some View {
         if let section {
             let rows = section.rows(matching: query)
+            let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let column = LeadColumn(section)
             List {
                 Section {
@@ -42,14 +56,20 @@ struct SectionPageView: View {
                         TabRowView(row: row, model: model, column: column)
                     }
                 } footer: {
-                    if query.isEmpty, let footer = section.footer { Text(verbatim: footer) }
+                    // While a filter is on, «Найдено N из M» stands in place of the footer.
+                    if !filtering, let footer = section.footer {
+                        Text(verbatim: footer).noHyphenation()
+                    } else if filtering, !rows.isEmpty {
+                        Text(L.Tabs.searchFound(rows.count, section.rows.count))
+                            .accessibilityIdentifier("sectionPage.found")
+                    }
                 }
             }
             .listStyle(.insetGrouped)
             // The card starts right under the search field, not a section header's height below it.
             .contentMargins(.top, 6, for: .scrollContent)
             .overlay {
-                if rows.isEmpty && !query.isEmpty {
+                if rows.isEmpty && filtering {
                     ContentUnavailableView {
                         Label { Text(L.Tabs.sectionNoMatches) } icon: { Image(systemName: "magnifyingglass") }
                     }

@@ -599,6 +599,19 @@ public actor HubClient: HubAPI {
         try await list(KeptModule.self, "/api/admin/modules/kept")
     }
 
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/workers")
+    }
+
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "PUT", "/api/admin/modules/\(Self.seg(moduleID))/workers",
+                       body: ["limit": limit])
+    }
+
+    public func stopWorker(moduleID: String, id: String) async throws {
+        try await perform("POST", "/api/admin/modules/\(Self.seg(moduleID))/workers/\(Self.seg(id))/stop")
+    }
+
     public func release(moduleID: String, refresh: Bool) async throws -> ModuleRelease {
         try await call(ModuleRelease.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/release",
                        query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [])

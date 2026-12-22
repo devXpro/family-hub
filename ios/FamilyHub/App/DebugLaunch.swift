@@ -67,6 +67,11 @@ import UserNotifications
 ///   field, as a scan would.
 /// - `-fakePairing noconfirm`: as `YES`, but the answers name no confirmation (`TabActionResult.confirm`), as an older
 ///   hub's: the form's sheet waits for the module's confirmation instead.
+/// - `-fakeTabElements handoff|running|empty`: the school module's tab is the sample of the generic elements of the UI-0
+///   interface («Браузер» with the globe: the attention card, section search, file-type leads, `copy`/`url`/`live`
+///   actions, the `qr` and `steps` blocks, facts in mono), and the hub says `live`; `-fakeLive YES` says `live` alone.
+/// - `-fakeWorkers running|empty`: the school module declares workers, with three sessions of two families or none
+///   (the superadmin's sessions admin on `-adminScreen module:school`).
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
 ///   asks a confirmation that opens it (its answer names it, so its sheet opens at once). `vault`: the same form as a
@@ -263,6 +268,10 @@ enum DebugLaunch {
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
         if arg("fakePeople") == "YES" { await hub.offerPeoplePages() }
+        if let sample = arg("fakeTabElements").flatMap(FakeHub.ElementsSample.init(rawValue:)) {
+            await hub.offerTabElements(sample)
+        }
+        if let workers = arg("fakeWorkers") { await hub.offerWorkers(running: workers == "running") }
         if arg("fakeAppKeyOnly") == "YES" {
             // Alice keeps only the app's own key.
             try? await hub.deletePasskey(id: "pk_iphone")
@@ -585,6 +594,8 @@ enum DebugLaunch {
         case "no-access": c.noAccess = true
         default: break
         }
+        // The elements sample's hub serves the live session viewer (discovery `live`).
+        c.live = arg("fakeTabElements") != nil || arg("fakeLive") == "YES"
         await hub.setConditions(c)
     }
 

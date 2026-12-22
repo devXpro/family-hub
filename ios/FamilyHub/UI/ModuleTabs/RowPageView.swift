@@ -71,10 +71,13 @@ final class RowPageModel {
                                  opener: TabActionRequest(section: route.section, row: route.row, action: edit.id))
     }
 
-    /// The person chose a button: its form, else its question first when it has one, else it is sent.
+    /// The person chose a button: what the app does itself (copy, a link, a live session), else its form, else its
+    /// question first when it has one, else it is sent.
     func choose(_ action: TabAction) {
         let screen = TabScreen.Action(action)
-        if let form = screen.form {
+        if let kind = screen.kind {
+            list.run(kind)
+        } else if let form = screen.form {
             openForm = list.makeForm(form, title: screen.title,
                                      opener: TabActionRequest(section: route.section, row: route.row, action: action.id))
         } else if screen.confirm != nil {
@@ -168,16 +171,7 @@ struct RowPageView: View {
         .sheet(item: $model.openForm) { form in
             ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
         }
-        .confirmationDialog(
-            Text(verbatim: model.confirming?.confirm ?? ""),
-            isPresented: Binding(get: { model.confirming != nil }, set: { if !$0 { model.confirming = nil } }),
-            titleVisibility: .visible, presenting: model.confirming
-        ) { action in
-            Button(role: action.isDestructive ? .destructive : nil) {
-                Task { await model.confirm(action) }
-            } label: { Text(verbatim: action.title) }
-            Button { model.confirming = nil } label: { Text(L.cancel) }
-        }
+        // A link (R9) and its host's question are the tab's: the list behind presents them.
         #if DEBUG
         .task { await ModuleTabDebug.stagePage(model) }
         #endif
@@ -203,6 +197,7 @@ private struct RowPageContent: View {
                     VStack(spacing: 10) {
                         ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
                             PageButton(action: action, tinted: index == 0 && page.tintsFirstAction, model: model)
+                                .modifier(PageQuestion(action: action, model: model))
                         }
                     }
                     .padding(.horizontal, 20)
@@ -215,6 +210,7 @@ private struct RowPageContent: View {
                 ForEach(destructive) { action in
                     PageDangerRow(action: action, model: model)
                         .padding(.top, 32)
+                        .modifier(PageQuestion(action: action, model: model))
                 }
             }
             .padding(.top, 18)
@@ -233,9 +229,12 @@ private struct RowPageContent: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("page.title")
                 if let subtitle = page.subtitle {
+                    // A page's subtitle wraps in full and never hyphenates (R5).
                     Text(verbatim: subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Color.label2)
+                        .noHyphenation()
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 3)
                 }
                 if let badge = page.badge {
@@ -306,7 +305,16 @@ private struct BlockCard: View {
             VStack(spacing: 0) {
                 ForEach(Array(block.facts.enumerated()), id: \.offset) { index, fact in
                     if index > 0 { Divider().padding(.horizontal, 20) }
-                    // On one line when both fit, else the value under the label (never a word broken in two).
+                    // On one line when both fit, else the value under the label (never a word broken in two). A mono
+                    // value always sits under its label on a phone.
+                    if fact.mono {
+                        MonoFactView(fact: fact)
+                            .font(.body)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 15)
+                            .frame(minHeight: 52)
+                            .accessibilityElement(children: .combine)
+                    } else {
                     ViewThatFits(in: .horizontal) {
                         if !typeSize.isAccessibilitySize {
                             HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -332,6 +340,7 @@ private struct BlockCard: View {
                     .padding(.vertical, 15)
                     .frame(minHeight: 52)
                     .accessibilityElement(children: .combine)
+                    }
                 }
             }
         case .people:
@@ -341,8 +350,35 @@ private struct BlockCard: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
+        case .qr:
+            QRBlockView(text: block.text ?? "", caption: block.caption)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 20)
+        case .steps:
+            StepListView(steps: block.phoneSteps)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 15)
         case nil:
             EmptyView()
+        }
+    }
+}
+
+/// A page action's question (iD5): the popover at its button.
+private struct PageQuestion: ViewModifier {
+    let action: TabAction
+    let model: RowPageModel
+
+    private var asks: Bool { model.confirming?.id == action.id }
+
+    func body(content: Content) -> some View {
+        content.question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirming = nil } })) {
+            let screen = TabScreen.Action(action)
+            return Question(message: screen.confirm ?? "", action: screen.title, destructive: screen.isDestructive) {
+                Task { await model.confirm(screen) }
+            } cancel: {
+                model.confirming = nil
+            }
         }
     }
 }

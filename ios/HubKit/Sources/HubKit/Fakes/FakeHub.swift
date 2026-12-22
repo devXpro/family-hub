@@ -54,6 +54,8 @@ public actor FakeHub: HubAPI {
         public var bundle = true
         /// How long a `PUT /api/account/bundle` takes before it answers (a row waiting for the hub, for screenshots).
         public var bundleDelay: Duration = .zero
+        /// The hub serves the live session viewer (hub 1.18): discovery says `live`. Off, it is an older hub.
+        public var live = false
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
@@ -61,7 +63,8 @@ public actor FakeHub: HubAPI {
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
                     tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
                     selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil, bundle: Bool = true,
-                    bundleDelay: Duration = .zero) {
+                    bundleDelay: Duration = .zero, live: Bool = false) {
+            self.live = live
             self.bundle = bundle
             self.bundleDelay = bundleDelay
             self.selfDelete = selfDelete
@@ -244,7 +247,8 @@ public actor FakeHub: HubAPI {
                                            confirm: !conditions.pushOff && conditions.confirm,
                                            tabPages: conditions.tabPages,
                                            formFields: conditions.tabPages ? ["textarea", "emoji", "choice", "people"]
-                                                                           : []))
+                                                                           : [],
+                                           live: conditions.live))
     }
 
     public func currentSession() -> StoredSession? {
@@ -736,7 +740,7 @@ public actor FakeHub: HubAPI {
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
                              setupErrors: man?.setupErrors ?? [:],
                              // A tab is for the people who see the module among the family's services: on only.
-                             tab: s.enabled ? catalog.tabs[module] : nil)
+                             tab: s.enabled ? elementsTab(module) ?? catalog.tabs[module] : nil)
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {

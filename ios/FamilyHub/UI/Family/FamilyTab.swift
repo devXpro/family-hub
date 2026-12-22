@@ -297,6 +297,8 @@ struct FamilyRoot: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            // The separator starts at the name (58), not under the circle (P6).
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer(minLength: 0)
             if family.canManage(member) {
                 RowChevron()

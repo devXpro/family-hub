@@ -110,6 +110,12 @@ extension FakeHub: PushPublicAPI {
         var formKid = FakeData.sealKey.kid
         /// Every form that reached the hub, oldest first, refused ones too.
         var formPosts: [FakeFormPost] = []
+        /// The generic elements sample on the school module's tab (`offerTabElements`); nil: off.
+        var elements: FakeHub.ElementsSample?
+        /// A module's workers for the superadmin (`offerWorkers`); nil: no module declares any.
+        var workers: FakeHub.FakeWorkers?
+        /// The ids of the workers the superadmin stopped, oldest first.
+        var stoppedWorkers: [String] = []
         /// The people-and-pages sample's tasks (`offerPeoplePages`); nil: the school diary is the plain sample.
         var tasks: [FakeHub.MTask]?
         /// The module whose tab the tasks fill: the school diary, unless a scenario says another.
@@ -543,7 +549,8 @@ extension FakeHub: PushPublicAPI {
     }
 
     func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
-        TabDocument(sections: tabSections(v, id), empty: catalog.tabEmpty, refreshAfter: 300,
+        if let sample = elementsDocument(id) { return sample }
+        return TabDocument(sections: tabSections(v, id), empty: catalog.tabEmpty, refreshAfter: 300,
                     actions: docActions(id))
     }
 
@@ -570,6 +577,7 @@ extension FakeHub: PushPublicAPI {
         func refuse(_ message: String) -> HubError {
             HubError(code: .actionRefused, status: 422, message: message)
         }
+        if let sample = elementsAction(moduleID, request) { return sample }
         if request.section.isEmpty && request.row.isEmpty {
             return try documentAction(v, moduleID, request.action)
         }
