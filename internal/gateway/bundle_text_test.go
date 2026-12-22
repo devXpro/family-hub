@@ -41,7 +41,7 @@ func TestRewriteSchema(t *testing.T) {
 		`"default":{"description":"album_list"},"examples":[{"description":"album_list"}],"enum":["album_list"],` +
 		`"anyOf":[{"description":"album_list"}],"$defs":{"x":{"description":"album_list"}}}`)
 	var got map[string]any
-	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames), &got))
+	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames, false), &got))
 	var want map[string]any
 	require.NoError(t, json.Unmarshal([]byte(`{"type":"object","description":"from photos_album_list <b>",`+
 		`"properties":{"year":{"type":"integer","description":"of photos_album_list","minimum":1500},`+
@@ -50,12 +50,41 @@ func TestRewriteSchema(t *testing.T) {
 		`"default":{"description":"album_list"},"examples":[{"description":"album_list"}],"enum":["album_list"],`+
 		`"anyOf":[{"description":"photos_album_list"}],"$defs":{"x":{"description":"photos_album_list"}}}`), &want))
 	assert.Equal(t, want, got, "descriptions of schemas only, never data")
-	assert.Contains(t, string(rewriteSchema(raw, renames)), "<b>", "no HTML escaping")
+	assert.Contains(t, string(rewriteSchema(raw, renames, false)), "<b>", "no HTML escaping")
 
 	same := json.RawMessage(`{"type":"object",  "description":"nothing to rename"}`)
-	assert.Equal(t, same, rewriteSchema(same, renames), "unchanged bytes when nothing changes")
-	assert.Equal(t, json.RawMessage(`{bad`), rewriteSchema(json.RawMessage(`{bad`), renames))
-	assert.Nil(t, rewriteSchema(nil, renames))
+	assert.Equal(t, same, rewriteSchema(same, renames, false), "unchanged bytes when nothing changes")
+	assert.Equal(t, json.RawMessage(`{bad`), rewriteSchema(json.RawMessage(`{bad`), renames, false))
+	assert.Nil(t, rewriteSchema(nil, renames, false))
+}
+
+// TestRewriteOutputSchema: in an output schema the values that pin or show a structured result (enum, const,
+// default, examples) are rewritten by the rule of the answers, at any depth, but not under a property the answers
+// keep (data, uri, _meta, ...), not in propertyNames (members' names stay), not a pattern; and only when something is
+// renamed.
+func TestRewriteOutputSchema(t *testing.T) {
+	renames := map[string]string{"album_list": "photos_album_list"}
+	raw := json.RawMessage(`{"type":"object","properties":{` +
+		`"next":{"enum":["album_list","other album_list","xalbum_list"],"default":"album_list"},` +
+		`"items":{"type":"array","items":{"properties":{"tool":{"const":"album_list"}}},` +
+		`"examples":[[{"tool":"album_list","uri":"album_list","album_list":1}]]},` +
+		`"data":{"const":"album_list","properties":{"t":{"const":"album_list"}}},"Uri":{"enum":["album_list"]},` +
+		`"_meta":{"const":{"t":"album_list"}},"code":{"pattern":"^album_list$"}},` +
+		`"propertyNames":{"enum":["album_list","next"]},"$defs":{"d":{"const":"album_list"}},` +
+		`"anyOf":[{"const":{"x":["album_list"]}}]}`)
+	var got, want map[string]any
+	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames, true), &got))
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"object","properties":{`+
+		`"next":{"enum":["photos_album_list","other photos_album_list","xalbum_list"],"default":"photos_album_list"},`+
+		`"items":{"type":"array","items":{"properties":{"tool":{"const":"photos_album_list"}}},`+
+		`"examples":[[{"tool":"photos_album_list","uri":"album_list","album_list":1}]]},`+
+		`"data":{"const":"album_list","properties":{"t":{"const":"album_list"}}},"Uri":{"enum":["album_list"]},`+
+		`"_meta":{"const":{"t":"album_list"}},"code":{"pattern":"^album_list$"}},`+
+		`"propertyNames":{"enum":["album_list","next"]},"$defs":{"d":{"const":"photos_album_list"}},`+
+		`"anyOf":[{"const":{"x":["photos_album_list"]}}]}`), &want))
+	assert.Equal(t, want, got)
+	assert.Equal(t, raw, rewriteSchema(raw, nil, true), "nothing renamed: byte for byte")
+	assert.Equal(t, raw, rewriteSchema(raw, map[string]string{"x_y": "photos_x_y"}, true), "nothing to rewrite")
 }
 
 func testMember(id, name, desc string, tools ...contract.Tool) modules.BundleMember {

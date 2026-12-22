@@ -430,3 +430,34 @@ func hexDigit(b byte) (byte, bool) {
 	}
 	return 0, false
 }
+
+// rewriteValue is v, a payload's value decoded (encoding/json's types), with the rule of nameRewrite applied: every
+// string in it rewritten (rewriteNames), but no member's name and nothing in a member of skippedMembers. It changes v
+// in place and reports whether anything changed.
+func rewriteValue(v any, renames map[string]string) (any, bool) {
+	switch x := v.(type) {
+	case string:
+		n := rewriteNames(x, renames)
+		return n, n != x
+	case []any:
+		changed := false
+		for i, e := range x {
+			if n, ok := rewriteValue(e, renames); ok {
+				x[i], changed = n, true
+			}
+		}
+		return x, changed
+	case map[string]any:
+		changed := false
+		for k, e := range x {
+			if skippedMember(k) {
+				continue
+			}
+			if n, ok := rewriteValue(e, renames); ok {
+				x[k], changed = n, true
+			}
+		}
+		return x, changed
+	}
+	return v, false
+}

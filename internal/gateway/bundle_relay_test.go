@@ -906,3 +906,71 @@ func TestBundleRewritesRenamedToolsInAnswers(t *testing.T) {
 		assert.NotContains(t, string(a.body), "photos_album_list")
 	})
 }
+
+// TestBundleOutputSchemaFitsTheRewrittenResult: where a tool's output schema pins a string of its structured result
+// (enum, const) or shows one (default, examples), the bundle lists it rewritten by the rule of the answers, so the
+// rewritten result still fits: but not in a member the answers keep (data), not a pattern, and never in the input
+// schema, whose values are the arguments the module gets as they came.
+func TestBundleOutputSchemaFitsTheRewrittenResult(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	output := `{"type":"object","properties":{"next":{"type":"string","enum":["album_list","album_show","other"],` +
+		`"default":"album_list","examples":["album_show"]},"hint":{"const":{"tool":"album_show","uri":"album_list"}},` +
+		`"data":{"const":"album_list"},"code":{"type":"string","pattern":"^album_list$"}}}`
+	input := `{"type":"object","properties":{"tool":{"type":"string","enum":["album_list","album_show"]}}}`
+	b.photosMu.Lock()
+	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+		if method != "tools/list" {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"album_show","inputSchema":`+
+			input+`,"outputSchema":`+output+`}]}}`)
+		return true
+	}
+	b.photosMu.Unlock()
+	b.photosAnswer(jsonAnswer(`"result":{"content":[],"structuredContent":{"next":"album_show",` +
+		`"hint":{"tool":"album_show","uri":"album_list"},"data":"album_list"}}`))
+	cs := b.bundleClient(t, "tok-all-alice")
+	list, err := cs.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	var tool *mcp.Tool
+	for _, tl := range list.Tools {
+		if tl.Name == "photos_album_show" {
+			tool = tl
+		}
+	}
+	require.NotNil(t, tool)
+	got, err := json.Marshal(tool.OutputSchema)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"type":"object","properties":{"next":{"type":"string","enum":["photos_album_list",`+
+		`"photos_album_show","other"],"default":"photos_album_list","examples":["photos_album_show"]},`+
+		`"hint":{"const":{"tool":"photos_album_show","uri":"album_list"}},"data":{"const":"album_list"},`+
+		`"code":{"type":"string","pattern":"^album_list$"}}}`, string(got))
+	got, err = json.Marshal(tool.InputSchema)
+	require.NoError(t, err)
+	assert.JSONEq(t, input, string(got), "the arguments pass as they came: their schema stays")
+
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+	require.NoError(t, err)
+	structured := res.StructuredContent.(map[string]any)
+	assert.Equal(t, "photos_album_show", structured["next"])
+	var schema struct {
+		Properties struct {
+			Next struct {
+				Enum []string `json:"enum"`
+			} `json:"next"`
+			Hint struct {
+				Const map[string]any `json:"const"`
+			} `json:"hint"`
+			Data struct {
+				Const string `json:"const"`
+			} `json:"data"`
+		} `json:"properties"`
+	}
+	raw, err := json.Marshal(tool.OutputSchema)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	assert.Contains(t, schema.Properties.Next.Enum, structured["next"], "the rewritten result fits the listed schema")
+	assert.Equal(t, schema.Properties.Hint.Const, structured["hint"])
+	assert.Equal(t, schema.Properties.Data.Const, structured["data"])
+}

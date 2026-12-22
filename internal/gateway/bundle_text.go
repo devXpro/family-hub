@@ -20,7 +20,9 @@ import (
 // titled and described with the module's name in front, and the modules' instructions merged under a preamble. A
 // module's texts name its tools by their own names; where the bundle renamed one, its whole-word mentions are
 // rewritten to the bundle name (bundleRenames, rewriteNames), and so are they in the module's answers to tool calls,
-// as they stream (nameRewrite, bundle_rewrite.go).
+// as they stream (nameRewrite, bundle_rewrite.go). A tool's output schema has the strings that pin its structured
+// result (enum, const, default, examples) rewritten by the same rule, so that a result rewritten in the answer still
+// fits it.
 
 // moduleDefs is what a module lists about itself, as the bundle fetched it (bundle_defs.go).
 type moduleDefs struct {
@@ -142,8 +144,9 @@ func bundleRenames(b modules.Bundle, member int) map[string]string {
 }
 
 // bundleToolDef is tool t of module m as the bundle lists it under name: the title "<module> · <tool title>", the
-// description "[<module>] <description>", the schemas with their descriptions cleaned and rewritten (renames), the
-// annotations as sent but their title cleaned and readOnlyHint, which is the manifest's access, as at the consent.
+// description "[<module>] <description>", the schemas with their descriptions cleaned and rewritten (renames), and
+// the output schema's strings that pin a result too (rewriteSchema), the annotations as sent but their title cleaned
+// and readOnlyHint, which is the manifest's access, as at the consent.
 func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name string,
 	renames map[string]string) *mcp.Tool {
 	desc := "[" + m.Name() + "]"
@@ -157,7 +160,7 @@ func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name s
 		ann = &a
 	}
 	ann.ReadOnlyHint = d.Access == contract.AccessRead
-	input := rewriteSchema(t.InputSchema, renames)
+	input := rewriteSchema(t.InputSchema, renames, false)
 	if len(input) == 0 {
 		input = json.RawMessage(`{"type":"object"}`)
 	}
@@ -168,7 +171,7 @@ func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name s
 		InputSchema: input,
 		Annotations: ann,
 	}
-	if out := rewriteSchema(t.OutputSchema, renames); len(out) > 0 {
+	if out := rewriteSchema(t.OutputSchema, renames, true); len(out) > 0 {
 		def.OutputSchema = out
 	}
 	return def
@@ -311,9 +314,13 @@ func rewriteNames(s string, renames map[string]string) string {
 }
 
 // rewriteSchema is the JSON Schema raw with modules.Clean and rewriteNames applied to the string of every
-// "description" keyword (module text, as the tool's own description: no invisible characters). A
-// schema it changes nothing in, or cannot read, comes back as it was, byte for byte.
-func rewriteSchema(raw json.RawMessage, renames map[string]string) json.RawMessage {
+// "description" keyword (module text, as the tool's own description: no invisible characters). In an output schema
+// (output), the values of the keywords that pin a structured result or show one (enum, const, default, examples) are
+// rewritten too, by the rule of the answers (rewriteValue), so that a result rewritten in the answer still fits the
+// schema the bundle lists: but not where the answer is not rewritten (a property of skippedMembers, the names of
+// propertyNames), and not a pattern. An input schema keeps its values: the bundle passes a call's arguments as they
+// came. A schema it changes nothing in, or cannot read, comes back as it was, byte for byte.
+func rewriteSchema(raw json.RawMessage, renames map[string]string, output bool) json.RawMessage {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw
 	}
@@ -323,7 +330,7 @@ func rewriteSchema(raw json.RawMessage, renames map[string]string) json.RawMessa
 	if err := dec.Decode(&v); err != nil {
 		return raw
 	}
-	if !rewriteSchemaNode(v, renames) {
+	if !rewriteSchemaNode(v, renames, output && len(renames) > 0) {
 		return raw
 	}
 	var out bytes.Buffer
@@ -343,8 +350,9 @@ var (
 	schemaData = map[string]bool{"default": true, "examples": true, "const": true, "enum": true}
 )
 
-// rewriteSchemaNode cleans and rewrites the descriptions in schema v and below, reporting whether it changed any.
-func rewriteSchemaNode(v any, renames map[string]string) bool {
+// rewriteSchemaNode cleans and rewrites the descriptions in schema v and below, and with values the values of its
+// data keywords (rewriteSchema), reporting whether it changed any.
+func rewriteSchemaNode(v any, renames map[string]string, values bool) bool {
 	changed := false
 	switch x := v.(type) {
 	case map[string]any:
@@ -358,19 +366,27 @@ func rewriteSchemaNode(v any, renames map[string]string) bool {
 					}
 				}
 			case schemaData[k]:
+				if values {
+					if n, ok := rewriteValue(val, renames); ok {
+						x[k], changed = n, true
+					}
+				}
+			case k == "propertyNames": // it judges members' names, which the answers keep
+				changed = rewriteSchemaNode(val, renames, false) || changed
 			case schemaMaps[k]:
 				if m, ok := val.(map[string]any); ok {
-					for _, sub := range m {
-						changed = rewriteSchemaNode(sub, renames) || changed
+					for name, sub := range m {
+						keep := k == "properties" && skippedMember(name) // a member the answers are not rewritten in
+						changed = rewriteSchemaNode(sub, renames, values && !keep) || changed
 					}
 				}
 			default:
-				changed = rewriteSchemaNode(val, renames) || changed
+				changed = rewriteSchemaNode(val, renames, values) || changed
 			}
 		}
 	case []any:
 		for _, sub := range x {
-			changed = rewriteSchemaNode(sub, renames) || changed
+			changed = rewriteSchemaNode(sub, renames, values) || changed
 		}
 	}
 	return changed
