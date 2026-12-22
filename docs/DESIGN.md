@@ -226,6 +226,8 @@ titled "Connecting to Family Hub"; then the transaction loads. The screen:
 2. **Title** "ChatGPT wants access to “School diary”", subtitle "Family “X” · Alice", the module's description.
 3. **"ChatGPT will be able to see"**: the read tools, each marked "Reads".
 4. **"ChatGPT will be able to act for you"**: the write tools, marked "Changes" in orange, with a footnote.
+   The lists are the module's tools as of this moment. The consent covers the module, not these lists: a later version
+   that adds tools does not ask again and disconnects nobody (SECURITY.md §4, "Updates keep consent").
 5. **Facts**: the app (client name), the family, "Returns to" the redirect host in monospace; the footer says
    "You can revoke access at any time…" or, when `already_granted`, "You've allowed this before…".
 6. **Allow** (filled) and **Deny** (plain) in a solid bottom bar, under one line that is always there: "Allow only if you just pressed Connect in ChatGPT or Claude yourself. If someone sent you this link, press Deny."
@@ -624,6 +626,93 @@ The service's card (inside its collapsible card, for everyone who sees the servi
 "Open" goes to `/tab/:id` while the person pins the module, else to `/module/:id`: the same page and document without a tab, under
 "Services" with "Back". The switch is optimistic and goes back with a toast when the hub refuses. `/tab/:id` of a module the person
 does not pin moves (replace) to `/module/:id`, so an old link keeps working.
+
+#### Bundle choices
+
+The bundle is one connector that carries the tools of several services. Which services go into it is the person's
+choice, kept on the hub per (account, person) in `bundle_choices` (`core.BundleStore`, `internal/bundle`): `modules`, the ticked ids, and `seen`, the ids the card showed when the person
+last saved, both sorted, with `updated_at`. A person who never chose has no document.
+
+- **Candidates** are the modules that are running and that `ModuleRegistry.May` allows the person: visible to their
+  account, switched on, and not one the owner left them out of.
+- **Set up** is what the module's status answers for the person (`configured`, the call of
+  `GET /api/account/modules/{id}/status`, with the status timeout of the hub's module caller). A module whose call
+  fails or times out is *unknown*: it is never counted as set up, but it is not known to be broken either. A failed
+  probe is kept for at most 5 s and never as set up.
+- **Shown** on the card are the candidates that are set up, and the candidates the person ticked even when their setup
+  broke later. A ticked service is flagged `needs_setup` only when the module answered `configured=false`; a ticked one
+  whose probe failed or timed out is shown as usual, unflagged. Flagged services stay on the card to be unticked, and
+  stay in the bundle. An unticked service that is not known to be set up (not set up, or unknown) is not shown.
+- **Selected:** after a save, the ticks. Before the person ever saved, every shown service (the default: everything
+  ticked). **New:** the person saved before, the service is shown, and it is not in `seen`; it comes unticked.
+- **The bundle now** (`Selection.Effective`): for a person who saved, the ticks that are candidates, with no call to any
+  module, as it is read on every MCP request. For a person who never saved, the default is worked out once (the
+  candidates that are set up) and stored at once, with `modules` and `seen` both equal to it; of two calls racing for the
+  first time the first stored choice wins, and a save is never overwritten by a default.
+- **Save** (`Selection.Save`, and `Selection.Update`, which the API calls) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
+  changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
+  before) and the ones removed, and with `mayAdd` false it refuses a list that adds any (`bundle.ErrAdds`, nothing
+  saved): the API asks for a step-up that way. The modules' status calls come first; the choice is then read again,
+  decided on and saved in one transaction, so the refusal is measured against the choice the save replaces. Ticks of
+  services that are not candidates now (stopped for an update, switched off, the person left out) are not on the
+  card; a save keeps them, so they come back with the service.
+
+Deleting the account or the person deletes their choice, in the same transaction; removing a service (its data kept
+or wiped) and a service the deployer forgot pull it from every choice (`BundleStore.DeleteModule`), so a service that
+comes back under the same id comes unticked and new. A wipe also pulls its tab pins.
+
+**The account API of the card.** Any signed-in person of the family, a member as much as the owner, reads and writes
+only their own ticks; the routes take no person or account id. Both are `/api/account` routes, so a session (the
+browser's cookie or the app's `Authorization: Session`), the CSRF checks and the per-person and per-account write limits
+apply as to every other account write.
+
+- `GET /api/account/bundle` is the card. It is a route of its own and not part of `GET /api/account`: the card asks
+  the modules whether they are set up for the person, and the payload every screen loads must never wait for a module
+  (`GET /api/account` carries no `bundle` and makes no module call). A client facing a hub without the route gets a 404
+  and draws no card. The answer:
+
+  ```json
+  {
+    "name": "Family Hub",
+    "mcp_url": "https://hub.example.com/mcp/all",
+    "saved": true,
+    "modules": [
+      {"id": "notes", "name": "Notes", "icon": "3f9a1c2b7d4e5f60", "selected": true, "new": false, "needs_setup": false}
+    ]
+  }
+  ```
+
+  `name` is the connector's name in the assistant («Family Hub»); `mcp_url` is the hub's public URL and `/mcp/all`;
+  `saved` is `Card.Saved`. `modules` are the shown services (above), sorted by id, and `[]`, never `null`, when nothing is
+  shown: the card's own rules (at least two services, nothing ticked) are the UI's. Each row is `selected`, `new` and
+  `needs_setup` as defined above, with the module's `name`; `icon` is the content hash of its icon, the one
+  `GET /api/account/icons` gives, and is left out for a module without a valid icon (the picture is
+  `/api/account/icons/{id}?v=<icon>`, which a person who sees the row may fetch). A store failure is a 500 `internal`
+  (the client tries again); the answer is never cached (`no-store`).
+- **Status answers are kept** (`internal/bundle`, in memory): per (account, person, module), 30 s for what a module
+  answered, at most 5 s for a probe that failed or ran out (kept as "not set up", so a module that is down is not hammered
+  and a failure is never read as set up), at most 4096 entries. The card and the default of a person's first bundle call
+  read it; `Selection.Update` never does (what a save stores rests on fresh answers) and drops what is kept for the
+  person afterwards. Each probe of the card is bounded by 5 s (`Deps.CardProbeTimeout`; the caller's own 10 s status
+  timeout stays for everything that stores): a module that does not answer in time is unknown for that read (never set up, never flagged `needs_setup`).
+  So a person who sets a service up sees it on the card within 30 s, or at once after their own save.
+- `PUT /api/account/bundle` with `{"modules": ["notes", "photos"]}` replaces the person's ticks (`Selection.Update`) and
+  answers 200 with the new card, the same object as the GET. `modules` is required: `[]` unticks everything, a missing or
+  `null` list is 400 `invalid`, as is a malformed id, more than 100 ids, or an id that is not on the person's card:
+  unknown, stopped, off or hidden for the family, not one the person may use (the owner left them out), or not set up
+  and never ticked. The answer then is the hub's usual `{"error": "invalid", "message": ...}`, and nothing is saved. A
+  change that **adds** a service to the bundle they have now (`Selection.Effective`, which for a person who never saved
+  is the default, everything set up) needs a fresh step-up: without one it is 403 `step_up_required`, nothing is saved
+  and the client steps up and sends it again. A change that only removes, or changes nothing, needs none. Order does
+  not matter and duplicates are dropped. A person who never saved can save the default as it is with no step-up.
+- Every change of services is audited as `bundle.update` in the family's log: the actor and the target are the person,
+  and `detail` has `added` and/or `removed`, the module ids, comma-separated, sorted, and nothing else (and the actor's
+  name the audit stamps on every entry). A save that changes no service appends nothing.
+- A person's connections are the same as any other's: `GET /api/account/connections` lists a grant of the bundle with
+  `"resource": "all"`, and `DELETE /api/account/connections/{id}` revokes it. The server never names the resource: the
+  client shows «Family Hub» for `all`, as it shows a module's name for a module's id. A grant of `all` is never a missing
+  module: nothing in the hub joins grants to the module list. Removing a module, or leaving a person out of one, revokes
+  grants of that module only; the bundle's grant stays, and the door narrows what it reaches on the next request.
 
 ### 8.10 Notifications and calls — `/account/notifications`
 

@@ -32,7 +32,7 @@ struct FakeHubDemoTests {
         #expect(me.account.name == FakeHub.demoViewer.family)
         #expect(me.person.role == .owner && me.person.superadmin)
         let account = try await hub.account()
-        #expect(account.members.map(\.name) == ["Alice", "Sam", "Bella", "Riley", "Dana"])
+        #expect(account.members.map(\.name) == ["Alice", "Bob", "Bella", "Riley", "Dana"])
         #expect(account.members.map(\.role) == [.owner, .owner, .member, .member, .member])
         #expect(account.invites.map(\.name) == ["Jordan"])
         #expect(account.modules.map(\.id) == Self.services)
@@ -83,7 +83,7 @@ struct FakeHubDemoTests {
         #expect(rows.first { $0.id == "t1" }?.people.map(\.name) == ["You", "Bella"])
         // The viewer's circle shows her own initial, not the first letter of "You".
         #expect(rows.first { $0.id == "t1" }?.people.map(\.displayInitial) == ["A", "B"])
-        // The hub's colours by the family's order: Alice, Sam, Bella, Riley, Dana joined in that order.
+        // The hub's colours by the family's order: Alice, Bob, Bella, Riley, Dana joined in that order.
         #expect(rows.first { $0.id == "t1" }?.people.map(\.color) == [1, 2])
         #expect(rows.first { $0.id == "t5" }?.people.count == 4)
         #expect(reminders.actions.map(\.id) == ["add"] && reminders.actions.first?.icon == "plus")
@@ -125,10 +125,10 @@ struct FakeHubDemoTests {
         let opener = TabActionRequest.document("add")
         let form = try await hub.form(moduleID: "reminders", formID: "task", language: "en", opener: opener)
         let people = try #require(form.fields.first { $0.key == "people" }?.options)
-        #expect(people.map(\.label) == ["You", "Sam", "Bella", "Riley", "Dana"])
+        #expect(people.map(\.label) == ["You", "Bob", "Bella", "Riley", "Dana"])
         let done = try await hub.submitForm(
             moduleID: "reminders", formID: "task", language: "en",
-            FormRequest(values: ["emoji": "🧺", "title": "Fold the laundry", "text": "", "people": "alice,sam",
+            FormRequest(values: ["emoji": "🧺", "title": "Fold the laundry", "text": "", "people": "alice,bob",
                                  "when": "2026-12-20T09:00:00+00:00", "alert": "none", "repeat": "none"], opener: opener))
         #expect(done.toast == "Added")
         let titles = try #require(done.document).sections.flatMap(\.rows).map(\.title)
@@ -199,7 +199,7 @@ struct FakeHubDemoTests {
         let bank = try await rows("bank")
         #expect(bank.titles.first == "$1,284.50" && bank.doc.sections.map(\.title) == ["Family card", "Latest payments"])
         let chats = try await rows("chats")
-        #expect(chats.titles == ["Grandma", "Class 3B parents", "Sam", "Dana"])
+        #expect(chats.titles == ["Grandma", "Class 3B parents", "Bob", "Dana"])
         #expect(chats.doc.sections.flatMap(\.rows).allSatisfy { $0.badge?.text == "New" })
         let kindergarten = try await rows("kindergarten")
         #expect(kindergarten.doc.sections.map(\.title) == ["Today's menu", "From the teacher", "Absences"])

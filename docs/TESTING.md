@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -102,7 +102,11 @@ Packages worth knowing:
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
   `internal/modules`, `internal/people`, `internal/alerts`: routes, limits, the gateway and its refusals, the identity
   tokens, the admin API, erasure and the alerts. They use fakes for the store and the deployer and capture the logs of
-  full flows to prove that no secret reaches them.
+  full flows to prove that no secret reaches them. `internal/modules` also pins the consent rule: a sync that stores a
+  version with new write tools (or a read tool turned write) keeps every grant and writes one informational
+  `module.tools.added` entry with their names (none for a first install, read-only additions or an unchanged tool set;
+  a failed append does not fail the sync) (`TestSyncUpdateKeepsGrants`, `TestSyncToolsAddedAuditFailureKeepsTheSync`), while a removal and a module the deployer forgot revoke theirs (`TestRemove`,
+  `TestSync`).
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
@@ -130,6 +134,91 @@ Packages worth knowing:
   other, the pings, the shutdown and a session that outlives its service. `internal/live/livetest`: the
   test client against a stand-in of the route. `internal/httpx`'s `TestServerUpgrades`: a WebSocket through the real
   server and every middleware, the 101 in the request log, an event stream next to it still flushing.
+- `internal/bundle`: the bundle choices of a person (the default and its one-time storage, new, needs setup, a service ticked
+  but excluded or stopped, a refused id, what a save adds, the stable order, a default racing a save), over the fake store
+  of `internal/admin/admintest`; the Mongo store and its cascades are `internal/store`'s integration tests.
+  `Selection.Update` has its own tests there too (what a save adds and removes, the refusal of an add, the card's probe
+  timeout for a module that hangs; `TestUpdateDecidesOnTheStateItReplaces`: a save decides on the choice it replaces,
+  read again in its transaction), and so has the status cache (kept 30 s, a failure at most 5 s and never as set up,
+  per person, shared with the default, bypassed and dropped by a save, bounded in size: `cache_test.go`).
+- The bundle's account API (`internal/admin/bundle_test.go`), over the harness of the account API with the real
+  `Selection`: `GET /api/account/bundle` before a save, after a save (new, needs_setup, a service not set up), empty
+  and with icons, that `GET /api/account` carries no `bundle` and calls no module, and that the card keeps status answers; `PUT /api/account/bundle` that removes with no step-up, that adds without one (403 `step_up_required`,
+  nothing saved or audited, a stale step-up too) and with one, refused ids and bodies, a member who may not use a service,
+  per-person ticks, the `bundle.update` audit entry, the guards, and the connections list and revoke of a grant of `all`
+  (and that a view of the modules does not break on one).
+- The bundle door, `/mcp/all` (`internal/gateway`'s `bundle_*_test.go`), over two fake modules behind the identity
+  checks, one on the MCP Go SDK (stateless, event streams) and one answering JSON as fastmcp does:
+  `TestBundleCurrentEra` (the SDK's client, 2026-07-28 `server/discover`: server info, tools without `listChanged`,
+  the merged instructions, the calls and each one's identity, `Mcp-Name`, `Mcp-Param-*` and log line),
+  `TestBundleLegacyEra` (raw `initialize`, `tools/list`, `tools/call`: only the id and the name rewritten), `TestBundleCacheHints`
+  (`cacheScope` private, `ttlMs` 60000), `TestBundleEveryContentTypePasses` (the module's result, its `_meta`
+  included), `TestBundleModuleFailures` (a JSON-RPC error from JSON and from an event stream, `input_required` passed,
+  a 5xx the hub's tool error, no answer in the door's time, a module that is down),
+  `TestBundleLeavesOutAModuleThatCannotList` (and the failure kept 30 s), `TestBundleUnknownTools` (unticked, off,
+  the person left out, also for a client that kept the list), `TestBundleTokens` (a module's token on `/mcp/all` and
+  the bundle's on a module door are 401, a native app's 403, `/mcp/all/<x>` 404, GET and DELETE 405),
+  `TestBundleOffWithoutASelector`, `TestBundleInFlight` (the bundle's places and the module's, shared with its own
+  door), `TestBundleLongCallStaysAlive` (the hub's stream pinged at the interval until the result),
+  `TestBundleClientGoneCancelsTheModule`,
+  `TestBundleRecheckCutsACall`, `TestBundleSubscriptionsListen` (acknowledged with nothing and closed),
+  `TestBundlePromptsAndResources` (-32601), `TestBundleDefinitionsArePerPerson` (no definitions shared between people
+  or families), `TestBundleNewVersionReplacesTheDefinitions`, `TestBundleSpeaksTheLegacyEraToALegacyModule`,
+  `TestBundleSelectorFailure`, `TestBundleBuildsItsServerOnce` (one server per person and what it is made of),
+  `TestBundleWarnsOncePerModule` (a module that cannot be listed, logged once), `TestViewCacheForgetsABuildThatPanicked`;
+  `bundle_text_test.go`: the rename of tool mentions (whole words, names with `_` only),
+  the schema descriptions (cleaned, `TestBundleCleansSchemaDescriptions`), the tool mapping (a tool listed twice, a
+  member that could not list), `TestBundleLabelsNamesThatReadTheSame` (invisible characters and look-alikes: ids
+  shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), `TestBundleConsentCleansToolTitles`, names
+  over 64 characters and the merged instructions.
+  `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
+  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
+  module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
+  `all`, `TestBundleReadsALightSnapshotOfTheRegistry` (the records read once, without icons, again after a write);
+  `bundle_removal_test.go`: a removal (data kept) and a module the
+  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+- The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
+  `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
+  `TestBundleDoorAndSDKReadOneMessage` (case variants, duplicates, a second message, a response: refused before the
+  SDK), `TestBundleSDKNeverRunsACall` (the SDK's server refuses a `tools/call`),
+  `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
+  deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
+  groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
+  structure-like lines of a module's instructions escaped, the rule repeated),
+  `TestBundleModuleTextsCannotHideWhatTheyForge` (invisible characters, odd spaces, look-alike letters and markup:
+  normalised, quoted, escaped; names that read the same get their ids), `TestBundleRelaysAnAnswerAsIs` (any size and
+  shape, byte for byte but for the id and the hub's framing), `TestBundleStalledAnswersHoldNothingOfOthers` (a module
+  that announces 4 MiB and goes
+  silent: other calls pass, a write's answer is the module's), `TestBundleDefinitionsAreBounded` (only declared tools
+  are kept; 512 KiB, 10 pages and 32 KiB of instructions, a module over them left out),
+  `TestBundleCapsWhatItMakesOfTheDefinitions` (the caps after the rename), `TestBundleDefinitionsExpire` (10 minutes,
+  served old while asked again in the background, also while that fails), `TestBundleHangingModuleCostsOneShortWait`,
+  `TestBundleDefinitionsArePerAssistant`, `TestBundleRefusesAnMCPPathInTheHubTree`,
+  `TestBundleAnswersNonPOSTBeforeTheBuild`, `TestBundleRecheckCutIsLoggedOnTheSubCall`, `TestBundleLogsNoModuleData`
+  (a module's data planted in unreadable definitions and answers, and a client's arguments, reach no log line),
+  `TestBundleTellsTheAdminWhatItLeavesOut` (the `bundle.left_out` audit entries, once each). The bundle's memory
+  under big answers and bursts is a measurement (`bundle_memory_test.go`: the scenarios of both security reviews, the
+  heap's peak printed; the answer shapes, JSON and event streams, fail past a bound): run it alone and without
+  `-race`, `FH_BUNDLE_MEMORY=1 go test -count=1 -run TestBundleMemory -v ./internal/gateway/`.
+- The bundle's framing of module answers (`internal/gateway`'s `bundle_relay_test.go`, the third review's findings,
+  on the MCP Go SDK's client where a connection is at stake): `TestBundleOneModuleCannotAnswerAnothersCall` (a module
+  that sprays responses for other ids, in an event stream or as its JSON answer, answers only its own call; the
+  other module's real answer reaches its call), `TestBundleModuleAnswersCannotBreakTheConnection` (a 4xx or 5xx
+  without a JSON-RPC error for the call, a refused protocol version, requests of the module, non-JSON events, event
+  ids and an early end, an empty, 202, HTML or batch answer: each the call's tool error or its answer with the rest
+  dropped, and the next call of another module works, with no GET), `TestBundlePassesOnlyTheCallsOwnProgress`,
+  `TestBundleTakesAResponseByItsID` (the id after the result), `TestBundleClosesAResponseBrokenOff`,
+  `TestBundleCallCaps` (the idle and total caps, the places free again), `TestBundleFramesItsOwnEventStream`,
+  `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`,
+  `TestBundleRelaysAPayloadThatEndsInANumber`, `TestBundleKeepsMessagesWithinTheClientsNesting`,
+  `TestBundleRelaysOnlyUTF8`, and in the connection table the JSON-RPC errors the go-sdk client cannot decode;
+  `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
+  JSON. Two fuzz targets (`bundle_fuzz_test.go`; their seeds run with every `go test`) check the relay and the scanner
+  against encoding/json and the go-sdk's own message decoder. Fuzz one at a time, bounded, on a quiet machine:
+  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and `^FuzzJSONScan$`).
+  A failing input lands in `internal/gateway/testdata/fuzz/`: keep it there as a seed with the fix.
+  `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
+  inside another `Update`'s transaction makes it decide again on what it replaces.
 - `internal/notify`: the hub's notification service over an in-memory store, a fake registry, module and relay and a
   settable clock: the sealer against `docs/snippets/push-vector.json` (every case sealed and opened, every refusal
   failing), the payloads and their size budget, every check and its result, the limits, Apple's and the relay's
@@ -271,7 +360,7 @@ removes what it made; after a killed run look with `docker ps -a`, `docker netwo
 
 `internal/store` runs against a throwaway `mongo:8.0 --replSet rs0` container. The tests of the gatekeeper's own store
 (accounts, passkeys, sessions, OAuth, the audit) live in the MCP Gatekeeper repository; here are the hub's collections
-(`modules`, `account_modules`, `person_setups`, `tab_pins`, `person_erases`, `module_alerts`, `hub_settings`, the notification
+(`modules`, `account_modules`, `person_setups`, `tab_pins`, `bundle_choices`, `person_erases`, `module_alerts`, `hub_settings`, the notification
 service's `notify_devices`, `notify_switches`, `notify_items`, and the live relay's `live_sessions`: open counts, the
 TTL index, one session per module's request id, a session another store reads after a restart) and their cascades.
 `TestWorkers` covers the workers' `workers` and `worker_limits`: the states a record may move between, its cascade
@@ -445,6 +534,27 @@ second viewer replaces the first (4002); `live.delete` closes the viewer (4000) 
 2 s closes its viewer (4001); the owner switching the module off closes Bob's viewer (4003) and refuses new sessions;
 a fifth open session of a person is 429 `too_many` with its limit. No token, passkey, input or module text reaches a
 log line.
+
+`TestEndToEndBundle` walks the bundle, the one connector at `/mcp/all`, through the real hub with two modules running:
+examples/hello (a container, answering in event streams) and photos, a fixture served in the test process on the Go SDK
+that answers JSON, as fastmcp does, and records the identity and the tool name of every `tools/call`. Alice (the owner)
+and Bob (a member) are in one family, Carol in another. Bob's card (`GET /api/account/bundle`) shows both modules,
+ticked, nothing saved. He connects an assistant to `/mcp/all`: the 401 with `resource_metadata`, the metadata,
+registration, authorize, the consent screen whose tools are grouped by service (`group`) and whose approval answers
+`403 step_up_required` until his passkey step-up, then the token with PKCE. The SDK's client (2026-07-28:
+`server/discover`, `tools/list`) finds both modules' tools under their bundle names, with titles «Name · ...»,
+descriptions «[Name] ...» and the merged instructions; a call to each module reaches it with Bob's identity, the
+assistant (`clt`) and the module's own tool name (body and `Mcp-Name`). A raw-HTTP client of the handshake era does
+`initialize`, `tools/list` and `tools/call` the same way. Bob unticks photos (no step-up): the next list lacks its
+tools and a call is "unknown tool", also with a list the client kept; ticking it again is `403 step_up_required` until
+a step-up. Alice leaves Bob out of photos: its tools go from his bundle at once, his card stops showing it, his tick
+and his bundle grant stay, and restoring the access brings the tools back. A new version of photos that adds a write
+tool revokes no grant (the bundle's two, nor Bob's own connector of photos) and the tool shows in both eras' lists and
+in the consent of a new connector. Carol's bundle token reaches her family's modules only, a module's token on
+`/mcp/all` and the bundle's on a module door are `401`, removing photos (with its data) pulls it from every person's
+choice in the database, removing Bob deletes his choice and kills his token, and no secret reaches a log line. A client of
+the 2026-07-28 era keeps a `tools/list` for the hub's `ttlMs` (60 s), so the test opens a new session where an
+assistant would refresh.
 
 `TestEndToEndSelfDelete` is "Delete my account" through the real hub on MongoDB. Bob, a member, holds everything a
 person can leave behind: a browser session and the app's, an iPhone and an Apple Watch registered with ring (the fixture
@@ -709,7 +819,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-clean` and `bundle-empty` (the owner with nothing connected on its own: the first with two services ticked, the second with none), `bundle-old-hub` (a hub that has no bundle: both routes are 404), `bundle-recovery` (a member's open recovery link, with their Claude on the bundle as well as on a service); the consent transaction `txn_all` is the bundle's (its tools grouped by service, none when nothing is ticked); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -720,7 +830,7 @@ npm --prefix web ci
 npx --prefix web playwright install chromium
 ```
 
-- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
+- **Vitest** (jsdom, `src/**/*.test.ts(x)`): the mock's bundle routes (`src/mocks/bundle.test.ts`: the card before and after a save, new and needs-setup, the step-up for adding a service and none for removing, refused ids, one person's ticks apart from another's, a hub without a bundle), the tab icon map against `docs/snippets/tab-icons.json`, the shell's tab definitions and labels, the document renderer (plain text, tones, links, actions, empty states), the tab page against a fake hub (actions, refusals, the link sheet, error states), the notification switches by declared kind, the optimistic switches, tests, the limit and deleting a device; job step states and service looks, repo parsing, alerts, release looks, the
   admin pages, the 14 files of the hub's own strings (keys, plural forms, placeholders; every one complete), the language rule and the page script that applies it (`src/lib/lang.test.ts`), the app links read from the
   hub's meta tags, sealing (`src/lib/sealed.test.ts`: a value sealed with
   WebCrypto opens with the private key under the contract's label and under no other, the key checks, the length
@@ -748,6 +858,7 @@ npx --prefix web playwright install chromium
   cancelled step-up sends nothing and keeps the sheet; a member has no row; axe on the sheet in both themes; Arabic mirrors the row and the
   sheet. The vitest side (`src/features/connect/AccessSheet.test.tsx`) holds the row's values, the body of each mode, the step-up
   words, the error toasts, a module without `access` and no physical left/right utilities in the two files.
+- **Playwright bundle** (`web/tests/bundle.spec.ts`, scenarios `bundle*`, the same project and CSP): the card "All in one" at the end of Services under its heading (none from fewer than two services or on a hub without the bundle), a switch that waits for the hub (removing saves at once, adding asks for Face ID first, cancel changes nothing), nothing ticked (the assistant buttons off and the reason), the one callout about services also connected on their own, the ChatGPT sheet that asks for the name, the bundle's connection named "Family Hub" in the notice a recovered person sees (`connect.resourceName`), and the consent of the bundle (the hub's own sentence under the title, services collapsed with counts, the write warning, Allow after Face ID; empty: no Allow, a link to Services, cancel denies). Vitest (the card through `connect.useExtra`, the consent's `consent.Description` in two languages): `web/src/features/connect/bundle.test.tsx`.
 - **Playwright confirmations** (`web/tests/confirms.spec.ts`, scenario `confirms`, the same project and CSP): the dot on "Family"
   and the row with the number of open questions (and neither on a hub without them), each question's service, title,
   lines, code, expiry and receiver, Bob's question never shown to Alice, a phone-only question with no Approve and its

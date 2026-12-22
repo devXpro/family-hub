@@ -5,8 +5,9 @@
 
 import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, SelfDelete, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
+import { BUNDLE_ID } from '@/lib/bundle'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
-import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
+import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBundleChoice, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
@@ -198,6 +199,11 @@ function configured(accountId: string, moduleId: string) {
   return required.every((f) => s.set[f.key]) && !s.error
 }
 
+/** mockMcpUrl is a module's address; localStorage `fh.mock.mcpurl` (a test hook) swaps it for a long one, to check wrapping. */
+function mockMcpUrl(moduleId: string): string {
+  return window.localStorage.getItem('fh.mock.mcpurl') ?? `${window.location.origin}/mcp/${moduleId}`
+}
+
 function accountModule(accountId: string, moduleId: string): AccountModule {
   const m = db.modules.find((x) => x.id === moduleId)
   const s = switchOf(accountId, moduleId)
@@ -209,7 +215,7 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     enabled: s.enabled,
     configured: configured(accountId, moduleId),
     healthy: s.healthy && m?.state === 'running',
-    mcp_url: `${window.location.origin}/mcp/${moduleId}`,
+    mcp_url: mockMcpUrl(moduleId),
     // The manifest's tab (label per language, icon), only when the module declares one.
     // The viewer's pin joins it on a hub that knows pins; a pin never set is off.
     ...(man?.tab ? { tab: db.pins ? { ...man.tab, pinned: db.pins[moduleId] === true } : man.tab } : {}),
@@ -218,6 +224,96 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     ...(man?.setup_steps?.length ? { setup_steps: man.setup_steps } : {}),
     ...(man?.setup_errors && Object.keys(man.setup_errors).length > 0 ? { setup_errors: man.setup_errors } : {}),
   }
+}
+
+/** The card of GET /api/account/bundle (internal/admin/bundle.go); the UI reads it, nothing else carries it. */
+interface BundleCard {
+  name: string
+  mcp_url: string
+  saved: boolean
+  modules: { id: string; name: string; icon?: string; selected: boolean; new: boolean; needs_setup: boolean }[]
+}
+
+/** dropBundles keeps the saved choices that keep holds: a person's or an account's erase takes their choice along. */
+function dropBundles(keep: (c: MBundleChoice) => boolean) {
+  if (db.bundles) db.bundles = db.bundles.filter(keep)
+}
+
+/** pullFromBundles takes a module whose data is wiped out of every choice (BundleStore.DeleteModule). */
+function pullFromBundles(moduleId: string) {
+  if (db.bundles) db.bundles = db.bundles.map((c) => ({ ...c, modules: c.modules.filter((id) => id !== moduleId), seen: c.seen.filter((id) => id !== moduleId) }))
+}
+
+/** setUp: the module answers "configured" for this person (a personal setup is the person's own). */
+function setUp(v: MPerson, moduleId: string) {
+  const am = accountModule(v.account, moduleId)
+  return am.setup_scope === 'person' ? personalOf(v, moduleId).configured : am.configured
+}
+
+/** bundleChoiceOf is the person's saved choice, if any. */
+function bundleChoiceOf(v: MPerson): MBundleChoice | undefined {
+  return (db.bundles ?? []).find((c) => c.account === v.account && c.person === v.id)
+}
+
+/**
+ * bundleShown are the modules the person may put in the bundle now: running, on for the family, visible, and
+ * allowed for them. The card shows those that are set up, and those they ticked before.
+ */
+function bundleShown(v: MPerson) {
+  const choice = bundleChoiceOf(v)
+  return visibleTo(v.account)
+    .filter((m) => m.state === 'running' && switchOf(v.account, m.id).enabled && mayUse(v.account, m.id, v.id))
+    .filter((m) => setUp(v, m.id) || (choice?.modules.includes(m.id) ?? false))
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+}
+
+/** bundleCard is what the Services page reads: before a first save everything shown is ticked and nothing is new. */
+function bundleCard(v: MPerson): BundleCard {
+  const choice = bundleChoiceOf(v)
+  return {
+    name: 'Family Hub',
+    mcp_url: `${window.location.origin}/mcp/all`,
+    saved: choice !== undefined,
+    modules: bundleShown(v).map((m) => {
+      const selected = choice ? choice.modules.includes(m.id) : true
+      return {
+        id: m.id,
+        name: m.manifest.name,
+        ...(ICONS[m.id] ? { icon: ICONS[m.id].hash } : {}),
+        selected,
+        new: choice ? !choice.seen.includes(m.id) : false,
+        needs_setup: choice ? selected && !setUp(v, m.id) : false,
+      }
+    }),
+  }
+}
+
+/**
+ * bundleTxn is the consent of a connection to the bundle: the tools of the services the person ticked, each under its
+ * service's name (`group`). Nothing ticked is an empty list: the page offers no Allow then.
+ */
+function bundleTxn(v: MPerson, t: MockState['txns'][number]) {
+  if (!db.bundles) return fail(404, 'not_found', 'no such transaction')
+  const a = db.accounts.find((x) => x.id === v.account)
+  const ticked = bundleCard(v).modules.filter((m) => m.selected)
+  const out: ConsentTxn = {
+    assistant: t.assistant,
+    client_name: t.client_name,
+    redirect_host: new URL(t.redirect_uri).host,
+    resource: {
+      id: BUNDLE_ID,
+      name: 'Family Hub',
+      description: 'One connector for the services you put in it on the Services page.',
+      tools: ticked.flatMap((c) =>
+        (db.modules.find((x) => x.id === c.id)?.manifest.tools ?? []).map((x) => ({ name: `${c.id}_${x.name}`, title: x.title, access: x.access, group: c.name })),
+      ),
+    },
+    account: { id: v.account, name: a?.name ?? '' },
+    already_granted: false,
+    started_from: t.started_from,
+    client_kind: t.client_kind,
+  }
+  return HttpResponse.json(out)
 }
 
 /** selfDeleteOf is GET /api/account "self_delete" (people.Options.SelfDelete): the superadmin never leaves, the last
@@ -397,11 +493,15 @@ function apply(j: MJob) {
   } else if (e.type === 'remove') {
     db.modules = db.modules.filter((x) => x.id !== j.module)
     db.grants = db.grants.filter((g) => g.module !== j.module)
-    if (e.wipe) db.switches = db.switches.filter((s) => s.module !== j.module)
+    if (e.wipe) {
+      db.switches = db.switches.filter((s) => s.module !== j.module)
+      pullFromBundles(j.module)
+    }
     audit('module.remove', { target: j.module })
   } else if (e.type === 'wipe') {
     // The kept data is erased: the families lose their switch rows and are free to delete themselves.
     db.switches = db.switches.filter((s) => s.module !== j.module)
+    pullFromBundles(j.module)
     audit('module.remove.done', { target: j.module })
   }
   save()
@@ -539,6 +639,7 @@ export const handlers = [
     db.sessions = (db.sessions ?? []).filter((x) => x.person !== v.id)
     db.invites = db.invites.filter((x) => x.person !== v.id)
     db.personal = (db.personal ?? []).filter((x) => x.person !== v.id)
+    dropBundles((c) => c.person !== v.id)
     for (const sw of db.switches) {
       if (sw.access?.mode === 'selected') sw.access = { mode: 'selected', people: (sw.access.people ?? []).filter((id) => id !== v.id) }
     }
@@ -896,6 +997,7 @@ export const handlers = [
     if (g) return g
     const v = viewer() as MPerson
     const t = db.txns.find((x) => x.id === params.txn && !x.used)
+    if (t?.module === BUNDLE_ID) return bundleTxn(v, t)
     const m = t && db.modules.find((x) => x.id === t.module)
     if (!t || !m) return fail(404, 'not_found', 'no such transaction')
     if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
@@ -927,7 +1029,7 @@ export const handlers = [
     const t = db.txns.find((x) => x.id === params.txn && !x.used)
     if (!t || (params.answer !== 'approve' && params.answer !== 'deny')) return fail(404, 'not_found', 'no such transaction')
     if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
-    if (!enabledFor(v.account, t.module)) return fail(403, 'forbidden', 'the module is not on for your account')
+    if (t.module === BUNDLE_ID ? !db.bundles : !enabledFor(v.account, t.module)) return fail(403, 'forbidden', 'the module is not on for your account')
     const approve = params.answer === 'approve'
     // FH_CONSENT_STEPUP=stepup: a NEW grant needs a fresh passkey; reusing the person's grant of this client does not.
     if (approve && !grantOf(v, t) && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'approving a new connection needs a fresh passkey')
@@ -953,6 +1055,48 @@ export const handlers = [
     const g = guard(request)
     if (g) return g
     return HttpResponse.json(account((viewer() as MPerson).account))
+  }),
+
+  // The bundle card (internal/admin/bundle.go): the person's own ticks. A hub without it answers 404 and the page draws no card.
+  http.get('/api/account/bundle', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    if (!db.bundles) return fail(404, 'not_found', 'not found')
+    return HttpResponse.json(bundleCard(viewer() as MPerson), { headers: { 'Cache-Control': 'no-store' } })
+  }),
+
+  // Saving the ticks: any signed-in person, their own. Taking a service out needs nothing; putting one in needs a fresh
+  // passkey, as a new consent does. An id that is not on the person's card is a 400 and nothing is saved.
+  http.put('/api/account/bundle', async ({ request }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    if (!db.bundles) return fail(404, 'not_found', 'not found')
+    const v = viewer() as MPerson
+    const b = await body<{ modules?: unknown }>(request)
+    if (!Array.isArray(b.modules) || b.modules.length > 100 || b.modules.some((x) => typeof x !== 'string' || !/^[a-z][a-z0-9-]{1,30}$/.test(x))) {
+      return fail(400, 'invalid', 'modules must be a list of module ids')
+    }
+    const want = [...new Set(b.modules as string[])].sort()
+    const shown = bundleShown(v)
+    const unknown = want.find((id) => !shown.some((m) => m.id === id))
+    if (unknown) return fail(400, 'invalid', `${unknown} is not one of your services`)
+    const before = bundleCard(v).modules.filter((m) => m.selected).map((m) => m.id)
+    const added = want.filter((id) => !before.includes(id))
+    const removed = before.filter((id) => !want.includes(id))
+    if (added.length > 0 && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'confirm with your passkey first')
+    // Ticks of services that are not on the card now (stopped for an update, left out for the person) are kept as they were.
+    const old = bundleChoiceOf(v)
+    const shownIds = shown.map((m) => m.id)
+    const kept = (old?.modules ?? []).filter((id) => !shownIds.includes(id))
+    const choice: MBundleChoice = { account: v.account, person: v.id, modules: [...want, ...kept].sort(), seen: [...shownIds, ...kept].sort() }
+    db.bundles = [...db.bundles.filter((c) => c !== old), choice]
+    if (added.length > 0 || removed.length > 0) {
+      audit('bundle.update', { account: v.account, target: v.id, detail: { ...(added.length ? { added: added.join(',') } : {}), ...(removed.length ? { removed: removed.join(',') } : {}) } })
+    }
+    save()
+    return HttpResponse.json(bundleCard(v))
   }),
 
   // ------------------------------------------------ module tabs (CONTRACT.md "Tabs", internal/tabs)
@@ -1259,6 +1403,7 @@ export const handlers = [
     db.sessions = (db.sessions ?? []).filter((x) => x.person !== p.id)
     db.invites = db.invites.filter((x) => x.person !== p.id)
     db.personal = (db.personal ?? []).filter((x) => x.person !== p.id)
+    dropBundles((c) => c.person !== p.id)
     audit('account.member.remove', { account: v.account, target: p.name })
     save()
     return noContent()
@@ -1495,6 +1640,7 @@ export const handlers = [
     db.grants = db.grants.filter((x) => x.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
     db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)
+    dropBundles((c) => c.account !== a.id)
     db.invites = db.invites.filter((x) => x.account !== a.id && !(x.person && people.includes(x.person)))
     db.audit = db.audit.filter((x) => x.account !== a.id)
     db.audit.unshift({ id: auditId(), at: nowIso(), action: 'account.delete', target: a.id })
@@ -1560,6 +1706,7 @@ export const handlers = [
     db.people = db.people.filter((p) => p.account !== a.id)
     db.switches = db.switches.filter((x) => x.account !== a.id)
     db.personal = (db.personal ?? []).filter((x) => x.account !== a.id)
+    dropBundles((c) => c.account !== a.id)
     db.grants = db.grants.filter((x) => x.account !== a.id)
     audit('account.delete', { target: a.id })
     save()

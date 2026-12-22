@@ -76,17 +76,31 @@ func (s *Service) visibleSwitch(ctx context.Context, a core.AccountID, id core.M
 	if err != nil {
 		return core.AccountModule{}, false, fmt.Errorf("modules: get %s: %w", id, err)
 	}
+	return s.switchIn(ctx, m, a)
+}
+
+// switchIn is visibleSwitch of the record m.
+func (s *Service) switchIn(ctx context.Context, m core.Module, a core.AccountID) (core.AccountModule, bool, error) {
 	if !Visible(m, a) {
 		return core.AccountModule{}, false, nil
 	}
-	am, err := s.st.Modules().GetAccountModule(ctx, a, id)
+	am, err := s.st.Modules().GetAccountModule(ctx, a, m.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return core.AccountModule{}, false, nil
 	}
 	if err != nil {
-		return core.AccountModule{}, false, fmt.Errorf("modules: switch of %s: %w", id, err)
+		return core.AccountModule{}, false, fmt.Errorf("modules: switch of %s: %w", m.ID, err)
 	}
 	return am, true, nil
+}
+
+// mayIn is May for the record m (bundleRegistry): the bundle has the record already.
+func (s *Service) mayIn(ctx context.Context, p core.Person, m core.Module) (bool, error) {
+	am, ok, err := s.switchIn(ctx, m, p.AccountID)
+	if err != nil || !ok {
+		return false, err
+	}
+	return am.Enabled && AllowedBy(am, p), nil
 }
 
 // SetAccess sets who in account a may use module id, by actor from ip, and returns the access as stored and the

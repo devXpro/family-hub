@@ -170,7 +170,8 @@ func (s *Service) StopModule(ctx context.Context, id core.ModuleID, actor core.P
 }
 
 // Remove starts the removal of module id, keeping or wiping its data. Once the deployer accepted it, every grant of
-// the module is revoked. With keep the switch rows stay, so deleting an account fails closed until the module is
+// the module is revoked and the module is taken out of every person's bundle choice, so a module deployed later
+// under the same id is in nobody's bundle until they tick it again. With keep the switch rows stay, so deleting an account fails closed until the module is
 // back to erase it (people.ErrModuleGone). With wipe they go only once the job ended "succeeded":
 // a failed wipe keeps them, audits module.remove.fail, and the families' deletions keep reaching the module.
 //
@@ -197,6 +198,10 @@ func (s *Service) Remove(ctx context.Context, id core.ModuleID, wipe bool, actor
 			}
 			if err := s.st.OAuth().RevokeGrantsByResource(ctx, id, s.now()); err != nil {
 				return j, fmt.Errorf("modules: the removal of %s started, but revoking its grants failed: %w", id, err)
+			}
+			if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+				return j, fmt.Errorf("modules: the removal of %s started, but pulling it from the bundles failed: %w",
+					id, err)
 			}
 			return j, nil
 		}, onEnd)
@@ -255,14 +260,17 @@ func (s *Service) finishWipe(ctx context.Context, id core.ModuleID, j deployapi.
 }
 
 // deleteSwitches deletes every account's switch row of module id, whose data is gone: nothing of the accounts is
-// left there to erase, and nobody is connected to it any more (its person setups, tab pins, tunnel rows and worker
-// limits go too).
+// left there to erase, and nobody is connected to it any more (its person setups, tab pins, its place in the bundle
+// choices, tunnel rows and worker limits go too).
 func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	if err := s.st.PersonSetups().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the person setups of %s: %w", id, err)
 	}
 	if err := s.st.TabPins().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the tab pins of %s: %w", id, err)
+	}
+	if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+		return fmt.Errorf("modules: pull %s from the bundle choices: %w", id, err)
 	}
 	if err := s.st.Tunnels().DeleteModule(ctx, id); err != nil { // its rows in the tunnels go too
 		return fmt.Errorf("modules: delete the tunnel rows of %s: %w", id, err)

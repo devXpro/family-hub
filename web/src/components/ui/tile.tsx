@@ -1,5 +1,7 @@
 import { cn, ResourceTile, seg, type ResourceTileProps } from '@devxpro/mcp-gatekeeper-ui'
+import { Layers } from 'lucide-react'
 import { useState } from 'react'
+import { BUNDLE_ID } from '@/lib/bundle'
 import { useModuleIcons } from '@/lib/queries'
 
 /** The package tile's sizes and corner radii (ResourceTile), for a module's own icon and the placeholder. */
@@ -22,6 +24,14 @@ export function ModuleTile({ id, size = 'md', className }: ResourceTileProps) {
   const icons = useModuleIcons()
   const [broken, setBroken] = useState<string>()
   const hash = icons.data?.[id]
+  // The bundle ("all") is no module: a stack of services on a colour no module tile uses (the token --tile-purple).
+  if (id === BUNDLE_ID) {
+    return (
+      <span aria-hidden className={cn('inline-flex shrink-0 items-center justify-center bg-tile-purple text-white', BOX[size], className)}>
+        <Layers className={size === 'sm' ? 'size-[18px]' : size === 'md' ? 'size-[26px]' : 'size-9'} strokeWidth={size === 'lg' ? 1.75 : 2} />
+      </span>
+    )
+  }
   if (icons.isPending) {
     return <span aria-hidden data-tile="loading" className={cn('inline-block shrink-0 bg-fill', BOX[size], className)} />
   }

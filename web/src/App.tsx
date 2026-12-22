@@ -1,13 +1,15 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { InstallModule, ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from '@/features/connect/slots'
+import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
+import { InstallModule } from '@/features/connect/slots'
 import { ConfirmsSection } from '@/features/confirms/ConfirmsSection'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
+import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/bundle'
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
@@ -68,10 +70,15 @@ const appLinks = readAppLinks()
 // Exported for its test (App.test.tsx): the gatekeeper's options are what the hub's /connect looks like.
 // eslint-disable-next-line react-refresh/only-export-components
 export const connect: ConnectSlots = {
-  Badge: ServiceStatus,
-  Note: ServiceDetail,
-  BodyEnd: ServiceBody,
-  End: ServiceEnd,
+  Badge: CardBadge,
+  Note: CardNote,
+  BodyStart: CardBodyStart,
+  BodyEnd: CardBodyEnd,
+  End: CardEnd,
+  // The card «All in one» (the one connector «Family Hub») after the services, from two services on; its connections
+  // are named «Family Hub» wherever they are listed.
+  useExtra: useBundleExtra,
+  resourceName: bundleResourceName,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
   hintKey: (m, owner) =>
@@ -83,6 +90,11 @@ export const connect: ConnectSlots = {
   // a connect flow that returns to /connect?connected#<id> opens it.
   collapsibleConnect: true,
 }
+
+// Exported for its test, like `connect`. The bundle's consent: a tile for each service's section, a way to the services
+// when nothing is ticked, and the hub's own localised sentence under the title (any other resource keeps the server's).
+// eslint-disable-next-line react-refresh/only-export-components
+export const consent: ConsentSlots = { GroupTile, emptyTo: '/connect#all', Description: useBundleDescription }
 
 /** AccountSections are the hub's own sections of "Family": the confirmations that wait (only while there are any), then
  * "Notifications and calls". */
@@ -140,6 +152,7 @@ export function App() {
       useTabs={useModuleTabs}
       AccountSection={AccountSections}
       connect={connect}
+      consent={consent}
       setupDoneTo="/admin"
       {...(appLinks && { appLinks })}
     />

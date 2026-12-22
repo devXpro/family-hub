@@ -24,8 +24,8 @@ import (
 //     Invites.ListByAccount returns unused, unrevoked invites, expired ones included.
 //   - ListGrantsByAccount and FindGrant see active grants only; revoking twice is a no-op.
 //   - Accounts.Delete cascades to people, passkeys, sessions, invites, grants, tokens, switches, person erases, person
-//     setups, tab pins, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
-//     alerts; People.Delete to passkeys, sessions, grants, tokens, person setups, tab pins, the person's place in
+//     setups, tab pins, bundle choices, module alerts and the account's place in module visibility lists; Modules.Delete to the module's
+//     alerts; People.Delete to passkeys, sessions, grants, tokens, person setups, tab pins, bundle choice, the person's place in
 //     module access lists and the person-bound one-time links (every invite whose PersonID is them: device links,
 //     app-connect grants and recovery links for them; and every invite they created that names a person: recovery links
 //     for someone else), and queues the person's erase (reason removed). Member and owner invites they created stay.
@@ -63,6 +63,7 @@ type data struct {
 	alerts   map[string]core.ModuleAlert
 	setups   map[string]core.PersonSetup // by account|module|person
 	pins     map[string]pin              // by account|person|module
+	bundles  map[string]bundleRow        // by account|person
 	telegram *core.TelegramSettings
 	alertSet *core.AlertSettings
 	audit    []core.AuditEntry
@@ -79,6 +80,7 @@ func NewStore() *Store {
 		switches: map[string]core.AccountModule{},
 		erases:   map[core.PersonID]core.PersonErase{}, alerts: map[string]core.ModuleAlert{},
 		setups: map[string]core.PersonSetup{}, pins: map[string]pin{},
+		bundles: map[string]bundleRow{},
 	}}
 }
 
@@ -127,6 +129,7 @@ func (d *data) clone() *data {
 		codes: maps.Clone(d.codes), grants: maps.Clone(d.grants), tokens: maps.Clone(d.tokens),
 		modules: maps.Clone(d.modules), switches: maps.Clone(d.switches),
 		erases: maps.Clone(d.erases), alerts: maps.Clone(d.alerts), setups: maps.Clone(d.setups), pins: maps.Clone(d.pins),
+		bundles:  maps.Clone(d.bundles),
 		telegram: d.telegram, alertSet: d.alertSet,
 		audit: slices.Clone(d.audit), auditSeq: d.auditSeq,
 	}
@@ -225,6 +228,9 @@ func (s *Store) PersonSetups() core.PersonSetupStore { return personSetups{s} }
 // TabPins implements core.Store.
 func (s *Store) TabPins() core.TabPinStore { return tabPins{s} }
 
+// Bundles implements core.Store.
+func (s *Store) Bundles() core.BundleStore { return bundles{s} }
+
 // Audit implements core.Store.
 func (s *Store) Audit() core.AuditStore { return audit{s} }
 
@@ -320,6 +326,7 @@ func (r accounts) Delete(ctx context.Context, id core.AccountID) error {
 	maps.DeleteFunc(d.alerts, func(_ string, a core.ModuleAlert) bool { return a.Account == id })
 	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Account == id })
 	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.account == id })
+	maps.DeleteFunc(d.bundles, func(_ string, b bundleRow) bool { return b.account == id })
 	for mid, m := range d.modules {
 		if slices.Contains(m.Visibility.Accounts, id) {
 			m.Visibility.Accounts = slices.DeleteFunc(slices.Clone(m.Visibility.Accounts),
@@ -341,6 +348,7 @@ func (d *data) deletePerson(id core.PersonID) {
 	}
 	maps.DeleteFunc(d.setups, func(_ string, ps core.PersonSetup) bool { return ps.Person == id })
 	maps.DeleteFunc(d.pins, func(_ string, pn pin) bool { return pn.person == id })
+	maps.DeleteFunc(d.bundles, func(_ string, b bundleRow) bool { return b.person == id })
 	maps.DeleteFunc(d.passkeys, func(_ string, pk core.Passkey) bool { return pk.PersonID == id })
 	maps.DeleteFunc(d.sessions, func(_ string, s core.Session) bool { return s.PersonID == id })
 	// The person-bound one-time links, as the gatekeeper's stores delete them (v0.10.0-rc.2).
@@ -1380,5 +1388,64 @@ func (r tabPins) Set(ctx context.Context, a core.AccountID, p core.PersonID, m c
 func (r tabPins) DeleteModule(ctx context.Context, m core.ModuleID) error {
 	defer r.s.lock(ctx)()
 	maps.DeleteFunc(r.s.d.pins, func(_ string, pn pin) bool { return pn.module == m })
+	return nil
+}
+
+// --- bundle choices ---
+
+type bundleRow struct {
+	account core.AccountID
+	person  core.PersonID
+	choice  core.BundleChoice
+}
+
+type bundles struct{ s *Store }
+
+func bundleKey(a core.AccountID, p core.PersonID) string { return string(a) + "|" + string(p) }
+
+// sortedIDs returns ids sorted and without duplicates, as a new slice that is never nil.
+func sortedIDs(ids []core.ModuleID) []core.ModuleID {
+	out := slices.Compact(slices.Sorted(slices.Values(ids)))
+	if out == nil {
+		out = []core.ModuleID{}
+	}
+	return out
+}
+
+func (r bundles) Get(ctx context.Context, a core.AccountID, p core.PersonID) (core.BundleChoice, bool, error) {
+	if err := r.s.failure("Bundles.Get"); err != nil {
+		return core.BundleChoice{}, false, err
+	}
+	defer r.s.lock(ctx)()
+	b, ok := r.s.d.bundles[bundleKey(a, p)]
+	if !ok {
+		return core.BundleChoice{}, false, nil
+	}
+	return core.BundleChoice{Modules: slices.Clone(b.choice.Modules), Seen: slices.Clone(b.choice.Seen),
+		UpdatedAt: b.choice.UpdatedAt}, true, nil
+}
+
+func (r bundles) Put(ctx context.Context, a core.AccountID, p core.PersonID, c core.BundleChoice) error {
+	if err := r.s.failure("Bundles.Put"); err != nil {
+		return err
+	}
+	defer r.s.lock(ctx)()
+	r.s.d.bundles[bundleKey(a, p)] = bundleRow{account: a, person: p, choice: core.BundleChoice{
+		Modules: sortedIDs(c.Modules), Seen: sortedIDs(c.Seen), UpdatedAt: ms(c.UpdatedAt)}}
+	return nil
+}
+
+func (r bundles) DeleteModule(ctx context.Context, m core.ModuleID) error {
+	if err := r.s.failure("Bundles.DeleteModule"); err != nil {
+		return err
+	}
+	defer r.s.lock(ctx)()
+	without := func(ids []core.ModuleID) []core.ModuleID {
+		return slices.DeleteFunc(slices.Clone(ids), func(id core.ModuleID) bool { return id == m })
+	}
+	for k, b := range r.s.d.bundles {
+		b.choice.Modules, b.choice.Seen = without(b.choice.Modules), without(b.choice.Seen)
+		r.s.d.bundles[k] = b
+	}
 	return nil
 }

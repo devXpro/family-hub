@@ -29,6 +29,8 @@ func routes() []route {
 		{http.MethodGet, "/api/account/modules/school/setup", false, false, false},
 		{http.MethodPut, "/api/account/modules/school/setup", true, false, true},
 		{http.MethodGet, "/api/account/modules/school/status", false, false, false},
+		{http.MethodGet, "/api/account/bundle", false, false, false},
+		{http.MethodPut, "/api/account/bundle", false, false, false}, // step-up only when it adds: bundle_test.go
 		{http.MethodGet, "/api/account/connections", false, false, false},
 		{http.MethodDelete, "/api/account/connections/grt_x", false, false, false},
 		{http.MethodDelete, "/api/account", true, false, true},

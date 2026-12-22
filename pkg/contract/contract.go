@@ -171,6 +171,10 @@ type Manifest struct {
 	// Workers are the module's on-demand worker containers (workers.go), kind -> worker: the module asks the hub for
 	// one per person, and each runs the module's image without its secrets, /data or database.
 	Workers map[string]Worker `yaml:"workers,omitempty" json:"workers,omitempty"`
+	// Namespace is the service word the hub's bundle (one connector for several modules, at /mcp/all) puts in front of
+	// the module's tool names that do not hold it already (BundleName); empty means the id with "-" as "_"
+	// (ServiceWord). It changes nothing at the module's own door, /mcp/<id>.
+	Namespace string `yaml:"namespace,omitempty" json:"namespace,omitempty"`
 	// Icon is the module's optional icon.png (IconFile, next to hub-module.yaml), never a field of the YAML: the
 	// deployer reads the file, keeps it only when ValidateIcon passes, and the manifest carries the bytes to the hub.
 	Icon []byte `yaml:"-" json:"icon,omitempty"`
