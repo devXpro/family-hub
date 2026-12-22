@@ -51,6 +51,9 @@ type Runtime struct {
 	now func() time.Time // the supervisor's clock; tests move it
 
 	fwDown atomic.Bool // the firewall could not be applied again: the modules are paused (fwdown.go)
+	// ready: Reconcile removed the workers a deployer before this one left; until then no firewall is applied, since
+	// it would hold none of their rules (applyFirewall).
+	ready atomic.Bool
 
 	tun    *tunnels     // the hub's WireGuard tunnels (tunnels.go)
 	egress WorkerEgress // the tunnel code's part in the workers' lives (workers.go); direct only without tunnels
@@ -149,6 +152,19 @@ func validSpec(m jobs.Spec) error {
 	return nil
 }
 
+// errNotReconciled refuses a firewall apply before Reconcile removed the workers a deployer before this one left.
+var errNotReconciled = errors.New("the firewall is not applied before the runtime's reconcile: workers a deployer " +
+	"before this one left may still run")
+
+// applyFirewall applies the firewall (Host.applyFirewall) once the runtime is ready (Reconcile): before that, workers
+// a crashed deployer left may still run, and the firewall would hold none of their rules.
+func (r *Runtime) applyFirewall(ctx context.Context, recheck bool) error {
+	if !r.ready.Load() {
+		return errNotReconciled
+	}
+	return r.h.applyFirewall(ctx, recheck)
+}
+
 // Reconcile removes the workers a deployer before this one left, makes the build network, applies the firewall,
 // removes what else a crashed run or a removed module left behind, and makes sure every module's networks exist with
 // the hub on them. It is idempotent.
@@ -164,10 +180,11 @@ func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	if err := r.removeLeftoverWorkers(ctx); err != nil {
 		return err // the rules the deployer before this one applied stay as they are
 	}
+	r.ready.Store(true)
 	if err := r.h.ensureNetwork(ctx, r.h.buildNet()); err != nil {
 		return err
 	}
-	if err := r.h.applyFirewall(ctx, false); err != nil {
+	if err := r.applyFirewall(ctx, false); err != nil {
 		return err
 	}
 	r.tun.boot(ctx)      // the persisted tunnels before any module starts; nothing without tunnels

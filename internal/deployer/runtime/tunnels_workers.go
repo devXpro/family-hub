@@ -91,14 +91,14 @@ func (t *tunnels) unrouted(ctx context.Context, rec *tunnelRecord, p netip.Prefi
 	return nil
 }
 
-// cleared tells whether the daemon that runs reported the config last written, which does not route p, without an
-// error and without a route of p.
+// cleared tells whether the daemon that runs reported, without an error and without a route of p, a config that
+// dropped p's route or came after it (seqOf), and the config last written does not route p.
 func (t *tunnels) cleared(p netip.Prefix) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	st := t.status
 	return t.written != nil && !routesTo(t.written, p) && st != nil && t.instance != "" &&
-		st.Instance == t.instance && st.Seq >= t.written.Seq && st.Error == "" && !reportsTo(st, p)
+		st.Instance == t.instance && st.Seq >= t.seqOf(p) && st.Error == "" && !reportsTo(st, p)
 }
 
 // routesTo tells whether config c routes source p.

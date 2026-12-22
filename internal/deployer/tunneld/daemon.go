@@ -77,6 +77,7 @@ type tunState struct {
 type routeState struct {
 	via    string
 	tunnel string
+	owner  string
 	since  time.Time
 }
 
@@ -385,7 +386,8 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	via := map[netip.Prefix]string{}
 	// flush are the sources whose connections are forgotten once the plan is in place (conntrack), so none keeps the
 	// translation of a way it no longer takes, nor takes late replies of one: a route that moved between its tunnel
-	// and the main table, went to another tunnel, or went.
+	// and the main table, went to another tunnel or to another owner (a worker on the address of one that went), or
+	// went.
 	flush := map[netip.Prefix]bool{}
 	for _, r := range cfg.Routes {
 		rep, ok := reports[r.Tunnel]
@@ -408,6 +410,10 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 			flush[r.Source] = true
 			d.log.Info("a route went to another tunnel", zap.String("source", r.Source.String()),
 				zap.String("from", rs.tunnel), zap.String("to", r.Tunnel))
+		}
+		if rs != nil && rs.owner != "" && r.Owner != "" && rs.owner != r.Owner {
+			flush[r.Source] = true
+			d.log.Info("a route's source has another owner", zap.String("source", r.Source.String()))
 		}
 	}
 	for src := range d.routes {
@@ -433,11 +439,12 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	if e := d.syncRules(plan.Rules, &ch); e != nil {
 		st.Error = join(st.Error, e.Error())
 	}
-	for _, src := range slices.SortedFunc(maps.Keys(flush), func(a, b netip.Prefix) int {
-		return cmp.Or(a.Addr().Compare(b.Addr()), a.Bits()-b.Bits())
-	}) {
-		if e := d.k.FlushConntrack(src); e != nil {
-			d.log.Warn("forget the connections of a route that moved or went", zap.String("source", src.String()),
+	if len(flush) > 0 {
+		srcs := slices.SortedFunc(maps.Keys(flush), func(a, b netip.Prefix) int {
+			return cmp.Or(a.Addr().Compare(b.Addr()), a.Bits()-b.Bits())
+		})
+		if e := d.k.FlushConntrack(srcs); e != nil {
+			d.log.Warn("forget the connections of the routes that moved or went", zap.Int("sources", len(srcs)),
 				zap.Error(e))
 		}
 	}
@@ -472,7 +479,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 			rs = &routeState{via: rep.Via, since: now.UTC()}
 			d.routes[r.Source] = rs
 		}
-		rs.tunnel = r.Tunnel
+		rs.tunnel, rs.owner = r.Tunnel, r.Owner
 		rep.Since = rs.since
 		st.Routes = append(st.Routes, rep)
 	}

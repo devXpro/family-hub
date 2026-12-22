@@ -92,6 +92,9 @@ type RouteConfig struct {
 	Tunnel     string       `json:"tunnel"`
 	KillSwitch bool         `json:"kill_switch"`
 	LAN        bool         `json:"lan"`
+	// Owner is whose source it is: the worker's id or the module's. Another owner of the same source is another
+	// route, whose connections the daemon starts afresh.
+	Owner string `json:"owner,omitempty"`
 }
 
 // Keys are a tunnel's secrets, KeysDir/<id>.json.

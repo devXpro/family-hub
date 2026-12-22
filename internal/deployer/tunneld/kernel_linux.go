@@ -423,12 +423,19 @@ func rule(s tunnel.RuleSpec) *netlink.Rule {
 func (k *linuxKernel) AddRule(s tunnel.RuleSpec) error    { return k.h.RuleAdd(rule(s)) }
 func (k *linuxKernel) DeleteRule(s tunnel.RuleSpec) error { return k.h.RuleDel(rule(s)) }
 
-func (k *linuxKernel) FlushConntrack(src netip.Prefix) error {
-	f := &netlink.ConntrackFilter{}
-	if err := f.AddIPNet(netlink.ConntrackOrigSrcIP, ipNet(src)); err != nil {
-		return err
+func (k *linuxKernel) FlushConntrack(srcs []netip.Prefix) error {
+	if len(srcs) == 0 {
+		return nil
 	}
-	_, err := k.h.ConntrackDeleteFilters(netlink.ConntrackTable, unix.AF_INET, f)
+	filters := make([]netlink.CustomConntrackFilter, 0, len(srcs))
+	for _, src := range srcs {
+		f := &netlink.ConntrackFilter{}
+		if err := f.AddIPNet(netlink.ConntrackOrigSrcIP, ipNet(src)); err != nil {
+			return err
+		}
+		filters = append(filters, f)
+	}
+	_, err := k.h.ConntrackDeleteFilters(netlink.ConntrackTable, unix.AF_INET, filters...)
 	return err
 }
 

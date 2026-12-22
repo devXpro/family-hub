@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,6 +188,23 @@ func (e *tenv) tunnelsJSON() string {
 	raw, err := os.ReadFile(filepath.Join(e.stack, "data", "deployer", TunnelsFile))
 	require.NoError(e.t, err)
 	return string(raw)
+}
+
+// stepClock gives the runtime a clock that moves only when the test calls the func it returns: the endpoints'
+// lookups (at most one a round interval) and the guard follow it.
+func (e *tenv) stepClock() func(time.Duration) {
+	var mu sync.Mutex
+	now := time.Now()
+	e.rt.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	return func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+	}
 }
 
 func (e *tenv) record() *tunnelRecord {
@@ -381,8 +399,8 @@ func TestTunnelsRound(t *testing.T) {
 	sub, err := e.h.store.Subnets()
 	require.NoError(t, err)
 	librusNet := sub[NetworkName("librus")]
-	assert.Equal(t, []tunnel.RouteConfig{{Source: librusNet, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true}},
-		c.Routes, "a module without a network and a worker the workers do not know are left out: pending")
+	assert.Equal(t, []tunnel.RouteConfig{{Source: librusNet, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true,
+		Owner: "librus"}}, c.Routes, "a module without a network and a worker the workers do not know are left out: pending")
 	assert.Contains(t, c.Exclude, DefaultSubnetPool)
 	assert.Contains(t, c.Exclude, netip.MustParsePrefix("172.17.0.0/16"), "Docker's networks")
 	assert.Contains(t, c.Exclude, netip.MustParsePrefix("192.168.65.7/32"), "a private resolver")
@@ -421,7 +439,7 @@ func TestTunnelsRound(t *testing.T) {
 	c = e.config()
 	assert.Equal(t, uint64(2), c.Seq)
 	assert.Contains(t, c.Routes, tunnel.RouteConfig{Source: netip.MustParsePrefix("10.231.0.130/32"),
-		Kind: tunnel.KindWorker, Tunnel: "hub"})
+		Kind: tunnel.KindWorker, Tunnel: "hub", Owner: "w-0123456789abcdef"})
 
 	// Reconcile leaves the daemon alone.
 	require.NoError(t, e.rt.Reconcile(ctx, []jobs.Spec{librus}))
@@ -574,16 +592,19 @@ func TestTunnelGuard(t *testing.T) {
 	assert.False(t, e.d.byName(MainName("librus")).paused)
 	assert.False(t, e.rt.tun.holds("librus"))
 
-	// A report of a config before the last one, or with a failure of the daemon's own (its rules did not all go in),
-	// pins nothing.
+	// A report of a config before the one in which the route last changed, or with an error of the route's own, pins
+	// nothing.
 	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Seq-- })
 	e.rt.tun.readStatus()
 	assert.True(t, e.rt.tun.holds("librus"), "a report of an older config")
 	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
-		st.Error = "add the ip rule 9200: operation not permitted"
+		st.Routes[0].Error = "add the ip rule 9200: operation not permitted"
 	})
 	e.rt.tun.readStatus()
-	assert.True(t, e.rt.tun.holds("librus"), "a failure of the daemon's own")
+	assert.True(t, e.rt.tun.holds("librus"), "an error of the route's own")
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Error = "list the main table: no buffer space" })
+	e.rt.tun.readStatus()
+	assert.False(t, e.rt.tun.holds("librus"), "a failure of the daemon's that is not the route's")
 	e.answer(nil)
 	e.rt.tun.readStatus()
 	assert.False(t, e.rt.tun.holds("librus"))
@@ -610,6 +631,7 @@ func TestTunnelGuard(t *testing.T) {
 func TestTunnelStatus(t *testing.T) {
 	e := newTunnelUnit(t)
 	ctx := t.Context()
+	step := e.stepClock()
 	require.NoError(t, e.rt.Reconcile(ctx, nil))
 	var unknown tunnel.Source
 	require.NoError(t, unknown.UnmarshalJSON([]byte(`{"family": "f-1"}`)))
@@ -676,6 +698,7 @@ func TestTunnelStatus(t *testing.T) {
 
 	// The endpoint cannot be resolved: the error says so, the last address stays in use.
 	e.dns.set()
+	step(time.Minute)
 	e.round()
 	st = e.rt.Tunnels(ctx)
 	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
@@ -694,9 +717,11 @@ func TestTunnelStatus(t *testing.T) {
 	assert.Equal(t, deployapi.RouteCodeError, st.Routes[0].Code)
 }
 
-// The endpoint is resolved when it is new and every round while its tunnel is down, never while it is up.
+// The endpoint is resolved when it is new and every round while its tunnel is down, at most once a round interval,
+// never while it is up.
 func TestTunnelEndpointResolution(t *testing.T) {
 	e := newTunnelUnit(t)
+	step := e.stepClock()
 	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
 	e.put(e.state(1))
 	e.round()
@@ -710,6 +735,9 @@ func TestTunnelEndpointResolution(t *testing.T) {
 
 	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Tunnels[0].State = tunnel.StateDown })
 	e.round() // reads the status: down
+	e.round() // within the round interval of the last lookup: none
+	assert.Equal(t, 1, e.dns.times(), "once a round interval at most")
+	step(tunnel.DefaultEvery)
 	e.round() // resolves again
 	assert.Equal(t, "198.51.100.9:51820", e.config().Tunnels[0].Endpoint, "the new home address")
 	assert.Contains(t, e.logged(zapcore.InfoLevel), "a peer's address changed")
@@ -717,6 +745,7 @@ func TestTunnelEndpointResolution(t *testing.T) {
 
 	// A multi-address answer that still holds the current one keeps it.
 	e.dns.set("198.51.100.1", "198.51.100.9")
+	step(tunnel.DefaultEvery)
 	e.round()
 	assert.Greater(t, e.dns.times(), n)
 	assert.Equal(t, "198.51.100.9:51820", e.config().Tunnels[0].Endpoint)
@@ -776,6 +805,201 @@ func TestTunnelSlowResolver(t *testing.T) {
 	e.round()
 	assert.Equal(t, "203.0.113.20:51820", endpoints()[fam1])
 	assert.Contains(t, e.rt.Tunnels(t.Context()).Tunnels[2].Error, "cannot resolve "+dead)
+}
+
+// spinResolver answers every lookup with a new address, as a name in a zone a family controls may.
+func spinResolver(n *atomic.Int64) func(context.Context, string) ([]netip.Addr, error) {
+	return func(context.Context, string) ([]netip.Addr, error) {
+		i := n.Add(1)
+		return []netip.Addr{netip.AddrFrom4([4]byte{203, 0, byte(i >> 8 & 0xff), byte(i & 0xff)})}, nil
+	}
+}
+
+// fakeDaemonLoop writes, every period until ctx ends, the status a daemon would write for the config in place: the
+// hub's tunnel up, a family's down (its router never answers), every route pinned with the kill switch on.
+func (e *tenv) fakeDaemonLoop(ctx context.Context, period time.Duration) {
+	for ctx.Err() == nil {
+		var c tunnel.Config
+		box := e.daemonBox()
+		if err := tunnel.ReadJSON(filepath.Join(e.stack, dirTunnel, tunnel.ConfigFile), &c); err == nil && box != nil {
+			now := time.Now().UTC()
+			st := tunnel.DaemonStatus{Version: tunnel.FileVersion, Instance: instanceOf(box.cfg.Cmd), Seq: c.Seq,
+				Generation: c.Generation, At: now, Available: true}
+			for _, tc := range c.Tunnels {
+				state := tunnel.StateUp
+				if tunnel.IsFamily(tc.ID) {
+					state = tunnel.StateDown
+				}
+				st.Tunnels = append(st.Tunnels, tunnel.LinkReport{ID: tc.ID, Iface: tunnel.Iface(tc.N), State: state,
+					AppliedAt: now, LatestHandshake: &now})
+			}
+			for _, r := range c.Routes {
+				st.Routes = append(st.Routes, tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel,
+					Via: tunnel.ViaTunnel, Pinned: r.KillSwitch, Since: now})
+			}
+			_ = tunnel.WriteJSON(filepath.Join(e.stack, dirTunnel, tunnel.StatusFile), st)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(period):
+		}
+	}
+}
+
+// TestTunnelEndpointSpin (SR2 N1): a family's name that answers a new address on every lookup, while its router is
+// away, is looked up at most once a round interval: however many rounds run, the config changes at most once per
+// interval, and no answer asks for another round.
+func TestTunnelEndpointSpin(t *testing.T) {
+	e := newTunnelUnit(t)
+	step := e.stepClock()
+	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+	var n atomic.Int64
+	e.rt.tun.o.Resolve = spinResolver(&n)
+	s := e.state(1)
+	s.Tunnels = append(s.Tunnels, e.familyTunnel(1, "10.5.5.3/32", "home.example.net:51820"))
+	e.put(s)
+	e.round()
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		for i := range st.Tunnels {
+			if tunnel.IsFamily(st.Tunnels[i].ID) {
+				st.Tunnels[i].State = tunnel.StateDown
+			}
+		}
+	})
+	select {
+	case <-e.rt.tun.kick:
+	default:
+	}
+	lookups, seq := n.Load(), e.config().Seq
+	for range 20 {
+		e.round()
+	}
+	assert.Equal(t, lookups, n.Load(), "no lookup within the round interval")
+	assert.Equal(t, seq, e.config().Seq, "and no new config")
+	for i := range 3 {
+		step(tunnel.DefaultEvery)
+		for range 5 {
+			e.round()
+		}
+		assert.Equal(t, lookups+int64(i)+1, n.Load(), "one lookup an interval")
+		assert.LessOrEqual(t, e.config().Seq, seq+uint64(i)+1, "the config changes once an interval at most")
+	}
+	assert.Empty(t, e.rt.tun.kick, "a changed address asks for no round")
+}
+
+// TestTunnelEndpointSpinSparesOthers (SR2 N1): with such a name spinning and the runtime's own loop running, a
+// kill-switch module through the hub's tunnel starts as fast as without it: its route is in place once the daemon
+// reports the config in which it last changed, whatever came after.
+func TestTunnelEndpointSpinSparesOthers(t *testing.T) {
+	for _, hostile := range []bool{false, true} {
+		e := newTunnelUnit(t)
+		require.NoError(t, e.rt.Reconcile(t.Context(), nil))
+		var n atomic.Int64
+		if hostile {
+			e.rt.tun.o.Resolve = spinResolver(&n)
+		}
+		ks := e.module("librus", "a", nil)
+		s := e.state(1, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true})
+		s.Tunnels = append(s.Tunnels, e.familyTunnel(1, "10.5.5.3/32", "home.example.net:51820"))
+		e.put(s)
+		e.round()
+		ctx, cancel := context.WithCancel(t.Context())
+		go e.fakeDaemonLoop(ctx, 300*time.Millisecond)
+		time.Sleep(700 * time.Millisecond)
+		e.rt.tun.o.Every = 15 * time.Second
+		loopDone := make(chan struct{})
+		go func() {
+			defer close(loopDone)
+			e.rt.tun.loop(ctx)
+		}()
+		time.Sleep(500 * time.Millisecond)
+		seq, lookups := e.config().Seq, n.Load()
+		began := time.Now()
+		err := e.rt.Start(t.Context(), ks)
+		took := time.Since(began)
+		cancel()
+		<-loopDone
+		require.NoError(t, err, "hostile=%v", hostile)
+		assert.Less(t, took, e.rt.tun.o.GateTimeout, "hostile=%v: the gate did not wait for its timeout", hostile)
+		assert.LessOrEqual(t, n.Load()-lookups, int64(1), "hostile=%v: lookups", hostile)
+		assert.LessOrEqual(t, e.config().Seq-seq, uint64(1), "hostile=%v: config writes", hostile)
+	}
+}
+
+// A route's seq follows its own spec only: the route as configured (its owner too) and its tunnel's number, address
+// and whether it can be built; not its tunnel's peer, nor another route, nor the exclusions. A route that goes keeps
+// the seq of the config that dropped it, and a source this process never saw takes the last config's.
+func TestRouteSeqs(t *testing.T) {
+	tn := &tunnels{routeSeq: map[netip.Prefix]uint64{}, goneSeq: map[netip.Prefix]uint64{}}
+	a, b := netip.MustParsePrefix("10.231.3.0/24"), netip.MustParsePrefix("10.231.4.130/32")
+	cfg := func(seq uint64, edit func(c *tunnel.Config)) *tunnel.Config {
+		c := &tunnel.Config{Seq: seq,
+			Tunnels: []tunnel.LinkConfig{{ID: "hub", N: 1, Address: netip.MustParsePrefix("10.5.5.2/32"),
+				Endpoint: "198.51.100.7:51820"}},
+			Routes: []tunnel.RouteConfig{{Source: a, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true,
+				Owner: "librus"}, {Source: b, Kind: tunnel.KindWorker, Tunnel: "hub", Owner: "w-0000000000000001"}}}
+		if edit != nil {
+			edit(c)
+		}
+		return c
+	}
+	write := func(c *tunnel.Config) {
+		tn.noteSpecs(tn.written, c)
+		tn.written = c
+	}
+	assert.Equal(t, uint64(0), tn.seqOf(a), "nothing written")
+	write(cfg(1, nil))
+	assert.Equal(t, uint64(1), tn.seqOf(a))
+	write(cfg(2, func(c *tunnel.Config) {
+		c.Exclude = []netip.Prefix{netip.MustParsePrefix("172.29.1.0/24")}
+		c.Tunnels[0].Endpoint = "198.51.100.8:51820"
+		c.Tunnels[0].PublicKey = "another peer"
+	}))
+	assert.Equal(t, uint64(1), tn.seqOf(a), "the exclusions and the tunnel's peer are not the route")
+	write(cfg(3, func(c *tunnel.Config) { c.Routes[1].Owner = "w-0000000000000002" }))
+	assert.Equal(t, uint64(1), tn.seqOf(a))
+	assert.Equal(t, uint64(3), tn.seqOf(b), "another owner")
+	write(cfg(4, func(c *tunnel.Config) { c.Routes[0].LAN = true }))
+	assert.Equal(t, uint64(4), tn.seqOf(a))
+	write(cfg(5, func(c *tunnel.Config) { c.Routes[0].LAN = true; c.Tunnels[0].Error = "refused" }))
+	assert.Equal(t, uint64(5), tn.seqOf(a), "its tunnel cannot be built any more")
+	write(cfg(6, func(c *tunnel.Config) {
+		c.Routes = c.Routes[:1]
+		c.Routes[0].LAN = true
+		c.Tunnels[0].Error = "refused"
+	}))
+	assert.Equal(t, uint64(6), tn.seqOf(b), "the config that dropped it")
+	assert.Equal(t, uint64(6), tn.seqOf(netip.MustParsePrefix("10.231.9.0/24")), "one never seen: the last config's")
+}
+
+// TestTunnelGuardLag (SR2 N2): a round that writes a new config for something else (a Docker network, a worker that
+// went, another tunnel) reads the daemon's status before the daemon applied it; the guard, right after it, still
+// counts a pinned kill-switch route in place, so pass after pass of such writes never pauses its module.
+func TestTunnelGuardLag(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	now := time.Now()
+	e.rt.now = func() time.Time { return now }
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	ks := e.module("librus", "a", nil)
+	require.NoError(t, e.rt.Start(ctx, ks))
+	e.put(e.state(2, tunnel.Route{Source: tunnel.ModuleSource("librus"), Tunnel: "hub", KillSwitch: true}))
+	e.round()
+	e.answer(nil) // the daemon applied it: pinned
+	e.rt.tun.readStatus()
+	e.rt.tun.o.GateTimeout = 30 * time.Second // production's
+	e.rt.tun.guard(ctx)
+	for pass := 1; pass <= 4; pass++ {
+		e.d.addNetwork(fmt.Sprintf("x%d", pass), fmt.Sprintf("172.29.%d.0/24", pass), nil, false)
+		now = now.Add(15 * time.Second)
+		before := e.config().Seq
+		e.round() // writes a new config, and reads the daemon's status of the one before
+		require.Greater(t, e.config().Seq, before, "pass %d: a new config", pass)
+		e.rt.tun.guard(ctx) // the loop's very next step
+		assert.False(t, e.rt.tun.holds("librus"), "pass %d", pass)
+		assert.False(t, e.d.byName(MainName("librus")).paused, "pass %d", pass)
+		e.answer(nil) // the daemon applies it
+	}
 }
 
 // familyTunnel is a family's tunnel numbered n by its id.
@@ -871,6 +1095,7 @@ func TestTunnelRefusals(t *testing.T) {
 // before it stays; the hub's tunnel may have a private peer.
 func TestTunnelFamilyEndpointResolution(t *testing.T) {
 	e := newTunnelUnit(t)
+	step := e.stepClock()
 	require.NoError(t, e.rt.Reconcile(t.Context(), nil))
 	s := e.state(1)
 	s.Tunnels = append(s.Tunnels, e.familyTunnel(1, "10.5.5.3/32", testHost+":51820"))
@@ -887,7 +1112,8 @@ func TestTunnelFamilyEndpointResolution(t *testing.T) {
 		e.dns.set(private)
 		e.answer(down)
 		e.round() // reads the status: down
-		e.round() // resolves again
+		step(time.Minute)
+		e.round() // resolves again: a refusal waits for its retry (up to a minute), like a failure
 		c := e.config()
 		assert.Equal(t, private+":51820", c.Tunnels[0].Endpoint, "the hub's tunnel takes a private peer")
 		assert.Equal(t, "198.51.100.7:51820", c.Tunnels[1].Endpoint, "a family's keeps the public one before it")
@@ -898,6 +1124,7 @@ func TestTunnelFamilyEndpointResolution(t *testing.T) {
 
 	// An answer that holds a public address too: that one.
 	e.dns.set("10.0.0.9", "203.0.113.7")
+	step(time.Minute)
 	e.round()
 	assert.Equal(t, "203.0.113.7:51820", e.config().Tunnels[1].Endpoint)
 	assert.NotContains(t, e.rt.Tunnels(t.Context()).Tunnels[1].Error, "not public")

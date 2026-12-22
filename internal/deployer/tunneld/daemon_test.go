@@ -37,6 +37,7 @@ type fakeKernel struct {
 	chains    map[string][]string // table -> rules as -S lists them (the fingerprint rule first)
 	jumps     map[string]bool     // "table hook"
 	flushed   []netip.Prefix
+	flushes   int // the calls of FlushConntrack
 	calls     []string
 	check     tunnel.Check
 	failChain error
@@ -301,10 +302,11 @@ func (f *fakeKernel) DropChain(table string) error {
 	return nil
 }
 
-func (f *fakeKernel) FlushConntrack(src netip.Prefix) error {
+func (f *fakeKernel) FlushConntrack(srcs []netip.Prefix) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.flushed = append(f.flushed, src)
+	f.flushed = append(f.flushed, srcs...)
+	f.flushes++
 	return nil
 }
 
@@ -540,6 +542,37 @@ func TestRouteChangeForgetsTheConnections(t *testing.T) {
 	assert.Equal(t, []netip.Prefix{srcA, srcB}, e.k.flushed, "a route that went")
 	e.round()
 	assert.Len(t, e.k.flushed, 2, "once")
+
+	// Another owner of the same source and tunnel (a worker on the address of one that went, in one step of the
+	// daemon's): its connections start afresh. One without an owner yet (a config of an older deployer) is no change.
+	w := netip.MustParsePrefix("10.231.3.130/32")
+	worker := func(owner string) func(c *tunnel.Config) {
+		return func(c *tunnel.Config) {
+			c.Routes = []tunnel.RouteConfig{{Source: w, Kind: tunnel.KindWorker, Tunnel: id, KillSwitch: true,
+				Owner: owner}}
+		}
+	}
+	e.apply(both(worker("")))
+	e.apply(both(worker("w-0000000000000001")))
+	assert.Equal(t, []netip.Prefix{srcA, srcB, srcA}, e.k.flushed, "the module's route went; no owner before is no change")
+	e.apply(both(worker("w-0000000000000002")))
+	assert.Equal(t, w, e.k.flushed[len(e.k.flushed)-1], "another owner")
+	e.round()
+	assert.Len(t, e.k.flushed, 4)
+}
+
+// The sources whose connections go in one round are forgotten in one pass over the table.
+func TestConntrackFlushedOncePerRound(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.k.mu.Lock()
+	before := e.k.flushes
+	e.k.mu.Unlock()
+	e.apply(e.config(func(c *tunnel.Config) { c.Routes = nil }))
+	e.k.mu.Lock()
+	defer e.k.mu.Unlock()
+	assert.Equal(t, []netip.Prefix{srcA, srcB}, e.k.flushed, "both routes went")
+	assert.Equal(t, before+1, e.k.flushes, "in one call")
 }
 
 // ruleVia takes the first rule of a route's source and priority, as the kernel does: one of another table is an

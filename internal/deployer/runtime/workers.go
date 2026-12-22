@@ -399,7 +399,7 @@ func (r *Runtime) CreateWorker(ctx context.Context, req deployapi.WorkerRequest)
 		}
 	}()
 
-	if err := r.h.applyFirewall(ctx, false); err != nil {
+	if err := r.applyFirewall(ctx, false); err != nil {
 		return deployapi.WorkerStarted{}, fmt.Errorf("apply the firewall for worker %s: %w", e.id, err)
 	}
 	if !r.h.bridgeFiltered() {
@@ -445,7 +445,7 @@ func (r *Runtime) undoWorker(ctx context.Context, e workerEntry, containerID str
 		}
 	}
 	r.forgetWorker(ctx, e.id)
-	if err := r.h.applyFirewall(ctx, false); err != nil {
+	if err := r.applyFirewall(ctx, false); err != nil {
 		r.log.Warn("apply the firewall after a worker that did not start; the supervisor tries again",
 			zap.String("id", e.id), zap.Error(err))
 	}
@@ -491,7 +491,7 @@ func (r *Runtime) DeleteWorker(ctx context.Context, id string) error {
 		return nil
 	}
 	r.forgetWorker(ctx, id)
-	if err := r.h.applyFirewall(ctx, false); err != nil {
+	if err := r.applyFirewall(ctx, false); err != nil {
 		r.log.Warn("apply the firewall after a worker went; the supervisor tries again", zap.String("id", id), zap.Error(err))
 	}
 	r.log.Info("removed a worker", zap.String("id", id))
@@ -636,7 +636,7 @@ func (r *Runtime) reapWorkers(ctx context.Context) {
 		return // recheckFirewall applies it, with the workers as they are then
 	}
 	if dirty || !slices.Equal(r.h.workerArgs(ctx), r.h.lastWorkerArgs()) {
-		if err := r.h.applyFirewall(ctx, false); err != nil {
+		if err := r.applyFirewall(ctx, false); err != nil {
 			r.log.Warn("apply the firewall for the workers; the next round tries again", zap.Error(err))
 			r.h.workers.markDirty()
 		}

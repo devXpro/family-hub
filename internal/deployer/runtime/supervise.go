@@ -112,10 +112,13 @@ func (r *Runtime) guardFirewall(ctx context.Context) {
 // helper writes only what is not in place, and the warning says what was missing. When it cannot be applied, the
 // modules are paused until it is (fwdown.go).
 func (r *Runtime) recheckFirewall(ctx context.Context) {
+	if !r.ready.Load() {
+		return // Reconcile applies it first
+	}
 	if err := r.h.ensureNetwork(ctx, r.h.buildNet()); err != nil {
 		r.log.Error("make the build network", zap.Error(err))
 	}
-	if err := r.h.applyFirewall(ctx, true); err != nil {
+	if err := r.applyFirewall(ctx, true); err != nil {
 		r.log.Error("apply the firewall again; it is tried again in a minute", zap.Error(err))
 		r.pauseModules(ctx)
 		return

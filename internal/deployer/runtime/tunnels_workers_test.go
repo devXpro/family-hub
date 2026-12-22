@@ -89,7 +89,7 @@ func TestWorkersThroughTunnels(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.True(t, e.d.byName(WorkerName("web", w1)).running)
 	assert.Contains(t, e.config().Routes, tunnel.RouteConfig{Source: first, Kind: tunnel.KindWorker, Tunnel: "hub",
-		KillSwitch: true})
+		KillSwitch: true, Owner: w1})
 
 	// The daemon never pins it: no container, and the hub hears a refusal.
 	r2 := workerRoute(w2, true)
