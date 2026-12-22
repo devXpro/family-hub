@@ -234,7 +234,6 @@ struct UnhyphenatedText: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.adjustsFontForContentSizeCategory = true
-        view.layoutManager.hyphenationFactor = 0
         view.isAccessibilityElement = true
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
