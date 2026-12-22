@@ -201,3 +201,27 @@ func TestBundleCapsTheInstructionsAsShown(t *testing.T) {
 	assert.Empty(t, tooLarge)
 	assert.True(t, view.has("notes_list"))
 }
+
+// TestBundleCleansSchemaDescriptions (SR3 I3): the descriptions in a tool's schemas and its annotations' title are
+// module text as its own description is: no invisible characters, whether or not a name in them is rewritten.
+func TestBundleCleansSchemaDescriptions(t *testing.T) {
+	m := testMember("notes", "Notes", "N.", contract.Tool{Name: "notes_list", Access: contract.AccessRead})
+	bb := modules.MakeBundle([]modules.BundleMember{m}, nil)
+	rlo, zwsp, tag := string(rune(0x202e)), string(rune(0x200b)), string(rune(0xe0041))
+	schema := json.RawMessage(`{"type":"object","properties":{"q":{"type":"string","description":"the query` + rlo +
+		zwsp + tag + ` hidden"}}}`)
+	listed := make([]*moduleDefs, len(bb.Members))
+	listed[0] = &moduleDefs{era: eraCurrent, tools: []moduleTool{{Name: "notes_list",
+		Description: "desc" + rlo, InputSchema: schema, OutputSchema: schema,
+		Annotations: &mcp.ToolAnnotations{Title: "A" + zwsp + "\ntitle"}}}}
+	view, _ := buildBundle(bb, listed)
+	require.Len(t, view.tools, 1)
+	raw, err := json.Marshal(view.tools[0].def)
+	require.NoError(t, err)
+	for _, c := range []string{rlo, zwsp, tag} {
+		assert.NotContains(t, string(raw), c)
+	}
+	assert.Contains(t, string(raw), `"description":"the query hidden"`)
+	assert.Equal(t, "A title", view.tools[0].def.Annotations.Title)
+	assert.Contains(t, string(raw), `"[Notes] desc"`)
+}

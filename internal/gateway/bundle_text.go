@@ -131,8 +131,8 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLa
 }
 
 // bundleToolDef is tool t of module m as the bundle lists it under name: the title "<module> · <tool title>", the
-// description "[<module>] <description>", the schemas with their descriptions rewritten (renames), the annotations as
-// sent but readOnlyHint, which is the manifest's access, as at the consent.
+// description "[<module>] <description>", the schemas with their descriptions cleaned and rewritten (renames), the
+// annotations as sent but their title cleaned and readOnlyHint, which is the manifest's access, as at the consent.
 func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name string,
 	renames map[string]string) *mcp.Tool {
 	desc := "[" + m.Name() + "]"
@@ -142,6 +142,7 @@ func bundleToolDef(m modules.BundleMember, t moduleTool, d contract.Tool, name s
 	ann := &mcp.ToolAnnotations{}
 	if t.Annotations != nil {
 		a := *t.Annotations
+		a.Title = modules.OneLine(a.Title) // module text, as the tool's own title
 		ann = &a
 	}
 	ann.ReadOnlyHint = d.Access == contract.AccessRead
@@ -298,10 +299,11 @@ func rewriteNames(s string, renames map[string]string) string {
 	})
 }
 
-// rewriteSchema is the JSON Schema raw with rewriteNames applied to the string of every "description" keyword. A
+// rewriteSchema is the JSON Schema raw with modules.Clean and rewriteNames applied to the string of every
+// "description" keyword (module text, as the tool's own description: no invisible characters). A
 // schema it changes nothing in, or cannot read, comes back as it was, byte for byte.
 func rewriteSchema(raw json.RawMessage, renames map[string]string) json.RawMessage {
-	if len(renames) == 0 || len(bytes.TrimSpace(raw)) == 0 {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -330,7 +332,7 @@ var (
 	schemaData = map[string]bool{"default": true, "examples": true, "const": true, "enum": true}
 )
 
-// rewriteSchemaNode rewrites the descriptions in schema v and below, reporting whether it changed any.
+// rewriteSchemaNode cleans and rewrites the descriptions in schema v and below, reporting whether it changed any.
 func rewriteSchemaNode(v any, renames map[string]string) bool {
 	changed := false
 	switch x := v.(type) {
@@ -339,7 +341,7 @@ func rewriteSchemaNode(v any, renames map[string]string) bool {
 			switch {
 			case k == "description":
 				if s, ok := val.(string); ok {
-					if n := rewriteNames(s, renames); n != s {
+					if n := rewriteNames(modules.Clean(s), renames); n != s {
 						x[k] = n
 						changed = true
 					}
