@@ -125,8 +125,9 @@ func (g *Gateway) serveBundle(c *gin.Context) {
 }
 
 // bundleServer is the MCP server of person p's bundle as their assistant client sees it: the tools and the merged
-// instructions of its modules. A module whose definitions cannot be fetched now is left out of this request (logged).
-// It serves everything of the bundle but tools/call, which the door sends to the modules itself (bundleCall).
+// instructions of its modules, built once for what they are made of (bundle_views.go). A module whose definitions
+// cannot be fetched now is left out of this request (logged). It serves everything of the bundle but tools/call,
+// which the door sends to the modules itself (bundleCall).
 func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, requestID string) (*mcp.Server, error) {
 	b, err := modules.BundleOf(ctx, g.deps.Modules, g.deps.Bundle, p)
 	if err != nil {
@@ -157,8 +158,19 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 			}
 		}
 	}
-	view := buildBundle(b, listed)
+	holder := viewHolder{account: p.AccountID, person: p.ID, client: client}
+	return g.views.get(keyOfView(b, listed), holder, func() *mcp.Server {
+		view, tooLarge := buildBundle(b, listed)
+		for _, m := range tooLarge {
+			g.log.Warn("bundle: a module is left out: its definitions, as the bundle lists them, are larger than "+
+				"the bundle takes", zap.String("request_id", requestID), zap.String("module", string(m.Module.ID)))
+		}
+		return g.newBundleServer(view)
+	}), nil
+}
 
+// newBundleServer is the MCP server of view.
+func (g *Gateway) newBundleServer(view bundleView) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: bundleServerName, Title: bundleTitle, Version: g.version},
 		&mcp.ServerOptions{
 			Instructions: view.instructions,
@@ -171,7 +183,7 @@ func (g *Gateway) bundleServer(ctx context.Context, p core.Person, client, reque
 	for _, t := range view.tools {
 		g.addBundleTool(srv, t)
 	}
-	return srv, nil
+	return srv
 }
 
 // warnLeftOut logs, at warn and once while the hub runs for each, what the bundle leaves out of the modules'

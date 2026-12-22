@@ -108,6 +108,7 @@ type Gateway struct {
 
 	// the bundle (bundle.go)
 	defs               *defsCache
+	views              *viewCache
 	leftOutLogged      sync.Map // what warnLeftOut logged
 	bundleWriteTimeout time.Duration
 	version            string
@@ -154,6 +155,7 @@ func New(d Deps, o Options) *Gateway {
 		recheck:  o.AccessRecheck,
 
 		defs:               newDefsCache(time.Now, defsMaxEntries),
+		views:              newViewCache(viewsMaxEntries),
 		bundleWriteTimeout: defaultBundleWriteTimeout,
 		version:            cmp.Or(o.Version, "dev"),
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.uber.org/zap"
@@ -213,9 +214,15 @@ func (g *Gateway) memberDefs(ctx context.Context, m modules.BundleMember, p core
 	k := defsKey{module: m.Module.ID, version: m.Module.Version, commit: m.Module.Commit, account: p.AccountID,
 		person: p.ID, client: client}
 	return g.defs.get(ctx, k, func(ctx context.Context) (moduleDefs, error) {
-		return g.fetchDefs(ctx, moduleRequest{member: m, person: p, client: client, requestID: requestID})
+		d, err := g.fetchDefs(ctx, moduleRequest{member: m, person: p, client: client, requestID: requestID})
+		d.gen = defsGen.Add(1)
+		return d, err
 	})
 }
+
+// defsGen numbers the fetches of module definitions, so that the bundle servers built of them (bundle_views.go) know
+// one fetch from the next.
+var defsGen atomic.Uint64
 
 // fetchDefs asks module r.member for its instructions and every page of its tools: server/discover first, and, when
 // the module does not answer that, a legacy initialize, after which the bundle speaks the legacy era to it. It keeps

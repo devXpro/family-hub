@@ -22,9 +22,10 @@ import (
 
 // moduleDefs is what a module lists about itself, as the bundle fetched it (bundle_defs.go).
 type moduleDefs struct {
-	era          string // the protocol version the module answered, for its tool calls too
+	era          string // the protocol version the module answered
 	tools        []moduleTool
 	instructions string
+	gen          uint64 // which fetch of the definitions cache these are (defsGen)
 }
 
 // moduleTool is one tool of a module's tools/list: the members the bundle keeps; _meta and anything else is dropped.
@@ -37,10 +38,10 @@ type moduleTool struct {
 	Annotations  *mcp.ToolAnnotations `json:"annotations,omitempty"`
 }
 
-// memberDefs is a module of the bundle with what it listed.
-type memberDefs struct {
-	member modules.BundleMember
-	defs   moduleDefs
+// memberSection is a module of the bundle with its section of the merged instructions, as the bundle writes it.
+type memberSection struct {
+	member  modules.BundleMember
+	section string
 }
 
 // bundleTool is one tool of the bundle: the module it belongs to, its own name there and its definition here.
@@ -69,9 +70,11 @@ func (v bundleView) has(name string) bool {
 
 // buildBundle makes the bundle of b for the members whose definitions are listed (listed[i] for b.Members[i]; nil:
 // not this request). A member's tool is in it when the member lists it and b names it (modules.MakeBundle: the
-// manifest declares it, and no other tool has its bundle name); a tool the module lists twice is taken once.
-func buildBundle(b modules.Bundle, listed []*moduleDefs) bundleView {
-	var view bundleView
+// manifest declares it, and no other tool has its bundle name); a tool the module lists twice is taken once. The caps
+// on a module's definitions hold for what the bundle makes of them too: a member whose tools, as the bundle lists
+// them, take more than defsMaxBytes, or whose section of the merged instructions takes more than
+// defsMaxInstructions, is left out whole (tooLarge).
+func buildBundle(b modules.Bundle, listed []*moduleDefs) (view bundleView, tooLarge []modules.BundleMember) {
 	named := make([]map[string]modules.BundleTool, len(b.Members)) // per member, tool name -> its bundle tool
 	for _, t := range b.Tools {
 		if named[t.Member] == nil {
@@ -79,7 +82,7 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) bundleView {
 		}
 		named[t.Member][t.Tool.Name] = t
 	}
-	var sections []memberDefs
+	var sections []memberSection
 	for i, m := range b.Members {
 		if listed[i] == nil {
 			continue
@@ -103,17 +106,27 @@ func buildBundle(b modules.Bundle, listed []*moduleDefs) bundleView {
 				renames[t.Name] = bt.Name
 			}
 		}
+		var tools []bundleTool
+		size := 0
 		for _, x := range mine {
-			view.tools = append(view.tools, bundleTool{
-				member: m, era: defs.era, original: x.tool.Name,
-				def: bundleToolDef(m, x.tool, x.bt.Tool, x.bt.Name, renames),
-			})
+			def := bundleToolDef(m, x.tool, x.bt.Tool, x.bt.Name, renames)
+			raw, err := json.Marshal(def)
+			if err != nil {
+				continue // a definition that cannot be written cannot be listed
+			}
+			size += len(raw)
+			tools = append(tools, bundleTool{member: m, era: defs.era, original: x.tool.Name, def: def})
 		}
-		defs.instructions = rewriteNames(defs.instructions, renames)
-		sections = append(sections, memberDefs{member: m, defs: defs})
+		section := strings.TrimSpace(moduleText(rewriteNames(defs.instructions, renames)))
+		if size > defsMaxBytes || len(section) > defsMaxInstructions {
+			tooLarge = append(tooLarge, m)
+			continue
+		}
+		view.tools = append(view.tools, tools...)
+		sections = append(sections, memberSection{member: m, section: section})
 	}
 	view.instructions = mergedInstructions(sections)
-	return view
+	return view, tooLarge
 }
 
 // bundleToolDef is tool t of module m as the bundle lists it under name: the title "<module> · <tool title>", the
@@ -163,8 +176,8 @@ const (
 
 // mergedInstructions are the bundle's instructions for ms: the preamble with a line per service ("- <name>: <manifest
 // description>", both on one line), the rule across services, "## <name>" with each service's own instructions
-// (moduleText), for those that have any, and after them the rule again.
-func mergedInstructions(ms []memberDefs) string {
+// (its section, moduleText), for those that have any, and after them the rule again.
+func mergedInstructions(ms []memberSection) string {
 	var b strings.Builder
 	b.WriteString(bundlePreamble)
 	for _, md := range ms {
@@ -177,8 +190,8 @@ func mergedInstructions(ms []memberDefs) string {
 	b.WriteString("\n" + bundleRule)
 	sections := false
 	for _, md := range ms {
-		if s := strings.TrimSpace(moduleText(md.defs.instructions)); s != "" {
-			b.WriteString("\n\n## " + md.member.Name() + "\n\n" + s)
+		if md.section != "" {
+			b.WriteString("\n\n## " + md.member.Name() + "\n\n" + md.section)
 			sections = true
 		}
 	}
