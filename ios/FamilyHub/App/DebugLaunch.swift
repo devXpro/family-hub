@@ -297,6 +297,7 @@ enum DebugLaunch {
             await stageBundle(hub)
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
+            await LiveDebug.prepare(hub)
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -317,6 +318,8 @@ enum DebugLaunch {
         case "admin": model.tab = .admin
         default: break
         }
+        // `-fakeLive …` (UI/Live/LiveDebug.swift): the screen viewer on the fake hub's live session.
+        await LiveDebug.open(model, hub: hub)
     }
 
     /// `-fakePush demo`: the system's permission asked provisionally (no prompt), this iPhone registered with the fake

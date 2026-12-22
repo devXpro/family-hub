@@ -291,6 +291,16 @@ final class PushCenter {
             confirms.open(confirm)
             return
         }
+        // A live session of the module («Браузер ждёт вас»): its viewer, on its hub (docs/PUSH.md: `live`, else
+        // `url`, else the module's tab). On a hub without the viewer the module's tab opens.
+        if let live = opened.payload.live, let module = opened.payload.module, opened.payload.kind == .alert,
+           let model, let saved = model.hubs.first(where: { $0.origin == opened.origin }) {
+            if model.active?.origin != opened.origin { await model.activate(saved) }
+            await model.openLive(module: module, session: live,
+                                 note: opened.payload.body.map { LiveNote(text: $0) },
+                                 moduleName: opened.payload.moduleName)
+            return
+        }
         if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",
            let host = LinkHost.ascii(url) {
             if LinkHost.isOrigin(url, opened.origin) {

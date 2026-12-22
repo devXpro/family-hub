@@ -1,0 +1,123 @@
+import Foundation
+
+// The words of the native screen viewer (mockups FORKS.md, Part L), in their own table `Live.xcstrings`. The page's
+// title and address and the words that asked for the screen are the module's text and are never translated here.
+
+extension L {
+    /// The screen viewer's words.
+    enum Live {}
+}
+
+extension L.Live {
+    static var connecting: LocalizedStringResource {
+        .init("ios.live.connecting", defaultValue: "Connecting…", table: "Live",
+              comment: "The screen viewer (a module's live screen, e.g. the assistant's browser): the grey state pill under the page title, and the words in the empty frame before the first picture arrives. Short.")
+    }
+
+    static var connected: LocalizedStringResource {
+        .init("ios.live.connected", defaultValue: "Connected", table: "Live",
+              comment: "The screen viewer: the green state pill under the page title while the screen is connected. One or two words.")
+    }
+
+    static var field: LocalizedStringResource {
+        .init("ios.live.field", defaultValue: "Text for the page…", table: "Live",
+              comment: "The screen viewer: the placeholder of the text field whose text is typed into the web page on the screen (a code, a name).")
+    }
+
+    static var type: LocalizedStringResource {
+        .init("ios.live.type", defaultValue: "Type", table: "Live",
+              comment: "The screen viewer: the button next to the text field that types its text into the page. One short verb.")
+    }
+
+    static var done: LocalizedStringResource {
+        .init("ios.live.done", defaultValue: "Done", table: "Live",
+              comment: "The screen viewer: the filled button at the top that tells the assistant the person is finished (the captcha solved, the code typed). The hint quotes it: keep both the same.")
+    }
+
+    static var hint: LocalizedStringResource {
+        .init("ios.live.hint", defaultValue: "Tap right on the page, pinch to zoom. When you’re done, tap Done.",
+              table: "Live",
+              comment: "The screen viewer: the hint above the text field. A tap on the picture taps the page; two fingers zoom the picture. It quotes the «Done» button (ios.live.done): use the same word.")
+    }
+
+    static var close: LocalizedStringResource {
+        .init("ios.live.close", defaultValue: "Close", table: "Live",
+              comment: "The screen viewer: the ✕ button's accessibility label, and the button that closes the viewer once the screen is over.")
+    }
+
+    static var replacedTitle: LocalizedStringResource {
+        .init("ios.live.replaced.title", defaultValue: "Opened on another device", table: "Live",
+              comment: "The screen viewer: title of the card when the same screen was opened on another device of the person (only one device may show it).")
+    }
+
+    static var replacedText: LocalizedStringResource {
+        .init("ios.live.replaced.text", defaultValue: "The screen opens on one device at a time.", table: "Live",
+              comment: "The screen viewer: under the title «Opened on another device».")
+    }
+
+    static var openHere: LocalizedStringResource {
+        .init("ios.live.openHere", defaultValue: "Open here", table: "Live",
+              comment: "The screen viewer: the filled button on the «Opened on another device» card that takes the screen back to this iPhone.")
+    }
+
+    static var doneTitle: LocalizedStringResource {
+        .init("ios.live.done.title", defaultValue: "Done", table: "Live",
+              comment: "The screen viewer: title of the card after the person tapped «Done» (a green check above it).")
+    }
+
+    static var doneText: LocalizedStringResource {
+        .init("ios.live.done.text", defaultValue: "Your assistant carries on.", table: "Live",
+              comment: "The screen viewer: under the title «Done»: the assistant goes on with the task.")
+    }
+
+    static var endedTitle: LocalizedStringResource {
+        .init("ios.live.ended.title", defaultValue: "Screen closed", table: "Live",
+              comment: "The screen viewer: title of the card when the module closed the screen before the person tapped «Done».")
+    }
+
+    static var endedText: LocalizedStringResource {
+        .init("ios.live.ended.text", defaultValue: "Your assistant managed by itself.", table: "Live",
+              comment: "The screen viewer: under the title «Screen closed»: the assistant did it without the person.")
+    }
+
+    static var expiredTitle: LocalizedStringResource {
+        .init("ios.live.expired.title", defaultValue: "Time’s up", table: "Live",
+              comment: "The screen viewer: title of the card when the screen's time ran out.")
+    }
+
+    static var expiredText: LocalizedStringResource {
+        .init("ios.live.expired.text",
+              defaultValue: "The screen was open for 15 minutes. If you still need it, ask your assistant again.",
+              table: "Live", comment: "The screen viewer: under the title «Time's up».")
+    }
+
+    static var idleTitle: LocalizedStringResource {
+        .init("ios.live.idle.title", defaultValue: "Screen closed after two idle minutes", table: "Live",
+              comment: "The screen viewer: title of the card when the screen closed because nothing happened for two minutes (it can be opened again).")
+    }
+
+    static var openAgain: LocalizedStringResource {
+        .init("ios.live.openAgain", defaultValue: "Open again", table: "Live",
+              comment: "The screen viewer: the filled button that opens the screen again after it closed for two idle minutes.")
+    }
+
+    static var noAccess: LocalizedStringResource {
+        .init("ios.live.noAccess", defaultValue: "No access", table: "Live",
+              comment: "The screen viewer: title of the card when this person may not open the screen (no longer allowed, or the screen is not theirs).")
+    }
+
+    static func unavailable(_ module: String) -> LocalizedStringResource {
+        .init("ios.live.unavailable", defaultValue: "\(module) isn’t answering", table: "Live",
+              comment: "The screen viewer: title of the card when the module behind the screen does not answer. The placeholder is the module's name as the family sees it, e.g. «Browser»; keep it as it is.")
+    }
+
+    static var retry: LocalizedStringResource {
+        .init("ios.live.retry", defaultValue: "Try again", table: "Live",
+              comment: "The screen viewer: the filled button that tries to open the screen again when the module did not answer.")
+    }
+
+    static var page: LocalizedStringResource {
+        .init("ios.live.page", defaultValue: "Page screen", table: "Live",
+              comment: "The screen viewer: the accessibility label of the picture of the web page (VoiceOver reads it before the page's title).")
+    }
+}
