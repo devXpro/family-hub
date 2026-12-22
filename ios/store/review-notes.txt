@@ -31,5 +31,5 @@ Camera: only to scan a hub's QR code. Face ID: only to unlock the app's own key 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
-7. NEW IN 1.0.1
-Editing a saved login asks for Face ID and fills the fields on the iPhone. In the demo, password actions say "Not available in the demo": passwords live only on a real paired iPhone.
+7. NEW IN 1.1.0
+Services > "All in one": one connector for assistants that allow only one; switch on the services you want (Face ID when adding one). In the demo, password actions say "Not available in the demo".

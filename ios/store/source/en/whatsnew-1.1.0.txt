@@ -1,0 +1,1 @@
+New: an “All in one” section under Services — one connector for assistants that allow only one. Pick the services you want, and Face ID confirms when you add one. Improvements and fixes.
