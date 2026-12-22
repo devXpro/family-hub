@@ -124,6 +124,8 @@ type Gateway struct {
 	views              *viewCache
 	leftOutLogged      sync.Map // what warnLeftOut logged
 	leftOutAudited     sync.Map // what auditLeftOut audited
+	warnedMu           sync.Mutex
+	warned             map[string]moduleWarning // warnModule
 	bundleWriteTimeout time.Duration
 	bundleCallTimeout  time.Duration
 	bundleIdleTimeout  time.Duration
@@ -173,6 +175,7 @@ func New(d Deps, o Options) *Gateway {
 
 		defs:               newDefsCache(time.Now, defsMaxEntries),
 		views:              newViewCache(viewsMaxEntries),
+		warned:             map[string]moduleWarning{},
 		bundleWriteTimeout: defaultBundleWriteTimeout,
 		bundleCallTimeout:  cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
 		bundleIdleTimeout:  cmp.Or(o.BundleIdleTimeout, defaultBundleIdleTimeout),

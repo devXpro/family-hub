@@ -687,3 +687,25 @@ func TestBundleSelectorFailure(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, a.status)
 	assert.Equal(t, 1, b.logs.FilterMessage("gateway: list the bundle").Len())
 }
+
+// TestBundleWarnsOncePerModule (SR2 I-d, SR3 I9): a module that cannot be listed is met by every request of every
+// person whose bundle has it; the hub logs that once for the module, not once per request, person or refresh.
+func TestBundleWarnsOncePerModule(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+		if method != "tools/list" {
+			return false
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	}
+	for range 3 {
+		for _, token := range []string{"tok-all-alice", "tok-all-bob", "tok-all-carol"} {
+			a := b.rpc(t, token, "2025-06-18", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+			require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+		}
+	}
+	lines := b.logs.FilterMessage("bundle: a module is left out: its tools cannot be listed").All()
+	require.Len(t, lines, 1)
+	assert.Equal(t, "photos", lines[0].ContextMap()["module"])
+}
