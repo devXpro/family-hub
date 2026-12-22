@@ -114,8 +114,13 @@ type DaemonStatus struct {
 	At         time.Time `json:"at"`
 	Available  bool      `json:"available"`
 	Reason     string    `json:"reason,omitempty"`
-	// Error is a failure that is no single tunnel's or route's (the netfilter chains, the rules).
+	// Error is a failure that is no single tunnel's or route's (the netfilter chains, the rules). One that matters to
+	// a route is that route's error too, and one that leaves a rule behind is in Leftover.
 	Error string `json:"error,omitempty"`
+	// Leftover are the sources a rule of the daemon's still sends somewhere though the config routes them no more (a
+	// rule it could not delete); RulesUnread says that the rules could not be read, so nothing is known of them.
+	Leftover    []netip.Prefix `json:"leftover,omitempty"`
+	RulesUnread bool           `json:"rules_unread,omitempty"`
 	// Clean says that an empty config was applied and nothing of the tunnels is left on the host.
 	Clean   bool          `json:"clean,omitempty"`
 	Tunnels []LinkReport  `json:"tunnels"`
@@ -142,6 +147,7 @@ type LinkReport struct {
 type RouteReport struct {
 	Source netip.Prefix `json:"source"`
 	Tunnel string       `json:"tunnel"`
+	Owner  string       `json:"owner,omitempty"` // as configured: a daemon process after this one takes it up
 	// Via is the table its rule names: ViaTunnel or ViaDirect; "" while it has none.
 	Via string `json:"via,omitempty"`
 	// Pinned: the kill switch's rules are in place: the rule names the tunnel's table and the netfilter backstop drops

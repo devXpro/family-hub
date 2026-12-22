@@ -1692,7 +1692,9 @@ sends the deployer a flat desired state; the deployer only applies it and report
   fails the traffic instead of letting it fall through to the main table, and the backstop drops what would leave a
   pinned source another way (not out of its own interface and not to a private destination, which `FAMILY-HUB`
   judges), so a flushed rule alone leaks nothing either. A route counts as pinned only in a report of the daemon that
-  runs, with no error of the route's own, for a config in which the route is as it is now: the deployer keeps, per
+  runs, with no error of the route's own (the daemon makes a failure that concerns every route, its filter chain not in
+  place or its rules unreadable, each route's error), for a config in which the route is as it is now: the deployer
+  keeps, per
   source, the config in which the route's own spec last changed (its source and owner, tunnel, kill switch and LAN,
   and its tunnel's number, address and whether it can be built), so a change of another route, another tunnel's peer
   or the exclusions never takes it out of place, and a name that answers something new each time stalls no other
@@ -1719,7 +1721,9 @@ sends the deployer a flat desired state; the deployer only applies it and report
   moves to the main table, and back only after a fresh handshake; the connections of a route that moved are forgotten
   (conntrack), so none keeps the translation of the old way, and so are those of a route that goes to another tunnel,
   to another owner (a worker on the address of one that went) or goes, so a reused address takes no late reply of the
-  old one; the daemon forgets a round's sources in one pass over the table. Keepalives keep trying meanwhile, and the
+  old one; the daemon forgets a round's sources in one pass over the table, and a daemon after a restart takes up
+  each route's tunnel and owner from the status of the process before, so a route that moved while none ran is
+  forgotten at its first round. Keepalives keep trying meanwhile, and the
   deployer resolves a hostname endpoint again while its tunnel is down (a home's dynamic address), and at once when the
   hub sends another endpoint, but each endpoint at most once a round interval (15 s) whatever it answers, so a name
   that answers something new each time drives nothing. Each lookup runs in the background, one per endpoint at a time
@@ -1821,7 +1825,9 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   nothing would keep its traffic there. A worker without a route of its own goes as its module does (the hub tunnel,
   when it holds the module, or direct); it waits, when the daemon still routes its address for a worker that went
   (an address is free again at once, its rule only after the daemon's next round), until that rule is gone, so it
-  never leaves through another family's tunnel. Once a worker is gone the tunnels drop its /32 at their next round.
+  never leaves through another family's tunnel. It is judged by its address alone: a rule of it the daemon could not
+  delete (reported as a leftover) or rules the daemon cannot read hold it up; an error of the daemon's that is not
+  its address's does not. Once a worker is gone the tunnels drop its /32 at their next round.
 - **The backstop holds without the daemon.** A worker's kill-switch route is enforced on the host by its backstop in
   `FAMILY-HUB-TUN` (whatever does not leave out of its tunnel's interface and is no private destination is dropped)
   besides its ip rule, so a daemon that is gone, or a rule deleted by something else, sends nothing of it another way:
@@ -1848,11 +1854,12 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
 - **Reaping.** The deployer keeps a record of the workers it started, in its memory: their rules, their addresses in
   the tunnels' config and their kill switch's hold live there too, so a deployer that starts kills and removes every
   worker container before its first firewall apply and its first tunnels' round, applies no firewall before that
-  (not even for a worker's delete), and the firewall's resume never unpauses a worker it does not know (one it knows
-  it unpauses after asking the tunnels' round to put their chain back). Its supervisor removes every worker container that is not in the record, whose
-  module does not run or runs another version, or that ended. A module's stop removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The
-  hub reconciles its records with the deployer's list every 30 s: a container it does not know goes, a record without
-  a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
+  (not even for a worker's delete), and the firewall's resume never unpauses a worker it does not know. Before it
+  unpauses anything it writes the tunnels' config again as it is, so the daemon reads a new file and puts back within
+  a second what flushed the firewall may have flushed of its chains. Its supervisor removes every worker container
+  that is not in the record, whose module does not run or runs another version, or that ended. A module's stop
+  removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The hub reconciles its records
+  with the deployer's list every 30 s: a container it does not know goes, a record without a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
 
 ### Accepted or open
 

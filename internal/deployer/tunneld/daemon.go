@@ -127,8 +127,10 @@ func (d *Daemon) config() tunnel.Config {
 }
 
 // restore takes up what the last process's status said (the deployer moved it aside, tunnel.StatusPrevFile): since
-// when each tunnel was built and down, the endpoint last set and where each route went. A new process goes on from
-// there instead of starting every grace again; whatever the kernel lost meanwhile (a reboot) is built again anyway.
+// when each tunnel was built and down, the endpoint last set, and where each route went, through which tunnel and for
+// which owner, so a route that moved meanwhile has its connections forgotten at the first round. A new process goes on
+// from there instead of starting every grace again; whatever the kernel lost meanwhile (a reboot) is built again
+// anyway.
 func (d *Daemon) restore() {
 	var st tunnel.DaemonStatus
 	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.StatusPrevFile), &st); err != nil {
@@ -141,7 +143,7 @@ func (d *Daemon) restore() {
 	}
 	for _, r := range st.Routes {
 		if r.Via != "" {
-			d.routes[r.Source] = &routeState{via: r.Via, since: r.Since}
+			d.routes[r.Source] = &routeState{via: r.Via, tunnel: r.Tunnel, owner: r.Owner, since: r.Since}
 		}
 	}
 }
@@ -462,8 +464,17 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	for _, t := range cfg.Tunnels {
 		n[t.ID] = t.N
 	}
+	routed := map[netip.Prefix]bool{}
 	for _, r := range cfg.Routes {
-		rep := tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel}
+		routed[r.Source] = true
+	}
+	if rerr != nil {
+		st.RulesUnread = true
+	} else {
+		st.Leftover = leftover(rules, routed)
+	}
+	for _, r := range cfg.Routes {
+		rep := tunnel.RouteReport{Source: r.Source, Tunnel: r.Tunnel, Owner: r.Owner}
 		tn, known := n[r.Tunnel]
 		switch {
 		case !known || !r.Source.IsValid():
@@ -473,6 +484,9 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		default:
 			rep.Via, rep.Error = ruleVia(rules, r, tunnel.Table(tn))
 			rep.Pinned = r.KillSwitch && rep.Via == tunnel.ViaTunnel && filterOK && unreachable[tunnel.Table(tn)]
+			if !filterOK && rep.Error == "" {
+				rep.Error = "the filter chain " + tunnel.Chain + " is not in place" // every route has its rules there
+			}
 		}
 		rs := d.routes[r.Source]
 		if rs == nil || rs.via != rep.Via {
@@ -494,6 +508,20 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		}
 	}
 	return st
+}
+
+// leftover are the sources of the daemon's route rules (the module and worker bands) that routed does not hold:
+// rules it could not delete, which still send those sources somewhere.
+func leftover(rules []tunnel.RuleSpec, routed map[netip.Prefix]bool) []netip.Prefix {
+	var out []netip.Prefix
+	for _, x := range rules {
+		if (x.Priority == tunnel.PrioModule || x.Priority == tunnel.PrioWorker) && x.Src.IsValid() && !routed[x.Src] &&
+			!slices.Contains(out, x.Src) {
+			out = append(out, x.Src)
+		}
+	}
+	slices.SortFunc(out, func(a, b netip.Prefix) int { return cmp.Or(a.Addr().Compare(b.Addr()), a.Bits()-b.Bits()) })
+	return out
 }
 
 // ruleVia is where the kernel's rule for a route sends it: its tunnel's table, the main table or nowhere. It is the

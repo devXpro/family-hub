@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -230,6 +231,79 @@ func TestTunnelBlackhole(t *testing.T) {
 }
 
 func ptrTo(c tunnel.Config) *tunnel.Config { return &c }
+
+// A direct worker on the address of a worker whose route went waits only for what concerns that address, as a gate
+// does: a rule of it the daemon could not delete (a leftover), or rules it cannot read; an error of the daemon's that is
+// not the address's holds nothing up (SR2 R2).
+func TestReusedAddressWaitsForItsOwnRuleOnly(t *testing.T) {
+	e := workerTunnelUnit(t)
+	w1, w2 := "w-0000000000000001", "w-0000000000000002"
+	first := netip.MustParsePrefix("10.231.1.128/32")
+	e.put(e.state(1, workerRoute(w1, true)))
+	e.round()
+	e.answer(nil)
+	r1 := workerRoute(w1, true)
+	req := workerReq(w1)
+	req.Route = &r1
+	done := e.createWorkerAsync(req)
+	e.waitConfig(first)
+	e.answer(nil)
+	require.NoError(t, <-done)
+	require.NoError(t, e.rt.DeleteWorker(t.Context(), w1))
+	e.round()
+	require.False(t, routesTo(ptrTo(e.config()), first))
+
+	status := func(edit func(st *tunnel.DaemonStatus)) bool {
+		e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { edit(st) })
+		e.rt.tun.readStatus()
+		return e.rt.tun.cleared(first)
+	}
+	assert.True(t, status(func(st *tunnel.DaemonStatus) { st.Error = "list the main table: no buffer space" }),
+		"an error of the daemon's that is not the address's")
+	assert.False(t, status(func(st *tunnel.DaemonStatus) { st.Leftover = []netip.Prefix{first} }), "its rule is left")
+	assert.False(t, status(func(st *tunnel.DaemonStatus) { st.RulesUnread = true }), "the rules cannot be read")
+	assert.True(t, status(func(st *tunnel.DaemonStatus) {
+		st.Leftover = []netip.Prefix{netip.MustParsePrefix("10.231.1.129/32")}
+	}), "another address's leftover")
+
+	// The direct worker starts while the daemon reports an error that is not its address's.
+	status(func(st *tunnel.DaemonStatus) { st.Error = "list the main table: no buffer space" })
+	_, err := e.rt.CreateWorker(t.Context(), workerReq(w2))
+	require.NoError(t, err)
+	got, ok := e.h.WorkerIP(w2)
+	require.True(t, ok)
+	assert.Equal(t, first.Addr(), got)
+}
+
+// The firewall's resume rewrites the tunnels' config as it is, so the daemon reads a new file and puts back at once
+// what flushed the firewall may have flushed of its chains, before the workers run again.
+func TestResumeRewritesTheTunnelsConfig(t *testing.T) {
+	e := workerTunnelUnit(t)
+	w1 := "w-0000000000000001"
+	first := netip.MustParsePrefix("10.231.1.128/32")
+	e.put(e.state(1, workerRoute(w1, true)))
+	e.round()
+	e.answer(nil)
+	r1 := workerRoute(w1, true)
+	req := workerReq(w1)
+	req.Route = &r1
+	done := e.createWorkerAsync(req)
+	e.waitConfig(first)
+	e.answer(nil)
+	require.NoError(t, <-done)
+	path := filepath.Join(e.stack, dirTunnel, tunnel.ConfigFile)
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	seq := e.config().Seq
+	e.rt.pauseModules(t.Context())
+	require.True(t, e.d.byName(WorkerName("web", w1)).paused)
+	e.rt.resumeModules(t.Context())
+	after, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(before, after), "a new file: the daemon reads it and runs a round")
+	assert.Equal(t, seq, e.config().Seq, "the config as it was")
+	assert.False(t, e.d.byName(WorkerName("web", w1)).paused)
+}
 
 // A deployer that crashed leaves a kill-switch worker running, paused because its firewall was down. The next one
 // knows nothing of the worker, so it kills and removes it before its first firewall apply and its first tunnels'

@@ -160,7 +160,9 @@ Packages worth knowing:
   `TestRefusedTunnels`), a host network that comes to hold a tunnel's address, the host's networks unreadable, a
   family's peer never roaming to a private address, the drop of the peer's address following its roaming, the
   connections of a route that moved, changed tunnel or owner, or went forgotten, all of a round in one pass
-  (`TestRouteChangeForgetsTheConnections`, `TestConntrackFlushedOncePerRound`), a
+  (`TestRouteChangeForgetsTheConnections`, `TestConntrackFlushedOncePerRound`), also of a route that moved while no
+  daemon ran (`TestRestoreKeepsTheRoutesTunnelAndOwner`), the rules it could not delete reported as leftovers
+  (`TestLeftoverRules`), a failed filter chain as every route's error (`TestChainFailureLeavesNoPin`), a
   route's first rule naming another table as its error (`TestRuleVia`, `TestStrayRuleIsAnError`), the cleanup and the
   exit checks. `internal/deployer/runtime/tunnels_test.go` drives the
   deployer's side with the test acting as the daemon: the strict no-op without tunnels (`runtime.json` untouched), the
@@ -190,7 +192,10 @@ Packages worth knowing:
   on the container only once the daemon reports it pinned, a refusal when it never is and when the hub's inline route
   is not in the state, its /32 gone with it, and a new worker on its address waiting until the daemon has dropped the
   old route there; `TestRestartRemovesLeftoverWorkers`: a deployer after a crash removes a paused kill-switch worker
-  before its first firewall apply and its first tunnels' config, and never unpauses it. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
+  before its first firewall apply and its first tunnels' config, and never unpauses it;
+  `TestReusedAddressWaitsForItsOwnRuleOnly`: a direct worker on a reused address waits for a leftover rule of it only,
+  not for the daemon's other errors; `TestResumeRewritesTheTunnelsConfig`: the firewall's resume writes the tunnels'
+  config again for the daemon. `internal/tunnels` (`TestRouteForWorker`: the family's tunnel beats the hub's for a module with
   workers, with the family's switches, never for another family or a module without workers; `TestFamilyTunnel`: a
   family ticks such a module) and `cmd/hub/app` (`TestWorkersWiring`: the request channel serves the workers' ops,
   the tunnels take the workers' routes and reach the workers on a change).

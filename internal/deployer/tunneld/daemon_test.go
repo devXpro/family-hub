@@ -42,6 +42,7 @@ type fakeKernel struct {
 	check     tunnel.Check
 	failChain error
 	failRule  error          // what DeleteRule answers, when set
+	rulesErr  error          // what Rules answers, when set
 	host      []netip.Prefix // what HostNets lists
 	addrs     []netip.Addr   // what HostAddrs lists
 	hostErr   error
@@ -240,6 +241,9 @@ func (f *fakeKernel) DeleteRoute(r Route) error {
 func (f *fakeKernel) Rules() ([]tunnel.RuleSpec, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.rulesErr != nil {
+		return nil, f.rulesErr
+	}
 	return slices.Clone(f.rules), nil
 }
 
@@ -760,6 +764,56 @@ func TestChainFailureLeavesNoPin(t *testing.T) {
 	a := route(st, srcA)
 	assert.Equal(t, tunnel.ViaTunnel, a.Via, "the rule still pins it to an unreachable table")
 	assert.False(t, a.Pinned, "but without the backstop it does not count as pinned")
+	for _, r := range st.Routes {
+		assert.Equal(t, "the filter chain FAMILY-HUB-TUN is not in place", r.Error, "every route's own error: %s", r.Source)
+	}
+}
+
+// A rule the daemon could not delete is reported as a leftover of its source; rules that cannot be read say so: the
+// deployer judges a source that lost its route by these, not by the daemon's other errors (cleared).
+func TestLeftoverRules(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.config())
+	e.k.mu.Lock()
+	e.k.failRule = errors.New("operation not permitted")
+	e.k.mu.Unlock()
+	st := e.apply(e.config(func(c *tunnel.Config) { c.Routes = c.Routes[:1] }))
+	assert.Contains(t, st.Error, "delete the ip rule")
+	assert.Equal(t, []netip.Prefix{srcB}, st.Leftover)
+	assert.False(t, st.RulesUnread)
+	e.k.mu.Lock()
+	e.k.failRule = nil
+	e.k.mu.Unlock()
+	st = e.round()
+	assert.Empty(t, st.Leftover, "deleted at the next round")
+	e.k.mu.Lock()
+	e.k.rulesErr = errors.New("netlink: no buffer space")
+	e.k.mu.Unlock()
+	st = e.round()
+	assert.True(t, st.RulesUnread)
+	assert.Empty(t, st.Leftover)
+}
+
+// A daemon after a restart takes up each route's tunnel and owner from the status of the process before, so a route
+// that went to another tunnel or owner while no daemon ran has its connections forgotten at the first round.
+func TestRestoreKeepsTheRoutesTunnelAndOwner(t *testing.T) {
+	e := newDenv(t)
+	w := netip.MustParsePrefix("10.231.3.130/32")
+	prev := tunnel.DaemonStatus{Version: tunnel.FileVersion, Instance: "inst-0", Seq: 7, Routes: []tunnel.RouteReport{
+		{Source: srcA, Tunnel: "hub", Via: tunnel.ViaTunnel, Owner: "librus"},
+		{Source: w, Tunnel: "hub", Via: tunnel.ViaTunnel, Owner: "w-0000000000000001"},
+	}}
+	require.NoError(t, tunnel.WriteJSON(filepath.Join(e.dir, tunnel.StatusPrevFile), prev))
+	e.d.restore()
+	e.apply(e.config(func(c *tunnel.Config) {
+		c.Routes = []tunnel.RouteConfig{
+			{Source: srcA, Kind: tunnel.KindModule, Tunnel: "hub", KillSwitch: true, Owner: "librus"},
+			{Source: w, Kind: tunnel.KindWorker, Tunnel: "hub", KillSwitch: true, Owner: "w-0000000000000002"},
+		}
+	}))
+	assert.Equal(t, []netip.Prefix{w}, e.k.flushed, "another owner took the worker's address meanwhile")
+	st := e.round()
+	assert.Equal(t, "w-0000000000000002", route(st, w).Owner, "the status names the owner, for the next process")
 }
 
 func TestCleanup(t *testing.T) {

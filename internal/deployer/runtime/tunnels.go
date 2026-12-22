@@ -216,6 +216,19 @@ func (h *Host) fwTun() bool {
 
 func (t *tunnels) dir() string { return t.h.local(dirTunnel) }
 
+// redo writes the config last written again, as it is (its seq too), so the daemon reads a new file and runs a round
+// at once: what something else removed of its rules, routes and chains is back within a second, not at its next round.
+func (t *tunnels) redo() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.written == nil {
+		return
+	}
+	if err := tunnel.WriteJSON(filepath.Join(t.dir(), tunnel.ConfigFile), *t.written); err != nil {
+		t.log.Warn("write the tunnels' config again for the daemon", zap.Error(err))
+	}
+}
+
 // available tells whether the host can run WireGuard tunnels, and if not, why.
 func (t *tunnels) available() (bool, string) {
 	if _, err := os.Stat(t.o.Module); err != nil {

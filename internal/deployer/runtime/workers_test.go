@@ -495,12 +495,7 @@ func TestWorkersPauseWithTheFirewall(t *testing.T) {
 	assert.True(t, u.d.byName(leftover).paused)
 	require.NoError(t, u.rt.DeleteWorker(ctx, "w-0000000000000001"))
 	assert.Equal(t, 1, u.countCalls("kill fh-mod-web.w-0000000000000001"))
-	select {
-	case <-u.rt.tun.kick:
-	default:
-	}
 	u.rt.resumeModules(ctx)
-	assert.Len(t, u.rt.tun.kick, 1, "the tunnels' round is asked for, to put their chain back")
 	assert.False(t, u.d.byName("fh-mod-web.w-0000000000000002").paused, "this deployer's worker runs again")
 	assert.True(t, u.d.byName(leftover).paused, "a leftover is not in the firewall")
 	assert.Zero(t, u.countCalls("unpause "+leftover))

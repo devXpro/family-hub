@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/devXpro/family-hub/internal/core"
@@ -91,14 +92,16 @@ func (t *tunnels) unrouted(ctx context.Context, rec *tunnelRecord, p netip.Prefi
 	return nil
 }
 
-// cleared tells whether the daemon that runs reported, without an error and without a route of p, a config that
+// cleared tells whether the daemon that runs reported, without a route of p and without a rule of p left behind
+// (as inPlace, by what concerns p only: an error of the daemon's that is not p's does not hold it up), a config that
 // dropped p's route or came after it (seqOf), and the config last written does not route p.
 func (t *tunnels) cleared(p netip.Prefix) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	st := t.status
 	return t.written != nil && !routesTo(t.written, p) && st != nil && t.instance != "" &&
-		st.Instance == t.instance && st.Seq >= t.seqOf(p) && st.Error == "" && !reportsTo(st, p)
+		st.Instance == t.instance && st.Seq >= t.seqOf(p) && !st.RulesUnread && !slices.Contains(st.Leftover, p) &&
+		!reportsTo(st, p)
 }
 
 // routesTo tells whether config c routes source p.
