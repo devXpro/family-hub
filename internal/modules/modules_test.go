@@ -703,27 +703,28 @@ func TestFlowsStampTheActorName(t *testing.T) {
 	assert.NotContains(t, entries[4].Detail, actorname.Key, "an unknown actor stays unnamed")
 }
 
-// A module update never revokes anyone's grants: a version that gains a write tool (a new one, or a read tool
-// turned into one), adds read tools, or drops tools keeps every grant of the module and audits nothing of the old
-// module.consent.reset kind.
+// A module update never revokes anyone's grants, and a version that gains write tools (a new one, or a read tool
+// turned into one) says so in one informational admin entry that names them, sorted; read-only additions, the same
+// tools and dropped tools write nothing.
 func TestSyncUpdateKeepsGrants(t *testing.T) {
 	cases := []struct {
-		name string
-		old  []contract.Tool
-		new  []contract.Tool
+		name  string
+		old   []contract.Tool
+		new   []contract.Tool
+		added string // the detail of the one module.tools.added entry; empty for none
 	}{
 		{"a new write tool", []contract.Tool{{Name: "read", Access: "read"}},
-			[]contract.Tool{{Name: "read", Access: "read"}, {Name: "send", Access: "write"}}},
+			[]contract.Tool{{Name: "read", Access: "read"}, {Name: "send", Access: "write"}}, "send"},
 		{"a read tool turned write", []contract.Tool{{Name: "mark", Access: "read"}},
-			[]contract.Tool{{Name: "mark", Access: "write"}}},
-		{"an unknown access counts as write", nil, []contract.Tool{{Name: "x", Access: "admin"}}},
-		{"two at once", nil, []contract.Tool{{Name: "b", Access: "write"}, {Name: "a", Access: "write"}}},
+			[]contract.Tool{{Name: "mark", Access: "write"}}, "mark"},
+		{"an unknown access counts as write", nil, []contract.Tool{{Name: "x", Access: "admin"}}, "x"},
+		{"two at once", nil, []contract.Tool{{Name: "b", Access: "write"}, {Name: "a", Access: "write"}}, "a,b"},
 		{"a new read tool", []contract.Tool{{Name: "send", Access: "write"}},
-			[]contract.Tool{{Name: "send", Access: "write"}, {Name: "list", Access: "read"}}},
+			[]contract.Tool{{Name: "send", Access: "write"}, {Name: "list", Access: "read"}}, ""},
 		{"the same write tools", []contract.Tool{{Name: "send", Access: "write"}},
-			[]contract.Tool{{Name: "send", Access: "write"}}},
+			[]contract.Tool{{Name: "send", Access: "write"}}, ""},
 		{"a write tool dropped", []contract.Tool{{Name: "send", Access: "write"}, {Name: "read", Access: "read"}},
-			[]contract.Tool{{Name: "read", Access: "read"}}},
+			[]contract.Tool{{Name: "read", Access: "read"}}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -752,10 +753,55 @@ func TestSyncUpdateKeepsGrants(t *testing.T) {
 				require.NoError(t, err)
 				assert.Nil(t, g.RevokedAt, "%s stays", id)
 			}
+			var got []core.AuditEntry
 			for _, en := range st.AuditEntries() {
 				assert.NotEqual(t, "module.consent.reset", en.Action)
+				if en.Action == modules.ActionToolsAdded {
+					got = append(got, en)
+				}
 			}
+			if tc.added == "" {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, core.ModuleID("school"), core.ModuleID(got[0].Target))
+			assert.Equal(t, map[string]string{"tools": tc.added}, got[0].Detail)
+			assert.Empty(t, got[0].AccountID, "a system entry")
+
+			// The same version again changes nothing and says nothing more.
+			require.NoError(t, s.Sync(ctx))
+			n := 0
+			for _, en := range st.AuditEntries() {
+				if en.Action == modules.ActionToolsAdded {
+					n++
+				}
+			}
+			assert.Equal(t, 1, n)
 		})
+	}
+}
+
+// An audit entry that cannot be written does not fail the sync: the new version is stored all the same.
+func TestSyncToolsAddedAuditFailureKeepsTheSync(t *testing.T) {
+	s, st, dep := newService(t, modules.Options{})
+	ctx := t.Context()
+	v1 := info("school", strings.Repeat("1", 40), "running")
+	v1.Manifest.Tools = []contract.Tool{{Name: "list", Access: "read"}}
+	dep.SetInfo(v1)
+	require.NoError(t, s.Sync(ctx))
+
+	st.Fail("Audit.Append", errors.New("down"))
+	v2 := info("school", strings.Repeat("2", 40), "running")
+	v2.Manifest.Tools = []contract.Tool{{Name: "list", Access: "read"}, {Name: "send", Access: "write"}}
+	dep.SetInfo(v2)
+	require.NoError(t, s.Sync(ctx))
+	st.Fail("Audit.Append", nil)
+	m, err := st.Modules().Get(ctx, "school")
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("2", 40), m.Commit)
+	for _, en := range st.AuditEntries() {
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action)
 	}
 }
 
@@ -788,8 +834,9 @@ func TestSyncIconChangeKeepsGrants(t *testing.T) {
 	}
 }
 
-// A first deploy with write tools audits nothing of the old module.consent.reset kind.
-func TestSyncFirstDeployAuditsNoConsentReset(t *testing.T) {
+// A first deploy with write tools audits no module.tools.added (nothing to compare with) and nothing of the old
+// module.consent.reset kind.
+func TestSyncFirstDeployAuditsNoToolsAdded(t *testing.T) {
 	s, st, dep := newService(t, modules.Options{})
 	v := info("school", strings.Repeat("1", 40), "running")
 	v.Manifest.Tools = []contract.Tool{{Name: "send", Access: "write"}}
@@ -797,6 +844,8 @@ func TestSyncFirstDeployAuditsNoConsentReset(t *testing.T) {
 	require.NoError(t, s.Sync(t.Context()))
 	for _, en := range st.AuditEntries() {
 		assert.NotEqual(t, "module.consent.reset", en.Action)
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action, "an icon is no tool change")
+		assert.NotEqual(t, modules.ActionToolsAdded, en.Action)
 	}
 }
 

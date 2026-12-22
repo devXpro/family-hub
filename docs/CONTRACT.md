@@ -1615,9 +1615,9 @@ which saved entries a browser or a password manager offers is theirs to decide.
   synced that version's manifest: right after a deploy the hub started, else within a minute.
 - **An update never disconnects anyone.** Consent covers the module, not a list of tools: a version that adds tools,
   or turns a read tool into a write tool, keeps every connection and every grant (the consent screen showed the list
-  of the version the person saw, and the admin who installs the module vets each update). The tools the person's
-  assistant already knows keep working; the new ones appear when the person refreshes the tool list in their
-  assistant. Only removing the module (with or without its data), or the deployer no longer reporting it, revokes the
+  of the version the person saw, and the admin who installs the module vets each update). The admin audit records
+  the new write tools (one `module.tools.added` entry, naming them). The tools the person's assistant already knows
+  keep working; the new ones appear when the person refreshes the tool list in their assistant. Only removing the module (with or without its data), or the deployer no longer reporting it, revokes the
   module's grants; it also takes the module out of every person's [bundle](#the-bundle), so a module deployed again
   under the same id comes back unticked.
 - The hub refuses an MCP body that is not one JSON value (400, `-32700`), or that holds `jsonrpc`, `id`, `method`
