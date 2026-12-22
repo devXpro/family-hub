@@ -247,6 +247,10 @@ them at once.
   static check: write the source as a plain path and `COPY` it from the repo. The destination is not restricted.
 - Base images (`FROM`) should be pinned by digest (`image:tag@sha256:...`) so a rebuild gets the same bytes. A base
   image that carries `ONBUILD` triggers is refused by the deployer (it reads the image config before the build).
+- Every `FROM` names its image or an earlier stage literally: a `FROM` through a variable (`ARG ENGINE=a` then
+  `FROM engine-${ENGINE}`) is refused, because the deployer cannot read that base image before the build (and passes
+  no build arguments anyway). A variable in a flag (`FROM --platform=$BUILDPLATFORM golang:1.26`) is fine. To build
+  variants, give each its own literal `FROM` (a branch, or a Dockerfile of its own).
 - The image is at most 4 GB.
 
 Distroless or scratch images with a static binary are the easy way to pass. `examples/hello` uses

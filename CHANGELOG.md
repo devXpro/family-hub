@@ -68,6 +68,12 @@ module's image for one person each, and go through their family's tunnel when th
 - **Proxy mode**: the nginx block passes WebSocket upgrades on (the live sessions' viewers); INSTALL.md and the
   installer's guide say so.
 
+### Fixed
+
+- **A FROM through a variable** (`FROM engine-${ENGINE}`) passed `hubctl module check` and the plan
+  (`contract.ValidateDockerfile`), while the deployer refuses it at the build (`build.base`): the contract now refuses
+  it too (`dockerfile.base`), in the deployer's words, and CONTRACT.md says so.
+
 ## [1.16.0] - 2026-12-16
 
 The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
