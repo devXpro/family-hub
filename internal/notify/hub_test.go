@@ -172,3 +172,83 @@ func TestHubAlertOwnersOnly(t *testing.T) {
 	assert.Equal(t, "refused/person", result(t, it), "Alice is no longer an owner")
 	assert.Len(t, e.relay.pushes(), 1, "nothing more went out")
 }
+
+// TestHubAlertLanguage: each person gets the alert in the language of their device that takes alerts and was used
+// last (its lang), matched to the alert's texts by tag, by a shorter tag, then by language; else English.
+func TestHubAlertLanguage(t *testing.T) {
+	e := newEnv(t)
+	old := e.device("dAlice-iPhone-000001", alice, false)
+	old.Lang, old.LastUsedAt = "de", e.clk.now().Add(-time.Hour)
+	require.NoError(t, e.st.PutDevice(ctx, old))
+	phone := e.device("dAlice-iPhone-000002", alice, false)
+	phone.Lang, phone.LastUsedAt = "ru", e.clk.now()
+	require.NoError(t, e.st.PutDevice(ctx, phone))
+	watch := e.device("dAlice-Watch-0000001", alice, true) // takes no alerts: its language does not count
+	watch.Lang, watch.LastUsedAt = "uk", e.clk.now().Add(time.Hour)
+	require.NoError(t, e.st.PutDevice(ctx, watch))
+	bellaPhone := e.device("dBella-iPhone-000001", bella, false)
+	bellaPhone.Lang = "pt"
+	require.NoError(t, e.st.PutDevice(ctx, bellaPhone))
+	e.device("dDana-iPhone-0000001", dana, false) // no lang
+
+	texts := map[string]HubText{"ru": {Title: "Туннель не работает", Body: "С 12:12."},
+		"pt-BR": {Title: "O túnel não está funcionando", Body: "Desde as 12:12."}}
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice, bella, dana},
+		Key: "k", Title: "The tunnel is down", Body: "Since 12:12.", Texts: texts}))
+	assert.Equal(t, "Туннель не работает", e.hubItem("k", alice).Title, "the device used last")
+	assert.Equal(t, "С 12:12.", e.hubItem("k", alice).Body, "the no-break space stays")
+	assert.Equal(t, "O túnel não está funcionando", e.hubItem("k", bella).Title, "pt: the language's one")
+	assert.Equal(t, "The tunnel is down", e.hubItem("k", dana).Title, "no lang: English")
+
+	for name, al := range map[string]HubAlert{
+		"a bad language":   {Key: "k1", Title: "x", Texts: map[string]HubText{"r u": {Title: "x"}}},
+		"a text too long":  {Key: "k2", Title: "x", Texts: map[string]HubText{"ru": {Title: strings.Repeat("x", 200)}}},
+		"a text untitled":  {Key: "k3", Title: "x", Texts: map[string]HubText{"ru": {Body: "x"}}},
+		"a group with a ✓": {Key: "k4", Title: "x", Group: "g ✓"},
+	} {
+		al.Account, al.People = accA, []core.PersonID{alice}
+		assert.ErrorIs(t, e.svc.SendHubAlert(ctx, al), errHubAlert, name)
+	}
+}
+
+func TestMatchLang(t *testing.T) {
+	have := []string{"ru", "pt-BR", "zh-Hans", "zh-Hant", "en"}
+	for lang, want := range map[string]string{
+		"ru": "ru", "RU": "ru", "ru-RU": "ru", "pt-BR": "pt-BR", "pt": "pt-BR", "pt-PT": "pt-BR",
+		"zh-Hant-TW": "zh-Hant", "zh": "zh-Hans", "zh-TW": "zh-Hans", "de": "", "": "",
+	} {
+		assert.Equal(t, want, matchLang(lang, have), lang)
+	}
+}
+
+// TestHubAlertGroup: the alerts of a group share their pushes' apns-collapse-id, so a later one (a tunnel's quiet
+// "restored") takes the place of the earlier ("down") on the device; it is per person and reveals nothing of the
+// group. An alert without a group keeps its own id.
+func TestHubAlertGroup(t *testing.T) {
+	e := newEnv(t)
+	e.device("dAlice-iPhone-000001", alice, false)
+	e.device("dBella-iPhone-000001", bella, false)
+	group := "tunnel|f-0123456789abcdef|1766402520000"
+	for _, kind := range []string{"down", "restored"} {
+		require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice, bella},
+			Key: group + "|" + kind, Title: "x", Group: group, Quiet: kind == "restored"}))
+	}
+	down, back := e.hubItem(group+"|down", alice), e.hubItem(group+"|restored", alice)
+	e.deliver(down.ID)
+	e.deliver(back.ID)
+	e.deliver(e.hubItem(group+"|down", bella).ID)
+	pushes := e.relay.pushes()
+	require.Len(t, pushes, 3)
+	assert.Equal(t, pushes[0].CollapseID, pushes[1].CollapseID, "the restored replaces the down")
+	assert.NotEqual(t, pushes[0].CollapseID, pushes[2].CollapseID, "per person")
+	assert.Len(t, pushes[0].CollapseID, 32)
+	assert.LessOrEqual(t, len(pushes[0].CollapseID), 64, "APNs takes at most 64 bytes")
+	assert.NotContains(t, pushes[0].CollapseID, "tunnel")
+	assert.NotEqual(t, down.ID, pushes[0].CollapseID)
+
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice}, Key: "lone",
+		Title: "x"}))
+	lone := e.hubItem("lone", alice)
+	e.deliver(lone.ID)
+	assert.Equal(t, lone.ID, e.relay.pushes()[3].CollapseID, "no group: its own id")
+}
