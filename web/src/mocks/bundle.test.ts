@@ -133,3 +133,26 @@ describe('PUT /api/account/bundle', () => {
     expect(ticked(await card())).toEqual(['photos', 'school'])
   })
 })
+
+describe('the consent of the bundle (txn_all)', () => {
+  interface Txn {
+    resource: { id: string; name: string; tools: { name: string; access: string; group?: string }[] }
+  }
+  const txn = async () => (await (await call('GET', '/api/oauth/txn/txn_all')).json()) as Txn
+
+  it('lists the tools of the ticked services, each under its service', async () => {
+    open('bundle-clean')
+    const t = await txn()
+    expect(t.resource).toMatchObject({ id: 'all', name: 'Family Hub' })
+    expect([...new Set(t.resource.tools.map((x) => x.group))]).toEqual(['Photo album', 'School diary'])
+    expect(t.resource.tools.find((x) => x.name === 'school_message_send')).toMatchObject({ access: 'write', group: 'School diary' })
+  })
+
+  it('lists nothing when nothing is ticked, and follows a save', async () => {
+    open('bundle-empty')
+    expect((await txn()).resource.tools).toEqual([])
+    open('bundle-clean', true)
+    await call('PUT', '/api/account/bundle', { modules: ['school'] })
+    expect([...new Set((await txn()).resource.tools.map((x) => x.group))]).toEqual(['School diary'])
+  })
+})

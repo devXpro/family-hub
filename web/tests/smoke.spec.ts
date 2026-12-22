@@ -1038,7 +1038,8 @@ test('a personal setup: a member has a row of their own and nothing of the famil
   await expect(notes.getByText('Working')).toBeVisible()
   await expect(notes.getByRole('button', { name: /My Notebook/ })).toContainText('Done')
   await expect(page.getByRole('button', { name: /^Setup/ })).toHaveCount(0)
-  await expect(page.getByRole('switch')).toHaveCount(0)
+  // The owner's switches are not here (the ticks of the card «Family Hub» are the member's own).
+  await expect(page.getByRole('switch', { name: 'On for the family' })).toHaveCount(0)
   await notes.getByRole('button', { name: /My Notebook/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Setup: Notebook' })
   await expect(sheet.getByText("You're signed in. To change anything, sign out and set it up again.")).toBeVisible()

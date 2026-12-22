@@ -5,6 +5,7 @@
 
 import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLink, CreatedRecovery, DeviceLink, Me, Passkey, RecoveryLink, SelfDelete, Session } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
+import { BUNDLE_ID } from '@/lib/bundle'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBundleChoice, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
@@ -280,6 +281,34 @@ function bundleCard(v: MPerson): BundleCard {
       }
     }),
   }
+}
+
+/**
+ * bundleTxn is the consent of a connection to the bundle: the tools of the services the person ticked, each under its
+ * service's name (`group`). Nothing ticked is an empty list: the page offers no Allow then.
+ */
+function bundleTxn(v: MPerson, t: MockState['txns'][number]) {
+  if (!db.bundles) return fail(404, 'not_found', 'no such transaction')
+  const a = db.accounts.find((x) => x.id === v.account)
+  const ticked = bundleCard(v).modules.filter((m) => m.selected)
+  const out: ConsentTxn = {
+    assistant: t.assistant,
+    client_name: t.client_name,
+    redirect_host: new URL(t.redirect_uri).host,
+    resource: {
+      id: BUNDLE_ID,
+      name: 'Family Hub',
+      description: 'One connector for the services you put in it on the Services page.',
+      tools: ticked.flatMap((c) =>
+        (db.modules.find((x) => x.id === c.id)?.manifest.tools ?? []).map((x) => ({ name: `${c.id}_${x.name}`, title: x.title, access: x.access, group: c.name })),
+      ),
+    },
+    account: { id: v.account, name: a?.name ?? '' },
+    already_granted: false,
+    started_from: t.started_from,
+    client_kind: t.client_kind,
+  }
+  return HttpResponse.json(out)
 }
 
 /** selfDeleteOf is GET /api/account "self_delete" (people.Options.SelfDelete): the superadmin never leaves, the last
@@ -963,6 +992,7 @@ export const handlers = [
     if (g) return g
     const v = viewer() as MPerson
     const t = db.txns.find((x) => x.id === params.txn && !x.used)
+    if (t?.module === BUNDLE_ID) return bundleTxn(v, t)
     const m = t && db.modules.find((x) => x.id === t.module)
     if (!t || !m) return fail(404, 'not_found', 'no such transaction')
     if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
@@ -994,7 +1024,7 @@ export const handlers = [
     const t = db.txns.find((x) => x.id === params.txn && !x.used)
     if (!t || (params.answer !== 'approve' && params.answer !== 'deny')) return fail(404, 'not_found', 'no such transaction')
     if (t.foreign) return fail(403, 'other_browser', FOREIGN_TXN)
-    if (!enabledFor(v.account, t.module)) return fail(403, 'forbidden', 'the module is not on for your account')
+    if (t.module === BUNDLE_ID ? !db.bundles : !enabledFor(v.account, t.module)) return fail(403, 'forbidden', 'the module is not on for your account')
     const approve = params.answer === 'approve'
     // FH_CONSENT_STEPUP=stepup: a NEW grant needs a fresh passkey; reusing the person's grant of this client does not.
     if (approve && !grantOf(v, t) && db.stepUpUntil < Date.now()) return fail(403, 'step_up_required', 'approving a new connection needs a fresh passkey')
