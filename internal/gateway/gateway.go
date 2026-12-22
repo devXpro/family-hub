@@ -80,7 +80,13 @@ type Options struct {
 	AccessRecheck time.Duration
 	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
 	Version string
+	// BundleCallTimeout caps a tool call of the bundle as a whole; 0 means 5 minutes. BundleIdleTimeout ends one
+	// whose module sends no byte for that long; 0 means 2 minutes (bundle_relay.go).
+	BundleCallTimeout, BundleIdleTimeout time.Duration
 }
+
+// defaultPingInterval is mcpguard's, which the bundle's own event streams keep too.
+const defaultPingInterval = 25 * time.Second
 
 const defaultHeaderTimeout = 90 * time.Second
 
@@ -119,6 +125,9 @@ type Gateway struct {
 	leftOutLogged      sync.Map // what warnLeftOut logged
 	leftOutAudited     sync.Map // what auditLeftOut audited
 	bundleWriteTimeout time.Duration
+	bundleCallTimeout  time.Duration
+	bundleIdleTimeout  time.Duration
+	ping               time.Duration
 	version            string
 }
 
@@ -165,6 +174,9 @@ func New(d Deps, o Options) *Gateway {
 		defs:               newDefsCache(time.Now, defsMaxEntries),
 		views:              newViewCache(viewsMaxEntries),
 		bundleWriteTimeout: defaultBundleWriteTimeout,
+		bundleCallTimeout:  cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
+		bundleIdleTimeout:  cmp.Or(o.BundleIdleTimeout, defaultBundleIdleTimeout),
+		ping:               cmp.Or(o.PingInterval, defaultPingInterval),
 		version:            cmp.Or(o.Version, "dev"),
 	}
 	g.defs.warn = g.warnRefresh

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -165,8 +166,10 @@ func TestBundleLegacyEra(t *testing.T) {
 	assert.Equal(t, string(core.AssistantChatGPT), got[0].claims.Client)
 	assert.Empty(t, got[0].header.Get("Mcp-Name"), "the client of this era sent none, and none is made up")
 	assert.Equal(t, "2025-06-18", got[0].header.Get("Mcp-Protocol-Version"), "the client's own version")
-	assert.JSONEq(t, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_add",`+
-		`"arguments":{"text":"milk"}}}`, string(got[0].body), "only the name is rewritten")
+	sent := got[0].body
+	id := hubCallID(t, sent)
+	assert.Equal(t, `{"jsonrpc":"2.0","id":"`+id+`","method":"tools/call","params":{"name":"note_add",`+
+		`"arguments":{"text":"milk"}}}`, string(sent), "only the id and the name are rewritten")
 
 	entries := b.callEntries()
 	var outer []string
@@ -255,7 +258,11 @@ func TestBundleModuleFailures(t *testing.T) {
 
 	a = b.rpc(t, "tok-all-alice", "2025-06-18",
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"photos_album_crash"}}`)
-	assert.Equal(t, http.StatusInternalServerError, a.status, "the module's own failure, as its door passes it")
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	assert.JSONEq(t, `{"jsonrpc":"2.0","id":9,"result":{"isError":true,"content":[{"type":"text","text":`+
+		`"Photos did not answer this call properly. It may still have done it: check before you try again."}]}}`,
+		string(a.body), "the module's 500 without a JSON-RPC error is the hub's tool error: a 5xx would break a "+
+			"client's whole connection")
 
 	res, err := call("photos_album_slow")
 	require.NoError(t, err)
@@ -451,8 +458,8 @@ func TestBundleLongCallStaysAlive(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		_, _ = io.WriteString(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":"+
-			"[{\"type\":\"text\",\"text\":\"waited\"}]}}\n\n")
+		writeWithID(w, []byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":"+
+			"[{\"type\":\"text\",\"text\":\"waited\"}]}}\n\n"), json.RawMessage(strconv.Quote(hubCallID(t, body))))
 	})
 	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
 		strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes_wait"}}`))

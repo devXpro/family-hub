@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,22 +19,24 @@ import (
 )
 
 // A tool call of the bundle never goes through the MCP SDK: the door sends it on to the module the tool belongs to
-// exactly as that module's own door sends a call (forward), and streams the module's answer back as it comes, JSON or
-// an event stream, with the module door's pings, header policy and access re-check. So the bundle holds no answer in
-// memory and decodes none, and whatever the module does (a long call, progress notifications, a result that asks for
-// more input, a JSON-RPC error) reaches the assistant as the module sent it.
+// as that module's own door sends a call (forward: the same transport, identity, header policy and access re-check),
+// and streams the module's answer back as it comes. The bundle holds no answer in memory and decodes none, but it
+// frames what reaches the assistant itself (bundleRelay, bundle_relay.go): all the modules of a bundle answer into
+// one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
+// to that id (and the call's own progress) reaches the assistant, under the assistant's own id.
 //
 // The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
 // (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
-// only params.name (and Mcp-Name, when the client sent it) to the tool's own name; the id, the arguments, _meta and
-// the protocol version are the client's, as a module door passes them. The module gets a fresh identity: aud the
-// module, sub the person, clt the assistant of the bundle's token, scope mcp. The call holds an in-flight place in
-// that module for the account, as a call of its own door does, besides the request's place in "all".
+// params.name (and Mcp-Name, when the client sent it) to the tool's own name, and the id to the hub's fresh one; the
+// arguments, _meta and the protocol version are the client's, as a module door passes them. The module gets a fresh
+// identity: aud the module, sub the person, clt the assistant of the bundle's token, scope mcp. The call holds an
+// in-flight place in that module for the account, as a call of its own door does, besides the request's place in
+// "all", for at most the call's total cap (Options.BundleCallTimeout).
 //
-// Until the module answers, the door answers for it: a name the person's bundle does not have is the JSON-RPC error
-// "unknown tool", and a module that cannot be reached, does not answer within the door's time or refuses the hub's
-// identity is a tool error ("<name> cannot be reached right now; try again in a minute."). Once the module has
-// answered, nothing is rewritten.
+// Until the module's response starts, the door answers for it: a name the person's bundle does not have is the
+// JSON-RPC error "unknown tool"; a module that cannot be reached, does not answer within the door's time or refuses
+// the hub's identity is a tool error ("<name> cannot be reached right now; try again in a minute."), and so is an
+// answer that holds no valid response to the call (bundleRelay).
 
 // bundleCall sends msg, a tools/call of the bundle request c (body), on to the module of its tool.
 func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, person core.Person, msg bundleMessage,
@@ -91,19 +95,48 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		g.internal(c, e, "encode the tool's name", err)
 		return
 	}
-	call := make([]byte, 0, len(body)+len(original))
-	call = append(append(append(call, body[:msg.nameStart]...), original...), body[msg.nameEnd:]...)
-	r := c.Request.Clone(ctx)
+	ours := newBundleCallID()
+	call := splice(body, []span{{msg.idStart, msg.idEnd, []byte(strconv.Quote(ours))},
+		{msg.nameStart, msg.nameEnd, original}})
+	callCtx, stop := context.WithTimeoutCause(ctx, g.bundleCallTimeout, errBundleCallTooLong)
+	defer stop()
+	r := c.Request.Clone(callCtx)
 	r.URL.RawQuery = "" // the module's MCP path, as the manifest has it
 	c.Request = r
 	watch := accessOf(r, info)
 	watch.module = m.Module.ID
+	relay := &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
+		clientID: msg.id, progress: msg.progress, logging: msg.logging}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(msg.name, tool.Tool.Name),
-		response: copyHeaders([]string{"Content-Type"}), watch: watch,
+		watch: watch, relay: relay.relay,
 		failed: func(s int) { answer(s, unreachableText(name)) },
 	}, call)
+	if !c.Writer.Written() && ctx.Err() == nil { // the call's cap ended it before the module answered
+		answer(http.StatusGatewayTimeout, unreachableText(name))
+	}
+}
+
+// span is the bytes [start, end) of a body and what replaces them.
+type span struct {
+	start, end int
+	with       []byte
+}
+
+// splice is body with each of spans, which do not overlap, replaced.
+func splice(body []byte, spans []span) []byte {
+	slices.SortFunc(spans, func(a, b span) int { return a.start - b.start })
+	n := len(body)
+	for _, s := range spans {
+		n += len(s.with) - (s.end - s.start)
+	}
+	out, at := make([]byte, 0, n), 0
+	for _, s := range spans {
+		out = append(append(out, body[at:s.start]...), s.with...)
+		at = s.end
+	}
+	return append(out, body[at:]...)
 }
 
 // bundleToolNamed is the tool of b named name.
@@ -150,6 +183,18 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 		fields = append(fields, zap.String("stream_cut", e.streamCut))
 	case e.clientGone:
 		fields = append(fields, zap.Bool("client_gone", true))
+	}
+	if e.answerEnd != "" {
+		fields = append(fields, zap.String("answer_end", e.answerEnd))
+	}
+	for _, d := range []struct {
+		key string
+		n   int
+	}{{"dropped_responses", e.dropped.responses}, {"dropped_requests", e.dropped.requests},
+		{"dropped_notifications", e.dropped.notifications}, {"dropped_invalid", e.dropped.invalid}} {
+		if d.n > 0 {
+			fields = append(fields, zap.Int(d.key, d.n))
+		}
 	}
 	g.log.Info("module call", fields...)
 }

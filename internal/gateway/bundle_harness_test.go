@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -97,6 +98,33 @@ type bundleHarness struct {
 	release  chan struct{} // notes_wait returns when it is closed
 	photosMu sync.Mutex
 	onPhotos func(w http.ResponseWriter, method, tool string, claims map[string]any) bool // true: answered
+	// onPhotosCall answers photos' tool calls, with the id the call came with (the hub's own); true: answered
+	onPhotosCall func(w http.ResponseWriter, tool string, id json.RawMessage) bool
+}
+
+// writeWithID writes answer, a module's answer whose first "id":<n> is a placeholder, with id in its place, without
+// a copy of answer (the memory scenarios measure the hub's heap, which the modules of the tests share).
+func writeWithID(w io.Writer, answer []byte, id json.RawMessage) {
+	at, end := idPlaceholder(answer)
+	_, _ = w.Write(answer[:at])
+	_, _ = w.Write(id)
+	_, _ = w.Write(answer[end:])
+}
+
+// lenWithID is the length of answer as writeWithID writes it.
+func lenWithID(answer []byte, id json.RawMessage) int {
+	at, end := idPlaceholder(answer)
+	return len(answer) - (end - at) + len(id)
+}
+
+// idPlaceholder is where the number of answer's first "id": is.
+func idPlaceholder(answer []byte) (at, end int) {
+	at = bytes.Index(answer, []byte(`"id":`)) + len(`"id":`)
+	end = at
+	for end < len(answer) && answer[end] >= '0' && answer[end] <= '9' {
+		end++
+	}
+	return at, end
 }
 
 func newBundleHarness(t *testing.T, o Options) *bundleHarness {
@@ -243,9 +271,12 @@ func (b *bundleHarness) photosJSON(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &msg)
 	claims := identityClaims(r)
 	b.photosMu.Lock()
-	hook := b.onPhotos
+	hook, call := b.onPhotos, b.onPhotosCall
 	b.photosMu.Unlock()
 	if hook != nil && hook(w, msg.Method, msg.Params.Name, claims) {
+		return
+	}
+	if call != nil && msg.Method == "tools/call" && call(w, msg.Params.Name, msg.ID) {
 		return
 	}
 	answer := func(result any) {
@@ -381,4 +412,18 @@ func toolCalls(m *fakeModule) []received {
 		}
 	}
 	return out
+}
+
+// hubCallID is the id of a call the bundle sent a module, body: a fresh string of 128 random bits in hex, never the
+// client's.
+func hubCallID(t *testing.T, body []byte) string {
+	t.Helper()
+	var msg struct {
+		ID any `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &msg))
+	id, ok := msg.ID.(string)
+	require.True(t, ok, "the module got the id %v", msg.ID)
+	require.Regexp(t, `^[0-9a-f]{32}$`, id)
+	return id
 }

@@ -40,6 +40,10 @@ type target struct {
 	// hub's identity) with the HTTP status the door logs for it, before any byte went out; nil answers that status
 	// with the gateway's own error body, as the module doors do.
 	failed func(status int)
+	// relay passes the module's answer on to w in place of the module doors' header policy (response) and
+	// mcpguard.Relay, and returns as Relay does; nil is the module doors' way. The bundle frames its answers itself
+	// (bundleRelay).
+	relay func(ctx context.Context, w http.ResponseWriter, resp *http.Response) error
 }
 
 // forward sends the call to the module with a fresh identity token and streams the answer back. The request's
@@ -108,16 +112,22 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 		fail(http.StatusBadGateway, "the module refused the hub's identity")
 		return
 	}
-	t.response(c.Writer.Header(), resp.Header)
-	g.wrapSessions(c.Writer.Header(), t)
-	if was, changed := passiveAnswer(c.Writer.Header(), resp.StatusCode, resp.ContentLength); changed {
-		g.log.Warn("a module's answer goes out as a download: a browser would render or run its type",
-			append(callFields(c, e), zap.Int("status", resp.StatusCode), zap.String("type", was))...)
+	relay := t.relay
+	if relay == nil {
+		t.response(c.Writer.Header(), resp.Header)
+		g.wrapSessions(c.Writer.Header(), t)
+		if was, changed := passiveAnswer(c.Writer.Header(), resp.StatusCode, resp.ContentLength); changed {
+			g.log.Warn("a module's answer goes out as a download: a browser would render or run its type",
+				append(callFields(c, e), zap.Int("status", resp.StatusCode), zap.String("type", was))...)
+		}
+		relay = func(ctx context.Context, w http.ResponseWriter, resp *http.Response) error {
+			return g.guard.Relay(ctx, w, resp.StatusCode, resp.Body)
+		}
 	}
 	if t.watch != nil {
 		defer g.watchAccess(ctx, cut, t.watch, callFields(c, e))()
 	}
-	if err := g.guard.Relay(ctx, c.Writer, resp.StatusCode, resp.Body); err != nil {
+	if err := relay(ctx, c.Writer, resp); err != nil {
 		var ended accessEnded
 		switch {
 		case errors.As(context.Cause(ctx), &ended):

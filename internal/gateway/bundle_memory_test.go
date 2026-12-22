@@ -51,7 +51,8 @@ func bigAnswer(t *testing.T, size int, sse bool) []byte {
 	return b
 }
 
-// answerBig makes photos' album_list answer with body, all calls at once once calls of them arrived (0: at once).
+// answerBig makes photos' album_list answer with body (its "id":<n> the call's own id), all calls at once once calls
+// of them arrived (0: at once).
 func (b *bundleHarness) answerBig(body []byte, sse bool, calls int) {
 	var arrived atomic.Int64
 	gate := make(chan struct{})
@@ -60,8 +61,8 @@ func (b *bundleHarness) answerBig(body []byte, sse bool, calls int) {
 	}
 	b.photosMu.Lock()
 	defer b.photosMu.Unlock()
-	b.onPhotos = func(w http.ResponseWriter, method, tool string, _ map[string]any) bool {
-		if method != "tools/call" || tool != "album_list" {
+	b.onPhotosCall = func(w http.ResponseWriter, tool string, id json.RawMessage) bool {
+		if tool != "album_list" {
 			return false
 		}
 		if calls > 0 && arrived.Add(1) == int64(calls) {
@@ -75,9 +76,9 @@ func (b *bundleHarness) answerBig(body []byte, sse bool, calls int) {
 			w.Header().Set("Content-Type", "text/event-stream")
 		} else {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Content-Length", strconv.Itoa(len(body))) // as fastmcp answers JSON
+			w.Header().Set("Content-Length", strconv.Itoa(lenWithID(body, id))) // as fastmcp answers JSON
 		}
-		_, _ = w.Write(body)
+		writeWithID(w, body, id)
 		return true
 	}
 }
@@ -272,33 +273,42 @@ func TestBundleMemoryOfAnswerShapes(t *testing.T) {
 	memoryScenarios(t)
 	size := 39 << 20 / 10
 	for _, shape := range []string{"text", "records", "ids", "texts", "images", "objects", "numbers"} {
-		for _, calls := range []int{1, 2, 4} {
-			t.Run(fmt.Sprintf("%s x%d", shape, calls), func(t *testing.T) {
-				b := newBundleHarness(t, Options{})
-				b.gw.log = zap.NewNop()
-				body := shapedAnswer(shape, size)
-				b.answerBig(body, false, calls)
-				base := settledHeap()
-				stop := make(chan struct{})
-				peak := heapPeak(stop)
-				var wg sync.WaitGroup
-				var passed atomic.Int64
-				tokens := []string{"tok-all-alice", "tok-all-bob", "tok-all-carol", "tok-all-carol"}
-				for i := range calls {
-					wg.Go(func() {
-						if b.callAlbums(t, tokens[i], i+1, size/2) {
-							passed.Add(1)
-						}
-					})
+		for _, sse := range []bool{false, true} {
+			for _, calls := range []int{1, 2, 4} {
+				name := fmt.Sprintf("%s x%d", shape, calls)
+				if sse {
+					name += " (event stream)"
 				}
-				wg.Wait()
-				close(stop)
-				grew := max(<-peak, base) - base
-				t.Logf("%s x%d: answer %d KiB; heap in use +%d MiB at its peak; %d passed", shape, calls,
-					len(body)>>10, grew>>20, passed.Load())
-				require.EqualValues(t, calls, passed.Load())
-				require.Less(t, grew, uint64(memoryBound), "the heap grows with the answer")
-			})
+				t.Run(name, func(t *testing.T) {
+					b := newBundleHarness(t, Options{})
+					b.gw.log = zap.NewNop()
+					body := shapedAnswer(shape, size)
+					if sse {
+						body = append(append([]byte("event: message\ndata: "), body...), "\n\n"...)
+					}
+					b.answerBig(body, sse, calls)
+					base := settledHeap()
+					stop := make(chan struct{})
+					peak := heapPeak(stop)
+					var wg sync.WaitGroup
+					var passed atomic.Int64
+					tokens := []string{"tok-all-alice", "tok-all-bob", "tok-all-carol", "tok-all-carol"}
+					for i := range calls {
+						wg.Go(func() {
+							if b.callAlbums(t, tokens[i], i+1, size/2) {
+								passed.Add(1)
+							}
+						})
+					}
+					wg.Wait()
+					close(stop)
+					grew := max(<-peak, base) - base
+					t.Logf("%s: answer %d KiB; heap in use +%d MiB at its peak; %d passed", name, len(body)>>10,
+						grew>>20, passed.Load())
+					require.EqualValues(t, calls, passed.Load())
+					require.Less(t, grew, uint64(memoryBound), "the heap grows with the answer")
+				})
+			}
 		}
 	}
 }

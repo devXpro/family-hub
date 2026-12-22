@@ -19,9 +19,14 @@ import (
 type bundleMessage struct {
 	method string          // the method; "" for an empty body
 	id     json.RawMessage // the id when it is a JSON string or number, else nil
+	// idStart and idEnd are the bytes of the id's JSON value in the body.
+	idStart, idEnd int
 	// name is a tools/call's params.name, and nameStart and nameEnd the bytes of its JSON value in the body.
 	name               string
 	nameStart, nameEnd int
+	// a tools/call's _meta: the client's progressToken, if any, and whether it asks for log messages
+	progress json.RawMessage
+	logging  bool
 }
 
 // logName is the message's method for the log: one that looks like a method name, else "other".
@@ -83,8 +88,10 @@ func readBundleBody(body []byte) (bundleMessage, *rpcRefusal) {
 	if json.Unmarshal(raw, &msg.method) != nil {
 		return bundleMessage{}, refuseOddMethod
 	}
-	if id, ok := find(plain, "id"); ok {
-		msg.id = plainID(id)
+	for _, m := range members {
+		if m.name == "id" {
+			msg.id, msg.idStart, msg.idEnd = plainID(m.value), m.start, m.end
+		}
 	}
 	if msg.method != "tools/call" {
 		return msg, nil
@@ -112,12 +119,38 @@ func readBundleBody(body []byte) (bundleMessage, *rpcRefusal) {
 		return msg, refuseAmbiguousName
 	}
 	for _, m := range pm {
+		if m.name == "_meta" {
+			msg.progress, msg.logging = callMeta(m.value)
+		}
+	}
+	for _, m := range pm {
 		if m.name == "name" && json.Unmarshal(m.value, &msg.name) == nil && m.value[0] == '"' {
 			msg.nameStart, msg.nameEnd = params.start+m.start, params.start+m.end
 			return msg, nil
 		}
 	}
 	return msg, unknown
+}
+
+// metaLogLevel is the _meta key of the log level a request asks for (SEP-2575). The SDK's name for it is deprecated
+// with logging (SEP-2577), which clients may still use during the deprecation window.
+const metaLogLevel = "io.modelcontextprotocol/logLevel"
+
+// callMeta reads a tools/call's _meta: the client's progressToken (a JSON string or number), and whether it asks
+// for log messages (a log level, SEP-2575).
+func callMeta(raw json.RawMessage) (progress json.RawMessage, logging bool) {
+	members, ok := objectMembers(raw)
+	if !ok {
+		return nil, false
+	}
+	if tok, ok := find(members, "progressToken"); ok {
+		progress = plainID(tok)
+	}
+	var level string
+	if v, ok := find(members, metaLogLevel); ok && json.Unmarshal(v, &level) == nil && level != "" {
+		logging = true
+	}
+	return progress, logging
 }
 
 // spannedMember is a member of a JSON object with where its value is: raw[start:end] of the object raw.
