@@ -231,7 +231,18 @@ describe('the screen viewer', () => {
     const s = await live()
     s.text({ t: 'session', title: WORDS })
     expect(state()).toBe('connecting')
-    expect(screen.getByText(WORDS)).toBeInTheDocument()
+    // The module's attribution is the secondary lead; the words follow in the primary colour (R7 m1).
+    const lead = screen.getByText('Your assistant says:')
+    expect(lead).toHaveClass('text-label-2')
+    expect(lead.parentElement).toHaveTextContent(WORDS)
+    expect(lead.parentElement).toHaveClass('text-label')
+  })
+
+  it('keeps the words card’s place when there are no words, so the frame box does not move', async () => {
+    await live()
+    const card = document.querySelector('main > div')
+    expect(card).toHaveClass('invisible')
+    expect(card).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('types the field’s text into the page with «Type», then clears it', async () => {
