@@ -237,8 +237,9 @@ function StateCard({
   const look: Partial<Record<LivePhase, { icon: ReactNode; title: string; text?: string; action: ReactNode }>> = {
     replaced: { icon: glyph(MonitorSmartphone, 'text-accent'), title: t('live.replaced.title'), text: t('live.replaced.text'), action: again(t('live.replaced.open'), true) },
     done: { icon: <SuccessCheck size={52} />, title: t('live.donepage.title'), text: t('live.donepage.text'), action: back },
-    // The module's `ended` reason picks the line only when the viewer knows it; the module's string never shows.
-    ended: { icon: glyph(CircleStop), title: t('live.ended.title'), text: endReason === 'idle' ? t('live.ended.idle') : t('live.ended.text'), action: back },
+    // The module's `ended` reason picks the line only when the viewer knows it; the module's string never shows. Its
+    // `idle` has the hub's idle glyph (R7), and the ended card's action.
+    ended: { icon: glyph(endReason === 'idle' ? CirclePause : CircleStop), title: t('live.ended.title'), text: endReason === 'idle' ? t('live.ended.idle') : t('live.ended.text'), action: back },
     expired: { icon: glyph(Clock), title: t('live.expired.title'), text: t('live.expired.text'), action: back },
     // 4008 is idle almost always; another broken limit gets the same title without the two minutes.
     idle: { icon: glyph(CirclePause), title: t('live.ended.title'), text: idle ? t('live.idle.text') : undefined, action: again(t('live.idle.open')) },

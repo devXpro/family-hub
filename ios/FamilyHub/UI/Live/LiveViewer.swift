@@ -343,22 +343,10 @@ private struct LiveEndCard: View {
                 .foregroundStyle(Color(.systemOrange))
                 .accessibilityHidden(true)
         default:
-            Image(systemName: symbol)
+            Image(systemName: end.symbol)
                 .font(.system(size: 28))
                 .foregroundStyle(Color.secondary)
                 .accessibilityHidden(true)
-        }
-    }
-
-    private var symbol: String {
-        switch end {
-        case .replaced: "laptopcomputer.and.iphone"
-        case .expired: "clock"
-        case .ended, .endedIdle: "stop.circle"
-        case .idle: "pause.circle"
-        case .noAccess: "lock"
-        case .unavailable: "exclamationmark.triangle"
-        case .done: "checkmark"
         }
     }
 
@@ -401,6 +389,21 @@ private struct LiveEndCard: View {
         case .done, .expired, .ended, .endedIdle, .noAccess:
             Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
                 .buttonStyle(HubTintedButtonStyle())
+        }
+    }
+}
+
+extension LiveEnd {
+    /// The card's glyph. The module's `ended` with reason `idle` has the grey pause of the hub's own idle card (R7).
+    var symbol: String {
+        switch self {
+        case .replaced: "laptopcomputer.and.iphone"
+        case .expired: "clock"
+        case .ended: "stop.circle"
+        case .idle, .endedIdle: "pause.circle"
+        case .noAccess: "lock"
+        case .unavailable: "exclamationmark.triangle"
+        case .done: "checkmark"
         }
     }
 }

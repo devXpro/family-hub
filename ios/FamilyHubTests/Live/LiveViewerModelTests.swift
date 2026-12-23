@@ -46,6 +46,10 @@ struct LiveViewerModelTests {
         }
         #expect(LiveRules.end(forState: LiveModuleState(state: "done", reason: "idle")) == .done)
         #expect(!LiveEnd.endedIdle.reopens)
+        // The grey pause glyph of the hub's own idle card (R7), not the ended card's stop.
+        #expect(LiveEnd.endedIdle.symbol == "pause.circle")
+        #expect(LiveEnd.idle.symbol == "pause.circle")
+        #expect(LiveEnd.ended.symbol == "stop.circle")
     }
 
     @Test func theModulesEndedIdleStaysAcrossItsClose() async throws {

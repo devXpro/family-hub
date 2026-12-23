@@ -304,6 +304,11 @@ describe('the screen viewer', () => {
     expect(screen.getByText('Nothing happened for a while. Open the screen again if you still need it.')).toBeInTheDocument()
     expect(screen.queryByText('Your assistant managed by itself.')).toBeNull()
     expect(screen.getByRole('link', { name: 'Back to Browser' })).toBeInTheDocument()
+    // The grey pause glyph of the hub's own idle card (R7), not the ended card's stop; its one action stays «Back».
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-pause')
+    expect(glyph?.getAttribute('class')).toContain('text-label-2')
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull()
   })
 
   it('keeps «managed by itself» for an ended reason it does not know, and never shows the module’s string', async () => {
@@ -312,6 +317,8 @@ describe('the screen viewer', () => {
     s.text({ t: 'state', state: 'ended', reason: 'The module says hi' })
     expect(screen.getByText('Your assistant managed by itself.')).toBeInTheDocument()
     expect(screen.queryByText(/The module says hi/)).toBeNull()
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-stop')
   })
 
   it('shows the idle text in Russian exactly as decided', async () => {
