@@ -179,6 +179,22 @@ describe('the state machine', () => {
     expect(liveReducer(live, { type: 'state', state: 'ended', reason: '' }).phase).toBe('ended')
   })
 
+  it('keeps only the ended reasons it knows (idle), never the module’s string, and the close after it changes nothing', () => {
+    const live = run([{ type: 'frame', w: 1280, h: 800 }])
+    expect(initialLive.endReason).toBeUndefined()
+    const idle = liveReducer(live, { type: 'state', state: 'ended', reason: 'idle' })
+    expect(idle).toMatchObject({ phase: 'ended', endReason: 'idle' })
+    expect(liveReducer(idle, { type: 'close', code: 4000, reason: 'over' })).toMatchObject({ phase: 'ended', endReason: 'idle' })
+    for (const reason of ['', 'Idle', 'idle ', 'The assistant left', 'flood']) {
+      const m = liveReducer(live, { type: 'state', state: 'ended', reason })
+      expect([reason, m.phase, m.endReason]).toEqual([reason, 'ended', undefined])
+    }
+    // A reason on another state, or a 4000 alone, is no ended reason.
+    expect(liveReducer(live, { type: 'state', state: 'done', reason: 'idle' }).endReason).toBeUndefined()
+    expect(liveReducer(live, { type: 'state', state: 'live', reason: 'idle' }).endReason).toBeUndefined()
+    expect(liveReducer(live, { type: 'close', code: 4000, reason: 'idle' }).endReason).toBeUndefined()
+  })
+
   it('maps every close code of the hub to its card', () => {
     const cases: [number, string | null][] = [
       [4000, 'ended'],

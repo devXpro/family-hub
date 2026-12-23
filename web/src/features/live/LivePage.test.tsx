@@ -294,6 +294,46 @@ describe('the screen viewer', () => {
     expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
   })
 
+  it('says the screen closed for nobody using it when the module ends it with reason idle (FIXES-j1 2)', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'state', state: 'ended', reason: 'idle' })
+    s.shut(4000, 'over')
+    expect(state()).toBe('ended')
+    expect(screen.getByRole('heading', { name: 'Screen closed' })).toBeInTheDocument()
+    expect(screen.getByText('Nothing happened for a while. Open the screen again if you still need it.')).toBeInTheDocument()
+    expect(screen.queryByText('Your assistant managed by itself.')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to Browser' })).toBeInTheDocument()
+    // The grey pause glyph of the hub's own idle card (R7), not the ended card's stop; its one action stays «Back».
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-pause')
+    expect(glyph?.getAttribute('class')).toContain('text-label-2')
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull()
+  })
+
+  it('keeps «managed by itself» for an ended reason it does not know, and never shows the module’s string', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'state', state: 'ended', reason: 'The module says hi' })
+    expect(screen.getByText('Your assistant managed by itself.')).toBeInTheDocument()
+    expect(screen.queryByText(/The module says hi/)).toBeNull()
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-stop')
+  })
+
+  it('shows the idle text in Russian exactly as decided', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      const s = await live()
+      await goLive(s)
+      s.text({ t: 'state', state: 'ended', reason: 'idle' })
+      expect(screen.getByRole('heading', { name: 'Экран закрыт' })).toBeInTheDocument()
+      expect(screen.getByText('Долго не было действий. Если ещё нужно, откройте экран снова.')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
   it('shows no access for an unknown session before any picture', async () => {
     const s = await live()
     s.shut(4004)

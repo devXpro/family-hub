@@ -30,11 +30,39 @@ struct LiveViewerModelTests {
     }
 
     @Test func theModulesStateEndsOnlyWithDoneOrEnded() {
-        #expect(LiveRules.end(forState: "done") == .done)
-        #expect(LiveRules.end(forState: "ended") == .ended)
-        #expect(LiveRules.end(forState: "live") == nil)
-        #expect(LiveRules.end(forState: "waiting") == nil)
-        #expect(LiveRules.end(forState: "surprise") == nil)
+        #expect(LiveRules.end(forState: LiveModuleState(state: "done")) == .done)
+        #expect(LiveRules.end(forState: LiveModuleState(state: "ended")) == .ended)
+        #expect(LiveRules.end(forState: LiveModuleState(state: "live")) == nil)
+        #expect(LiveRules.end(forState: LiveModuleState(state: "waiting")) == nil)
+        #expect(LiveRules.end(forState: LiveModuleState(state: "surprise")) == nil)
+    }
+
+    /// The module's `ended` with reason `idle` (the person's own screen closed for nobody using it) has its own card;
+    /// any other reason keeps «Ассистент справился сам.» (FIXES-j1 2).
+    @Test func theModulesEndedIdleHasItsOwnEnd() {
+        #expect(LiveRules.end(forState: LiveModuleState(state: "ended", reason: "idle")) == .endedIdle)
+        for reason in ["", "flood", "Idle", "The assistant left"] {
+            #expect(LiveRules.end(forState: LiveModuleState(state: "ended", reason: reason)) == .ended, "\(reason)")
+        }
+        #expect(LiveRules.end(forState: LiveModuleState(state: "done", reason: "idle")) == .done)
+        #expect(!LiveEnd.endedIdle.reopens)
+        // The grey pause glyph of the hub's own idle card (R7), not the ended card's stop.
+        #expect(LiveEnd.endedIdle.symbol == "pause.circle")
+        #expect(LiveEnd.idle.symbol == "pause.circle")
+        #expect(LiveEnd.ended.symbol == "stop.circle")
+    }
+
+    @Test func theModulesEndedIdleStaysAcrossItsClose() async throws {
+        let opener = ManualLiveOpener()
+        let model = LiveTests.model(opener)
+        model.start()
+        #expect(await eventually { opener.last != nil })
+        let line = try #require(opener.last)
+        line.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        line.emit(.message(.state(LiveModuleState(state: "ended", reason: "idle"))))
+        line.close(code: 4000, reason: "over")
+        #expect(await eventually { model.phase == .over(.endedIdle) })
     }
 
     @Test func aRefusedUpgradeIsNoAccessAndTheRestIsTriedAgain() {
