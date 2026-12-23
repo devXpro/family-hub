@@ -50,9 +50,10 @@ func (t *tunnels) put(s tunnel.State) (tunnel.Ack, error) {
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
 
-	same := false
+	same, hadTunnels := false, false
 	err = t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {
 		next := &tunnelRecord{Generation: s.Generation, Digest: digest, N: map[string]int{}}
+		hadTunnels = err == nil && cur != nil && len(cur.State.Tunnels) > 0
 		switch {
 		case err != nil:
 			// A damaged record is replaced by the hub's whole state; the host may hold tunnels of it.
@@ -101,6 +102,9 @@ func (t *tunnels) put(s tunnel.State) (tunnel.Ack, error) {
 		return tunnel.Ack{}, err
 	}
 	if !same {
+		t.mu.Lock()
+		t.noteChanges(s, hadTunnels)
+		t.mu.Unlock()
 		t.log.Info("a new tunnel state", zap.Int64("generation", s.Generation), zap.Int("tunnels", len(s.Tunnels)),
 			zap.Int("routes", len(s.Routes)))
 		t.poke()
@@ -186,7 +190,7 @@ func (t *tunnels) statusOf() tunnel.Status {
 		switch {
 		case !st.Available:
 			ts.State, ts.Error = tunnel.StateError, st.Reason
-		case ds != nil:
+		case ds != nil && t.reflects(ds, tun.ID): // a report of the tunnel as it is now: else it is applying
 			for _, rep := range ds.Tunnels {
 				if rep.ID == tun.ID {
 					ts.State = rep.State
