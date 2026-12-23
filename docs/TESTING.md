@@ -268,6 +268,8 @@ Packages worth knowing:
   of another daemon process, the status, the endpoints resolved again, at most once a round interval, a name that
   answers something new each time stalling no other tunnel's start (`TestTunnelEndpointSpin`,
   `TestTunnelEndpointSpinSparesOthers`), a resolver that does not answer delaying no round (`TestTunnelSlowResolver`),
+  errors that go once the tunnel is up (`TestTunnelErrorsClearOnceUp`: the daemon's silence on the runtime's own
+  clock, so a wall clock that stepped by minutes is no silence, and a failed lookup of the peer's name),
   the deployer's own refusals of a tunnel (the
   module pool, a Docker network, a resolver, another tunnel's address, a family's peer whose literal or name is not
   public, checked again on every resolution), the cleanup and the check.

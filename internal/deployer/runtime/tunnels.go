@@ -138,7 +138,11 @@ type tunnels struct {
 	routeSeq map[netip.Prefix]uint64
 	goneSeq  map[netip.Prefix]uint64
 	status   *tunnel.DaemonStatus // the last status read
-	instance string               // the token of the daemon container that runs; "" when none does
+	// reported is when, on the runtime's clock, a new report of the daemon was last read (a status with another At).
+	// The daemon's silence is measured from it, not from At: At is the daemon's wall clock, which a host that slept
+	// may step by minutes, and a daemon that reported a round ago would look silent all the while.
+	reported time.Time
+	instance string // the token of the daemon container that runs; "" when none does
 	resolved map[string]*resolution
 	unpinned map[string]time.Time // module id -> since when its kill-switch route is seen unpinned while it runs
 	paused   map[string]bool      // modules whose containers the guard paused; nil until its first round
@@ -427,7 +431,11 @@ func (t *tunnels) resolve(ctx context.Context, rec *tunnelRecord) {
 			} else {
 				res.addr, res.err, res.refused = ep.Addr, "", false
 			}
-		case res.addr.IsValid() && (state == tunnel.StateUp || state == tunnel.StateApplying || state == ""):
+		case res.addr.IsValid() && state == tunnel.StateUp:
+			// Up at the address it has: a lookup that failed or was refused meanwhile no longer says anything of the
+			// tunnel, and its error goes. Down again, the name is looked up again and says so anew.
+			res.err, res.refused, res.fails = "", false, 0
+		case res.addr.IsValid() && (state == tunnel.StateApplying || state == ""):
 		case res.busy != nil || now.Before(res.next):
 		default:
 			done := make(chan struct{})
@@ -847,6 +855,9 @@ func (t *tunnels) readStatus() *tunnel.DaemonStatus {
 	case t.instance == "" || st.Instance != t.instance:
 		return nil // an older container's, or one from before a reboot: it says nothing about the host now
 	}
+	if t.status == nil || !t.status.At.Equal(st.At) {
+		t.reported = t.r.now()
+	}
 	t.status = &st
 	return &st
 }
@@ -859,6 +870,13 @@ func (t *tunnels) current() *tunnel.DaemonStatus {
 		return nil
 	}
 	return t.status
+}
+
+// silence is how long the daemon that runs has said nothing new, on the runtime's clock (reported).
+func (t *tunnels) silence() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.r.now().Sub(t.reported)
 }
 
 func (t *tunnels) daemonName() string { return "fh-tunnel-" + t.h.stackID() }

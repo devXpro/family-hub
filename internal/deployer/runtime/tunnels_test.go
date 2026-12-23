@@ -717,6 +717,82 @@ func TestTunnelStatus(t *testing.T) {
 	assert.Equal(t, deployapi.RouteCodeError, st.Routes[0].Code)
 }
 
+// TestTunnelErrorsClearOnceUp: an error that no longer holds goes once the tunnel is up. The daemon's silence is
+// measured on the runtime's own clock: after a host's wall clock stepped by minutes (a laptop's Docker VM that slept),
+// the report read a moment ago is no silence, whatever its At says. A daemon that does fall silent is said so, and
+// that goes at its next report. A lookup of the peer's name that failed while the tunnel was down goes once it is up
+// at the address it has, and comes back if it is down again and the name still does not resolve.
+func TestTunnelErrorsClearOnceUp(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.rt.tun.o.Every = 15 * time.Second // the status checks the daemon's silence (no loop runs: the test rounds)
+	e.put(e.state(1))
+	e.round()
+	clean := func(what string) {
+		t.Helper()
+		st := e.rt.Tunnels(ctx)
+		require.Len(t, st.Tunnels, 1)
+		assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State, what)
+		assert.Empty(t, st.Tunnels[0].Error, what)
+		assert.Empty(t, st.Tunnels[0].Code, what)
+	}
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	clean("up")
+
+	// The wall clock stepped 6 minutes forward between the daemon's last round and this read: its report says a time
+	// 6 minutes back.
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.At = time.Now().UTC().Add(-6 * time.Minute) })
+	e.rt.tun.readStatus()
+	clean("a report just read is no silence, whatever its At")
+
+	// A daemon that says nothing new for four rounds: its last state stays, with the error; its next report clears it.
+	step := e.stepClock()
+	e.rt.tun.readStatus()
+	step(4*e.rt.tun.o.Every + time.Second)
+	e.rt.tun.readStatus() // the same report again
+	st := e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+	assert.Contains(t, st.Tunnels[0].Error, "the tunnel daemon has not reported since")
+	assert.Equal(t, deployapi.TunnelCodeError, st.Tunnels[0].Code)
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	clean("the daemon reported again")
+
+	// Down, and the name no longer resolves: the error says so and the last address stays in use.
+	down := func() {
+		e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) { st.Tunnels[0].State = tunnel.StateDown })
+		e.rt.tun.readStatus()
+	}
+	down()
+	e.dns.set()
+	step(time.Minute)
+	e.round()
+	st = e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.StateDown, st.Tunnels[0].State)
+	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
+	assert.Equal(t, deployapi.TunnelCodeEndpointUnresolved, st.Tunnels[0].Code)
+	assert.Equal(t, "198.51.100.7:51820", e.config().Tunnels[0].Endpoint)
+
+	// Up again at that address: the next round clears the lookup's error, and looks the name up no more.
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	lookups := e.dns.times()
+	step(time.Minute)
+	e.round()
+	clean("up again at the address it has")
+	assert.Equal(t, lookups, e.dns.times(), "no lookup while it is up")
+
+	// Down again with the name still unresolvable: looked up again, and the error is back.
+	down()
+	step(time.Minute)
+	e.round()
+	st = e.rt.Tunnels(ctx)
+	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
+	assert.Equal(t, deployapi.TunnelCodeEndpointUnresolved, st.Tunnels[0].Code)
+}
+
 // The endpoint is resolved when it is new and every round while its tunnel is down, at most once a round interval,
 // never while it is up.
 func TestTunnelEndpointResolution(t *testing.T) {

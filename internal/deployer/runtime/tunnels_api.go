@@ -171,7 +171,7 @@ func (t *tunnels) statusOf() tunnel.Status {
 	ds := t.current()
 	now := t.r.now().UTC()
 	stale := ""
-	if ds != nil && t.o.Every > 0 && now.Sub(ds.At) > 4*t.o.Every {
+	if ds != nil && t.o.Every > 0 && t.silence() > 4*t.o.Every {
 		stale = "the tunnel daemon has not reported since " + ds.At.Format(time.RFC3339)
 	}
 	if ds == nil && active(rec) && st.Available {
