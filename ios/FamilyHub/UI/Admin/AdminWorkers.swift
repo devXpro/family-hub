@@ -144,7 +144,7 @@ private struct LimitRow: View {
 
 /// One session: the circle, the name, the meta line and the stop glyph; a spinner while its stop waits, nothing while
 /// it stops already.
-private struct WorkerRow: View {
+struct WorkerRow: View {
     let worker: AdminWorker
     let model: WorkersModel
 
@@ -194,17 +194,29 @@ private struct WorkerRow: View {
         }
     }
 
+    /// A clock time as the hub writes it: 24-hour HH:mm in the hub's zone (Europe/Warsaw), whatever the iPhone's
+    /// settings.
+    static func clock(_ date: Date) -> String { clockFormat.string(from: date) }
+
+    private static let clockFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/Warsaw")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     /// «Наша семья», «с 12:10», then «не закроется до 13:00» or «останавливается…» / «запускается…».
     private var meta: [String] {
         var parts: [String] = []
         if !worker.family.isEmpty { parts.append(worker.family) }
-        if let since = worker.since { parts.append(String(localized: L.Admin.sessionSince(AppFormat.time(since)))) }
+        if let since = worker.since { parts.append(String(localized: L.Admin.sessionSince(Self.clock(since)))) }
         switch worker.state {
         case .stopping: parts.append(String(localized: L.Admin.sessionStopping))
         case .starting: parts.append(String(localized: L.Admin.sessionStarting))
         default:
             if let hold = worker.holdUntil, hold > .now {
-                parts.append(String(localized: L.Admin.sessionHold(AppFormat.time(hold))))
+                parts.append(String(localized: L.Admin.sessionHold(Self.clock(hold))))
             }
         }
         return parts
