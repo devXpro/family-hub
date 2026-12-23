@@ -210,7 +210,18 @@ export interface LiveModel {
   drops: number
   /** 4008 with the reason "idle" (two minutes without a frame or input), not another broken limit */
   idle: boolean
+  /** why the module's `ended` came, when its reason is one the viewer knows (endReason); never the module's string */
+  endReason?: LiveEndReason
 }
+
+/**
+ * The `ended` reasons the viewers know (docs/CONTRACT.md "Messages"): `idle`, the module closed the person's own
+ * screen because nobody used it. Each has the viewer's own text.
+ */
+export type LiveEndReason = 'idle'
+
+/** endReason maps the module's reason token to one the viewer knows; anything else is none. */
+export const endReason = (reason: string): LiveEndReason | undefined => (reason === 'idle' ? 'idle' : undefined)
 
 export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false }
 
@@ -282,7 +293,7 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
       return { ...m, phase: 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
     case 'state':
       if (e.state === 'done') return { ...m, phase: 'done', drops: 0 }
-      if (e.state === 'ended') return { ...m, phase: 'ended', drops: 0 }
+      if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), drops: 0 }
       // `live` or `waiting`: the screen is live only once a frame is drawn (L01 until then, «Готово» off); after one,
       // the last picture stays.
       return { ...m, phase: m.framed ? 'live' : 'connecting', drops: 0 }

@@ -205,6 +205,7 @@
   "live.done.hint.touch": "Touchez directement la page, pincez pour zoomer. Quand c’est fini, touchez Terminé.",
   "live.donepage.text": "Votre assistant reprend la main.",
   "live.donepage.title": "Terminé",
+  "live.ended.idle": "Rien ne s’est passé depuis un moment. Rouvrez l’écran si vous en avez encore besoin.",
   "live.ended.text": "Votre assistant s’en est chargé seul.",
   "live.ended.title": "Écran fermé",
   "live.expired.text": "Si vous en avez encore besoin, redemandez à votre assistant.",

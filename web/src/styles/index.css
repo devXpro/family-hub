@@ -1,3 +1,11 @@
 @import 'tailwindcss';
 @import '@devxpro/mcp-gatekeeper-ui/styles.css';
 @source '../../node_modules/@devxpro/mcp-gatekeeper-ui/ui/src';
+
+/* Confirmations (the package's ActionSheet, the only alertdialog) hold a short title and text: no single word is left
+   alone on the last line (R7 m4). */
+@layer base {
+  [role='alertdialog'] {
+    text-wrap: pretty;
+  }
+}

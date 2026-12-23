@@ -213,6 +213,7 @@
   "live.done.hint.touch": "Dotykaj bezpośrednio strony, dwoma palcami — powiększ. Gdy skończysz, naciśnij „Gotowe”.",
   "live.donepage.text": "Asystent działa dalej.",
   "live.donepage.title": "Gotowe",
+  "live.ended.idle": "Długo nic się nie działo. Jeśli nadal trzeba, otwórz ekran ponownie.",
   "live.ended.text": "Asystent poradził sobie sam.",
   "live.ended.title": "Ekran zamknięty",
   "live.expired.text": "Jeśli nadal trzeba, poproś asystenta jeszcze raz.",

@@ -30,6 +30,8 @@ enum LiveEnd: Equatable {
     case expired
     /// 4000 without «Готово», or the module's `state` ended: the module closed it.
     case ended
+    /// The module's `state` ended with reason `idle`: it closed the person's own screen because nobody used it.
+    case endedIdle
     /// 4008 `idle`: two minutes without a frame or input. «Открыть снова».
     case idle
     /// 4003, or 4004 for a session this viewer never saw: not this person's (any more).
@@ -81,11 +83,12 @@ enum LiveRules {
         }
     }
 
-    /// The end the module's `state` says; nil for `live`, `waiting` and words this app does not know.
-    static func end(forState state: String) -> LiveEnd? {
-        switch state {
+    /// The end the module's `state` says; nil for `live`, `waiting` and words this app does not know. An `ended` with
+    /// a reason the app knows (HubKit's `endReason`) has its own card; any other reason is a plain `ended`.
+    static func end(forState state: LiveModuleState) -> LiveEnd? {
+        switch state.state {
         case "done": .done
-        case "ended": .ended
+        case "ended": state.endReason == .idle ? .endedIdle : .ended
         default: nil
         }
     }
@@ -289,7 +292,7 @@ final class LiveViewerModel {
             meta = m
             becomeLive()
         case .message(.state(let s)):
-            if let end = LiveRules.end(forState: s.state) { finish(end) }
+            if let end = LiveRules.end(forState: s) { finish(end) }
         case .message(.frame(let jpeg)):
             let queue = frames!
             Task { await queue.submit(jpeg) }

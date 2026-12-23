@@ -231,7 +231,18 @@ describe('the screen viewer', () => {
     const s = await live()
     s.text({ t: 'session', title: WORDS })
     expect(state()).toBe('connecting')
-    expect(screen.getByText(WORDS)).toBeInTheDocument()
+    // The module's attribution is the secondary lead; the words follow in the primary colour (R7 m1).
+    const lead = screen.getByText('Your assistant says:')
+    expect(lead).toHaveClass('text-label-2')
+    expect(lead.parentElement).toHaveTextContent(WORDS)
+    expect(lead.parentElement).toHaveClass('text-label')
+  })
+
+  it('keeps the words card’s place when there are no words, so the frame box does not move', async () => {
+    await live()
+    const card = document.querySelector('main > div')
+    expect(card).toHaveClass('invisible')
+    expect(card).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('types the field’s text into the page with «Type», then clears it', async () => {
@@ -292,6 +303,46 @@ describe('the screen viewer', () => {
     expect(screen.getByRole('application', { hidden: true })).toBeInTheDocument()
     // The controls hide but keep their place.
     expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+  })
+
+  it('says the screen closed for nobody using it when the module ends it with reason idle (FIXES-j1 2)', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'state', state: 'ended', reason: 'idle' })
+    s.shut(4000, 'over')
+    expect(state()).toBe('ended')
+    expect(screen.getByRole('heading', { name: 'Screen closed' })).toBeInTheDocument()
+    expect(screen.getByText('Nothing happened for a while. Open the screen again if you still need it.')).toBeInTheDocument()
+    expect(screen.queryByText('Your assistant managed by itself.')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to Browser' })).toBeInTheDocument()
+    // The grey pause glyph of the hub's own idle card (R7), not the ended card's stop; its one action stays «Back».
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-pause')
+    expect(glyph?.getAttribute('class')).toContain('text-label-2')
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull()
+  })
+
+  it('keeps «managed by itself» for an ended reason it does not know, and never shows the module’s string', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'state', state: 'ended', reason: 'The module says hi' })
+    expect(screen.getByText('Your assistant managed by itself.')).toBeInTheDocument()
+    expect(screen.queryByText(/The module says hi/)).toBeNull()
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-stop')
+  })
+
+  it('shows the idle text in Russian exactly as decided', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      const s = await live()
+      await goLive(s)
+      s.text({ t: 'state', state: 'ended', reason: 'idle' })
+      expect(screen.getByRole('heading', { name: 'Экран закрыт' })).toBeInTheDocument()
+      expect(screen.getByText('Долго не было действий. Если ещё нужно, откройте экран снова.')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('shows no access for an unknown session before any picture', async () => {

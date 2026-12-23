@@ -541,6 +541,96 @@
         }
       }
     },
+    "ios.live.ended.idle" : {
+      "comment" : "The screen viewer: under the title «Screen closed» when the module closed the person's own screen because nobody used it for a while (the person opens it again from the module's tab).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يحدث شيء منذ فترة. افتح الشاشة مجددًا إن كنت لا تزال بحاجة إليها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Weile ist nichts passiert. Öffnen Sie den Bildschirm erneut, wenn Sie ihn noch brauchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing happened for a while. Open the screen again if you still need it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hace rato que no pasa nada. Abre la pantalla de nuevo si aún la necesitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne s’est passé depuis un moment. Rouvrez l’écran si vous en avez encore besoin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è successo niente per un po’. Riapri lo schermo se ti serve ancora."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er gebeurde een tijdje niets. Open het scherm opnieuw als je het nog nodig hebt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Długo nic się nie działo. Otwórz ekran ponownie, jeśli nadal go potrzebujesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada aconteceu por um tempo. Abra a tela de novo se ainda precisar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Долго не было действий. Если ещё нужно, откройте экран снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süredir hiçbir şey olmadı. Hâlâ gerekiyorsa ekranı yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Довго не було дій. Якщо ще потрібно, відкрийте екран знову."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一段时间没有任何操作。如果还需要，请重新打开屏幕。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一段時間沒有任何操作。如果還需要，請重新開啟螢幕。"
+          }
+        }
+      }
+    },
     "ios.live.ended.text" : {
       "comment" : "The screen viewer: under the title «Screen closed»: the assistant did it without the person.",
       "extractionState" : "extracted_with_value",

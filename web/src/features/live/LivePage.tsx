@@ -1,11 +1,12 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
-import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, MonitorSmartphone, SendHorizontal, TriangleAlert, X } from 'lucide-react'
+import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, SendHorizontal, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveMeta, type LivePhase } from '@/lib/live'
+import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveEndReason, type LiveMeta, type LivePhase } from '@/lib/live'
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
+import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
 import { useLiveSession } from './useLiveSession'
@@ -84,7 +85,14 @@ function Viewer({ module, session }: { module: string; session: string }) {
               <X aria-hidden className="size-[18px]" strokeWidth={2.4} />
             </span>
           </Link>
-          {mod ? <ModuleTile id={mod.id} size="sm" /> : <span aria-hidden className="size-[30px] shrink-0 rounded-sm bg-fill" />}
+          {/* An unknown module gets a neutral tile with the screen glyph, never a blank one that reads as a broken icon. */}
+          {mod ? (
+            <ModuleTile id={mod.id} size="sm" />
+          ) : (
+            <span aria-hidden className="grid size-[30px] shrink-0 place-items-center rounded-sm bg-fill text-label-2">
+              <Monitor className="size-[18px]" strokeWidth={2} />
+            </span>
+          )}
           <BarText phase={phase} meta={meta} name={name} />
           <span className={cn('ms-auto shrink-0', over && 'invisible')}>
             <Button variant="filled" size="sm" disabled={!on} onClick={live.done} className="min-h-11 px-4">
@@ -94,7 +102,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4">
-        {model.words && <Words text={model.words} className={cn('shrink-0', over && 'invisible')} />}
+        {/* With no words (a refused or unknown session) an empty card keeps their place: the frame box stays where L01 puts it. */}
+        <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible')} />
         <LiveFrame
           canvas={canvas}
           frame={frame}
@@ -104,7 +113,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           label={t('live.frame', { module: name })}
           live={input}
         >
-          {over && <StateCard phase={phase} idle={model.idle} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
+          {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
       <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))]', over && 'invisible')}>
@@ -189,13 +198,19 @@ function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; nam
 
 /**
  * Words is the card of the session's words: its title, plain text with no prefix of the hub's. The module attributes
- * them itself («Ваш ассистент говорит: «…»» for a hand-off; UI0 §7.7).
+ * them itself («Ваш ассистент говорит: «…»» for a hand-off; UI0 §7.7); that lead is drawn in the secondary colour.
+ * Empty, it is an invisible one-line card that holds the place.
  */
 function Words({ text, className }: { text: string; className?: string }) {
+  // The module's attribution («Ваш ассистент говорит:») is secondary; the words themselves are primary.
+  const { lead, words } = splitWords(text)
   return (
-    <div className={cn('flex items-start gap-3 rounded-lg bg-surface-1 px-4 py-3', className)}>
+    <div aria-hidden={!text || undefined} className={cn('flex items-start gap-3 rounded-lg bg-surface-1 px-4 py-3', className)}>
       <MessageSquareText aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
-      <p className="min-w-0 type-subheadline break-words text-label">{text}</p>
+      <p className="min-w-0 type-subheadline break-words text-label">
+        {lead && <span className="text-label-2">{lead} </span>}
+        {words || '\u00a0'}
+      </p>
     </div>
   )
 }
@@ -208,6 +223,7 @@ function Words({ text, className }: { text: string; className?: string }) {
 function StateCard({
   phase,
   idle,
+  endReason,
   name,
   backTo,
   backName,
@@ -215,6 +231,7 @@ function StateCard({
 }: {
   phase: LivePhase
   idle: boolean
+  endReason?: LiveEndReason
   name: string
   backTo: string
   backName: string
@@ -235,7 +252,9 @@ function StateCard({
   const look: Partial<Record<LivePhase, { icon: ReactNode; title: string; text?: string; action: ReactNode }>> = {
     replaced: { icon: glyph(MonitorSmartphone, 'text-accent'), title: t('live.replaced.title'), text: t('live.replaced.text'), action: again(t('live.replaced.open'), true) },
     done: { icon: <SuccessCheck size={52} />, title: t('live.donepage.title'), text: t('live.donepage.text'), action: back },
-    ended: { icon: glyph(CircleStop), title: t('live.ended.title'), text: t('live.ended.text'), action: back },
+    // The module's `ended` reason picks the line only when the viewer knows it; the module's string never shows. Its
+    // `idle` has the hub's idle glyph (R7), and the ended card's action.
+    ended: { icon: glyph(endReason === 'idle' ? CirclePause : CircleStop), title: t('live.ended.title'), text: endReason === 'idle' ? t('live.ended.idle') : t('live.ended.text'), action: back },
     expired: { icon: glyph(Clock), title: t('live.expired.title'), text: t('live.expired.text'), action: back },
     // 4008 is idle almost always; another broken limit gets the same title without the two minutes.
     idle: { icon: glyph(CirclePause), title: t('live.ended.title'), text: idle ? t('live.idle.text') : undefined, action: again(t('live.idle.open')) },
@@ -249,7 +268,7 @@ function StateCard({
     <div role="status" className="flex w-full max-w-[360px] flex-col items-center rounded-2xl bg-surface-2 px-5 pt-6 pb-5 text-center shadow-[0_10px_40px_rgba(0,0,0,0.25)]">
       {l.icon}
       <h1 className="mt-3 type-title-3">{l.title}</h1>
-      {l.text && <p className="mt-1 type-subheadline text-label-2">{l.text}</p>}
+      {l.text && <p className="mt-1 type-subheadline text-balance text-label-2">{l.text}</p>}
       <div className="mt-5 w-full">{l.action}</div>
     </div>
   )

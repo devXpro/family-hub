@@ -883,7 +883,10 @@ colour comes from a web token or from the system.
 A Mac with Xcode 26 or later (the iOS 26 SDK), [XcodeGen](https://github.com/yonaskolb/XcodeGen), and for releases
 the [`asc`](https://asccli.sh) CLI and `jq`.
 
-iOS builds and tests run on a Mac only, never in GitHub Actions: the hub's CI has no macOS runners and stays as it is.
+The test suites run in GitHub Actions (`.github/workflows/ios.yml`, the standard `xcode-27` runner, free for this
+public repo) on every push to `browser/**` that changes `ios/` or the workflow, and by hand once the file is on main.
+They are HubKit, the app's unit and UI tests, and the watch build. A run takes about 70 minutes. Releases are still
+built on a Mac.
 
 ## Build and test
 
@@ -901,7 +904,7 @@ The tests run on any iPhone simulator with iOS 26 or later; `xcrun simctl list d
 simulator of its own for this project, so that test runs never disturb another one.
 
 The scheme runs the unit tests and the UI tests (`FamilyHubUITests`) together; `-only-testing:FamilyHubUITests` runs
-just the UI tests (about a minute and a half). They launch the app with `-fakeHub` in English (the app's own words
+just the UI tests (about 25 minutes on an Apple-silicon Mac, about 45 on the CI runner). They launch the app with `-fakeHub` in English (the app's own words
 are read in English), take a fake module's words from FakeHub itself through HubKit, and check what the fake hub
 received through `-fakeTabLog`.
 
