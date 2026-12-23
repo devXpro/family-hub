@@ -205,6 +205,7 @@
   "live.done.hint.touch": "Toca directamente la página; con dos dedos, amplía. Cuando termines, toca Listo.",
   "live.donepage.text": "Tu asistente continúa.",
   "live.donepage.title": "Listo",
+  "live.ended.idle": "Hace rato que no pasa nada. Abre la pantalla de nuevo si aún la necesitas.",
   "live.ended.text": "Tu asistente lo resolvió solo.",
   "live.ended.title": "Pantalla cerrada",
   "live.expired.text": "Si aún lo necesitas, vuelve a pedírselo a tu asistente.",

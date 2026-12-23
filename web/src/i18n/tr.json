@@ -205,6 +205,7 @@
   "live.done.hint.touch": "Doğrudan sayfaya dokunun, iki parmakla yakınlaştırın. Bitirince Bitti’ye dokunun.",
   "live.donepage.text": "Asistanınız devam ediyor.",
   "live.donepage.title": "Bitti",
+  "live.ended.idle": "Bir süredir hiçbir şey olmadı. Hâlâ gerekiyorsa ekranı yeniden açın.",
   "live.ended.text": "Asistanınız kendi başına halletti.",
   "live.ended.title": "Ekran kapandı",
   "live.expired.text": "Hâlâ gerekiyorsa asistanınızdan yeniden isteyin.",

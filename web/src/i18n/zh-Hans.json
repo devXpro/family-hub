@@ -201,6 +201,7 @@
   "live.done.hint.touch": "直接在页面上轻点，双指捏合可缩放。完成后，轻点“完成”。",
   "live.donepage.text": "你的助手会继续。",
   "live.donepage.title": "完成",
+  "live.ended.idle": "一段时间没有任何操作。如果仍需要，请重新打开屏幕。",
   "live.ended.text": "你的助手已自行处理。",
   "live.ended.title": "屏幕已关闭",
   "live.expired.text": "如果仍需要，请再次让你的助手打开。",

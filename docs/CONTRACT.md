@@ -1366,6 +1366,15 @@ Module → viewer:
   JPEG with a frame header before its scan, before any viewer decodes it;
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
+- The `reason` of `ended` is a token, not text. The viewers know these and show their own words for them:
+
+  | `reason` | Meaning |
+  |---|---|
+  | `idle` | you ended the screen because nobody used it (no input of the person's for a while) |
+
+  Any other reason, or none, gets the viewers' usual text for a screen the module closed. The viewers never show the
+  string you send: a new reason needs a contract change and new viewers. This is not the hub's own 4008 `idle` close
+  (two minutes without a frame or input; the session lives on).
 - A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
   the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
   viewer reads what the hub checked or nothing.

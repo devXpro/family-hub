@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveMeta, type LivePhase } from '@/lib/live'
+import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveEndReason, type LiveMeta, type LivePhase } from '@/lib/live'
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
@@ -104,7 +104,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           label={t('live.frame', { module: name })}
           live={input}
         >
-          {over && <StateCard phase={phase} idle={model.idle} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
+          {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
       <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))]', over && 'invisible')}>
@@ -208,6 +208,7 @@ function Words({ text, className }: { text: string; className?: string }) {
 function StateCard({
   phase,
   idle,
+  endReason,
   name,
   backTo,
   backName,
@@ -215,6 +216,7 @@ function StateCard({
 }: {
   phase: LivePhase
   idle: boolean
+  endReason?: LiveEndReason
   name: string
   backTo: string
   backName: string
@@ -235,7 +237,8 @@ function StateCard({
   const look: Partial<Record<LivePhase, { icon: ReactNode; title: string; text?: string; action: ReactNode }>> = {
     replaced: { icon: glyph(MonitorSmartphone, 'text-accent'), title: t('live.replaced.title'), text: t('live.replaced.text'), action: again(t('live.replaced.open'), true) },
     done: { icon: <SuccessCheck size={52} />, title: t('live.donepage.title'), text: t('live.donepage.text'), action: back },
-    ended: { icon: glyph(CircleStop), title: t('live.ended.title'), text: t('live.ended.text'), action: back },
+    // The module's `ended` reason picks the line only when the viewer knows it; the module's string never shows.
+    ended: { icon: glyph(CircleStop), title: t('live.ended.title'), text: endReason === 'idle' ? t('live.ended.idle') : t('live.ended.text'), action: back },
     expired: { icon: glyph(Clock), title: t('live.expired.title'), text: t('live.expired.text'), action: back },
     // 4008 is idle almost always; another broken limit gets the same title without the two minutes.
     idle: { icon: glyph(CirclePause), title: t('live.ended.title'), text: idle ? t('live.idle.text') : undefined, action: again(t('live.idle.open')) },
