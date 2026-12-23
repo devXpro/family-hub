@@ -70,6 +70,7 @@ type signedIn struct {
 func (s *state) call(ctx context.Context, hc *http.Client, p *person, method, path string, body []byte) (int, []byte, error) {
 	status, raw, err := s.callOnce(ctx, hc, p, method, path, body)
 	if err == nil && status == http.StatusUnauthorized && p != nil {
+		p.Passkey.Credential.Counter = signCount()
 		tok, lerr := livetest.Login(ctx, hc, p.Passkey)
 		if lerr != nil {
 			return status, raw, fmt.Errorf("signing %s in again: %w", p.Name, lerr)
@@ -127,6 +128,7 @@ func (s *state) stepUp(ctx context.Context, hc *http.Client, p *person) error {
 	if err != nil {
 		return err
 	}
+	p.Passkey.Credential.Counter = signCount()
 	resp := virtualwebauthn.CreateAssertionResponse(relyingParty(s.Hub), authenticator(p.Passkey), p.Passkey.Credential, *opts)
 	b, _ := json.Marshal(map[string]any{"credential": json.RawMessage(resp)})
 	status, raw, err = s.call(ctx, hc, p, http.MethodPost, "/api/auth/stepup/finish", b)
@@ -530,4 +532,11 @@ func failed(what string, status int, raw []byte, err error) error {
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return fmt.Errorf("%s: %d %s", what, status, errCode(raw))
+}
+
+// signCount is the passkey's signature counter for the next assertion: tenths of a second since 2026-01-01, so it
+// only grows, across this tool's runs and next to another authenticator of the same passkey that starts from the same
+// clock (a headless browser's virtual one, which counts up by one), and the hub never takes an assertion for a clone.
+func signCount() uint32 {
+	return uint32(time.Since(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) / (100 * time.Millisecond)) //nolint:gosec // G115: fits until 2039
 }
