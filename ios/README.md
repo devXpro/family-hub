@@ -886,7 +886,7 @@ the [`asc`](https://asccli.sh) CLI and `jq`.
 The test suites run in GitHub Actions (`.github/workflows/ios.yml`, the standard `xcode-27` runner, free for this
 public repo) on every push to `browser/**` that changes `ios/` or the workflow, and by hand once the file is on main.
 They are HubKit, the app's unit and UI tests, and the watch build, in four parallel jobs (`unit`, `ui-1`, `ui-2`,
-`ui-3`; a new UI test class lands in `ui-3`). A run takes about 30 minutes. Releases are still
+`ui-3`; a new UI test class lands in `ui-3`). A run takes about 35 minutes. Releases are still
 built on a Mac.
 
 ## Build and test
