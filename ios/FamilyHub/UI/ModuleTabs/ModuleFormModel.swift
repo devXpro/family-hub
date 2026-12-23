@@ -340,6 +340,10 @@ final class ModuleFormModel: Identifiable {
                 initialValues = values
             }
             let first = form == nil
+            // The fields' labels, for a confirmation of this form's bundle (`FormLabels`).
+            FormLabels.keep(Dictionary(fresh.fields.map { ($0.key, Self.text($0.label, language)) },
+                                       uniquingKeysWith: { a, _ in a }),
+                            origin: hub.origin.string, module: moduleID, form: formID)
             // A later read never prefills (A1); in prefilled mode it must keep the form's schema (SR1 P-M4).
             if !first { checkFrozen(fresh) }
             if first, fresh.bundle != nil { sealedMode = .opening }

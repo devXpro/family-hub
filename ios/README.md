@@ -41,6 +41,7 @@ next.
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
 | `UI/ModuleTabs/` | The module tabs: `ModuleTabItem` (the bar's entries from `GET /api/account`), `TabScreen` (the document mapped to what is drawn), `ModuleTabModel` (reads and actions), `ModuleTabRoot` (the screen); its words are the `ModuleTabs` table |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+| `UI/Live/` | The screen viewer of a module's live session ([The screen viewer](#the-screen-viewer)): `LiveViewer`, `LiveViewerModel`, the zoomable frame, `AppModel.openLive`; its words are the `Live` table |
 | `UI/Demo/` | The demo's screens: `AppRoot`, the «Demo» badge, its words (table `Demo`); see [The demo](#the-demo) |
 
 ### Module tabs
@@ -196,6 +197,35 @@ segmented «Whole family» / «Selected people», the owner's row ticked and loc
 again). A member sees nothing new; a module they are left out of is gone from their next account read. On FakeHub the
 school module is `all` and photos is `selected` with Bob; `-servicesSheet access` opens the sheet, and `-fakeTabLog`
 also writes the changes the fake hub received, `access:<module>:<mode>:<person,person>`.
+
+**The generic elements of hub 1.18 (UI-0, `UI/TabElements/`).** A document's `attention` is a card above the
+sections under the app's own header «Ждёт вас» (`AttentionCard`: the tone's glyph, the module's title in at most three
+lines, the subtitle in full, a full-width tinted button with the action of any kind). An action with `copy` copies to
+this iPhone's clipboard only and shows «Скопировано» (`CopyFeedback`); one with `url` opens through the system's `URLOpener`
+(Safari or the app that claims it, never an in-app browser): a link under the hub's own `/api/<module>/public/` opens
+at once, any other shows its host first (`TabLinks`, R9); one with `live`, and an answer's `TabActionResult.live`, go through `AppModel.openLive`, the one
+entry of the native viewer (`LiveEntry.present`, registered by the viewer; without it, or on a hub whose discovery does
+not say `live`, the module's tab opens). A section with `search` has a 44 pt magnifier in its header that pushes its page
+with the search focused («Найдено N из M» stands in for the footer while a filter is on); the app is a phone, so a
+section's `phone.footer` and a steps block's `phone.steps` replace their own. Pages draw `qr` blocks (`QRBlockView`: the
+code first, «Скопировать» and «Показать QR-код», the QR on a white plate with a quiet zone of four modules), `steps`
+(`StepListView`) and `mono` facts under their labels. File-type symbols take their tint (`TabIcons.tints`); a status lead
+is a tile on a page. Meta lines are a flow (`MetaLine`, R3/R4): they break only before a «·» and never start a line with
+one, a badge wraps whole, an ordinary line stops at three lines and a status or error line (a status lead, a warning or
+danger tone) wraps in full. The «⋯» and the lead centre on up to three lines and sit on the title line from four. Row,
+page and header questions are 300 pt popovers at their anchor (`QuestionPopover`), never off screen or over the tab bar;
+footers, statuses and questions never hyphenate (`noHyphenation`); row menus carry the row's title; a danger tap row is
+red. The snapshot keeps no attention card and no `copy`, `url` or `live` action. DEBUG: `-fakeTabElements
+handoff|running|empty` turns FakeHub's school tab into the sample of every element (`FakeHubElements.swift`),
+`-fakeTabSectionFocus YES` opens `-fakeTabSection`'s page focused, `-fakeTabScroll <section>` scrolls the tab. Tests:
+HubKit's `TabElementsTests`, the app's `TabElementsAppTests`.
+
+**The sessions admin.** A module that declares workers gets «Сессии · идут N» on its superadmin page between «Доступ» and
+«Управление» (`UI/Admin/AdminWorkers.swift`, `GET`/`PUT /api/admin/modules/{id}/workers`, `POST …/{wid}/stop`): the
+value row «Сессий одновременно · до N» opens a checkmark sheet saved with the step-up, each session is a row (the person's
+circle in their family's colour, the meta line with the hold «не закроется до …», a stop glyph with a 44 pt target) whose
+stop asks in a popover, then the step-up. DEBUG: `-fakeWorkers running|empty` with `-adminScreen module:school` and
+`-adminOpen workers-scroll|workers-stop|workers-limit`.
 
 **“All in one” (the bundle).** A hub that offers the one-connector bundle (`GET /api/account/bundle`; a 404 means it has
 none, and the app draws nothing and does not ask again) gives each person a card of the services they can tick into
@@ -550,6 +580,9 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   `KeychainPushKeyStore`), `PUT /api/me/devices/{id}` with the session, a new token with the device's own secret (no
   session, in the background), one loop per device where the latest word wins, retries at 5, 20 and 60 s. Signing out
   of a hub or removing it deletes its devices there first. Removing this iPhone on the page keeps it off for that hub.
+  Every put of the iPhone's own entry carries `lang`, the language the app shows the hub in (the tag of `?lang=`): the
+  hub writes its own alerts (the tunnel's) in it. iOS starts the app again when its language changes, so the next put
+  carries the new one.
 - **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
   (one that cannot be opened rings as «Family Hub» and ends at once); the screen shows the call's `title` as the
   caller, where a contact's name would be (a reminder's text, as in VoxBridge), and the module's name as the handle; the ring follows the hub's call state every 3 s;
@@ -561,10 +594,13 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   `subtitle`, which becomes the text's first line), text and thread. It writes nothing into `userInfo`. A notification
   it showed in the last 24 h (the same hub and id, list `alerts`) goes to the list quietly (passive, no sound): hiding
   it altogether needs Apple's filtering entitlement. In front they show as banners, but a quiet one only goes to the
-  list (`ForegroundPresentation`, in `Shared/`: both `willPresent` handlers answer `[.list]` for a passive one).
-- **A tap** opens `r`/`s` again and uses only the opened `url`, `module`, `hub` and `kind`; no other `userInfo` key is
-  trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`) just
-  opens the app. A link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
+  list (`ForegroundPresentation`, in `Shared/`: both `willPresent` handlers answer `[.list]` for a passive one). An
+  alert the hub sent quiet (no sound, `interruption-level` `passive`: the tunnel's «restored», which replaces the «down»
+  of the same drop through their shared collapse id) stays passive; the extension never raises its level.
+- **A tap** opens `r`/`s` again and uses only the opened `live`, `url`, `module`, `hub` and `kind`; no other `userInfo`
+  key is trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`)
+  just opens the app. An alert with `live` opens the module's screen viewer ([The screen viewer](#the-screen-viewer));
+  else a link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
   (HubKit's `LinkHost`: punycode, as tab links); else the module opens (`AppModel.openModule`), switching to its hub
   first. The lists are small, bounded Keychain items in the shared group (`com.devxpro.familyhub.push.seen`).
 - **Checking on a simulator.** Pushes from Apple never reach a simulator. `-fakeHub default -fakePush demo` registers
@@ -572,6 +608,29 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   `Documents/fake-alert.apns` for `xcrun simctl push <udid> com.devxpro.familyhub <file>`. A simulator build without a
   development profile has no `aps-environment`, so the system shows the fallback words without running the extension:
   the extension's opening is covered by the unit tests (`AlertContentTests`), and the rest waits for a device.
+
+## The screen viewer
+
+A module's live session (docs/CONTRACT.md "Live sessions"), e.g. the browser a person takes over to solve a captcha,
+opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Live` table).
+
+- **One entry:** `AppModel.openLive(module:session:moduleName:)`. A push with `live`, a tab's `live` action and
+  `TabActionResult.live` call it. It waits until the hub is in use (a push may launch the app), then opens the viewer
+  on a hub whose discovery says `live`; on an older hub, and for an id that is not `l-` and 16 hex digits, the module's
+  tab opens instead. `RootView` presents it over the app (`model.live`).
+- **The line:** HubKit's `HubClient.openLive`, a WebSocket to `/api/account/modules/{id}/live/{session}` with the app's
+  session (no `Origin`, no cookies, no redirects); `no_session` signs in again through the call helper. The hub's
+  first message, `session`, is the words card (plain text, the module's own attribution); `meta` gives the page's
+  title and address, drawn strictly as text.
+- **The frame:** JPEGs only, at most 4096 px a side, decoded off the main thread; the newest wins (`LiveFrameQueue`).
+  Pinch and double-tap zoom are local; a tap is a click at that point of the page through the zoom; one finger at rest
+  zoom scrolls the page (`wheel`), zoomed it pans the picture.
+- **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
+  ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
+  снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
+- **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|`
+  `unavailable|reconnecting|old-hub` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
+  `-fakeLiveApns <path>`); see `UI/Live/LiveDebug.swift`.
 
 ## Confirmations
 

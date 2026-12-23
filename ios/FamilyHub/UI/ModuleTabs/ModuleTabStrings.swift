@@ -177,3 +177,42 @@ extension L.Tabs {
               comment: "VoiceOver hint of a list row of a module's screen whose tap opens a menu of what can be done with it. Short.")
     }
 }
+
+// MARK: The generic elements of the UI-0 interface (attention, search, QR, copy)
+
+extension L.Tabs {
+    static var attentionHeader: LocalizedStringResource {
+        .init("ios.tabs.attention.header", defaultValue: "Waiting for you", table: "ModuleTabs",
+              comment: "Header above a card at the top of a service's screen: something the person has to do now (for example solve a captcha the assistant cannot). The card itself is the service's words. Short.")
+    }
+
+    static var copied: LocalizedStringResource {
+        .init("ios.tabs.copied", defaultValue: "Copied", table: "ModuleTabs",
+              comment: "Short confirmation in a capsule after the app copied a text or a code to the clipboard. One word if possible.")
+    }
+
+    static var qrCopy: LocalizedStringResource {
+        .init("ios.tabs.qr.copy", defaultValue: "Copy", table: "ModuleTabs",
+              comment: "Button under a code shown on a service's page: copies the code to the clipboard. Beside «Show QR code»; both must fit side by side on a phone. Very short.")
+    }
+
+    static var qrShow: LocalizedStringResource {
+        .init("ios.tabs.qr.show", defaultValue: "Show QR code", table: "ModuleTabs",
+              comment: "Button under a code shown on a service's page: shows the same code as a QR code, for another device's camera. Beside «Copy»; both must fit side by side on a phone. Short.")
+    }
+
+    static var qrLabel: LocalizedStringResource {
+        .init("ios.tabs.qr.label", defaultValue: "QR code", table: "ModuleTabs",
+              comment: "VoiceOver label of a QR code drawn on a service's page. Short.")
+    }
+
+    static var search: LocalizedStringResource {
+        .init("ios.tabs.search", defaultValue: "Search", table: "ModuleTabs",
+              comment: "Placeholder of the search field on a section's own page of a service's screen, and the VoiceOver label of the magnifier in the section's header that opens it. Short.")
+    }
+
+    static func searchFound(_ found: Int, _ all: Int) -> LocalizedStringResource {
+        .init("ios.tabs.search.found", defaultValue: "\(found) of \(all) found", table: "ModuleTabs",
+              comment: "Under the list of a section's page while its search filters it, in place of the section's footer: how many rows match out of all, e.g. \"2 of 7 found\". Keep both numbers. Short.")
+    }
+}

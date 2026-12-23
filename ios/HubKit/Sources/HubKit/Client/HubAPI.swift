@@ -193,6 +193,13 @@ public protocol HubAPI: Sendable {
     func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult
 
+    // MARK: Live sessions (docs/CONTRACT.md, "Live sessions"; hubs whose discovery says `live`)
+
+    /// `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade: the viewer of one of the person's live
+    /// sessions, open once the upgrade is done. Before it: `noSession` (401), `forbidden` (403), `rateLimited` (429),
+    /// `offline` or `unreachable`; after it, a refusal comes as the connection's close code (`LiveClose`).
+    func openLive(moduleID: String, session: String) async throws -> any LiveConnection
+
     // MARK: Superadmin: families (gatekeeper `people`)
 
     /// `GET /api/admin/accounts`.
@@ -245,6 +252,15 @@ public protocol HubAPI: Sendable {
     func updateTelegramSettings(_ update: TelegramUpdate) async throws -> TelegramSettings
     /// `POST /api/admin/alerts/telegram/test`.
     func testTelegram() async throws
+
+    // MARK: Superadmin: a module's workers (the hub's `internal/workers`)
+
+    /// `GET /api/admin/modules/{id}/workers`; 404 for a module that declares none.
+    func adminWorkers(moduleID: String) async throws -> AdminWorkers
+    /// `PUT /api/admin/modules/{id}/workers` (step-up): how many run at once, 1...max.
+    func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers
+    /// `POST /api/admin/modules/{id}/workers/{wid}/stop` (step-up): the worker stops within the grace (202).
+    func stopWorker(moduleID: String, id: String) async throws
 }
 
 extension HubAPI {
@@ -252,6 +268,13 @@ extension HubAPI {
     // `HubClient` and `FakeHub` implement every one; a wrapper that forwards calls (a test's) should forward these too.
 
     public func bundle() async throws -> BundleCard { throw HubError.notImplemented("bundle") }
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        throw HubError.notImplemented("adminWorkers")
+    }
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        throw HubError.notImplemented("setWorkerLimit")
+    }
+    public func stopWorker(moduleID: String, id: String) async throws { throw HubError.notImplemented("stopWorker") }
     public func setBundle(modules: [String]) async throws -> BundleCard { throw HubError.notImplemented("setBundle") }
     public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         throw HubError.notImplemented("registerDevice")
@@ -298,6 +321,9 @@ extension HubAPI {
     public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("submitForm")
+    }
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        throw HubError.notImplemented("openLive")
     }
 
     /// The exchange of a hub without App Attest.

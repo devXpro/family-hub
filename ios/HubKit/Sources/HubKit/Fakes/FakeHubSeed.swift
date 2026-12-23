@@ -225,6 +225,8 @@ extension FakeHub {
         var bundleChoices: [String: MBundleChoice] = [:]
         /// Every write of the «all in one» card that was saved, the ticked ids joined by "," each.
         var bundleWrites: [String] = []
+        /// Live sessions' viewers (FakeHubLive.swift).
+        var live = LiveState()
     }
 }
 
