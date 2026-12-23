@@ -219,6 +219,7 @@
   "live.expired.title": "Час вийшов",
   "live.field": "Текст для сторінки…",
   "live.frame": "Екран «{{module}}»",
+  "live.generic": "Екран",
   "live.idle.open": "Відкрити знову",
   "live.idle.text": "Дві хвилини без дій. Відкрийте знову, якщо ще потрібно.",
   "live.live": "На зв’язку",

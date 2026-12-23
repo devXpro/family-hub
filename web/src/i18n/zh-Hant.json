@@ -207,6 +207,7 @@
   "live.expired.title": "時間已到",
   "live.field": "頁面文字…",
   "live.frame": "「{{module}}」螢幕",
+  "live.generic": "螢幕",
   "live.idle.open": "重新開啟",
   "live.idle.text": "兩分鐘無操作。若仍需要，請重新開啟。",
   "live.live": "已連線",

@@ -211,6 +211,7 @@
   "live.expired.title": "Tijd voorbij",
   "live.field": "Tekst voor de pagina…",
   "live.frame": "Scherm van ‘{{module}}’",
+  "live.generic": "Scherm",
   "live.idle.open": "Opnieuw openen",
   "live.idle.text": "Twee minuten geen activiteit. Open het opnieuw als je het nog nodig hebt.",
   "live.live": "Verbonden",

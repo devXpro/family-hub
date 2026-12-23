@@ -211,6 +211,7 @@
   "live.expired.title": "Süre doldu",
   "live.field": "Sayfa için metin…",
   "live.frame": "“{{module}}” ekranı",
+  "live.generic": "Ekran",
   "live.idle.open": "Yeniden aç",
   "live.idle.text": "İki dakikadır işlem yapılmadı. Hâlâ gerekiyorsa yeniden açın.",
   "live.live": "Bağlı",
