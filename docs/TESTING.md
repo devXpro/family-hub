@@ -433,6 +433,12 @@ go test -race -tags integration -run TestIntegrationTunnels -timeout 30m ./inter
 
 It skips itself, saying so, when the daemon's kernel has no WireGuard.
 
+The tool and home images install `iproute2` and `wireguard-tools-wg` on top of a freshly built firewall image, so
+those steps download their packages on every run. On a metered line, `FH_T42_TOOL_BASE=<image>` names a local image
+that has bash, iptables (and -legacy), iproute2 and wireguard-tools already (an earlier run's home image, tagged): the
+tool image is then that image with this checkout's firewall script, the home image the tool image, and no package is
+downloaded.
+
 `TestIntegrationWorkerTunnels` (`workers_tunnels_integration_test.go`, under a minute, on the same fake homes and the
 workers' probe image, skipped on CI as well) puts workers of one module through a family's tunnel and its module
 through the hub's: the worker exits through the family's home (the family's tunnel beats the hub's), never the

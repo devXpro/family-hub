@@ -169,6 +169,9 @@ func tunnelImages(t *testing.T) (string, string) {
 			return
 		}
 		df = "FROM " + toolImage + "\nRUN apk add --no-cache wireguard-tools-wg\n"
+		if os.Getenv(toolBaseEnv) != "" {
+			df = "FROM " + toolImage + "\n" // the tool's base has wireguard-tools already
+		}
 		if tunImagesErr = os.WriteFile(filepath.Join(home, "Dockerfile"), []byte(df), 0o600); tunImagesErr != nil {
 			return
 		}
