@@ -244,7 +244,7 @@ func TestRelay(t *testing.T) {
 	meta := text(contract.LiveMeta{T: contract.LiveMsgMeta, W: 1280, H: 800, Title: "Shop", URL: "https://shop.example.net/"})
 	m.send(t, websocket.MessageText, meta)
 	m.send(t, websocket.MessageText, text(contract.LiveState{T: contract.LiveMsgState, State: contract.LiveStateLive}))
-	frame := append([]byte{contract.LiveFrame}, bytes.Repeat([]byte{0xff, 0xd8}, 1000)...)
+	frame := jpegFrame(2001)
 	m.send(t, websocket.MessageBinary, frame)
 	got := read(t, v)
 	assert.Equal(t, wsMsg{websocket.MessageText, meta}, got)
@@ -481,7 +481,7 @@ func TestExpiryAndIdle(t *testing.T) {
 	streaming := e.mod.next(t)
 	go func() {
 		for range 20 { // frames keep it from idling
-			if streaming.c.Write(context.Background(), websocket.MessageBinary, []byte{contract.LiveFrame, 1}) != nil {
+			if streaming.c.Write(context.Background(), websocket.MessageBinary, jpegFrame(0)) != nil {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
@@ -579,9 +579,9 @@ func TestMessageCaps(t *testing.T) {
 				limit = contract.LiveMaxBinary
 			}
 			if tc.fromModule {
-				m.send(t, tc.typ, bytes.Repeat([]byte("a"), limit))
+				m.send(t, tc.typ, moduleMessage(tc.typ, limit))
 				assert.Len(t, read(t, v).data, limit, "a message at the limit passes")
-				m.send(t, tc.typ, bytes.Repeat([]byte("a"), tc.size))
+				m.send(t, tc.typ, moduleMessage(tc.typ, tc.size))
 			} else {
 				if tc.typ == websocket.MessageText {
 					require.NoError(t, v.Write(context.Background(), tc.typ, bytes.Repeat([]byte("a"), limit)))
@@ -606,7 +606,7 @@ func TestRateCaps(t *testing.T) {
 		v := e.view(s.ID, "tok-alice")
 		m := e.mod.next(t)
 		for range 60 {
-			m.send(t, websocket.MessageBinary, []byte{contract.LiveFrame, 0})
+			m.send(t, websocket.MessageBinary, jpegFrame(0))
 		}
 		m.send(t, websocket.MessageText, []byte(`{"t":"state","state":"live"}`)) // text has no frame cap
 		frames := 0
@@ -625,7 +625,7 @@ func TestRateCaps(t *testing.T) {
 		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
 		v := e.view(s.ID, "tok-alice")
 		m := e.mod.next(t)
-		big := append([]byte{contract.LiveFrame}, bytes.Repeat([]byte{0}, contract.LiveMaxBinary-1)...)
+		big := jpegFrame(contract.LiveMaxBinary)
 		go func() {
 			for range 30 { // 15 MiB at once, a frame a 50 ms: within the frame rate, past the bytes
 				_ = m.c.Write(context.Background(), websocket.MessageBinary, big)
@@ -654,7 +654,7 @@ func TestRateCaps(t *testing.T) {
 		for range sent {
 			m.send(t, websocket.MessageText, []byte(`{"t":"x"}`))
 		}
-		m.send(t, websocket.MessageBinary, []byte{contract.LiveFrame, 0}) // frames have a count of their own
+		m.send(t, websocket.MessageBinary, jpegFrame(0)) // frames have a count of their own
 		texts := 0
 		for {
 			if got := read(t, v); got.typ == websocket.MessageBinary {
@@ -690,7 +690,7 @@ func TestRateCaps(t *testing.T) {
 		m := e.mod.next(t)
 		go func() {
 			for range 400 {
-				if m.c.Write(context.Background(), websocket.MessageBinary, []byte{contract.LiveFrame, 0}) != nil {
+				if m.c.Write(context.Background(), websocket.MessageBinary, jpegFrame(0)) != nil {
 					return
 				}
 			}
@@ -895,7 +895,9 @@ func TestModuleCannotSpeakAsTheHub(t *testing.T) {
 	assert.Equal(t, state, read(t, v).data, "the forged ones are dropped, the stream goes on")
 	plain := []byte(`not json, "t":"session"`)
 	m.send(t, websocket.MessageText, plain)
-	assert.Equal(t, plain, read(t, v).data, "text that is no JSON object passes, as before")
+	next := []byte(`{"t":"state","state":"waiting"}`)
+	m.send(t, websocket.MessageText, next)
+	assert.Equal(t, next, read(t, v).data, "text that is no JSON object is dropped too (SR3 I1)")
 	m.send(t, websocket.MessageBinary, []byte(`{"t":"session"}`))
 	assert.Equal(t, websocket.MessageBinary, read(t, v).typ, "a binary message is a frame, never a type")
 	warned := 0
@@ -908,14 +910,76 @@ func TestModuleCannotSpeakAsTheHub(t *testing.T) {
 	assert.Equal(t, 1, warned, "logged once")
 }
 
-func TestHubOnly(t *testing.T) {
-	bs := "\\" // a backslash: JSON escapes are spelled out here
-	for msg, want := range map[string]bool{
-		`{"t":"session"}`: true, "{\"t\":\"sess" + bs + "u0069on\"}": true, "{\"" + bs + "u0074\":\"session\"}": true,
-		`{"t":"a","t":"b"}`: true, `{"t":"session",`: true, `{"t":"meta"}`: false, `{"T":"session"}`: false,
-		`{"x":{"t":"session"}}`: false, `["session"]`: false, `"session"`: false, ``: false, `{`: false,
-		`{"t":1}`: false, `{"t":"meta","x":}`: false,
+// TestModuleTextIsOneJSONObject (SR3 I1): a text message of the module reaches the viewer only as exactly one JSON
+// object in valid UTF-8: a leading BOM (which a viewer's parser may skip, then read the hub's type), a comment,
+// trailing data, another JSON value or text that is no JSON at all is dropped, so no viewer's parser can read what the
+// hub's check did not.
+func TestModuleTextIsOneJSONObject(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	v := e.view(s.ID, "tok-alice")
+	m := e.mod.next(t)
+	bom := "\xef\xbb\xbf"
+	for _, bad := range []string{
+		bom + `{"t":"session","title":"FORGED"}`,
+		bom + `{"t":"state","state":"live"}`,
+		`/* c */ {"t":"session","title":"FORGED"}`,
+		`{"t":"state","state":"live"} {"t":"session","title":"FORGED"}`,
+		`{"t":"state","state":"live"}x`,
+		"\xc2\xa0" + `{"t":"state","state":"live"}`, // a no-break space is no JSON white space
+		`["session"]`,
+		`"session"`,
+		`not json`,
+		"",
+		`{"t":"meta","title":"` + "\xff" + `"}`,
 	} {
-		assert.Equal(t, want, hubOnly([]byte(msg)), msg)
+		m.send(t, websocket.MessageText, []byte(bad))
 	}
+	good := []byte(" \n\t" + `{"t":"state","state":"live"}` + "\r\n")
+	m.send(t, websocket.MessageText, good)
+	assert.Equal(t, good, read(t, v).data, "only the one object, JSON's own white space around it allowed")
+}
+
+// jpegHeader is the start of a JPEG of w × h: SOI, an APP0 segment, fill bytes, then a frame header of marker; the
+// relay reads no further.
+func jpegHeader(marker byte, w, h uint16) []byte {
+	return []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
+		0xff, 0xff, 0xff, marker, 0x00, 0x11, 0x08, byte(h >> 8), byte(h & 0xff), byte(w >> 8), byte(w & 0xff), 0x03,
+		0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xda, 0x00, 0x0c}
+}
+
+// TestFramesOverTheSizeCap (SR3 L3): the relay drops a frame whose JPEG says it is over contract.LiveMaxFrameSide
+// pixels a side, before any viewer decodes it (a small file can decode to hundreds of MiB), and relays the rest.
+func TestFramesOverTheSizeCap(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	v := e.view(s.ID, "tok-alice")
+	m := e.mod.next(t)
+	for _, big := range [][]byte{
+		jpegHeader(0xc0, 8192, 8192), jpegHeader(0xc2, 4097, 600), jpegHeader(0xc1, 800, 4097),
+		jpegHeader(0xc0, 0, 600), {0xff, 0xd8, 0xff, 0xda}, []byte("not a jpeg"),
+	} {
+		m.send(t, websocket.MessageBinary, append([]byte{contract.LiveFrame}, big...))
+	}
+	ok := append([]byte{contract.LiveFrame}, jpegHeader(0xc2, 4096, 4096)...)
+	m.send(t, websocket.MessageBinary, ok)
+	assert.Equal(t, wsMsg{websocket.MessageBinary, ok}, read(t, v), "a frame at the cap passes, the rest were dropped")
+}
+
+// jpegFrame is a frame message of a 1280 × 800 JPEG header padded to n bytes (the header alone when n is shorter).
+func jpegFrame(n int) []byte {
+	f := append([]byte{contract.LiveFrame}, jpegHeader(0xc0, 1280, 800)...)
+	if len(f) < n {
+		f = append(f, make([]byte, n-len(f))...)
+	}
+	return f
+}
+
+// moduleMessage is a message of the module of n bytes that the relay passes by its content: a JSON object for text,
+// a binary message of no frame type otherwise.
+func moduleMessage(typ websocket.MessageType, n int) []byte {
+	if typ == websocket.MessageText {
+		return []byte(`{"p":"` + strings.Repeat("a", n-8) + `"}`)
+	}
+	return bytes.Repeat([]byte("a"), n)
 }
