@@ -3,6 +3,8 @@ package tunneld
 import (
 	"cmp"
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -158,7 +160,8 @@ func (f *fakeKernel) Configure(name string, s Setup) error {
 	}
 	var what []string
 	if s.PrivateKey != nil {
-		d.PrivateKey = *s.PrivateKey
+		// The kernel keeps a private key clamped (wg_noise_set_static_identity_private_key) and reads it back so.
+		d.PrivateKey = kernelClamp(*s.PrivateKey)
 		what = append(what, "key")
 	}
 	if s.Peer {
@@ -1122,4 +1125,209 @@ func TestFamilyPeerStaysPublic(t *testing.T) {
 		"and no peer's address to drop")
 	assert.False(t, e.k.devs["fhwg-1"].Peers[0].Endpoint.IsValid())
 	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt, "a new peer, a new grace")
+}
+
+// kernelClamp is what WireGuard's kernel makes of a private key it is given (curve25519_clamp_secret): the key it
+// keeps and reads back.
+func kernelClamp(k wgtypes.Key) wgtypes.Key {
+	k[0] &= 248
+	k[31] = k[31]&127 | 64
+	return k
+}
+
+// stackKey is a family's private key as the local stack's home router writes it into the profile: crypto/ecdh's
+// X25519 key, whose bytes are the raw scalar, not clamped, which every WireGuard implementation takes. It is made
+// unclamped for sure (one random key in 32 is clamped already).
+func stackKey(t *testing.T) wgtypes.Key {
+	t.Helper()
+	k, err := ecdh.X25519().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	key, err := wgtypes.NewKey(k.Bytes())
+	require.NoError(t, err)
+	key[0] |= 7
+	require.NotEqual(t, kernelClamp(key), key)
+	return key
+}
+
+// The workers of the stack's family tunnel: one with the kill switch on (the browser module's), one without.
+var (
+	wOn  = netip.MustParsePrefix("10.231.3.130/32")
+	wOff = netip.MustParsePrefix("10.231.3.131/32")
+)
+
+// stackFamily is the family's tunnel as the local stack (e2e/localstack) has it: the only tunnel, fhwg-1, its
+// private key as the profile carries it, its peer at the home's public address (or none while its name gives none),
+// keepalive 25 and no preshared key, and the two workers through it.
+func (e *denv) stackFamily(priv wgtypes.Key, endpoint string) tunnel.Config {
+	e.t.Helper()
+	id := "f-0123456789abcdef"
+	e.writeKeys(id, priv, wgtypes.Key{})
+	return e.config(func(c *tunnel.Config) {
+		c.Tunnels = []tunnel.LinkConfig{{ID: id, N: 1, Address: netip.MustParsePrefix("10.5.5.3/32"), MTU: 1420,
+			PublicKey: e.pub.String(), Endpoint: endpoint, Keepalive: 25}}
+		c.Routes = []tunnel.RouteConfig{
+			{Source: wOn, Kind: tunnel.KindWorker, Tunnel: id, KillSwitch: true, Owner: "w-0000000000000001"},
+			{Source: wOff, Kind: tunnel.KindWorker, Tunnel: id, Owner: "w-0000000000000002"},
+		}
+	})
+}
+
+// deviceRepairs are the changes to a link or its WireGuard device the daemon logged as put back, as the stack's log
+// had "the WireGuard device fhwg-1" every round. A route that moves between its tunnel and the main table is logged
+// there too, and touches no device.
+func (e *denv) deviceRepairs() []string {
+	var out []string
+	for _, entry := range e.logs.FilterMessage("put back what was removed or changed on the host").All() {
+		if s := fmt.Sprint(entry.ContextMap()["changes"]); strings.Contains(s, tunnel.IfacePrefix) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// deviceCalls are the calls of the fake that touch a link or its WireGuard device: those that reset a session or
+// count as a build.
+func (f *fakeKernel) deviceCalls() []string {
+	return slices.DeleteFunc(f.Calls(), func(c string) bool {
+		for _, p := range []string{"configure ", "add link ", "delete link ", "mtu ", "address ", "up "} {
+			if strings.HasPrefix(c, p) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// TestDownPeerReachesDown is the stack's family tunnel whose router never answers, at an address nobody answers at
+// or with a name that gives none yet: it is built once and then left alone, so it is down once the grace has passed,
+// down_since stays, the kill switch on stays pinned and the kill switch off goes direct. The bug it guards: the key
+// the kernel keeps clamped was taken for a new one every round, the device was configured again (which also ends
+// its session) and applied_at moved with it, so the tunnel stayed applying and no alert ever went out.
+func TestDownPeerReachesDown(t *testing.T) {
+	for name, endpoint := range map[string]string{"unreachable": "203.0.113.200:51820", "unresolved": ""} {
+		t.Run(name, func(t *testing.T) {
+			e := newDenv(t)
+			priv := stackKey(t)
+			st := e.apply(e.stackFamily(priv, endpoint))
+			require.Len(t, st.Tunnels, 1)
+			assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+			dev := e.k.devs["fhwg-1"]
+			assert.Equal(t, kernelClamp(priv), dev.PrivateKey, "the kernel holds the key clamped")
+			assert.Equal(t, priv.PublicKey(), dev.PrivateKey.PublicKey(), "which is the same key")
+
+			var downAt time.Time
+			for i := 1; i <= 8; i++ {
+				e.k.resetCalls()
+				e.now = t0.Add(time.Duration(i) * tunnel.DefaultEvery)
+				st = e.round()
+				rep := st.Tunnels[0]
+				assert.Empty(t, e.k.deviceCalls(), "round %d: the device is left alone", i)
+				assert.Equal(t, t0, rep.AppliedAt, "round %d: applied_at stays", i)
+				on, off := route(st, wOn), route(st, wOff)
+				assert.Equal(t, tunnel.ViaTunnel, on.Via, "round %d: the kill switch on stays in its tunnel", i)
+				assert.True(t, on.Pinned, "round %d: and pinned", i)
+				if e.now.Sub(t0) < tunnel.DefaultGrace {
+					assert.Equal(t, tunnel.StateApplying, rep.State, "round %d", i)
+					assert.Equal(t, tunnel.ViaTunnel, off.Via, "round %d", i)
+					continue
+				}
+				assert.Equal(t, tunnel.StateDown, rep.State, "round %d", i)
+				if downAt.IsZero() {
+					downAt = e.now
+				}
+				if assert.NotNil(t, rep.DownSince, "round %d", i) {
+					assert.Equal(t, downAt, *rep.DownSince, "round %d: down_since stays", i)
+				}
+				assert.Equal(t, tunnel.ViaDirect, off.Via, "round %d: the kill switch off goes direct", i)
+			}
+			assert.Equal(t, t0.Add(tunnel.DefaultGrace), downAt, "down once the grace has passed")
+			assert.Empty(t, e.deviceRepairs())
+		})
+	}
+}
+
+// TestPeerAwayAndBack is the stack's router that answered and then stops (vm home peer-down), and comes back: up
+// while its last handshake is at most 180 s old, then down with the kill switch on pinned and the kill switch off
+// direct, and up again at a fresh handshake, the kill switch off back in the tunnel; the device is never touched and
+// applied_at never moves meanwhile.
+func TestPeerAwayAndBack(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.stackFamily(stackKey(t), "203.0.113.200:51820"))
+	hs := t0.Add(10 * time.Second)
+	e.k.handshake(hs)
+
+	var downAt time.Time
+	for i := 1; e.now.Sub(hs) <= tunnel.HandshakeMaxAge+2*tunnel.DefaultEvery; i++ {
+		e.k.resetCalls()
+		e.now = t0.Add(time.Duration(i) * tunnel.DefaultEvery)
+		st := e.round()
+		rep := st.Tunnels[0]
+		assert.Empty(t, e.k.deviceCalls(), "%s: the device is left alone", e.now)
+		assert.Equal(t, t0, rep.AppliedAt, "%s: applied_at stays", e.now)
+		assert.True(t, route(st, wOn).Pinned, "%s", e.now)
+		if e.now.Sub(hs) <= tunnel.HandshakeMaxAge {
+			assert.Equal(t, tunnel.StateUp, rep.State, "%s", e.now)
+			assert.Equal(t, tunnel.ViaTunnel, route(st, wOff).Via, "%s", e.now)
+			continue
+		}
+		assert.Equal(t, tunnel.StateDown, rep.State, "%s", e.now)
+		if downAt.IsZero() {
+			downAt = e.now
+		}
+		if assert.NotNil(t, rep.DownSince, "%s", e.now) {
+			assert.Equal(t, downAt, *rep.DownSince, "%s", e.now)
+		}
+		assert.Equal(t, tunnel.ViaDirect, route(st, wOff).Via, "%s", e.now)
+	}
+	require.False(t, downAt.IsZero(), "the tunnel went down")
+	assert.Equal(t, tunnel.StateDown, linkReport(e.round(), "f-0123456789abcdef").State)
+
+	// The router is back: a fresh handshake.
+	e.now = e.now.Add(tunnel.DefaultEvery)
+	e.k.handshake(e.now.Add(-time.Second))
+	e.k.resetCalls()
+	st := e.round()
+	rep := st.Tunnels[0]
+	assert.Equal(t, tunnel.StateUp, rep.State)
+	assert.Nil(t, rep.DownSince)
+	assert.Equal(t, t0, rep.AppliedAt)
+	assert.Empty(t, e.k.deviceCalls())
+	assert.Equal(t, tunnel.ViaTunnel, route(st, wOff).Via, "back in the tunnel")
+	assert.True(t, route(st, wOn).Pinned)
+	assert.Empty(t, e.deviceRepairs())
+}
+
+// TestAppliedAtMovesOnlyOnARealApply: the same tunnel written again (a new seq: the firewall's resume writes the
+// config again) changes nothing and keeps applied_at; a new private key is configured once, starts the grace once,
+// and is then left alone too.
+func TestAppliedAtMovesOnlyOnARealApply(t *testing.T) {
+	e := newDenv(t)
+	priv := stackKey(t)
+	e.apply(e.stackFamily(priv, "203.0.113.200:51820"))
+
+	e.now = t0.Add(tunnel.DefaultEvery)
+	e.k.resetCalls()
+	st := e.apply(e.stackFamily(priv, "203.0.113.200:51820"))
+	assert.Equal(t, uint64(2), st.Seq)
+	assert.Empty(t, e.k.Calls(), "the same tunnel again changes nothing")
+	assert.Equal(t, t0, st.Tunnels[0].AppliedAt)
+
+	e.now = t0.Add(2 * tunnel.DefaultEvery)
+	next := stackKey(t)
+	e.k.resetCalls()
+	st = e.apply(e.stackFamily(next, "203.0.113.200:51820"))
+	assert.Equal(t, []string{"configure fhwg-1 key"}, e.k.Calls())
+	assert.Equal(t, kernelClamp(next), e.k.devs["fhwg-1"].PrivateKey)
+	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt, "a new private key starts the grace again")
+	applied := e.now
+
+	for range 3 {
+		e.now = e.now.Add(tunnel.DefaultEvery)
+		e.k.resetCalls()
+		st = e.round()
+		assert.Empty(t, e.k.Calls(), "%s", e.now)
+		assert.Equal(t, applied, st.Tunnels[0].AppliedAt, "%s", e.now)
+	}
+	assert.Len(t, e.logs.FilterMessage("applied the config").All(), 2, "the build and the new key")
+	assert.Empty(t, e.deviceRepairs())
 }

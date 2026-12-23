@@ -762,7 +762,7 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 
 type keyPair struct{ priv, psk wgtypes.Key }
 
-// keys reads a tunnel's keys from its file. Errors never hold a key.
+// keys reads a tunnel's keys from its file, the private key clamped. Errors never hold a key.
 func (d *Daemon) keys(id string) (keyPair, error) {
 	var k tunnel.Keys
 	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.KeysDir, id+".json"), &k); err != nil {
@@ -773,13 +773,24 @@ func (d *Daemon) keys(id string) (keyPair, error) {
 		return keyPair{}, fmt.Errorf("the tunnel's private key: %w", err)
 	}
 	var out keyPair
-	out.priv = priv
+	// The kernel keeps a private key clamped and reads it back so. A profile's key that is not clamped (crypto/ecdh's
+	// X25519 keys are not, and every WireGuard implementation takes one) is the same key: compared unclamped, every
+	// round would take it for a new one and set it again, which ends the peer's session and starts the grace anew, so
+	// a tunnel whose peer is away would never be down.
+	out.priv = clamp(priv)
 	if k.PresharedKey != "" {
 		if out.psk, err = tunnel.ParseKey(k.PresharedKey); err != nil {
 			return keyPair{}, fmt.Errorf("the tunnel's preshared key: %w", err)
 		}
 	}
 	return out, nil
+}
+
+// clamp is a Curve25519 private key in the form X25519 uses it (RFC 7748 §5): the same key, as the kernel keeps it.
+func clamp(k wgtypes.Key) wgtypes.Key {
+	k[0] &= 248
+	k[31] = k[31]&127 | 64
+	return k
 }
 
 func (d *Daemon) dropLink(links map[string]Link, name string, ch *changes) {
