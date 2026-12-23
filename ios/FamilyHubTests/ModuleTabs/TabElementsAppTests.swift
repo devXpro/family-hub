@@ -70,15 +70,18 @@ struct TabElementsAppTests {
 
     @Test func theModulesPublicLinkOpensAtOnceAndAnotherShowsItsHost() async throws {
         let (_, model, fake) = try await ready(.running)
+        let opener = RecordingOpener()
+        model.opener = opener
         let row = try #require(model.screen?.row(section: "files", row: "f2"))
         let download = try #require(row.actions.first { $0.id == "download" })
         model.choose(download, on: row)
-        #expect(model.opened != nil && model.linking == nil, "the module's own public path: no host sheet")
-        model.opened = nil
+        for _ in 0..<50 where opener.urls.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(opener.urls.count == 1 && model.linking == nil, "the module's own public path: no host sheet")
         model.run(.url(URL(string: "https://elsewhere.example.net/file")!))
-        #expect(model.opened == nil && model.linking?.host == "elsewhere.example.net")
+        #expect(opener.urls.count == 1 && model.linking?.host == "elsewhere.example.net", "another link asks first")
         model.show(try #require(model.linking?.url))
-        #expect(model.opened?.url.host() == "elsewhere.example.net" && model.linking == nil)
+        for _ in 0..<50 where opener.urls.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(opener.urls.last?.host() == "elsewhere.example.net" && model.linking == nil)
         #expect(await fake.receivedTabActions().isEmpty)
     }
 
@@ -167,4 +170,11 @@ struct AlertLanguageTests {
         AlertContent.prepare(loud, opener: opener, seen: InMemoryPushSeenStore(), words: AlertContentTests.words)
         #expect(loud.interruptionLevel == .active && loud.sound != nil)
     }
+}
+
+/// Records the links handed to the system instead of opening them.
+@MainActor
+final class RecordingOpener: URLOpener {
+    private(set) var urls: [URL] = []
+    func open(_ url: URL) async { urls.append(url) }
 }

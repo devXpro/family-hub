@@ -201,9 +201,9 @@ also writes the changes the fake hub received, `access:<module>:<mode>:<person,p
 **The generic elements of hub 1.18 (UI-0, `UI/TabElements/`).** A document's `attention` is a card above the
 sections under the app's own header «Ждёт вас» (`AttentionCard`: the tone's glyph, the module's title in at most three
 lines, the subtitle in full, a full-width tinted button with the action of any kind). An action with `copy` copies to
-this iPhone's clipboard only and shows «Скопировано» (`CopyFeedback`); one with `url` opens in `SafariView`
-(`SFSafariViewController`): a link under the hub's own `/api/<module>/public/` opens at once, any other shows its host
-first (`TabLinks`, R9); one with `live`, and an answer's `TabActionResult.live`, go through `AppModel.openLive`, the one
+this iPhone's clipboard only and shows «Скопировано» (`CopyFeedback`); one with `url` opens through the system's `URLOpener`
+(Safari or the app that claims it, never an in-app browser): a link under the hub's own `/api/<module>/public/` opens
+at once, any other shows its host first (`TabLinks`, R9); one with `live`, and an answer's `TabActionResult.live`, go through `AppModel.openLive`, the one
 entry of the native viewer (`LiveEntry.present`, registered by the viewer; without it, or on a hub whose discovery does
 not say `live`, the module's tab opens). A section with `search` has a 44 pt magnifier in its header that pushes its page
 with the search focused («Найдено N из M» stands in for the footer while a filter is on); the app is a phone, so a

@@ -130,7 +130,6 @@ private struct ModuleTabScreen: View {
                     .navigationTransition(.zoom(sourceID: route.zoomID, in: zoom))
             }
             .navigationDestination(for: SectionPageRoute.self) { route in SectionPageView(route: route, model: model) }
-            .fullScreenCover(item: $model.opened) { link in SafariView(url: link.url).ignoresSafeArea() }
             .environment(\.tabZoom, zoom)
             .toolbar {
                 if let actions = model.screen?.actions, !actions.isEmpty {

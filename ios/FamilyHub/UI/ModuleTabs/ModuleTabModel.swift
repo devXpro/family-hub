@@ -32,8 +32,8 @@ final class ModuleTabModel {
     var confirmingDocument: TabScreen.Action?
     /// The form an action opened, shown in a sheet.
     var openForm: ModuleFormModel?
-    /// A link shown inside the app (`SafariView`, R9).
-    var opened: OpenedLink?
+    /// Hands a tab's link to the system (Safari, or the app that claims it): the app has no embedded browser.
+    @ObservationIgnored var opener: any URLOpener = SystemURLOpener()
 
     /// The reads that follow an event (a confirmation or a form closed), at these times after it: at once, then twice
     /// more, as the module may learn the decision a moment later (the hub posts the result to it).
@@ -326,7 +326,7 @@ final class ModuleTabModel {
     }
 
     /// A link of the tab (R9): the module's own public sub-path on this hub opens at once, any other shows its host
-    /// first. It opens inside the app (`SafariView`); the demo explains it instead.
+    /// first. It opens in Safari or the app that claims it (`URLOpener`); the demo explains it instead.
     func open(_ url: URL) {
         if TabLinks.opensAtOnce(url, origin: hub.origin, module: moduleID) {
             show(url)
@@ -342,7 +342,7 @@ final class ModuleTabModel {
             app.explainDemo(L.Demo.cantOpenLink)
             return
         }
-        opened = OpenedLink(url: url)
+        Task { [opener] in await opener.open(url) }
     }
 }
 
