@@ -1964,7 +1964,20 @@ sends the deployer a flat desired state; the deployer only applies it and report
   answer without one keeps the address before it. Nor may it be one of the host's own addresses (of any link but the
   tunnels'), which the daemon checks every round: the family would aim the server's handshakes at a port of the
   server's own (a public address a cloud gives the host only through its NAT is on no link, and not seen). The daemon also puts
-  the endpoint back if such a peer roams to an address it may not have. The hub's own tunnel may have a private peer (a VPN server on the same network). The
+  the endpoint back if such a peer roams to an address it may not have. That repair only cleans up what the device
+  shows: WireGuard takes the source of any authenticated packet as the peer's endpoint, so a family that can spoof a
+  private source address would roam it again right after each repair, and the server's WireGuard socket would send its
+  UDP there. What holds is an egress guard that does not depend on roaming: a family's WireGuard device carries the
+  firewall mark `0xfa000000` on every packet its socket sends, and the daemon's chain `FAMILY-HUB-TUN` in the `raw`
+  table, jumped to from `OUTPUT`, drops what carries it towards 10/8, 172.16/12, 192.168/16, 169.254/16,
+  168.63.129.16, 100.64/10, 0/8, 127/8, 224/3 and each of the host's own addresses. The chain and its jump are in
+  place before any interface is built (or none is), and put back every round. A family's peer is IPv4 only, but its
+  device may be roamed to an IPv6 source as well, so on a host with IPv6 the same chain is in ip6tables' `raw` table,
+  jumped to from `OUTPUT` (the same backend, nft or legacy), dropping what carries the mark towards ::/128, ::1/128,
+  ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, fc00::/7, fe80::/10, ff00::/8, 100::/64, 2001:db8::/32 and each of
+  the host's own IPv6 addresses: in place before any interface is built (or none is, as for IPv4), put back every
+  round, following the host's addresses, and gone with the tunnels. A host whose kernel has no IPv6 (an IPv6 socket
+  does not open) can send no packet of IPv6, and the daemon keeps no IPv6 chain there; it logs that once. The hub's own tunnel may have a private peer (a VPN server on the same network), and its device has no mark. The
   status says each refusal's `code` next to its words: `address_refused` for an address, `endpoint_refused` for a
   family's peer, `endpoint_unresolved` for a peer's name that does not resolve, `tunnel_error` for everything else
   (the kernel, the daemon, the host); of several, the first of that order. A route's error has its own:

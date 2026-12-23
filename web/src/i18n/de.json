@@ -211,6 +211,7 @@
   "live.expired.title": "Zeit abgelaufen",
   "live.field": "Text für die Seite…",
   "live.frame": "Bildschirm „{{module}}“",
+  "live.generic": "Bildschirm",
   "live.idle.open": "Erneut öffnen",
   "live.idle.text": "Zwei Minuten ohne Aktivität. Öffne ihn erneut, wenn du ihn noch brauchst.",
   "live.live": "Verbunden",

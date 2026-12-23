@@ -58,7 +58,11 @@ type Daemon struct {
 	// a round that cannot read them goes on with them. Nil before the first.
 	hostNets  []netip.Prefix
 	hostAddrs []netip.Addr
-	last      time.Time // the last round
+	// hostAddrs6 are the host's own IPv6 addresses (HostAddrs6), the same way; noV6 is why the host has no IPv6, as
+	// last logged ("" while it has it).
+	hostAddrs6 []netip.Addr
+	noV6       string
+	last       time.Time // the last round
 	// applied is the seq of the config the last round applied: a change found while it stays is a repair.
 	applied uint64
 
@@ -299,10 +303,19 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	if d.hostNets != nil {
 		cfg.Tunnels = refuse(cfg, d.hostNets, d.hostAddrs)
 	}
+	v6 := d.ipv6()
+	if v6 {
+		if addrs, err := d.k.HostAddrs6(); err != nil {
+			st.Error = join(st.Error, "list the host's IPv6 addresses: "+err.Error())
+		} else {
+			d.hostAddrs6 = addrs
+		}
+	}
 
-	// 2. The mangle and nat chains come first: nothing may come in from a tunnel before its interface exists. Without
-	// them no interface is built; the routes are still pinned.
-	fixedErr := d.fixedChains(cfg, &ch)
+	// 2. The mangle, nat and raw chains come first: nothing may come in from a tunnel before its interface exists,
+	// nor leave a family's device for an address its peer may not have. Without them no interface is built; the
+	// routes are still pinned.
+	fixedErr := d.fixedChains(cfg, v6, &ch)
 	if fixedErr != nil {
 		st.Error = join(st.Error, fixedErr.Error())
 	}
@@ -641,40 +654,87 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix, own []netip.Addr) []tunnel.L
 	return out
 }
 
-// fixedChains puts the mangle and nat chains in place, with their jumps: replies only from a tunnel and only to its
-// own address, and every connection out of one masqueraded to that address.
-func (d *Daemon) fixedChains(cfg tunnel.Config, ch *changes) error {
-	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{})
-	var errs []error
-	for _, x := range []struct {
+// fixedChains puts the mangle, nat and raw chains in place, with their jumps: replies only from a tunnel and only to
+// its own address, every connection out of one masqueraded to that address, and nothing of a family's device's own to
+// an address its peer may not have (tunnel.EgressGuard). With IPv6 (v6) the guard is in ip6tables' raw table too
+// (tunnel.EgressGuard6); without it, no packet of IPv6 can leave, and there is none.
+func (d *Daemon) fixedChains(cfg tunnel.Config, v6 bool, ch *changes) error {
+	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{HostAddrs: slices.Concat(d.hostAddrs, d.hostAddrs6)})
+	type fixed struct {
+		nf          netfilter
 		table, hook string
 		rules       []string
-	}{{"mangle", "PREROUTING", plan.Mangle}, {"nat", "POSTROUTING", plan.Nat}} {
-		if err := d.syncChain(x.table, x.rules, ch); err != nil {
+	}
+	all := []fixed{{d.v4(), "mangle", "PREROUTING", plan.Mangle}, {d.v4(), "nat", "POSTROUTING", plan.Nat},
+		{d.v4(), "raw", "OUTPUT", plan.Raw}}
+	if v6 {
+		all = append(all, fixed{d.v6(), "raw", "OUTPUT", plan.Raw6})
+	}
+	var errs []error
+	for _, x := range all {
+		if err := d.syncIn(x.nf, x.table, x.rules, ch); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if err := d.k.Jump(x.table, x.hook, true); err != nil {
-			errs = append(errs, fmt.Errorf("the jump from %s %s to %s: %w", x.table, x.hook, tunnel.Chain, err))
+		if err := x.nf.jump(x.table, x.hook, true); err != nil {
+			errs = append(errs, fmt.Errorf("the jump from %s%s %s to %s: %w", x.nf.name, x.table, x.hook, tunnel.Chain,
+				err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
+// ipv6 tells whether the host's network namespace has IPv6, logging once when it has none: then no packet of IPv6
+// can leave, and there is no IPv6 guard to keep.
+func (d *Daemon) ipv6() bool {
+	err := d.k.IPv6()
+	if err == nil {
+		d.noV6 = ""
+		return true
+	}
+	if err.Error() != d.noV6 {
+		d.noV6 = err.Error()
+		d.log.Info("the host has no IPv6: the egress guard is IPv4's only", zap.Error(err))
+	}
+	return false
+}
+
+// netfilter is one IP family's tables of the kernel: IPv4's (iptables) or IPv6's (ip6tables).
+type netfilter struct {
+	name    string // how the log names its tables: "" or "IPv6 "
+	chain   func(table string) ([]string, bool, error)
+	restore func(table string, rules []string) error
+	jump    func(table, hook string, on bool) error
+	drop    func(table string) error
+}
+
+func (d *Daemon) v4() netfilter {
+	return netfilter{"", d.k.Chain, d.k.RestoreChain, d.k.Jump, d.k.DropChain}
+}
+
+func (d *Daemon) v6() netfilter {
+	return netfilter{"IPv6 ", d.k.Chain6, d.k.RestoreChain6, d.k.Jump6, d.k.DropChain6}
+}
+
 // syncChain makes the chain of table hold rules, writing only when it does not.
 func (d *Daemon) syncChain(table string, rules []string, ch *changes) error {
-	got, ok, err := d.k.Chain(table)
+	return d.syncIn(d.v4(), table, rules, ch)
+}
+
+// syncIn is syncChain in the tables of nf.
+func (d *Daemon) syncIn(nf netfilter, table string, rules []string, ch *changes) error {
+	got, ok, err := nf.chain(table)
 	if err == nil && ok && tunnel.ChainInPlace(got, rules) {
 		return nil
 	}
-	if err := d.k.RestoreChain(table, rules); err != nil {
-		d.log.Error("write a netfilter chain", zap.String("table", table), zap.Error(err))
-		return fmt.Errorf("write the %s chain %s: %w", table, tunnel.Chain, err)
+	if err := nf.restore(table, rules); err != nil {
+		d.log.Error("write a netfilter chain", zap.String("table", nf.name+table), zap.Error(err))
+		return fmt.Errorf("write the %s%s chain %s: %w", nf.name, table, tunnel.Chain, err)
 	}
 	if ok {
-		ch.add("the %s chain %s", table, tunnel.Chain)
+		ch.add("the %s%s chain %s", nf.name, table, tunnel.Chain)
 	} else {
-		ch.add("the %s chain %s (it was missing)", table, tunnel.Chain)
+		ch.add("the %s%s chain %s (it was missing)", nf.name, table, tunnel.Chain)
 	}
 	return nil
 }
@@ -726,6 +786,15 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		s.PrivateKey = &keys.priv
 		rebuilt = true
 	}
+	// A family's device marks what its socket sends, so the raw chain holds it to addresses its peer may have
+	// (tunnel.EgressGuard); the hub's has no mark.
+	mark := 0
+	if tunnel.IsFamily(t.ID) {
+		mark = tunnel.FamilyMark
+	}
+	if dev.FirewallMark != mark {
+		s.FirewallMark = &mark
+	}
 	keepalive := time.Duration(t.Keepalive) * time.Second
 	var peer *Peer
 	if len(dev.Peers) == 1 && dev.Peers[0].PublicKey == pub {
@@ -750,7 +819,9 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 	// roaming otherwise, unless a family's peer roamed to an address it may not have (tunnel.EndpointProblem): then
 	// the endpoint goes back to the deployer's, or without one the peer is made anew, with none. Either is a repair
 	// that puts back what the config says, not a new peer: applied_at and down_since stay, so a peer that keeps
-	// reaching the server only from such an address is down once the grace has passed, and its family is told.
+	// reaching the server only from such an address is down once the grace has passed, and its family is told. The
+	// repair only cleans up what the device shows: a peer can roam it again with its next packet, and what the device
+	// sends meanwhile is held by the egress guard (the mark above), not by this.
 	roamed := peer != nil && peer.Endpoint.IsValid() && tunnel.EndpointProblem(t.ID, peer.Endpoint.Addr()) != ""
 	if roamed && t.Endpoint == "" {
 		s.Peer, s.Replace, s.FullTunnel = true, true, true
@@ -763,7 +834,7 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		}
 		s.Peer, s.Endpoint = true, &ap
 	}
-	if s.PrivateKey != nil || s.Peer {
+	if s.PrivateKey != nil || s.FirewallMark != nil || s.Peer {
 		if err := d.k.Configure(name, s); err != nil {
 			return fmt.Errorf("configure the WireGuard device %s: %w", name, err)
 		}
@@ -930,22 +1001,31 @@ func (d *Daemon) cleanup(ch *changes) error {
 		}
 		ch.add("deleted the link %s", l.Name)
 	}
-	for _, x := range []struct{ table, hook string }{{"mangle", "PREROUTING"}, {"nat", "POSTROUTING"}, {"filter", ""}} {
+	type fixed struct {
+		nf          netfilter
+		table, hook string
+	}
+	all := []fixed{{d.v4(), "mangle", "PREROUTING"}, {d.v4(), "nat", "POSTROUTING"}, {d.v4(), "raw", "OUTPUT"},
+		{d.v4(), "filter", ""}}
+	if d.ipv6() {
+		all = append(all, fixed{d.v6(), "raw", "OUTPUT"})
+	}
+	for _, x := range all {
 		if x.hook != "" {
-			if err := d.k.Jump(x.table, x.hook, false); err != nil {
-				errs = append(errs, fmt.Errorf("remove the jump from %s %s: %w", x.table, x.hook, err))
+			if err := x.nf.jump(x.table, x.hook, false); err != nil {
+				errs = append(errs, fmt.Errorf("remove the jump from %s%s %s: %w", x.nf.name, x.table, x.hook, err))
 				continue
 			}
 		}
-		_, ok, err := d.k.Chain(x.table)
+		_, ok, err := x.nf.chain(x.table)
 		if err != nil || !ok {
 			continue
 		}
-		if err := d.k.DropChain(x.table); err != nil {
-			errs = append(errs, fmt.Errorf("remove the %s chain %s: %w", x.table, tunnel.Chain, err))
+		if err := x.nf.drop(x.table); err != nil {
+			errs = append(errs, fmt.Errorf("remove the %s%s chain %s: %w", x.nf.name, x.table, tunnel.Chain, err))
 			continue
 		}
-		ch.add("removed the %s chain %s", x.table, tunnel.Chain)
+		ch.add("removed the %s%s chain %s", x.nf.name, x.table, tunnel.Chain)
 	}
 	return errors.Join(errs...)
 }

@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { DEFAULT_FRAME, isLiveSession, isOver, splitURL, textFits, viewOf, type LiveMeta, type LivePhase } from '@/lib/live'
+import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveMeta, type LivePhase } from '@/lib/live'
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
@@ -28,17 +28,23 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const location = useLocation()
   const me = useMe()
   const account = useAccount<FHAccount>()
-  const mod = account.data?.modules?.find((m) => m.id === module)
-  const name = (mod?.tab ? tabLabel(mod.tab, lang) : mod?.name) || module
-  const backTo = moduleScreenPath(mod ?? { id: module })
+  // The address is anyone's text (SR3 L2): only a module id of the right form that is one of the account's modules is
+  // connected to or named. Anything else is «Нет доступа» under a generic name, with the way back to the services.
+  const mod = MODULE_ID.test(module) ? account.data?.modules?.find((m) => m.id === module) : undefined
+  const checked = account.data !== undefined
+  const known = !!mod
+  const name = mod ? (mod.tab ? tabLabel(mod.tab, lang) : mod.name) || mod.id : t('live.generic')
+  const backTo = mod ? moduleScreenPath(mod) : '/connect'
+  const backName = mod ? name : t('tab.connect')
   const canvas = useRef<HTMLCanvasElement>(null)
   const [text, setText] = useState('')
-  const valid = isLiveSession(session) && module.length > 0
+  // Until the account is read nothing is decided, and nothing connects.
+  const valid = !checked || (known && isLiveSession(session))
   const live = useLiveSession({
     module,
     session,
     valid,
-    enabled: !!me.data,
+    enabled: !!me.data && checked && valid,
     canvas,
     // A lost connection may be a sign-in that ended: ask again (a refused handshake has no code of its own).
     onDrop: () => void me.refetch(),
@@ -49,10 +55,11 @@ function Viewer({ module, session }: { module: string; session: string }) {
   if (isApiError(me.error, 'no_session')) {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
   }
-  if (me.error && !me.data) {
+  const failed = (me.error && !me.data && me) || (account.error && !account.data && account)
+  if (failed) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-canvas px-6">
-        <ErrorState text={errorText(me.error, t)} onRetry={() => void me.refetch()} />
+        <ErrorState text={errorText(failed.error, t)} onRetry={() => void failed.refetch()} />
       </main>
     )
   }
@@ -77,7 +84,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
               <X aria-hidden className="size-[18px]" strokeWidth={2.4} />
             </span>
           </Link>
-          <ModuleTile id={module} size="sm" />
+          {mod ? <ModuleTile id={mod.id} size="sm" /> : <span aria-hidden className="size-[30px] shrink-0 rounded-sm bg-fill" />}
           <BarText phase={phase} meta={meta} name={name} />
           <span className={cn('ms-auto shrink-0', over && 'invisible')}>
             <Button variant="filled" size="sm" disabled={!on} onClick={live.done} className="min-h-11 px-4">
@@ -97,7 +104,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           label={t('live.frame', { module: name })}
           live={input}
         >
-          {over && <StateCard phase={phase} idle={model.idle} name={name} backTo={backTo} onReconnect={live.reconnect} />}
+          {over && <StateCard phase={phase} idle={model.idle} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
       <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))]', over && 'invisible')}>
@@ -198,11 +205,25 @@ function Words({ text, className }: { text: string; className?: string }) {
  * (FORKS.md iD2), a glyph, a title, a line under it, and one action. «Открыть здесь» (L04) is filled; every other
  * action is tinted (FIXES-built-round1 D-B4).
  */
-function StateCard({ phase, idle, name, backTo, onReconnect }: { phase: LivePhase; idle: boolean; name: string; backTo: string; onReconnect: () => void }) {
+function StateCard({
+  phase,
+  idle,
+  name,
+  backTo,
+  backName,
+  onReconnect,
+}: {
+  phase: LivePhase
+  idle: boolean
+  name: string
+  backTo: string
+  backName: string
+  onReconnect: () => void
+}) {
   const { t } = useTranslation()
   const back = (
     <ButtonLink to={backTo} variant="tinted" size="md" className="w-full">
-      {t('live.back', { module: name })}
+      {t('live.back', { module: backName })}
     </ButtonLink>
   )
   const again = (label: string, filled = false) => (

@@ -5,7 +5,11 @@ import {
   doubleTap,
   DOUBLE_TAP_ZOOM,
   fitBox,
+  cleanText,
   frameBytes,
+  frameFits,
+  jpegSize,
+  MODULE_ID,
   initialLive,
   isLiveSession,
   keyMsg,
@@ -72,6 +76,36 @@ describe('the module’s messages', () => {
     const long = 'x'.repeat(5000)
     const m = parseLiveText(JSON.stringify({ t: 'meta', w: 1, h: 1, title: long, url: long }))
     expect(m?.t === 'meta' && m.meta.title.length).toBe(2048)
+  })
+
+  it('strips control and format characters from every text, bidi overrides included, as CleanTabText (SR3 I3)', () => {
+    expect(cleanText('a\u202Eb\u2066c\u200Fd\u0007e\u00ADf\uFEFFg')).toBe('abcdefg')
+    // A line break and the zero-width joiners stay.
+    expect(cleanText('a\nb\u200Dc\u200Cd')).toBe('a\nb\u200Dc\u200Cd')
+    const m = parseLiveText(JSON.stringify({ t: 'meta', w: 1, h: 1, title: 'Bank \u202Etxt.exe', url: 'https://shop.example.net/\u2067x' }))
+    expect(m).toEqual({ t: 'meta', meta: { w: 1, h: 1, title: 'Bank txt.exe', url: 'https://shop.example.net/x' } })
+    expect(parseLiveText(JSON.stringify({ t: 'session', title: 'Your assistant says: \u202E„x“' }))).toEqual({ t: 'session', title: 'Your assistant says: „x“' })
+    expect(parseLiveText(JSON.stringify({ t: 'state', state: 'live', reason: 'a\u0000b' }))).toEqual({ t: 'state', state: 'live', reason: 'ab' })
+  })
+
+  it('reads a JPEG’s size from its SOF without decoding, past other segments and fill bytes', () => {
+    const head = (marker: number, w: number, h: number) => [0xff, marker, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]
+    const app0 = [0xff, 0xe0, 0x00, 0x10, ...Array<number>(14).fill(0)]
+    const dht = [0xff, 0xc4, 0x00, 0x04, 0, 0]
+    expect(jpegSize(new Uint8Array([0xff, 0xd8, ...head(0xc0, 1280, 800)]))).toEqual({ w: 1280, h: 800 })
+    expect(jpegSize(new Uint8Array([0xff, 0xd8, ...app0, ...dht, 0xff, ...head(0xc2, 8192, 300)]))).toEqual({ w: 8192, h: 300 })
+    expect(jpegSize(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBeNull()
+    expect(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeNull()
+    expect(jpegSize(new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00]))).toBeNull()
+    expect(frameFits(new Uint8Array([0xff, 0xd8, ...head(0xc0, 4096, 4096)]))).toBe(true)
+    expect(frameFits(new Uint8Array([0xff, 0xd8, ...head(0xc0, 4097, 10)]))).toBe(false)
+    expect(frameFits(new Uint8Array([0xff, 0xd8, ...head(0xc0, 0, 10)]))).toBe(false)
+    expect(frameFits(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBe(false)
+  })
+
+  it('takes module ids of the manifest’s form only', () => {
+    for (const ok of ['browser', 'my-module2', 'ab']) expect(MODULE_ID.test(ok)).toBe(true)
+    for (const bad of ['a', 'Browser', '2fa', 'evil module', 'x'.repeat(32), 'вам-пишет-банк', '../admin']) expect(MODULE_ID.test(bad)).toBe(false)
   })
 
   it('takes a frame only with its type byte and some JPEG after it', () => {

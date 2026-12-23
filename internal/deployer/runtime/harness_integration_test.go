@@ -55,6 +55,10 @@ const (
 	alpine     = "alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"
 	probeEnv   = "FH_T42_PROBE"  // the probe the user's run built, for the run as root
 	tunnelEnv  = "FH_T42_TUNNEL" // the same for the tunnel daemon (cmd/fh-tunnel)
+	// toolBaseEnv names a local image that has bash, iptables (and -legacy), iproute2 and wireguard-tools already (an
+	// earlier run's home image): the tool and home images are then made on it without any package download, for a
+	// machine on a metered line. The tool image gets the firewall script of this checkout all the same.
+	toolBaseEnv = "FH_T42_TOOL_BASE"
 )
 
 var (
@@ -179,7 +183,7 @@ func runAsRoot(arch string) int {
 	}
 	args := []string{"-n", "--", "env", "-i", "PATH=" + os.Getenv("PATH"), probeEnv + "=" + probe, tunnelEnv + "=" + tun}
 	// GITHUB_ACTIONS: CI skips the tunnels' test (tunnels_integration_test.go).
-	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP", "GITHUB_ACTIONS"} {
+	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP", "GITHUB_ACTIONS", toolBaseEnv} {
 		if v, ok := os.LookupEnv(k); ok {
 			args = append(args, k+"="+v)
 		}
@@ -243,7 +247,17 @@ func setup(arch string) error {
 		return err
 	}
 	df := "FROM " + fwImage + "\nRUN apk add --no-cache iproute2\n"
-	if err := os.WriteFile(filepath.Join(toolCtx, "Dockerfile"), []byte(df), 0o600); err != nil {
+	if base := os.Getenv(toolBaseEnv); base != "" {
+		script, err := os.ReadFile(filepath.Join(root, "deploy", "firewall", "fh-firewall.sh")) //nolint:gosec // G304: this checkout's
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(toolCtx, "fh-firewall.sh"), script, 0o755); err != nil { //nolint:gosec // G306: an executable
+			return err
+		}
+		df = "FROM " + base + "\nCOPY fh-firewall.sh /usr/local/bin/fh-firewall\n"
+	}
+	if err := os.WriteFile(filepath.Join(toolCtx, "Dockerfile"), []byte(df), 0o600); err != nil { //nolint:gosec // G703: a fixed path in the run's own directory
 		return err
 	}
 	if out, err := dockerCLI("build", "-q", "-t", toolImage, toolCtx); err != nil {

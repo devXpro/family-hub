@@ -47,7 +47,14 @@ type fakeKernel struct {
 	rulesErr  error          // what Rules answers, when set
 	host      []netip.Prefix // what HostNets lists
 	addrs     []netip.Addr   // what HostAddrs lists
-	hostErr   error
+	// noV6 is what IPv6 answers (nil: the host has IPv6); chains6, jumps6, failChain6 and addrs6 are chains, jumps,
+	// failChain and addrs of ip6tables and IPv6.
+	noV6       error
+	chains6    map[string][]string
+	jumps6     map[string]bool
+	failChain6 error
+	addrs6     []netip.Addr
+	hostErr    error
 }
 
 // hostNets is the fake's host: loopback, an uplink in 10.0.0.0/24 with its gateway, a gateway outside any network
@@ -62,7 +69,8 @@ var hostNets = []netip.Prefix{
 
 func newFakeKernel() *fakeKernel {
 	return &fakeKernel{links: map[string]*Link{}, devs: map[string]*Device{}, chains: map[string][]string{},
-		jumps: map[string]bool{}, main: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}, host: hostNets}
+		jumps: map[string]bool{}, main: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}, host: hostNets,
+		chains6: map[string][]string{}, jumps6: map[string]bool{}}
 }
 
 func (f *fakeKernel) call(format string, args ...any) {
@@ -163,6 +171,10 @@ func (f *fakeKernel) Configure(name string, s Setup) error {
 		// The kernel keeps a private key clamped (wg_noise_set_static_identity_private_key) and reads it back so.
 		d.PrivateKey = kernelClamp(*s.PrivateKey)
 		what = append(what, "key")
+	}
+	if s.FirewallMark != nil {
+		d.FirewallMark = *s.FirewallMark
+		what = append(what, fmt.Sprintf("mark %#x", *s.FirewallMark))
 	}
 	if s.Peer {
 		if s.Replace {
@@ -322,6 +334,50 @@ func (f *fakeKernel) Check(_ context.Context, iface, _ string) tunnel.Check {
 	defer f.mu.Unlock()
 	f.call("check %s", iface)
 	return f.check
+}
+
+func (f *fakeKernel) IPv6() error { f.mu.Lock(); defer f.mu.Unlock(); return f.noV6 }
+
+func (f *fakeKernel) HostAddrs6() ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.addrs6), f.hostErr
+}
+
+func (f *fakeKernel) Chain6(table string) ([]string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rules, ok := f.chains6[table]
+	return slices.Clone(rules), ok, nil
+}
+
+func (f *fakeKernel) RestoreChain6(table string, rules []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failChain6 != nil {
+		return f.failChain6
+	}
+	f.call("restore6 %s %d", table, len(rules))
+	f.chains6[table] = append([]string{tunnel.FingerprintRule(rules)}, rules...)
+	return nil
+}
+
+func (f *fakeKernel) Jump6(table, hook string, on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jumps6[table+" "+hook] != on {
+		f.call("jump6 %s %s %t", table, hook, on)
+	}
+	f.jumps6[table+" "+hook] = on
+	return nil
+}
+
+func (f *fakeKernel) DropChain6(table string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.call("drop6 %s", table)
+	delete(f.chains6, table)
+	return nil
 }
 
 var _ Kernel = (*fakeKernel)(nil)
@@ -1395,4 +1451,157 @@ func TestAppliedAtMovesOnlyOnARealApply(t *testing.T) {
 	}
 	assert.Len(t, e.logs.FilterMessage("applied the config").All(), 2, "the build and the new key")
 	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
+}
+
+// TestFamilyEgressGuard (SR3 L1): a family's device marks what its socket sends, the hub's does not, and the raw
+// table's chain, jumped to from OUTPUT and in place before any interface exists, drops what is marked towards every
+// address a family's peer may not have and the host's own: a peer that roams the device to such an address with a
+// spoofed packet, again right after each repair, gets nothing sent there. The chain follows the host's addresses, a
+// mark taken off the device is put back (no new grace, the session stays), and an empty config takes it all away.
+func TestFamilyEgressGuard(t *testing.T) {
+	e := newDenv(t)
+	own := []netip.Addr{netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("203.0.113.40")}
+	e.k.mu.Lock()
+	e.k.addrs = own
+	e.k.mu.Unlock()
+	family := e.family(2, "10.5.6.2/32", "198.51.100.20:51820")
+	st := e.apply(e.config(func(c *tunnel.Config) { c.Tunnels = append(c.Tunnels, family) }))
+	require.Equal(t, tunnel.StateApplying, linkReport(st, family.ID).State)
+	assert.Equal(t, tunnel.FamilyMark, e.k.devs["fhwg-2"].FirewallMark, "the family's device is marked")
+	assert.Zero(t, e.k.devs["fhwg-1"].FirewallMark, "the hub's is not: it may have a private peer")
+	assert.Equal(t, tunnel.EgressGuard(own), e.k.chains["raw"][1:])
+	assert.Contains(t, e.k.chains["raw"][1:], "-A FAMILY-HUB-TUN -d 203.0.113.40/32 -m mark --mark 0xfa000000 -j DROP")
+	assert.True(t, e.k.jumps["raw OUTPUT"])
+	calls := e.k.Calls()
+	require.Contains(t, calls, "restore raw 10")
+	assert.Less(t, slices.Index(calls, "restore raw 10"), slices.Index(calls, "add link fhwg-1 mtu 1420"),
+		"the guard is in place before any interface")
+	assert.Contains(t, calls, "configure fhwg-2 key,mark 0xfa000000,replace,psk,keepalive,endpoint 198.51.100.20:51820,full",
+		"marked in the configuration that makes it")
+
+	// The repair after a roam only cleans up the endpoint shown; the guard is there all the while, unchanged.
+	e.k.mu.Lock()
+	e.k.devs["fhwg-2"].Peers[0].Endpoint = netip.MustParseAddrPort("10.77.0.9:51821")
+	e.k.mu.Unlock()
+	e.k.resetCalls()
+	e.now = t0.Add(15 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.Calls(), "configure fhwg-2 endpoint 198.51.100.20:51820")
+	assert.False(t, slices.ContainsFunc(e.k.Calls(), func(c string) bool { return strings.HasPrefix(c, "restore raw") }))
+
+	// The host gets another address: the guard follows.
+	e.k.mu.Lock()
+	e.k.addrs = append(slices.Clone(own), netip.MustParseAddr("198.51.100.1"))
+	e.k.mu.Unlock()
+	e.now = t0.Add(30 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.chains["raw"], "-A FAMILY-HUB-TUN -d 198.51.100.1/32 -m mark --mark 0xfa000000 -j DROP")
+
+	// The mark taken off the device is put back, as a repair: the peer and its session stay, and the grace too.
+	e.k.mu.Lock()
+	e.k.devs["fhwg-2"].FirewallMark = 0
+	e.k.mu.Unlock()
+	e.k.resetCalls()
+	e.now = t0.Add(45 * time.Second)
+	st = e.round()
+	assert.Equal(t, []string{"configure fhwg-2 mark 0xfa000000"}, e.k.deviceCalls())
+	assert.Equal(t, t0, linkReport(st, family.ID).AppliedAt)
+	warns := e.logs.FilterMessage("put back what was removed or changed on the host").All()
+	require.NotEmpty(t, warns)
+	assert.Equal(t, []any{"the WireGuard device fhwg-2"}, warns[len(warns)-1].ContextMap()["changes"])
+
+	// The jump from OUTPUT removed: put back.
+	e.k.mu.Lock()
+	e.k.jumps["raw OUTPUT"] = false
+	e.k.mu.Unlock()
+	e.now = t0.Add(time.Minute)
+	e.round()
+	assert.True(t, e.k.jumps["raw OUTPUT"])
+
+	// No tunnels: no guard either.
+	e.apply(tunnel.Config{Version: tunnel.FileVersion, Seq: 99, Generation: 43})
+	assert.False(t, e.k.jumps["raw OUTPUT"])
+	assert.NotContains(t, e.k.chains, "raw")
+}
+
+// TestFamilyEgressGuard6: on a host with IPv6 the guard is in ip6tables' raw table too, in place before any interface
+// and put back every round, following the host's IPv6 addresses, and gone with the tunnels. A host whose IPv6 chain
+// cannot be put in place builds no interface (fail closed, as IPv4's); a host without IPv6 has none to keep, and says
+// so once.
+func TestFamilyEgressGuard6(t *testing.T) {
+	e := newDenv(t)
+	own6 := []netip.Addr{netip.MustParseAddr("3fff::5"), netip.MustParseAddr("fe80::1")}
+	e.k.mu.Lock()
+	e.k.addrs6 = own6
+	e.k.mu.Unlock()
+	family := e.family(2, "10.5.6.2/32", "198.51.100.20:51820")
+	withFamily := func(c *tunnel.Config) { c.Tunnels = append(c.Tunnels, family) }
+	e.apply(e.config(withFamily))
+	require.Contains(t, e.k.chains6, "raw", "the IPv6 guard")
+	assert.Equal(t, tunnel.EgressGuard6(own6), e.k.chains6["raw"][1:])
+	assert.Contains(t, e.k.chains6["raw"], "-A FAMILY-HUB-TUN -d 3fff::5/128 -m mark --mark 0xfa000000 -j DROP")
+	assert.True(t, e.k.jumps6["raw OUTPUT"])
+	calls := e.k.Calls()
+	require.Contains(t, calls, "restore6 raw 11")
+	assert.Less(t, slices.Index(calls, "restore6 raw 11"), slices.Index(calls, "add link fhwg-1 mtu 1420"),
+		"in place before any interface")
+	assert.Equal(t, tunnel.FamilyMark, e.k.devs["fhwg-2"].FirewallMark)
+
+	// Nothing changes when nothing has to.
+	e.k.resetCalls()
+	e.now = t0.Add(15 * time.Second)
+	e.round()
+	assert.Empty(t, e.k.Calls())
+
+	// The host gets another IPv6 address: the guard follows. Its jump taken away is put back.
+	e.k.mu.Lock()
+	e.k.addrs6 = append(slices.Clone(own6), netip.MustParseAddr("3fff::7"))
+	e.k.jumps6["raw OUTPUT"] = false
+	e.k.mu.Unlock()
+	e.now = t0.Add(30 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.chains6["raw"], "-A FAMILY-HUB-TUN -d 3fff::7/128 -m mark --mark 0xfa000000 -j DROP")
+	assert.True(t, e.k.jumps6["raw OUTPUT"])
+
+	// No tunnels: no IPv6 guard either.
+	e.apply(tunnel.Config{Version: tunnel.FileVersion, Seq: 99, Generation: 43})
+	assert.False(t, e.k.jumps6["raw OUTPUT"])
+	assert.NotContains(t, e.k.chains6, "raw")
+
+	// A host with IPv6 whose IPv6 chain cannot be written: no interface is built, the kill switch stays pinned.
+	f := newDenv(t)
+	f.k.mu.Lock()
+	f.k.failChain6 = errors.New("ip6tables-restore: line 2 failed")
+	f.k.mu.Unlock()
+	st := f.apply(f.config(func(c *tunnel.Config) {
+		c.Tunnels = append(c.Tunnels, f.family(2, "10.5.6.2/32", "198.51.100.20:51820"))
+	}))
+	assert.Empty(t, f.k.links, "fail closed: no interface")
+	for _, rep := range st.Tunnels {
+		assert.Equal(t, tunnel.StateError, rep.State, rep.ID)
+		assert.Equal(t, "not built: the netfilter chains are not in place", rep.Error, rep.ID)
+	}
+	assert.Contains(t, st.Error, "write the IPv6 raw chain FAMILY-HUB-TUN")
+	assert.True(t, route(st, srcA).Pinned)
+
+	// A host without IPv6: the interfaces are built with IPv4's guard alone, nothing of ip6tables is touched, and the
+	// log says it once.
+	g := newDenv(t)
+	g.k.mu.Lock()
+	g.k.noV6 = errors.New("no IPv6 in the host's network namespace: address family not supported by protocol")
+	g.k.mu.Unlock()
+	g.apply(g.config(func(c *tunnel.Config) {
+		c.Tunnels = append(c.Tunnels, g.family(2, "10.5.6.2/32", "198.51.100.20:51820"))
+	}))
+	for i := 1; i <= 3; i++ {
+		g.now = t0.Add(time.Duration(i) * tunnel.DefaultEvery)
+		g.round()
+	}
+	assert.NotNil(t, g.k.links["fhwg-2"])
+	assert.Empty(t, g.k.chains6)
+	assert.False(t, slices.ContainsFunc(g.k.Calls(), func(c string) bool {
+		return strings.HasPrefix(c, "restore6 ") || strings.HasPrefix(c, "jump6 ") || strings.HasPrefix(c, "drop6 ")
+	}),
+		"no ip6tables call: %v", g.k.Calls())
+	assert.Len(t, g.logs.FilterMessage("the host has no IPv6: the egress guard is IPv4's only").All(), 1)
 }

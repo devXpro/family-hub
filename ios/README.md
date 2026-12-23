@@ -600,7 +600,8 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
 - **A tap** opens `r`/`s` again and uses only the opened `live`, `url`, `module`, `hub` and `kind`; no other `userInfo`
   key is trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`)
   just opens the app. An alert with `live` opens the module's screen viewer ([The screen viewer](#the-screen-viewer));
-  else a link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
+  else a link under the module's own public path on its hub (`/api/<module>/public/`, `TabLinks`) opens at once;
+  any other, the hub's other paths included, asks first and shows its host in ASCII
   (HubKit's `LinkHost`: punycode, as tab links); else the module opens (`AppModel.openModule`), switching to its hub
   first. The lists are small, bounded Keychain items in the shared group (`com.devxpro.familyhub.push.seen`).
 - **Checking on a simulator.** Pushes from Apple never reach a simulator. `-fakeHub default -fakePush demo` registers

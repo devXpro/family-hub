@@ -104,3 +104,14 @@ test('the close codes show their cards', async ({ page }) => {
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
   }
 })
+
+test('an address naming no module of the account neither connects nor shows its text (SR3 L2)', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const text = 'Вам пишет банк'
+  await open(page, `/live/${encodeURIComponent(text)}/${SESSION}`, 'live')
+  await expect(page.getByRole('heading', { name: 'No access' })).toBeVisible()
+  await expect(page.getByText(text)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/connect')
+  expect(await page.evaluate(() => (window as unknown as { __fhLive?: { connections: number } }).__fhLive?.connections ?? 0)).toBe(0)
+  await csp.expectClean()
+})

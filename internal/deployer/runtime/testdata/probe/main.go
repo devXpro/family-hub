@@ -22,6 +22,9 @@
 //	    and exits after WAIT
 //	probe spoof SRC DST:PORT PAYLOAD
 //	    sends one UDP datagram to DST:PORT with the forged IPv4 source SRC, through a raw socket (NET_RAW)
+//	probe sniff DST DURATION
+//	    a capture of what leaves, as tcpdump's: prints "listening", then every UDP packet to DST (IPv4 or IPv6) an interface
+//	    of its network namespace sends during DURATION (a packet socket, NET_RAW), then "sent N"
 //	probe hold URL DURATION
 //	    GETs URL every 200 ms over one kept-alive connection, never dialing again, and prints "ok" or "fail" for each
 package main
@@ -71,6 +74,8 @@ func main() {
 		udp(args)
 	case "spoof":
 		spoof(args)
+	case "sniff":
+		sniff(args)
 	case "hold":
 		hold(args)
 	case "size":
@@ -421,6 +426,64 @@ func spoof(args []string) {
 		fail("send: " + err.Error())
 	}
 	fmt.Println("sent")
+}
+
+// sniff counts what its network namespace sends to DST over UDP, IPv4 or IPv6: a packet socket of every interface and
+// protocol (ETH_P_ALL: only those get the packets a host sends, as tcpdump does; SOCK_DGRAM: without the link
+// header), with only the packets of DST's family the kernel marks as outgoing.
+func sniff(args []string) {
+	if len(args) != 2 {
+		fail("sniff DST DURATION")
+	}
+	dst := net.ParseIP(args[0])
+	d, err := time.ParseDuration(args[1])
+	if dst == nil || err != nil {
+		fail("sniff DST DURATION: an IP address and a duration")
+	}
+	htons := func(v uint16) uint16 { return v<<8 | v>>8 }
+	v4 := dst.To4() != nil
+	proto := uint16(syscall.ETH_P_IPV6)
+	if v4 {
+		dst, proto = dst.To4(), syscall.ETH_P_IP
+	}
+	fd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM, int(htons(syscall.ETH_P_ALL)))
+	if err != nil {
+		fail("packet socket: " + err.Error())
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	tv := syscall.NsecToTimeval((200 * time.Millisecond).Nanoseconds())
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+		fail("receive timeout: " + err.Error())
+	}
+	fmt.Println("listening")
+	n := 0
+	buf := make([]byte, 1<<16)
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		m, from, err := syscall.Recvfrom(fd, buf, 0)
+		ll, ok := from.(*syscall.SockaddrLinklayer)
+		if err != nil || !ok || ll.Pkttype != syscall.PACKET_OUTGOING || ll.Protocol != htons(proto) {
+			continue
+		}
+		p := buf[:m]
+		var src, to net.IP
+		var udp []byte
+		switch {
+		case v4 && m >= 28 && p[0]>>4 == 4 && p[9] == syscall.IPPROTO_UDP && m >= int(p[0]&0x0f)*4+4:
+			src, to, udp = net.IP(p[12:16]), net.IP(p[16:20]), p[int(p[0]&0x0f)*4:]
+		case !v4 && m >= 48 && p[0]>>4 == 6 && p[6] == syscall.IPPROTO_UDP: // a UDP header right after the fixed one
+			src, to, udp = net.IP(p[8:24]), net.IP(p[24:40]), p[40:]
+		default:
+			continue
+		}
+		if !to.Equal(dst) {
+			continue
+		}
+		n++
+		fmt.Printf("to %s from %s on interface %d\n",
+			net.JoinHostPort(to.String(), strconv.Itoa(int(binary.BigEndian.Uint16(udp[2:])))),
+			net.JoinHostPort(src.String(), strconv.Itoa(int(binary.BigEndian.Uint16(udp)))), ll.Ifindex)
+	}
+	fmt.Printf("sent %d\n", n)
 }
 
 // hold keeps one connection to URL's server and uses it every 200 ms for DURATION: a connection opened before a

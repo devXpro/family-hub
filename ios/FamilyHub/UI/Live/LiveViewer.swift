@@ -168,37 +168,24 @@ struct LiveAddress: View {
     let url: String
 
     var body: some View {
-        Text(Self.styled(url))
+        let parts = LiveText.address(url)
+        Text(Self.styled(parts))
             .font(.footnote.monospaced())
             .lineLimit(1)
             .truncationMode(.middle)
             .environment(\.layoutDirection, .leftToRight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(Text(verbatim: url))
+            .accessibilityLabel(Text(verbatim: parts.host + parts.rest))
     }
 
-    /// The address as two runs of plain text (no Markdown, no link): the host's part in the label colour, the rest in
-    /// the secondary one.
-    static func styled(_ url: String) -> AttributedString {
-        let parts = split(url)
+    /// The address as two runs of plain text (no Markdown, no link), visible ASCII only (`LiveText.address`: the host
+    /// in its `xn--` form, SR3-hub I3): the scheme and host in the label colour, the rest in the secondary one.
+    static func styled(_ parts: LiveAddressParts) -> AttributedString {
         var host = AttributedString(parts.host)
         host.foregroundColor = Color.primary
         var rest = AttributedString(parts.rest)
         rest.foregroundColor = Color.secondary
         return host + rest
-    }
-
-    /// "https://shop.example.net" and "/login?next=/cart"; an address that does not parse is all "rest".
-    static func split(_ url: String) -> (host: String, rest: String) {
-        guard let c = URLComponents(string: url), c.scheme != nil, let host = c.host, !host.isEmpty,
-              let range = url.range(of: host, options: [.caseInsensitive])
-        else { return ("", url) }
-        var end = range.upperBound
-        if let port = c.port {
-            let tail = ":\(port)"
-            if url[end...].hasPrefix(tail) { end = url.index(end, offsetBy: tail.count) }
-        }
-        return (String(url[..<end]), String(url[end...]))
     }
 }
 

@@ -49,7 +49,7 @@ type Kernel interface {
 	AddRule(r tunnel.RuleSpec) error
 	DeleteRule(r tunnel.RuleSpec) error
 
-	// Chain lists the rules of tunnel.Chain in a table ("filter", "mangle" or "nat") as `iptables -S` does; ok is
+	// Chain lists the rules of tunnel.Chain in a table ("filter", "mangle", "nat" or "raw") as `iptables -S` does; ok is
 	// false when the chain does not exist.
 	Chain(table string) (rules []string, ok bool, err error)
 	// RestoreChain replaces the chain's rules in one transaction, its fingerprint rule first, making the chain.
@@ -59,6 +59,17 @@ type Kernel interface {
 	// DropChain empties the chain and deletes it; in the filter table it stays, empty, while FAMILY-HUB jumps to it
 	// (fh-firewall deletes it there).
 	DropChain(table string) error
+
+	// IPv6 returns nil when the host's network namespace has IPv6 (an IPv6 socket opens), else why not.
+	IPv6() error
+	// HostAddrs6 are the host's own IPv6 addresses: every one of a link that is no tunnel's.
+	HostAddrs6() ([]netip.Addr, error)
+	// Chain6, RestoreChain6, Jump6 and DropChain6 are Chain, RestoreChain, Jump and DropChain in ip6tables' tables
+	// (of the same backend).
+	Chain6(table string) (rules []string, ok bool, err error)
+	RestoreChain6(table string, rules []string) error
+	Jump6(table, hook string, on bool) error
+	DropChain6(table string) error
 
 	// FlushConntrack forgets the connections that any of srcs opened, in one pass over the table, so none of them
 	// keeps a translation of the way it went before.
@@ -80,7 +91,9 @@ type Link struct {
 // Device is a WireGuard link as the kernel has it.
 type Device struct {
 	PrivateKey wgtypes.Key
-	Peers      []Peer
+	// FirewallMark is the mark of every packet the device's own socket sends; 0: none.
+	FirewallMark int
+	Peers        []Peer
 }
 
 // Peer is one peer of a Device.
@@ -97,7 +110,8 @@ type Peer struct {
 
 // Setup is a change of a Device: only what is set is changed.
 type Setup struct {
-	PrivateKey *wgtypes.Key
+	PrivateKey   *wgtypes.Key
+	FirewallMark *int // 0: none
 	// Peer says whether the peer below is touched at all. With Replace every other peer goes and the peer is
 	// made whole; without, it is updated in place (its session stays).
 	Peer         bool

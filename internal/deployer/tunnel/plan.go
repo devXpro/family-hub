@@ -77,14 +77,17 @@ type PlanInput struct {
 	// Endpoints are the peers' addresses as the kernel sends to them now, by tunnel id: after the peer roamed, not
 	// the config's.
 	Endpoints map[string]netip.Addr
+	// HostAddrs are the host's own addresses, IPv4 and IPv6 (the raw chains' guards drop a family's packets to them).
+	HostAddrs []netip.Addr
 }
 
 // Plan is everything the daemon keeps in place for a config.
 type Plan struct {
 	Rules  []RuleSpec
 	Routes []RouteSpec
-	// Filter, Mangle and Nat are the rules of Chain in each table, without the fingerprint (ChainRules adds it).
-	Filter, Mangle, Nat []string
+	// Filter, Mangle, Nat and Raw are the rules of Chain in each table, without the fingerprint (ChainRules adds it);
+	// Raw6 is ip6tables' raw table's.
+	Filter, Mangle, Nat, Raw, Raw6 []string
 }
 
 // The fixed rules of the mangle and nat chains.
@@ -143,7 +146,61 @@ func BuildPlan(c Config, in PlanInput) Plan {
 	}
 	p.Mangle = mangleRules(c.Tunnels)
 	p.Nat = []string{natMasq}
+	p.Raw, p.Raw6 = EgressGuard(in.HostAddrs), EgressGuard6(in.HostAddrs)
 	return p
+}
+
+// EgressGuard is the raw table's chain, jumped to from OUTPUT: what a family's WireGuard device sends (FamilyMark) to
+// an address no family's peer may have is dropped before it leaves: Private4 (the server's own networks, Docker's,
+// link-local and metadata services, the shared space), the unspecified, loopback, multicast and reserved space, and
+// the host's own addresses. A peer may roam the device to any source address it sends one authenticated packet from,
+// a spoofed one too, again right after each repair; this holds whatever address the device sends to meanwhile. The
+// hub's tunnel is the superadmin's and has no mark: it may have a private peer.
+func EgressGuard(own []netip.Addr) []string {
+	return guard(append(append([]netip.Prefix(nil), Private4...), noEndpoint...), own, 32, netip.Addr.Is4)
+}
+
+// noEndpoint6 are the IPv6 ranges no family's peer may be in: a family's peer is IPv4 (EndpointProblem), so an IPv6
+// endpoint is one its device roamed to, and these are the ones next to or inside the server: unspecified, loopback,
+// IPv4-mapped, NAT64 (well-known and local-use), unique local, link-local, multicast, discard-only and documentation.
+var noEndpoint6 = []netip.Prefix{
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("::ffff:0:0/96"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// EgressGuard6 is EgressGuard for IPv6, in ip6tables' raw table: what a family's device sends to noEndpoint6 or to one
+// of the host's own IPv6 addresses is dropped.
+func EgressGuard6(own []netip.Addr) []string {
+	return guard(noEndpoint6, own, 128, func(a netip.Addr) bool { return a.Is6() && !a.Is4In6() })
+}
+
+// guard is the drops of a family's marked packets to fixed and to each address of own that is of the family (is) and
+// in none of fixed, as a /bits.
+func guard(fixed []netip.Prefix, own []netip.Addr, bits int, is func(netip.Addr) bool) []string {
+	dsts := slices.Clone(fixed)
+	addrs := slices.Clone(own)
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	for _, a := range slices.Compact(addrs) {
+		if a = a.WithZone(""); bits == 32 {
+			a = a.Unmap()
+		}
+		if is(a) && !slices.ContainsFunc(dsts, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			dsts = append(dsts, netip.PrefixFrom(a, bits))
+		}
+	}
+	out := make([]string, 0, len(dsts))
+	for _, d := range dsts {
+		out = append(out, fmt.Sprintf("-A %s -d %s -m mark --mark %#x -j DROP", Chain, d, FamilyMark))
+	}
+	return out
 }
 
 // mangleRules bind every tunnel's replies to its own interface. Conntrack matches a reply by its addresses and ports

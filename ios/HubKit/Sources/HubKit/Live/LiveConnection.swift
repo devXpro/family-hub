@@ -48,6 +48,8 @@ final class URLSessionLiveConnection: NSObject, LiveConnection, URLSessionWebSoc
     private var finished = false
     /// The code and reason the hub's close frame carried (the delegate may tell it before or after `receive` fails).
     private var closeFrame: LiveClose?
+    /// A message came already: a `session` from now on is not the hub's.
+    private var sawMessage = false
 
     /// How long the upgrade may take.
     static let openTimeout: TimeInterval = 20
@@ -139,11 +141,19 @@ final class URLSessionLiveConnection: NSObject, LiveConnection, URLSessionWebSoc
             guard let self else { return }
             switch result {
             case .success(let message):
+                // The hub's `session` is its own first message on connect, before anything of the module (UI0 §7.7):
+                // a `session` after any other message is a module's, forged, and goes. URLSession hands a text frame
+                // over as a String with a leading byte order mark already taken out, so the decoder alone cannot see
+                // the mark that let one past the hub's filter (SR3-hub I1); its place in the line can.
+                let first = self.lock.withLock { () -> Bool in
+                    defer { self.sawMessage = true }
+                    return !self.sawMessage
+                }
                 switch message {
                 case .data(let data):
                     if let m = LiveMessage.decode(binary: data) { self.yield(.message(m)) }
                 case .string(let text):
-                    if let m = LiveMessage.decode(text: text) { self.yield(.message(m)) }
+                    if let m = LiveMessage.decode(text: text), first || !m.isSession { self.yield(.message(m)) }
                 @unknown default:
                     break
                 }

@@ -8,8 +8,9 @@ import "regexp"
 // opens a WebSocket to the module's GET /hub/v1/live/{session} (ScopeLive, the viewer's identity) and relays every
 // message both ways, unchanged, within the limits below. One viewer at a time: a new one replaces the old.
 //
-// This file holds the wire types and names only. The hub reads none of the messages but the "t" of the module's text
-// messages, to drop one of its own type (LiveMsgSession); they are the module's and the viewer's, typed here for both.
+// This file holds the wire types and names only. Of the module's messages the hub checks only their shape: a text
+// message must be exactly one JSON object not of the hub's own type (LiveMsgSession), a frame a JPEG within
+// LiveMaxFrameSide; they are the module's and the viewer's, typed here for both.
 // The hub's one message to the viewer, LiveSessionInfo, comes first.
 
 // ScopeLive is the scope of the WebSocket GET /hub/v1/live/{session}: clt hub, acc and sub the session's account and
@@ -51,6 +52,9 @@ const (
 	LiveMaxBinary    = 512 << 10 // bytes of one binary message (a frame: its type byte and the JPEG)
 	LiveMaxText      = 8 << 10   // bytes of one text message, either way
 	LiveMaxTextInput = 4 << 10   // bytes of LiveText.Text: the module's to enforce, inside LiveMaxText
+	// LiveMaxFrameSide is the widest and tallest a frame's JPEG may say it is, in pixels; the hub drops a frame past it
+	// (or one that is no JPEG) before any viewer decodes it.
+	LiveMaxFrameSide = 4096
 
 	LiveMaxFPS             = 20      // module to viewer: frames a second
 	LiveMaxBytesPerSecond  = 2 << 20 // module to viewer: bytes a second, averaged over LiveBytesWindowSeconds

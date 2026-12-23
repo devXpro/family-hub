@@ -7,6 +7,9 @@ export const LIVE_SESSION = /^l-[0-9a-f]{16}$/
 
 export const isLiveSession = (id: unknown): id is string => typeof id === 'string' && LIVE_SESSION.test(id)
 
+/** MODULE_ID is the form of a module id the viewer takes from its address (the manifest's id rule). */
+export const MODULE_ID = /^[a-z][a-z0-9-]{1,30}$/
+
 /** livePath is the hub's own route of a session's viewer, outside the shell (contract.LiveViewerPath). */
 export function livePath(module: string, session: string): string {
   return `/live/${encodeURIComponent(module)}/${session}`
@@ -44,7 +47,15 @@ export type LiveIncoming =
   | { t: 'meta'; meta: LiveMeta }
   | { t: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
 
-const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_META_TEXT) : '')
+/**
+ * cleanText drops control and format characters, bidi overrides and isolates included, as the hub's
+ * contract.CleanTabText does: a line break and the zero-width joiners stay.
+ */
+export function cleanText(s: string): string {
+  return s.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' || c === '\u200c' || c === '\u200d' ? c : ''))
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? cleanText(v.slice(0, MAX_META_TEXT)) : '')
 const side = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= MAX_SIDE ? v : 0)
 
 /**
@@ -78,6 +89,49 @@ export function parseLiveText(data: string): LiveIncoming | null {
 export function frameBytes(buf: ArrayBuffer): Uint8Array | null {
   const b = new Uint8Array(buf)
   return b.length > 1 && b[0] === LIVE_FRAME ? b.subarray(1) : null
+}
+
+/** The largest frame side the viewer decodes, in pixels (the iPhone app's cap too). */
+export const MAX_FRAME_SIDE = 4096
+
+/**
+ * jpegSize reads a JPEG's size from its first SOF marker without decoding it; null when the bytes are no JPEG or
+ * reach the scan before a SOF.
+ */
+export function jpegSize(b: Uint8Array): { w: number; h: number } | null {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null
+  let i = 2
+  while (i + 3 < b.length) {
+    if (b[i] !== 0xff) return null
+    let m = b[i + 1]
+    // Fill bytes: any number of 0xFF before a marker.
+    while (m === 0xff && i + 2 < b.length) {
+      i += 1
+      m = b[i + 1]
+    }
+    // Markers without a length: TEM, RST0–7, SOI.
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) {
+      i += 2
+      continue
+    }
+    // The scan, or the end, before any SOF: no size.
+    if (m === 0xda || m === 0xd9) return null
+    const len = (b[i + 2] << 8) | b[i + 3]
+    if (len < 2) return null
+    // SOF0–SOF15 but DHT (C4), JPG (C8) and DAC (CC): length, precision, height, width.
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (i + 8 >= b.length) return null
+      return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] }
+    }
+    i += 2 + len
+  }
+  return null
+}
+
+/** frameFits says whether a frame may be decoded: a JPEG whose SOF says 1…MAX_FRAME_SIDE pixels a side (SR3 L3). */
+export function frameFits(b: Uint8Array): boolean {
+  const s = jpegSize(b)
+  return !!s && s.w > 0 && s.h > 0 && s.w <= MAX_FRAME_SIDE && s.h <= MAX_FRAME_SIDE
 }
 
 export type PointerPhase = 'down' | 'move' | 'up'

@@ -211,6 +211,7 @@
   "live.expired.title": "Tempo esgotado",
   "live.field": "Texto para a página…",
   "live.frame": "Tela de “{{module}}”",
+  "live.generic": "Tela",
   "live.idle.open": "Abrir de novo",
   "live.idle.text": "Dois minutos sem atividade. Abra de novo se ainda precisar.",
   "live.live": "Conectado",

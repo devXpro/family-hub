@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import {
   frameBytes,
+  frameFits,
   initialLive,
   isOver,
   liveReducer,
@@ -193,7 +194,8 @@ export function useLiveSession({
         }
         if (e.data instanceof ArrayBuffer) {
           const bytes = frameBytes(e.data)
-          if (bytes) void draw(bytes)
+          // A frame too big to decode safely (or with no size) is dropped before it reaches the decoder.
+          if (bytes && frameFits(bytes)) void draw(bytes)
         }
       }
       socket.onclose = (e: CloseEvent) => {

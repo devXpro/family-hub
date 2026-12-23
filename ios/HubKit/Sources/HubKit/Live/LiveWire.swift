@@ -91,11 +91,23 @@ public enum LiveMessage: Sendable, Equatable {
     /// One JPEG frame: the bytes after the type byte, not decoded yet.
     case frame(Data)
 
+    /// The hub's `session`.
+    public var isSession: Bool {
+        if case .session = self { true } else { false }
+    }
+
     /// A text message: `session`, `meta` or `state`; nil for anything else (another type, bad JSON, too long), which
     /// the viewer skips as the contract says.
     public static func decode(text: String) -> LiveMessage? {
-        let data = Data(text.utf8)
-        guard data.count <= LiveWire.maxText,
+        decode(textData: Data(text.utf8))
+    }
+
+    /// A text message's bytes, read only when they are exactly one JSON object: data that starts with a UTF-8 byte
+    /// order mark (EF BB BF) is refused before it is read (SR3-hub I1: JSONSerialization skips a leading mark, and the
+    /// hub's filter of the module's `session` does not see through one, so a forged `session` would read as the hub's
+    /// own). JSONSerialization itself refuses comments, data after the object and a second object.
+    public static func decode(textData data: Data) -> LiveMessage? {
+        guard data.count <= LiveWire.maxText, !data.starts(with: [0xEF, 0xBB, 0xBF]),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let t = obj["t"] as? String
         else { return nil }
@@ -228,8 +240,48 @@ public struct LiveClose: Sendable, Hashable {
     public static let unavailable = 4009
 }
 
+/// A page's address as the viewer's bar shows it: the scheme and host (in the label colour), then the rest.
+public struct LiveAddressParts: Sendable, Hashable {
+    public var host: String
+    public var rest: String
+
+    public init(host: String, rest: String) {
+        self.host = host
+        self.rest = rest
+    }
+}
+
 /// Untrusted words of a page (its title, its address): shown as plain text, never as markup or a link.
 public enum LiveText {
+    /// The page's address for the bar, in visible ASCII only (SR3-hub I3): the host as `URL` makes it, an
+    /// internationalized name in its `xn--` form, so a look-alike of another domain shows as the gibberish it is;
+    /// no user info; the path, query and fragment percent-encoded. Text that is no URL with a host is all "rest", with
+    /// anything outside visible ASCII percent-encoded too.
+    public static func address(_ raw: String) -> LiveAddressParts {
+        guard let url = URL(string: raw), let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = c.scheme, let host = c.encodedHost, !host.isEmpty
+        else { return LiveAddressParts(host: "", rest: ascii(raw)) }
+        var head = "\(scheme.lowercased())://\(host.lowercased())"
+        if let port = c.port { head += ":\(port)" }
+        var rest = c.percentEncodedPath
+        if let q = c.percentEncodedQuery { rest += "?" + q }
+        if let f = c.percentEncodedFragment { rest += "#" + f }
+        return LiveAddressParts(host: ascii(head), rest: ascii(rest))
+    }
+
+    /// `s` with every character outside visible ASCII (and the space) percent-encoded as its UTF-8 bytes.
+    static func ascii(_ s: String) -> String {
+        var out = ""
+        for byte in s.utf8 {
+            if (0x21...0x7E).contains(byte) {
+                out.unicodeScalars.append(Unicode.Scalar(byte))
+            } else {
+                out += String(format: "%%%02X", byte)
+            }
+        }
+        return out
+    }
+
     /// `s` without control and format characters (bidi overrides and isolates, zero-width marks): a line break or a
     /// tab becomes a space, the others go; trimmed, and cut to 2048 characters.
     public static func clean(_ s: String) -> String {

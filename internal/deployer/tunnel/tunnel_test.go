@@ -367,6 +367,42 @@ func TestBuildPlan(t *testing.T) {
 	assert.Empty(t, p.Rules)
 	assert.Equal(t, []string{filterMSS}, p.Filter)
 	assert.Len(t, p.Routes, 3)
+	assert.Equal(t, EgressGuard(nil), p.Raw, "the raw chain is the egress guard")
+}
+
+// TestEgressGuard: what a family's device sends (FamilyMark) is dropped towards every address EndpointProblem refuses
+// for a family's peer and the host's own public addresses; a public address of no one's is let through.
+func TestEgressGuard(t *testing.T) {
+	own := []netip.Addr{netip.MustParseAddr("203.0.113.40"), netip.MustParseAddr("10.0.0.5"),
+		netip.MustParseAddr("203.0.113.40"), netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("2001:db8::5")}
+	rules := EgressGuard(own)
+	rule := func(p string) string { return "-A FAMILY-HUB-TUN -d " + p + " -m mark --mark 0xfa000000 -j DROP" }
+	assert.Equal(t, []string{
+		rule("10.0.0.0/8"), rule("172.16.0.0/12"), rule("192.168.0.0/16"), rule("169.254.0.0/16"),
+		rule("168.63.129.16/32"), rule("100.64.0.0/10"), rule("0.0.0.0/8"), rule("127.0.0.0/8"), rule("224.0.0.0/3"),
+		rule("198.51.100.1/32"), rule("203.0.113.40/32"),
+	}, rules, "a private own address is in its range already; each public one once; IPv4 only")
+	dropped := func(a netip.Addr) bool {
+		for _, r := range rules {
+			p := netip.MustParsePrefix(strings.Fields(r)[3])
+			if p.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, a := range []string{"10.0.0.1", "172.16.5.5", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+		"100.100.100.200", "168.63.129.16", "127.0.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255"} {
+		addr := netip.MustParseAddr(a)
+		require.NotEmpty(t, EndpointProblem("f-0123456789abcdef", addr), a)
+		assert.True(t, dropped(addr), "every address a family's peer may not have: %s", a)
+	}
+	for _, a := range []string{"203.0.113.40", "198.51.100.1"} {
+		assert.True(t, dropped(netip.MustParseAddr(a)), "the host's own: %s", a)
+	}
+	for _, a := range []string{"198.51.100.7", "203.0.113.9", "8.8.8.8", "172.32.0.1", "100.128.0.1"} {
+		assert.False(t, dropped(netip.MustParseAddr(a)), "a public peer: %s", a)
+	}
 }
 
 func TestChainInPlace(t *testing.T) {
@@ -412,4 +448,34 @@ func TestFiles(t *testing.T) {
 	assert.False(t, c.Empty())
 	assert.Equal(t, "fhwg-7", Iface(7))
 	assert.Equal(t, 47007, Table(7))
+}
+
+// TestEgressGuard6: IPv6's guard drops a family's marked packets to every range next to or inside the server and the
+// host's own IPv6 addresses (a link-local one, with its zone, is in fe80::/10 already); a public peer is let through.
+func TestEgressGuard6(t *testing.T) {
+	own := []netip.Addr{netip.MustParseAddr("3fff::5"), netip.MustParseAddr("fe80::1%eth0"),
+		netip.MustParseAddr("3fff::5"), netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("::ffff:203.0.113.40")}
+	rules := EgressGuard6(own)
+	rule := func(p string) string { return "-A FAMILY-HUB-TUN -d " + p + " -m mark --mark 0xfa000000 -j DROP" }
+	assert.Equal(t, []string{
+		rule("::/128"), rule("::1/128"), rule("::ffff:0.0.0.0/96"), rule("64:ff9b::/96"), rule("64:ff9b:1::/48"),
+		rule("fc00::/7"), rule("fe80::/10"), rule("ff00::/8"), rule("100::/64"), rule("2001:db8::/32"),
+		rule("3fff::5/128"),
+	}, rules, "each public own address once; IPv4 and IPv4-mapped ones are IPv4's guard's")
+	dropped := func(a netip.Addr) bool {
+		for _, r := range rules {
+			if netip.MustParsePrefix(strings.Fields(r)[3]).Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, a := range []string{"::", "::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "64:ff9b:1::1", "fd77::9", "fc00::1",
+		"fe80::1", "ff02::1", "100::1", "2001:db8::1", "3fff::5"} {
+		assert.True(t, dropped(netip.MustParseAddr(a)), a)
+	}
+	for _, a := range []string{"2606:4700::1111", "2a00:1450::1", "3fff::6"} {
+		assert.False(t, dropped(netip.MustParseAddr(a)), "a public address: %s", a)
+	}
+	assert.Equal(t, rules, BuildPlan(Config{}, PlanInput{HostAddrs: own}).Raw6)
 }
