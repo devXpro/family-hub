@@ -1191,3 +1191,34 @@ func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
 		})
 	}
 }
+
+// panickyTransport panics on a tool call, as a transport with a bug could, and sends everything else on.
+type panickyTransport struct{ base http.RoundTripper }
+
+func (p panickyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.GetBody != nil {
+		if body, err := r.GetBody(); err == nil {
+			raw, _ := io.ReadAll(body)
+			if strings.Contains(string(raw), `"tools/call"`) {
+				panic("a transport bug")
+			}
+		}
+	}
+	return p.base.RoundTrip(r)
+}
+
+// TestBundleSurvivesATransportPanic (SR5 N4): the module request of a bundle call runs on a goroutine of its own,
+// out of reach of net/http's recover; a panic there is that call's tool error and a log line, and the hub serves on.
+func TestBundleSurvivesATransportPanic(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	b.gw.proxied.client.Transport = panickyTransport{base: b.gw.proxied.transport}
+	cs := b.bundleClient(t, "tok-all-alice")
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", res.Content[0].(*mcp.TextContent).Text,
+		"the request was never written")
+	assert.NotEmpty(t, b.logs.FilterMessage("a module request panicked").All())
+	_, err = cs.ListTools(t.Context(), nil)
+	require.NoError(t, err, "the hub serves on")
+}

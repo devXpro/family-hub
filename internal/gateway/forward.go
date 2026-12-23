@@ -161,7 +161,8 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 }
 
 // send sends req to its module through the gateway's transport. With wait (target.wait), the request runs on a
-// goroutine of its own while wait runs on the caller's, until the answer's headers came or the request failed.
+// goroutine of its own while wait runs on the caller's, until the answer's headers came or the request failed; a
+// panic there is that request's error, logged, as net/http's recover makes one on the caller's goroutine.
 func (g *Gateway) send(req *http.Request, wait func(answered <-chan struct{})) (*http.Response, error) {
 	if wait == nil {
 		return g.proxied.client.Do(req)
@@ -171,7 +172,13 @@ func (g *Gateway) send(req *http.Request, wait func(answered <-chan struct{})) (
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
-		resp, err = g.proxied.client.Do(req) //nolint:bodyclose // returned to forward, which closes it
+		defer func() { // net/http's own recover covers the caller's goroutine, not this one
+			if p := recover(); p != nil {
+				resp, err = nil, fmt.Errorf("the module request panicked: %v", p)
+				g.log.Error("a module request panicked", zap.String("panic", fmt.Sprint(p)), zap.Stack("stack"))
+			}
+		}()
+		resp, err = g.proxied.client.Do(req)
 	}()
 	wait(answered)
 	<-answered
