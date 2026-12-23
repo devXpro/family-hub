@@ -178,15 +178,26 @@ func dirOf(args []string) string {
 // names a real stack shares (the module builder, its network and cache, the family-hub/*:local images), and vm runs
 // privileged containers in the host's network; on Linux the Docker host is the machine itself. Then preflight.
 func hostGuard(ctx context.Context, dir string) error {
-	osName, err := docker(ctx, "info", "--format", "{{.OperatingSystem}}")
+	desktop, osName, err := dockerDesktop(ctx)
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(osName, "Docker Desktop") && os.Getenv("FHI3_FORCE") != "1" {
+	if !desktop && os.Getenv("FHI3_FORCE") != "1" {
 		return fmt.Errorf("the Docker host is not Docker Desktop's VM (%s): this tool changes the Docker host itself; "+
-			"set FHI3_FORCE=1 on a machine made for tests; nothing done", strings.TrimSpace(osName))
+			"set FHI3_FORCE=1 on a machine made for tests; nothing done", osName)
 	}
 	return preflight(ctx, filepath.Join(dir, "stack"))
+}
+
+// dockerDesktop tells whether the Docker host is Docker Desktop's VM, whose file sharing ignores owners and modes of
+// the files it mounts, or a Linux machine whose containers see them as they are; and the host's name for its system.
+func dockerDesktop(ctx context.Context) (bool, string, error) {
+	osName, err := docker(ctx, "info", "--format", "{{.OperatingSystem}}")
+	if err != nil {
+		return false, "", err
+	}
+	osName = strings.TrimSpace(osName)
+	return strings.Contains(osName, "Docker Desktop"), osName, nil
 }
 
 func defaultDir() string {
@@ -228,11 +239,19 @@ func (s *state) path(parts ...string) string {
 
 // writeFile writes a file only its owner reads, through a temporary file and a rename.
 func writeFile(path string, b []byte) error {
+	return writeFileMode(path, b, 0o600)
+}
+
+// writeFileMode writes a file with mode, whatever the umask, through a temporary file and a rename.
+func writeFileMode(path string, b []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { //nolint:gosec // G703: the tool's own state directory
 		return err
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil { //nolint:gosec // G703: the tool's own state directory
+		return err
+	}
+	if err := os.Chmod(tmp, mode); err != nil { //nolint:gosec // G703: the tool's own state directory
 		return err
 	}
 	return os.Rename(tmp, path) //nolint:gosec // G703: the tool's own state directory

@@ -152,10 +152,13 @@ func cmdUp(ctx context.Context, args []string) error {
 		}
 	}
 	if _, err := os.Stat(s.path("stack", "compose.yml")); errors.Is(err, os.ErrNotExist) {
+		desktop, _, err := dockerDesktop(ctx)
+		if err != nil {
+			return err
+		}
 		fmt.Println("install.sh into", s.path("stack"))
-		cmd := exec.CommandContext(ctx, filepath.Join(*src, "deploy", "install.sh"), "--dir", s.path("stack"), //nolint:gosec // G204: test tooling
-			"--src", *src, "--public-url", publicURL(), "--proxy", "--port", fmt.Sprint(hubPort), "--no-up",
-			"--no-chown", "--no-next")
+		cmd := exec.CommandContext(ctx, filepath.Join(*src, "deploy", "install.sh"), //nolint:gosec // G204: test tooling
+			installArgs(s.path("stack"), *src, desktop)...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("install.sh: %w", err)
@@ -182,14 +185,19 @@ func cmdUp(ctx context.Context, args []string) error {
 		return err
 	}
 	// A file bind mount keeps the inode it was made with (writeFile renames a new file in): the bundle is written
-	// only when it changes, and then the containers that mount it are made again.
+	// only when it changes, and then the containers that mount it are made again. It holds public certificates only
+	// and is 0644, before the hub starts: on a Linux Docker host the hub reads it (SSL_CERT_FILE) as its own user, not
+	// as the state directory's owner (Docker Desktop's file sharing ignores the mode).
 	want := append([]byte(strings.TrimRight(bundle, "\n")+"\n"), ca...)
 	bundleChanged := false
-	if have, err := os.ReadFile(s.path("ca", "deployer-bundle.crt")); err != nil || !bytes.Equal(have, want) {
-		if err := writeFile(s.path("ca", "deployer-bundle.crt"), want); err != nil {
+	bundlePath := s.path("ca", "deployer-bundle.crt")
+	if have, err := os.ReadFile(bundlePath); err != nil || !bytes.Equal(have, want) { //nolint:gosec // G304: the tool's own state directory
+		if err := writeFileMode(bundlePath, want, 0o644); err != nil {
 			return err
 		}
 		bundleChanged = true
+	} else if err := os.Chmod(bundlePath, 0o644); err != nil { //nolint:gosec // G302: public certificates; an older run wrote it 0600
+		return err
 	}
 	override := fmt.Sprintf(overrideYAML, relayHost, relayPort, appBundle, runVolume, hubEdgeIP,
 		s.path("ca", "deployer-bundle.crt"), auxName, s.path("aux"), s.path("ca"), s.path("git"), s.path("relay"),
@@ -216,7 +224,63 @@ func cmdUp(ctx context.Context, args []string) error {
 	if err := s.save(); err != nil {
 		return err
 	}
-	return waitHealthy(ctx, s)
+	if err := waitHealthy(ctx, s); err != nil {
+		return err
+	}
+	return frontDoorOnModules(ctx, s) // the aux container is a new one
+}
+
+// installArgs are install.sh's arguments for the stack: proxy mode on the hub's loopback port, no up, no next steps.
+// On Docker Desktop's VM, whose file sharing ignores owners, the folders stay the user's (--no-chown); on a Linux
+// Docker host the containers see owners as they are, so install.sh gives each folder to its container's user (the
+// hub's, Mongo's) and has to run as root, as on a server.
+func installArgs(dir, src string, desktop bool) []string {
+	args := []string{"--dir", dir, "--src", src, "--public-url", publicURL(), "--proxy", "--port", fmt.Sprint(hubPort),
+		"--no-up"}
+	if desktop {
+		args = append(args, "--no-chown")
+	}
+	return append(args, "--no-next")
+}
+
+// frontDoorOnModules puts the front door (the aux container) on every module network of the stack under the hub's
+// public name, as a real server's public name leads back to the server, so a module that calls the hub's public URL
+// (Vault's receiver API) reaches it. The module networks are the deployer's fh-mod-<id>, labelled with the stack and
+// the role "module" (internal/deployer/runtime/names.go); a network the front door is on already stays as it is. up
+// (a new aux container) and install (a new module) call it.
+func frontDoorOnModules(ctx context.Context, s *state) error {
+	stack := stackID(s)
+	if stack == "" {
+		return nil // the deployer has not written its runtime.json yet: no module network either
+	}
+	nets, err := docker(ctx, "network", "ls", "--format", "{{.Name}}", "--filter", "label=family-hub.stack="+stack,
+		"--filter", "label=family-hub.role=module")
+	if err != nil {
+		return err
+	}
+	on, err := docker(ctx, "inspect", "-f", `{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}`,
+		auxName)
+	if err != nil {
+		return err
+	}
+	for _, n := range missing(strings.Fields(nets), strings.Fields(on)) {
+		if _, err := docker(ctx, "network", "connect", "--alias", hubHost, n, auxName); err != nil {
+			return err
+		}
+		fmt.Printf("the front door is %s on %s\n", hubHost, n)
+	}
+	return nil
+}
+
+// missing is what of want is not in have, in want's order.
+func missing(want, have []string) []string {
+	var out []string
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // preflight refuses to run next to another stack on the same Docker (every command, hostGuard): the stack's names are
@@ -474,5 +538,8 @@ func cmdInstall(ctx context.Context, args []string) error {
 	_, err = s.compose(ctx, true, "exec", "-T", "hub", "hub", "admin", "module", "install", "--timeout",
 		timeout.String(), fs.Arg(0))
 	fmt.Printf("install took %s\n", time.Since(began).Round(time.Second))
-	return err
+	if err != nil {
+		return err
+	}
+	return frontDoorOnModules(ctx, s)
 }

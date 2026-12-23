@@ -613,7 +613,7 @@ stack's fixed names (`fh-hub`, `fh-mongo`, `fh-edge`, `fh-core`).
 
 ### A module on the real stack (`e2e/localstack`)
 
-`e2e/localstack` (build tag `integration`, a command, no tests) runs the whole stack on a local Docker for a module's
+`e2e/localstack` (build tag `integration`, a command; a few unit tests of its helpers) runs the whole stack on a local Docker for a module's
 own end-to-end runs: what only the real stack does, the deployer's build from source, its sandbox, firewall and worker
 boxes, the tunnels and their daemon, the live relay, the MCP door. It is test tooling and never ships. Every command
 that touches Docker refuses a Docker host that is not Docker Desktop's VM (on Linux the Docker host is the machine
@@ -621,7 +621,9 @@ itself; set `FHI3_FORCE=1` on a machine made for tests) and refuses to run next 
 (the stack's names are fixed), and its runs create networks and firewall rules, so on a shared Docker take whatever
 lock the team uses. Everything is in one state directory
 (`-dir`, default `/tmp/fhi3` or `$FHI3_DIR`); its secrets (passkeys, sessions, tokens, device keys, WireGuard keys) stay
-in 0600 files there, and no command prints one.
+in 0600 files there, and no command prints one. On Docker Desktop the stack's folders stay the user's (install.sh
+`--no-chown`: its file sharing ignores owners); on a Linux Docker host `up` runs install.sh with owners, each data
+folder its container's user as on a server, so it runs as root there.
 
 ```sh
 go build -tags integration -o /tmp/localstack ./e2e/localstack
@@ -641,13 +643,14 @@ go build -tags integration -o /tmp/localstack ./e2e/localstack
 - **The stack** is install.sh's own in proxy mode with a test override (`stack/i3.yml`): the deployer's socket on a
   volume and the admin socket on the hub's tmpfs (Docker Desktop cannot chmod a unix socket on a host bind mount), the
   hub at a fixed address on `fh-edge`, a push relay of its own and the test CA trusted by the hub (the relay) and the
-  deployer (the git server). An aux container (`fhi3-aux`, the tool image) serves the front door
+  deployer (the git server), in a bundle of public certificates the hub reads as its own user (0644). An aux
+  container (`fhi3-aux`, the tool image) serves the front door
   `https://hub.example.test:18443` (TLS with a test CA, a reverse proxy to the hub as proxy mode wants it, published
   on the Mac's loopback), a read-only git server `https://git.example.test/<owner>/<name>.git` (git http-backend over
   the bare repos `repo` fills, so a module is installed from a local checkout and no remote repo is made) and the
-  relay, which keeps every push the hub signs. A module that calls the hub's public URL (a Vault receiver) needs the
-  front door on its network (`docker network connect --alias hub.example.test fh-mod-<id> fhi3-aux`) and the test CA
-  in its image.
+  relay, which keeps every push the hub signs. `up` and `install` put the front door on every module network of the
+  stack (`fh-mod-<id>`) as `hub.example.test`, as a server's public name leads back to the server, so a module that
+  calls the hub's public URL (a Vault receiver) reaches it; such a module needs the test CA in its image.
 - **People** sign up with virtual passkeys as the app does (the session in the header); `api` makes one call in a
   person's session, signing them in again when it has ended, with `-stepup` for a fresh assertion first.
 - **The phone** registers with a seal key and device keys (`confirm_features: trust`) and, with `-lang`, the app's language, opens its pushes from the
