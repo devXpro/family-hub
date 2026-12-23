@@ -98,6 +98,9 @@ type bundleRelay struct {
 	// renames are the module's tools the bundle renamed, own name -> bundle name (bundleRenames): rewritten in the
 	// response's payload
 	renames map[string]string
+	// textOnly keeps a result's structuredContent as the module sent it: the tool's output schema is not plain
+	// (rewritesStructured)
+	textOnly bool
 
 	w          http.ResponseWriter
 	rc         *http.ResponseController
@@ -683,8 +686,11 @@ func (r *bundleRelay) respond(prefix []byte) {
 	r.out = append(r.out, r.clientID...)
 	r.out = append(r.out, `,"`+r.msg.payload+`":`...)
 	kind := resultPayload
-	if r.msg.payload == "error" {
+	switch {
+	case r.msg.payload == "error":
 		kind = errorPayload
+	case r.textOnly:
+		kind = textOnlyResult
 	}
 	r.names = newNameRewrite(r.renames, kind)
 	for i, b := range prefix { // the message's own bytes, held, which the hub drops now

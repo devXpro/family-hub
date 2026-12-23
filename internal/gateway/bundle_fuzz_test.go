@@ -108,6 +108,10 @@ func fuzzSSEOut(mode byte) bool {
 	return mode&fuzzTakesEvents != 0 || (mode&fuzzSSE != 0 && mode&fuzzFailure == 0)
 }
 
+// fuzzTextOnly reports whether the relay's fuzz input has the tool's output schema not plain, so its result's
+// structuredContent passes as it came: the top bit of the input's read sizes' seed.
+func fuzzTextOnly(chunks byte) bool { return chunks&0x80 != 0 }
+
 // fuzzOurs is the id the module got for the call in the relay's fuzz inputs.
 const fuzzOurs = "f00dfeedf00dfeedf00dfeedf00dfeed"
 
@@ -155,7 +159,8 @@ func relayOnce(t *testing.T, mode, chunks byte, body []byte) (*httptest.Response
 	e, status := &logEntry{}, 0
 	w := httptest.NewRecorder()
 	r := &bundleRelay{idle: time.Minute, ping: time.Hour, e: e, status: &status, name: "Photos", ours: fuzzOurs,
-		clientID: id, progress: token, logging: mode&fuzzLogging != 0, sse: mode&fuzzTakesEvents != 0, w: w,
+		clientID: id, progress: token, logging: mode&fuzzLogging != 0, textOnly: fuzzTextOnly(chunks),
+		sse: mode&fuzzTakesEvents != 0, w: w,
 		rc: http.NewResponseController(w)}
 	if mode&fuzzRenamed != 0 {
 		r.renames = fuzzRenames
@@ -402,7 +407,7 @@ func jsonRPCError(raw json.RawMessage) bool {
 // module's bytes, or such a run closed by complete when the module broke it off; with renamed tools, the reference
 // below tells) or the hub's tool error; and, when the reference reading knows the outcome, exactly what it expects,
 // the payload's names rewritten as refRewrite rewrites them, as many as the log line counts.
-func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseRecorder, e *logEntry) {
+func checkRelayed(t *testing.T, mode, chunks byte, body []byte, w *httptest.ResponseRecorder, e *logEntry) {
 	t.Helper()
 	msgs, sse := clientMessages(t, w)
 	if want := fuzzSSEOut(mode); sse != want {
@@ -493,8 +498,11 @@ func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseReco
 				t.Fatalf("the response:\n got %q\nwant %q", msgs[i], ref.msgs[i])
 			}
 			kind := resultPayload
-			if want[2].name == "error" {
+			switch {
+			case want[2].name == "error":
 				kind = errorPayload
+			case fuzzTextOnly(chunks):
+				kind = textOnlyResult
 			}
 			toks, n := refRewrite(t, want[2].value, fuzzRenames, kind)
 			if !reflect.DeepEqual(toks, tokensOf(t, got[2].value)) || n != e.renamed {
@@ -610,9 +618,10 @@ func FuzzBundleRelay(f *testing.F) {
 		f.Add(s.mode, byte(0), []byte(s.body))
 		f.Add(s.mode, byte(1), []byte(s.body))
 		f.Add(s.mode|fuzzRenamed|fuzzTakesEvents, byte(2), []byte(s.body))
+		f.Add(s.mode|fuzzRenamed, byte(0x83), []byte(s.body))
 	}
 	f.Fuzz(func(t *testing.T, mode, chunks byte, body []byte) {
 		w, e := relayOnce(t, mode, chunks, body)
-		checkRelayed(t, mode, body, w, e)
+		checkRelayed(t, mode, chunks, body, w, e)
 	})
 }

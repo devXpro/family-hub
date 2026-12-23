@@ -266,3 +266,45 @@ func TestBundleConsentCleansToolTitles(t *testing.T) {
 	assert.Equal(t, "Add anote", tools[0].Title)
 	assert.Equal(t, "notes_list", tools[1].Title, "a title of invisible characters only is the name")
 }
+
+// TestPlainSchema (SR5 L3): an output schema is plain when every subschema uses only keywords that judge a string by
+// its type, its format or a value the bundle rewrites with the answers. What the MCP SDKs list for ordinary results
+// is plain: Python FastMCP (mcp 1.28) for a dict[str, Any], a TypedDict, or a list or an int it wraps in "result",
+// and the Go SDK for a struct. Anything that could judge a rewritten string otherwise is not.
+func TestPlainSchema(t *testing.T) {
+	for _, s := range []string{
+		`true`, `{}`,
+		`{"additionalProperties": true, "title": "fDictOutput", "type": "object"}`,
+		`{"properties": {"id": {"title": "Id", "type": "string"}, "title": {"title": "Title", "type": "string"}}, ` +
+			`"required": ["id", "title"], "title": "Row", "type": "object"}`,
+		`{"properties": {"result": {"items": {"additionalProperties": true, "type": "object"}, "title": "Result", ` +
+			`"type": "array"}}, "required": ["result"], "title": "fOutput", "type": "object"}`,
+		`{"properties": {"result": {"title": "Result", "type": "integer"}}, "required": ["result"], "type": "object"}`,
+		`{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"additionalProperties":false}`,
+		`{"$schema":"https://json-schema.org/draft/2020-12/schema","$comment":"c","type":"object","properties":{` +
+			`"a":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"default":null},` +
+			`"b":{"allOf":[{"enum":["x"]}],"const":"x","examples":["x"],"readOnly":true,"writeOnly":false,"deprecated":true},` +
+			`"c":{"type":"array","items":[{"type":"string","minLength":1},true],"minItems":1,"maxItems":3},` +
+			`"d":{"type":"number","minimum":0,"maximum":9,"exclusiveMinimum":0,"exclusiveMaximum":10,"multipleOf":0.5}},` +
+			`"minProperties":1,"maxProperties":9}`,
+	} {
+		assert.True(t, plainSchema(json.RawMessage(s)), s)
+	}
+	for _, s := range []string{
+		`{"type":"string","pattern":"^a$"}`, `{"type":"string","maxLength":10}`, `{"type":"array","uniqueItems":true}`,
+		`{"not":{"enum":["x"]}}`, `{"oneOf":[{"type":"string"}]}`, `{"patternProperties":{"^a":{}}}`,
+		`{"propertyNames":{"enum":["a"]}}`, `{"$ref":"#/$defs/a","$defs":{"a":{}}}`, `{"definitions":{"a":{}}}`,
+		`{"if":{},"then":{},"else":{}}`, `{"contains":{"type":"string"}}`,
+		`{"additionalProperties": {"type": "string"}, "title": "fDictOutput", "type": "object"}`,
+		`{"additionalProperties":{}}`, `{"type":"object","x-fastmcp-wrap-result":true}`,
+		`{"properties":{"a":{"properties":{"b":{"pattern":"x"}}}}}`, `{"items":{"maxLength":1}}`,
+		`{"anyOf":[{"type":"string"},{"pattern":"x"}]}`, `{"anyOf":{"type":"string"}}`, `{"properties":[]}`,
+		`"a"`, `null`, `[]`, `{bad`,
+	} {
+		assert.False(t, plainSchema(json.RawMessage(s)), s)
+	}
+	for raw, want := range map[string]bool{``: true, ` `: true, `null`: true, `{"type":"object"}`: true,
+		`{"pattern":"x"}`: false} {
+		assert.Equal(t, want, structuredRewritten(moduleTool{OutputSchema: json.RawMessage(raw)}), raw)
+	}
+}

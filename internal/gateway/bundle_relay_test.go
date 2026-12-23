@@ -907,54 +907,81 @@ func TestBundleRewritesRenamedToolsInAnswers(t *testing.T) {
 	})
 }
 
-// TestBundleOutputSchemaFitsTheRewrittenResult: where a tool's output schema pins a string of its structured result
-// (enum, const) or shows one (default, examples), the bundle lists it rewritten by the rule of the answers, so the
-// rewritten result still fits: but not in a member the answers keep (data), not a pattern, and never in the input
-// schema, whose values are the arguments the module gets as they came.
+// TestBundleOutputSchemaFitsTheRewrittenResult: for a tool whose output schema is plain, the bundle lists the strings
+// that pin (enum, const) or show (default, examples) a structured result rewritten by the rule of the answers, and
+// the rewritten result still fits it, a member the answers keep (data, uri) kept in both. For a tool whose output
+// schema is not plain (here a pattern), the schema keeps its values (its descriptions are still rewritten) and the
+// structured result passes as the module sent it, while its text is rewritten; so does it when the module's
+// definitions cannot be had. An input schema always keeps its values: the module gets the arguments as they came.
 func TestBundleOutputSchemaFitsTheRewrittenResult(t *testing.T) {
-	b := newBundleHarness(t, Options{})
-	output := `{"type":"object","properties":{"next":{"type":"string","enum":["album_list","album_show","other"],` +
+	plain := `{"type":"object","properties":{"next":{"type":"string","enum":["album_list","album_show","other"],` +
 		`"default":"album_list","examples":["album_show"]},"hint":{"const":{"tool":"album_show","uri":"album_list"}},` +
-		`"data":{"const":"album_list"},"code":{"type":"string","pattern":"^album_list$"}}}`
+		`"data":{"const":"album_list"}}}`
+	strict := `{"type":"object","description":"see album_show","properties":{"next":{"type":"string",` +
+		`"enum":["album_list","album_show"]},"code":{"type":"string","pattern":"^[a-z]+_[a-z]+$"}}}`
 	input := `{"type":"object","properties":{"tool":{"type":"string","enum":["album_list","album_show"]}}}`
-	b.photosMu.Lock()
-	b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
-		if method != "tools/list" {
-			return false
+	structured := `{"next":"album_show","hint":{"tool":"album_show","uri":"album_list"},"data":"album_list"}`
+	setup := func(t *testing.T, listFails bool) (*bundleHarness, map[string]*mcp.Tool) {
+		b := newBundleHarness(t, Options{})
+		b.photosMu.Lock()
+		b.onPhotos = func(w http.ResponseWriter, method, _ string, _ map[string]any) bool {
+			if method != "tools/list" {
+				return false
+			}
+			if listFails {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"album_show","inputSchema":`+
+				input+`,"outputSchema":`+plain+`},{"name":"album_list","inputSchema":{"type":"object"},"outputSchema":`+
+				strict+`}]}}`)
+			return true
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"album_show","inputSchema":`+
-			input+`,"outputSchema":`+output+`}]}}`)
-		return true
-	}
-	b.photosMu.Unlock()
-	b.photosAnswer(jsonAnswer(`"result":{"content":[],"structuredContent":{"next":"album_show",` +
-		`"hint":{"tool":"album_show","uri":"album_list"},"data":"album_list"}}`))
-	cs := b.bundleClient(t, "tok-all-alice")
-	list, err := cs.ListTools(t.Context(), nil)
-	require.NoError(t, err)
-	var tool *mcp.Tool
-	for _, tl := range list.Tools {
-		if tl.Name == "photos_album_show" {
-			tool = tl
+		b.onPhotosCall = func(w http.ResponseWriter, _ string, id json.RawMessage) bool {
+			jsonAnswer(`"result":{"content":[{"type":"text","text":"see album_list"}],"structuredContent":`+
+				structured+`}`)(w, id)
+			return true
 		}
+		b.photosMu.Unlock()
+		cs := b.bundleClient(t, "tok-all-alice")
+		list, err := cs.ListTools(t.Context(), nil)
+		require.NoError(t, err)
+		tools := map[string]*mcp.Tool{}
+		for _, tl := range list.Tools {
+			tools[tl.Name] = tl
+		}
+		return b, tools
 	}
-	require.NotNil(t, tool)
-	got, err := json.Marshal(tool.OutputSchema)
-	require.NoError(t, err)
+	call := func(t *testing.T, b *bundleHarness, name string) *mcp.CallToolResult {
+		res, err := b.bundleClient(t, "tok-all-alice").CallTool(t.Context(), &mcp.CallToolParams{Name: name})
+		require.NoError(t, err)
+		assert.Equal(t, "see photos_album_list", res.Content[0].(*mcp.TextContent).Text, "the text is rewritten")
+		return res
+	}
+	schemaOf := func(t *testing.T, s any) string {
+		raw, err := json.Marshal(s)
+		require.NoError(t, err)
+		return string(raw)
+	}
+
+	b, tools := setup(t, false)
+	show, list := tools["photos_album_show"], tools["photos_album_list"]
+	require.NotNil(t, show)
+	require.NotNil(t, list)
 	assert.JSONEq(t, `{"type":"object","properties":{"next":{"type":"string","enum":["photos_album_list",`+
 		`"photos_album_show","other"],"default":"photos_album_list","examples":["photos_album_show"]},`+
-		`"hint":{"const":{"tool":"photos_album_show","uri":"album_list"}},"data":{"const":"album_list"},`+
-		`"code":{"type":"string","pattern":"^album_list$"}}}`, string(got))
-	got, err = json.Marshal(tool.InputSchema)
-	require.NoError(t, err)
-	assert.JSONEq(t, input, string(got), "the arguments pass as they came: their schema stays")
+		`"hint":{"const":{"tool":"photos_album_show","uri":"album_list"}},"data":{"const":"album_list"}}}`,
+		schemaOf(t, show.OutputSchema), "a plain schema: its pinned values follow the answers")
+	assert.JSONEq(t, input, schemaOf(t, show.InputSchema), "the arguments pass as they came: their schema stays")
+	assert.JSONEq(t, strings.Replace(strict, "see album_show", "see photos_album_show", 1), schemaOf(t, list.OutputSchema),
+		"not plain: only its descriptions are rewritten")
 
-	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "photos_album_show"})
-	require.NoError(t, err)
-	structured := res.StructuredContent.(map[string]any)
-	assert.Equal(t, "photos_album_show", structured["next"])
-	var schema struct {
+	res := call(t, b, "photos_album_show")
+	got := res.StructuredContent.(map[string]any)
+	assert.Equal(t, map[string]any{"next": "photos_album_show", "hint": map[string]any{"tool": "photos_album_show",
+		"uri": "album_list"}, "data": "album_list"}, got)
+	var listed struct {
 		Properties struct {
 			Next struct {
 				Enum []string `json:"enum"`
@@ -967,12 +994,18 @@ func TestBundleOutputSchemaFitsTheRewrittenResult(t *testing.T) {
 			} `json:"data"`
 		} `json:"properties"`
 	}
-	raw, err := json.Marshal(tool.OutputSchema)
-	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(raw, &schema))
-	assert.Contains(t, schema.Properties.Next.Enum, structured["next"], "the rewritten result fits the listed schema")
-	assert.Equal(t, schema.Properties.Hint.Const, structured["hint"])
-	assert.Equal(t, schema.Properties.Data.Const, structured["data"])
+	require.NoError(t, json.Unmarshal([]byte(schemaOf(t, show.OutputSchema)), &listed))
+	assert.Contains(t, listed.Properties.Next.Enum, got["next"], "the rewritten result fits the listed schema")
+	assert.Equal(t, listed.Properties.Hint.Const, got["hint"])
+	assert.Equal(t, listed.Properties.Data.Const, got["data"])
+
+	res = call(t, b, "photos_album_list")
+	assert.JSONEq(t, structured, schemaOf(t, res.StructuredContent), "not plain: the structured result as it came")
+
+	b, _ = setup(t, true)
+	res = call(t, b, "photos_album_show")
+	assert.JSONEq(t, structured, schemaOf(t, res.StructuredContent),
+		"no definitions: nothing says what the assistant was shown, the structured result as it came")
 }
 
 // streamEvents splits an event stream the hub wrote into its events, each its lines without the blank one.

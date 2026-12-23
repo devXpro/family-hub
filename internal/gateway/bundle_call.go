@@ -90,6 +90,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		writeToolError(c, msg.id, text)
 	}
 
+	textOnly := !g.rewritesStructured(ctx, m, person, string(info.Assistant), e.requestID, tool.Tool.Name)
 	release, ok := g.guard.TryAdmit(info, m.Module.ID)
 	if !ok {
 		answer(http.StatusTooManyRequests, "Too many calls to "+name+" at once; try again shortly.")
@@ -119,7 +120,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	watch.module = m.Module.ID
 	relay = &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
 		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: bundleRenames(b, tool.Member),
-		sse: acceptsEventStream(r.Header), w: c.Writer, rc: http.NewResponseController(c.Writer)}
+		textOnly: textOnly, sse: acceptsEventStream(r.Header), w: c.Writer, rc: http.NewResponseController(c.Writer)}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
@@ -145,6 +146,25 @@ func acceptsEventStream(h http.Header) bool {
 		}
 	}
 	return false
+}
+
+// rewritesStructured reports whether the answer of member m's tool (its own name) has its structuredContent
+// rewritten: as the bundle listed the tool to this person and assistant, from the same definitions (memberDefs), its
+// output schema is missing or plain (structuredRewritten); a tool the module does not list has no schema to keep. When
+// the definitions cannot be had, nothing says what the assistant was shown, and the structured result passes as it
+// came.
+func (g *Gateway) rewritesStructured(ctx context.Context, m modules.BundleMember, p core.Person, client,
+	requestID, tool string) bool {
+	defs, err := g.memberDefs(ctx, m, p, client, requestID)
+	if err != nil {
+		return false
+	}
+	for _, t := range defs.tools {
+		if t.Name == tool {
+			return structuredRewritten(t)
+		}
+	}
+	return true
 }
 
 // span is the bytes [start, end) of a body and what replaces them.
