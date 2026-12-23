@@ -46,7 +46,7 @@ struct QRBlockView: View {
         Button { CopyFeedback.copy(text, app: app) } label: {
             Text(L.Tabs.qrCopy).font(.subheadline.weight(.semibold))
         }
-        .buttonStyle(TintedButtonStyle(fill: true))
+        .buttonStyle(HubTintedButtonStyle(fill: true))
         .accessibilityIdentifier("qr.copy")
     }
 
@@ -54,7 +54,7 @@ struct QRBlockView: View {
         Button { shown = true } label: {
             Text(L.Tabs.qrShow).font(.subheadline.weight(.semibold))
         }
-        .buttonStyle(TintedButtonStyle(fill: true))
+        .buttonStyle(HubTintedButtonStyle(fill: true))
         .accessibilityIdentifier("qr.show")
     }
 }

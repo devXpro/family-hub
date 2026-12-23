@@ -69,7 +69,7 @@ import UserNotifications
 ///   hub's: the form's sheet waits for the module's confirmation instead.
 /// - `-fakeTabElements handoff|running|empty`: the school module's tab is the sample of the generic elements of the UI-0
 ///   interface («Браузер» with the globe: the attention card, section search, file-type leads, `copy`/`url`/`live`
-///   actions, the `qr` and `steps` blocks, facts in mono), and the hub says `live`; `-fakeLive YES` says `live` alone.
+///   actions, the `qr` and `steps` blocks, facts in mono).
 /// - `-fakeWorkers running|empty`: the school module declares workers, with three sessions of two families or none
 ///   (the superadmin's sessions admin on `-adminScreen module:school`).
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
@@ -306,6 +306,7 @@ enum DebugLaunch {
             await stageBundle(hub)
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
+            await LiveDebug.prepare(hub)
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -326,6 +327,8 @@ enum DebugLaunch {
         case "admin": model.tab = .admin
         default: break
         }
+        // `-fakeLive …` (UI/Live/LiveDebug.swift): the screen viewer on the fake hub's live session.
+        await LiveDebug.open(model, hub: hub)
     }
 
     /// `-fakePush demo`: the system's permission asked provisionally (no prompt), this iPhone registered with the fake
@@ -594,8 +597,6 @@ enum DebugLaunch {
         case "no-access": c.noAccess = true
         default: break
         }
-        // The elements sample's hub serves the live session viewer (discovery `live`).
-        c.live = arg("fakeTabElements") != nil || arg("fakeLive") == "YES"
         await hub.setConditions(c)
     }
 

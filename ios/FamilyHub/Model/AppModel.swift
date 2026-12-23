@@ -55,6 +55,8 @@ final class AppModel {
     var opensInstall = false
     /// The capsule on screen.
     var toast: Toast?
+    /// The screen viewer over the app (`openLive`, UI/Live), nil when none.
+    var live: LiveTarget?
     /// F13: the active hub's family was deleted; the farewell fills the screen until «Закрыть».
     var showsFarewell = false
     /// The farewell is for the person's own account (their self-deletion), not for the whole family.

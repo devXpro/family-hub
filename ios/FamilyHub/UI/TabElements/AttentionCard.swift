@@ -50,7 +50,7 @@ struct AttentionCard: View {
                 }
                 .font(.body.weight(.semibold))
             }
-            .buttonStyle(TintedButtonStyle(fill: true, height: 50))
+            .buttonStyle(HubTintedButtonStyle(fill: true, height: 50))
             .accessibilityIdentifier("attention.action")
             .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
                 Question(message: attention.action.confirm ?? "", action: attention.action.title, destructive: false) {

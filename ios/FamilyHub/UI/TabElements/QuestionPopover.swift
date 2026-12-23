@@ -38,12 +38,12 @@ struct QuestionView: View {
                 Button(role: question.destructive ? .destructive : nil, action: question.confirm) {
                     Text(verbatim: question.action).font(.body.weight(.semibold)).noHyphenation()
                 }
-                .buttonStyle(TintedButtonStyle(danger: question.destructive, fill: true))
+                .buttonStyle(HubTintedButtonStyle(danger: question.destructive, fill: true))
                 .accessibilityIdentifier("question.confirm")
                 Button(action: question.cancel) {
                     Text(L.cancel).font(.body.weight(.semibold))
                 }
-                .buttonStyle(TintedButtonStyle(fill: true))
+                .buttonStyle(HubTintedButtonStyle(fill: true))
                 .accessibilityIdentifier("question.cancel")
             }
             .padding(.top, 10)

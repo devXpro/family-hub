@@ -193,6 +193,13 @@ public protocol HubAPI: Sendable {
     func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult
 
+    // MARK: Live sessions (docs/CONTRACT.md, "Live sessions"; hubs whose discovery says `live`)
+
+    /// `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade: the viewer of one of the person's live
+    /// sessions, open once the upgrade is done. Before it: `noSession` (401), `forbidden` (403), `rateLimited` (429),
+    /// `offline` or `unreachable`; after it, a refusal comes as the connection's close code (`LiveClose`).
+    func openLive(moduleID: String, session: String) async throws -> any LiveConnection
+
     // MARK: Superadmin: families (gatekeeper `people`)
 
     /// `GET /api/admin/accounts`.
@@ -314,6 +321,9 @@ extension HubAPI {
     public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("submitForm")
+    }
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        throw HubError.notImplemented("openLive")
     }
 
     /// The exchange of a hub without App Attest.

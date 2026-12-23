@@ -44,18 +44,18 @@ extension View {
 /// iD4: the one tinted button of both platforms: the accent tint over the surface, the label in `accentTinted`, no rim or
 /// glass, the glyph at the label's text size, at least 44 pt tall; `danger` takes the red pair. Disabled: a grey fill
 /// under the tertiary label.
-struct TintedButtonStyle: ButtonStyle {
+struct HubTintedButtonStyle: ButtonStyle {
     var danger = false
     /// The button takes its container's width.
     var fill = false
     var height: CGFloat = 44
 
     func makeBody(configuration: Configuration) -> some View {
-        TintedButtonBody(configuration: configuration, danger: danger, fill: fill, height: height)
+        HubTintedButtonBody(configuration: configuration, danger: danger, fill: fill, height: height)
     }
 }
 
-private struct TintedButtonBody: View {
+private struct HubTintedButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let danger: Bool
     let fill: Bool

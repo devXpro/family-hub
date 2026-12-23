@@ -68,6 +68,9 @@ public struct PushPayload: Sendable, Hashable, Codable {
     public var speech: String?
     /// https only: a tap opens it.
     public var url: String?
+    /// An alert's live session of `module` for the same person (never with `url`): a tap opens its viewer. Only an id
+    /// of the hub's form (`LiveWire.isSessionID`) is kept; anything else reads as none.
+    public var live: String?
     /// The time-sensitive interruption level.
     public var urgent: Bool
     /// When the hub sent the push, Unix milliseconds: a call's, and an alert's since the hub stamps them too.
@@ -80,19 +83,16 @@ public struct PushPayload: Sendable, Hashable, Codable {
     public var api: String?
     /// A confirmation's short code (`^[A-Z0-9]{4,8}$`), shown in the notification's body.
     public var code: String?
-    /// An alert's live session of its module (`l-` and 16 hex digits, UI0 §2.3): a tap opens its viewer on a hub that
-    /// says `live`. Nil: none, or a malformed id.
-    public var live: String?
 
     enum CodingKeys: String, CodingKey {
-        case v, hub, kind, id, module, title, subtitle, body, speech, url, urgent, t0, exp, cap, api, code, live
+        case v, hub, kind, id, module, title, subtitle, body, speech, url, live, urgent, t0, exp, cap, api, code
         case moduleName = "module_name"
     }
 
     public init(hub: String, kind: Kind, id: String, module: String? = nil, moduleName: String? = nil,
                 title: String? = nil, subtitle: String? = nil, body: String? = nil, speech: String? = nil,
-                url: String? = nil, urgent: Bool = false, t0: Int64? = nil, exp: Int64? = nil, cap: String? = nil,
-                api: String? = nil, code: String? = nil, live: String? = nil) {
+                url: String? = nil, live: String? = nil, urgent: Bool = false, t0: Int64? = nil, exp: Int64? = nil,
+                cap: String? = nil, api: String? = nil, code: String? = nil) {
         self.v = Self.version
         self.hub = hub
         self.kind = kind
@@ -104,13 +104,13 @@ public struct PushPayload: Sendable, Hashable, Codable {
         self.body = body
         self.speech = speech
         self.url = url
+        self.live = live
         self.urgent = urgent
         self.t0 = t0
         self.exp = exp
         self.cap = cap
         self.api = api
         self.code = code
-        self.live = live
     }
 
     public init(from decoder: Decoder) throws {
@@ -130,13 +130,13 @@ public struct PushPayload: Sendable, Hashable, Codable {
         body = try text(.body)
         speech = try text(.speech)
         url = try text(.url)
+        live = try text(.live).flatMap { LiveWire.isSessionID($0) ? $0 : nil }
         urgent = try c.decodeIfPresent(Bool.self, forKey: .urgent) ?? false
         t0 = try c.decodeIfPresent(Int64.self, forKey: .t0)
         exp = try c.decodeIfPresent(Int64.self, forKey: .exp)
         cap = try text(.cap)
         api = try text(.api)
         code = try text(.code)
-        live = (try? text(.live)).flatMap { $0 }.flatMap { TabAction.isLiveSession($0) ? $0 : nil }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -152,13 +152,13 @@ public struct PushPayload: Sendable, Hashable, Codable {
         try c.encodeIfPresent(body, forKey: .body)
         try c.encodeIfPresent(speech, forKey: .speech)
         try c.encodeIfPresent(url, forKey: .url)
+        try c.encodeIfPresent(live, forKey: .live)
         if urgent { try c.encode(urgent, forKey: .urgent) }
         try c.encodeIfPresent(t0, forKey: .t0)
         try c.encodeIfPresent(exp, forKey: .exp)
         try c.encodeIfPresent(cap, forKey: .cap)
         try c.encodeIfPresent(api, forKey: .api)
         try c.encodeIfPresent(code, forKey: .code)
-        try c.encodeIfPresent(live, forKey: .live)
     }
 
     /// What a call reads aloud on answer: `speech`, else `title`, then `body`; nil for a test (the app's own words).

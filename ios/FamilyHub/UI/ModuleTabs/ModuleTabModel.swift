@@ -212,7 +212,8 @@ final class ModuleTabModel {
         case .url(let url):
             open(url)
         case .live(let session):
-            app?.openLive(module: moduleID, session: session, hub: hub)
+            // The viewer (`AppModel.openLive`), or the module's tab on a hub without it.
+            Task { [app, moduleID, label] in await app?.openLive(module: moduleID, session: session, moduleName: label) }
         }
     }
 
@@ -274,9 +275,10 @@ final class ModuleTabModel {
            await confirms.openAnswered(id, context: context, on: hub) {
             return
         }
-        // A live session the action just made: its viewer instead of the toast, on a hub that serves it (UI0 §1.2).
-        if let live = result.live, hub.document?.live == true, LiveEntry.present != nil {
-            app?.openLive(module: moduleID, session: live, hub: hub)
+        // A live session the action just made: its viewer instead of the toast (UI0 §1.2). A hub that does not serve
+        // it sends none; should it, `openLive` keeps the tab.
+        if let live = result.live, let app {
+            await app.openLive(module: moduleID, session: live, moduleName: label)
             return
         }
         if let toast = result.toast { app?.showToast(verbatim: toast) }

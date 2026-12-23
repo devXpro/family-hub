@@ -83,26 +83,21 @@ struct TabElementsAppTests {
     }
 
     @Test func liveOpensTheViewerOnlyOnAHubThatServesIt() async throws {
-        var opened: [(String, String)] = []
-        LiveEntry.present = { _, module, session in opened.append((module, session)) }
-        defer { LiveEntry.present = nil }
         let (app, model, _) = try await ready(.handoff, live: true)
         model.chooseAttention()
-        #expect(opened.count == 1 && opened.first?.0 == "school" && opened.first?.1 == FakeHub.elementsLive)
+        for _ in 0..<50 where app.model.live == nil { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(app.model.live?.module == "school" && app.model.live?.session == FakeHub.elementsLive)
 
         let (oldApp, oldModel, _) = try await ready(.handoff, live: false)
         oldModel.chooseAttention()
-        #expect(opened.count == 1, "a hub without `live` opens the module's tab instead")
-        _ = (app, oldApp)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(oldApp.model.live == nil, "a hub without `live` opens the module's tab instead")
     }
 
     @Test func anActionsAnswerWithALiveSessionOpensItInsteadOfTheToast() async throws {
-        var opened: [String] = []
-        LiveEntry.present = { _, _, session in opened.append(session) }
-        defer { LiveEntry.present = nil }
         let (app, model, _) = try await ready(.running)
         await model.perform(.document("screen"))
-        #expect(opened == [FakeHub.elementsLive])
+        #expect(app.model.live?.session == FakeHub.elementsLive)
         #expect(app.model.toast == nil)
     }
 

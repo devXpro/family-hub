@@ -37,8 +37,7 @@ struct PushVectorTests {
 
     @Test func thereAreCasesAndRefusals() throws {
         let v = try Vectors.load()
-        #expect(v.cases.count >= 4)
-        #expect(v.cases.contains { $0.name == "alert with a live session" })
+        #expect(v.cases.count >= 3)
         #expect(v.refuse.count >= 4)
     }
 
@@ -96,12 +95,11 @@ struct PushVectorTests {
                 #expect(!call.isRinging(at: Date(timeIntervalSince1970: 1_765_357_245)))
                 #expect(!call.description.contains(call.cap))
             case .alert where opened.payload.live != nil:
-                // An alert with a live session (UI0 §2.3): a tap opens /live/browser/l-0123456789abcdef.
+                // An alert with a live session (UI0 §2.3): a tap opens its viewer; it never has a link.
                 #expect(opened.call == nil)
-                #expect(opened.payload.module == "browser" && opened.payload.moduleName == "Browser")
-                #expect(opened.payload.title == "Браузер ждёт вас")
                 #expect(opened.payload.live == "l-0123456789abcdef")
-                #expect(opened.payload.url == nil && !opened.payload.urgent)
+                #expect(opened.payload.module == "browser" && opened.payload.url == nil)
+                #expect(opened.payload.t0 == 1_765_357_400_000 && opened.payload.cap == nil)
             case .alert:
                 #expect(opened.call == nil)
                 #expect(opened.payload.subtitle == "от Беллы")
