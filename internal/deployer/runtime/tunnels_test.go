@@ -18,6 +18,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
@@ -791,6 +792,55 @@ func TestTunnelErrorsClearOnceUp(t *testing.T) {
 	st = e.rt.Tunnels(ctx)
 	assert.Contains(t, st.Tunnels[0].Error, "cannot resolve vpn.example.net")
 	assert.Equal(t, deployapi.TunnelCodeEndpointUnresolved, st.Tunnels[0].Code)
+}
+
+// TestTunnelStartWithoutError: until the daemon's first report a tunnel is applying without an error for as long as a
+// silence may last, counted from the tunnels' start (the first state with a tunnel, here an hour after the deployer's)
+// and from the deployer's own start (a deploy, with a daemon to start anew), so a family reads no error after every
+// deploy. A daemon that still says nothing then is said so, and its first report clears it.
+func TestTunnelStartWithoutError(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	step := e.stepClock()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.rt.tun.o.Every = 15 * time.Second // the status checks the daemon's silence (no loop runs: the test rounds)
+	quiet := func(rt *Runtime, what string) {
+		t.Helper()
+		st := rt.Tunnels(ctx)
+		require.Len(t, st.Tunnels, 1)
+		assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State, what)
+		assert.Empty(t, st.Tunnels[0].Error, what)
+		assert.Empty(t, st.Tunnels[0].Code, what)
+	}
+	step(time.Hour)
+	e.put(e.state(1))
+	e.round()
+	quiet(e.rt, "the tunnels just started")
+	step(4 * e.rt.tun.o.Every)
+	quiet(e.rt, "as long as a silence may last")
+	step(time.Second)
+	st := e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+	assert.Equal(t, "the tunnel daemon is not running yet", st.Tunnels[0].Error)
+	assert.Equal(t, deployapi.TunnelCodeError, st.Tunnels[0].Code)
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	st = e.rt.Tunnels(ctx)
+	assert.Equal(t, tunnel.StateUp, st.Tunnels[0].State)
+	assert.Empty(t, st.Tunnels[0].Error, "its first report clears it")
+
+	// A deploy: a new deployer process over the same Docker and stack folder, whose daemon starts anew.
+	e.rt.Close()
+	e.d.drop(e.daemonBox().name)
+	h2, err := NewHost(e.h.cfg, e.d, zap.NewNop())
+	require.NoError(t, err)
+	h2.needRoot = false
+	rt2 := New(h2, zap.NewNop())
+	t.Cleanup(rt2.Close)
+	rt2.tun.o.Every = 15 * time.Second
+	require.NoError(t, rt2.Reconcile(ctx, nil))
+	require.NotNil(t, e.daemonBox(), "the new process started the daemon")
+	quiet(rt2, "the deployer just started")
 }
 
 // The endpoint is resolved when it is new and every round while its tunnel is down, at most once a round interval,

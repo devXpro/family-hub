@@ -171,10 +171,13 @@ func (t *tunnels) statusOf() tunnel.Status {
 	ds := t.current()
 	now := t.r.now().UTC()
 	stale := ""
-	if ds != nil && t.o.Every > 0 && t.silence() > 4*t.o.Every {
+	silent := t.o.Every > 0 && t.silence() > 4*t.o.Every
+	switch {
+	case ds != nil && silent:
 		stale = "the tunnel daemon has not reported since " + ds.At.Format(time.RFC3339)
-	}
-	if ds == nil && active(rec) && st.Available {
+	case ds == nil && active(rec) && st.Available && (silent || t.o.Every <= 0):
+		// The daemon's first report, after a start of the deployer's or of the tunnels', is awaited as long as a
+		// silence may last: meanwhile a tunnel is applying, without an error a family would read after every deploy.
 		stale = "the tunnel daemon is not running yet"
 	}
 	states := map[string]string{}

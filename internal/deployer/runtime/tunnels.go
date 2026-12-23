@@ -138,9 +138,10 @@ type tunnels struct {
 	routeSeq map[netip.Prefix]uint64
 	goneSeq  map[netip.Prefix]uint64
 	status   *tunnel.DaemonStatus // the last status read
-	// reported is when, on the runtime's clock, a new report of the daemon was last read (a status with another At).
-	// The daemon's silence is measured from it, not from At: At is the daemon's wall clock, which a host that slept
-	// may step by minutes, and a daemon that reported a round ago would look silent all the while.
+	// reported is when, on the runtime's clock, a new report of the daemon was last read (a status with another At),
+	// or the wait for one began: the runtime's start, the tunnels' (the first state with a tunnel). The daemon's
+	// silence is measured from it, not from At: At is the daemon's wall clock, which a host that slept may step by
+	// minutes, and a daemon that reported a round ago would look silent all the while.
 	reported time.Time
 	instance string // the token of the daemon container that runs; "" when none does
 	resolved map[string]*resolution
@@ -183,7 +184,7 @@ func newTunnels(r *Runtime) *tunnels {
 		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
 		pinned: map[string]bool{}, routeSeq: map[netip.Prefix]uint64{}, goneSeq: map[netip.Prefix]uint64{},
-		checking: map[string]bool{}, kick: make(chan struct{}, 1),
+		checking: map[string]bool{}, kick: make(chan struct{}, 1), reported: r.now(),
 	}
 }
 
@@ -329,6 +330,9 @@ func (t *tunnels) round(ctx context.Context) {
 			t.log.Error("record the tunnels as active", zap.Error(err))
 			return
 		}
+		t.mu.Lock()
+		t.reported = t.r.now() // the daemon's first report is awaited from here
+		t.mu.Unlock()
 	}
 	if err := t.ensureDaemon(ctx); err != nil {
 		t.log.Error("run the tunnel daemon", zap.Error(err))
