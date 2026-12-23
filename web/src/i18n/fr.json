@@ -207,7 +207,7 @@
   "live.donepage.title": "Terminé",
   "live.ended.text": "Votre assistant s’en est chargé seul.",
   "live.ended.title": "Écran fermé",
-  "live.expired.text": "L’écran est resté ouvert 15 minutes. Si vous en avez encore besoin, redemandez à votre assistant.",
+  "live.expired.text": "Le temps de l’écran est écoulé. Si vous en avez encore besoin, redemandez à votre assistant.",
   "live.expired.title": "Temps écoulé",
   "live.field": "Texte pour la page…",
   "live.frame": "Écran «\u00a0{{module}}\u00a0»",

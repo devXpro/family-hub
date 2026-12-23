@@ -207,7 +207,7 @@
   "live.donepage.title": "Done",
   "live.ended.text": "Your assistant managed by itself.",
   "live.ended.title": "Screen closed",
-  "live.expired.text": "The screen was open for 15 minutes. If you still need it, ask your assistant again.",
+  "live.expired.text": "The screen’s time is up. If you still need it, ask your assistant again.",
   "live.expired.title": "Time’s up",
   "live.field": "Text for the page…",
   "live.frame": "{{module}} screen",

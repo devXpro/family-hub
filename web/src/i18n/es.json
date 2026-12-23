@@ -207,7 +207,7 @@
   "live.donepage.title": "Listo",
   "live.ended.text": "Tu asistente lo resolvió solo.",
   "live.ended.title": "Pantalla cerrada",
-  "live.expired.text": "La pantalla estuvo abierta 15 minutos. Si aún lo necesitas, vuelve a pedírselo a tu asistente.",
+  "live.expired.text": "Se acabó el tiempo de la pantalla. Si aún lo necesitas, vuelve a pedírselo a tu asistente.",
   "live.expired.title": "Se acabó el tiempo",
   "live.field": "Texto para la página…",
   "live.frame": "Pantalla de «{{module}}»",

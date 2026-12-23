@@ -207,7 +207,7 @@
   "live.donepage.title": "Concluído",
   "live.ended.text": "Seu assistente resolveu sozinho.",
   "live.ended.title": "Tela fechada",
-  "live.expired.text": "A tela ficou aberta por 15 minutos. Se ainda precisar, peça de novo ao seu assistente.",
+  "live.expired.text": "O tempo da tela acabou. Se ainda precisar, peça de novo ao seu assistente.",
   "live.expired.title": "Tempo esgotado",
   "live.field": "Texto para a página…",
   "live.frame": "Tela de “{{module}}”",

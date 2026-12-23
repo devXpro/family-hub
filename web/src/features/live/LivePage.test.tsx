@@ -259,6 +259,13 @@ describe('the screen viewer', () => {
     expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
   })
 
+  it('says the screen’s time is up on 4001, naming no duration it cannot know', async () => {
+    const s = await live()
+    goLive(s)
+    s.shut(4001)
+    expect(screen.getByText('The screen’s time is up. If you still need it, ask your assistant again.')).toBeInTheDocument()
+  })
+
   it('takes the screen back from another device with «Open here»: a new connection', async () => {
     const user = userEvent.setup()
     const s = await live()

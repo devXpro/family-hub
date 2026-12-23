@@ -207,7 +207,7 @@
   "live.donepage.title": "Fertig",
   "live.ended.text": "Dein Assistent hat es selbst geschafft.",
   "live.ended.title": "Bildschirm geschlossen",
-  "live.expired.text": "Der Bildschirm war 15 Minuten offen. Wenn du ihn noch brauchst, bitte deinen Assistenten erneut.",
+  "live.expired.text": "Die Zeit des Bildschirms ist abgelaufen. Wenn du ihn noch brauchst, bitte deinen Assistenten erneut.",
   "live.expired.title": "Zeit abgelaufen",
   "live.field": "Text für die Seite…",
   "live.frame": "Bildschirm „{{module}}“",

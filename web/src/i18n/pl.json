@@ -215,7 +215,7 @@
   "live.donepage.title": "Gotowe",
   "live.ended.text": "Asystent poradził sobie sam.",
   "live.ended.title": "Ekran zamknięty",
-  "live.expired.text": "Ekran był otwarty przez 15 minut. Jeśli nadal trzeba, poproś asystenta jeszcze raz.",
+  "live.expired.text": "Czas ekranu minął. Jeśli nadal trzeba, poproś asystenta jeszcze raz.",
   "live.expired.title": "Czas minął",
   "live.field": "Tekst dla strony…",
   "live.frame": "Ekran „{{module}}”",

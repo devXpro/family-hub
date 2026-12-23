@@ -203,7 +203,7 @@
   "live.donepage.title": "完成",
   "live.ended.text": "你的助理已自行處理。",
   "live.ended.title": "螢幕已關閉",
-  "live.expired.text": "螢幕已開啟 15 分鐘。若仍需要，請再次請你的助理開啟。",
+  "live.expired.text": "螢幕時間已到。若仍需要，請再次請你的助理開啟。",
   "live.expired.title": "時間已到",
   "live.field": "頁面文字…",
   "live.frame": "「{{module}}」螢幕",

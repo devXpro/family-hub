@@ -207,7 +207,7 @@
   "live.donepage.title": "Bitti",
   "live.ended.text": "Asistanınız kendi başına halletti.",
   "live.ended.title": "Ekran kapandı",
-  "live.expired.text": "Ekran 15 dakika açık kaldı. Hâlâ gerekiyorsa asistanınızdan yeniden isteyin.",
+  "live.expired.text": "Ekranın süresi doldu. Hâlâ gerekiyorsa asistanınızdan yeniden isteyin.",
   "live.expired.title": "Süre doldu",
   "live.field": "Sayfa için metin…",
   "live.frame": "“{{module}}” ekranı",
