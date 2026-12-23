@@ -60,6 +60,17 @@ type Kernel interface {
 	// (fh-firewall deletes it there).
 	DropChain(table string) error
 
+	// IPv6 returns nil when the host's network namespace has IPv6 (an IPv6 socket opens), else why not.
+	IPv6() error
+	// HostAddrs6 are the host's own IPv6 addresses: every one of a link that is no tunnel's.
+	HostAddrs6() ([]netip.Addr, error)
+	// Chain6, RestoreChain6, Jump6 and DropChain6 are Chain, RestoreChain, Jump and DropChain in ip6tables' tables
+	// (of the same backend).
+	Chain6(table string) (rules []string, ok bool, err error)
+	RestoreChain6(table string, rules []string) error
+	Jump6(table, hook string, on bool) error
+	DropChain6(table string) error
+
 	// FlushConntrack forgets the connections that any of srcs opened, in one pass over the table, so none of them
 	// keeps a translation of the way it went before.
 	FlushConntrack(srcs []netip.Prefix) error
