@@ -378,6 +378,8 @@ func (s *state) answerConfirm(ctx context.Context, hc *http.Client, p *person, i
 		what = "pairing of " + item.Trust.Name
 	}
 	fmt.Printf("%s %s (%s)\n", decision, item.ID, what)
+	// What the phone showed: the title and the detail lines (no values: those are sealed in the bundle).
+	fmt.Printf("  shown: %s | %s\n", item.Title, strings.Join(item.Lines, " | "))
 	return nil
 }
 

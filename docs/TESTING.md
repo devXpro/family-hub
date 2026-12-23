@@ -633,7 +633,7 @@ go build -tags integration -o /tmp/localstack ./e2e/localstack
 - **The phone** registers with a seal key and device keys (`confirm_features: trust`) and, with `-lang`, the app's language, opens its pushes from the
   relay (`phone pushes`: kind, id, module, title, live session, code, the collapse id and the interruption level; never the capability), answers a confirmation
   as Face ID does (`phone confirm`: a trust checked against the code the person typed, or a login whose bundle it
-  opens and seals to the receiver), and sends a module's form, sealed to the device where the form says so
+  opens and seals to the receiver; it prints the title and the detail lines the phone showed), and sends a module's form, sealed to the device where the form says so
   (`phone add-login`, `phone form`).
 - **The VM** (`vm`): `vm fixture up` runs a Linux binary in a namespace of the Docker VM behind a veth at a
   documentation address (`192.0.2.80`, which the workers reach the direct way; its certificate is in the state
