@@ -525,6 +525,30 @@ func TestFallbackAndReturn(t *testing.T) {
 	assert.Nil(t, st.Tunnels[0].DownSince)
 	assert.Equal(t, tunnel.ViaTunnel, route(st, srcB).Via)
 	assert.Equal(t, []netip.Prefix{srcB, srcB}, e.k.flushed)
+
+	// The switches are the daemon's own decisions, said at info in their own words, never as a repair.
+	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
+	switched := e.logs.FilterMessage("a route switched between its tunnel and the direct way").All()
+	require.Len(t, switched, 2)
+	for i, want := range [][3]string{{tunnel.ViaTunnel, tunnel.ViaDirect, tunnel.StateDown},
+		{tunnel.ViaDirect, tunnel.ViaTunnel, tunnel.StateUp}} {
+		assert.Equal(t, zapcore.InfoLevel, switched[i].Level)
+		m := switched[i].ContextMap()
+		assert.Equal(t, srcB.String(), m["source"])
+		assert.Equal(t, [3]string{want[0], want[1], want[2]}, [3]string{fmt.Sprint(m["from"]), fmt.Sprint(m["to"]),
+			fmt.Sprint(m["tunnel_state"])})
+	}
+
+	// A rule that goes in a round of no switch is still put back as a repair.
+	e.k.mu.Lock()
+	e.k.rules = slices.DeleteFunc(e.k.rules, func(r tunnel.RuleSpec) bool { return r.Src == srcB })
+	e.k.mu.Unlock()
+	e.now = e.now.Add(15 * time.Second)
+	e.round()
+	warns := e.logs.FilterMessage("put back what was removed or changed on the host").All()
+	require.Len(t, warns, 1)
+	assert.Equal(t, zapcore.WarnLevel, warns[0].Level)
+	assert.Equal(t, []any{"the ip rule 9200: from 10.231.4.0/24 to all lookup 47001"}, warns[0].ContextMap()["changes"])
 }
 
 // The connections of a route that goes to another tunnel, or goes, are forgotten (conntrack) once the plan is in
@@ -1117,14 +1141,68 @@ func TestFamilyPeerStaysPublic(t *testing.T) {
 		assert.Equal(t, t0, st.Tunnels[0].AppliedAt, "the session stays: %s", to)
 	}
 
-	// Without an endpoint of the deployer's (its name gave none it may use yet) the peer is made anew, with none.
+	// Without an endpoint of the deployer's (its name gave none it may use yet) the peer is made anew, with none. That
+	// is a repair, not a new peer: it puts back the peer the config names, without an address, so the grace goes on.
 	e.now = t0.Add(time.Minute)
 	roam("192.168.50.20:4444")
 	st := e.apply(e.config(fam("")))
-	assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,full", "restore filter 13"}, e.k.Calls(),
-		"and no peer's address to drop")
+	assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,full", "restore filter 13",
+		"add rule 9200: from 10.231.4.0/24 to all lookup 254", "delete rule 9200: from 10.231.4.0/24 to all lookup 47001"},
+		e.k.Calls(), "no peer's address to drop; the kill switch off goes direct")
 	assert.False(t, e.k.devs["fhwg-1"].Peers[0].Endpoint.IsValid())
+	assert.Equal(t, t0, st.Tunnels[0].AppliedAt, "a repair: applied_at stays")
+	assert.Equal(t, tunnel.StateDown, st.Tunnels[0].State, "no handshake since the build plus the grace")
+	assert.True(t, route(st, srcA).Pinned)
+
+	// A new peer is another one in the config (another public key): it is made anew too, and its grace starts.
+	other, err := wgtypes.GeneratePrivateKey()
+	require.NoError(t, err)
+	e.now = t0.Add(2 * time.Minute)
+	e.k.resetCalls()
+	st = e.apply(e.config(fam(""), func(c *tunnel.Config) { c.Tunnels[0].PublicKey = other.PublicKey().String() }))
+	assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,full"}, e.k.Calls())
 	assert.Equal(t, e.now, st.Tunnels[0].AppliedAt, "a new peer, a new grace")
+	assert.Equal(t, tunnel.StateApplying, st.Tunnels[0].State)
+}
+
+// TestRoamingPeerReachesDown: a family's router whose name gives no address the server may use and which reaches the
+// server only from a private one (it handshakes from there before every round) has its peer put back without an
+// address every round. Those are repairs: applied_at and down_since stay, so the tunnel is down once the grace has
+// passed, with the kill switch on pinned and off direct, and its family is told, though the router keeps answering.
+func TestRoamingPeerReachesDown(t *testing.T) {
+	e := newDenv(t)
+	e.apply(e.stackFamily(stackKey(t), ""))
+	var downAt time.Time
+	for i := 1; i <= 8; i++ {
+		e.now = t0.Add(time.Duration(i) * tunnel.DefaultEvery)
+		e.k.mu.Lock()
+		p := &e.k.devs["fhwg-1"].Peers[0]
+		p.Endpoint, p.LastHandshake = netip.MustParseAddrPort("192.168.50.20:4444"), e.now.Add(-time.Second)
+		e.k.mu.Unlock()
+		e.k.resetCalls()
+		st := e.round()
+		rep := st.Tunnels[0]
+		assert.Equal(t, []string{"configure fhwg-1 replace,psk,keepalive,full"}, e.k.deviceCalls(),
+			"round %d: the peer is put back without the address", i)
+		assert.False(t, e.k.devs["fhwg-1"].Peers[0].Endpoint.IsValid(), "round %d", i)
+		assert.Equal(t, t0, rep.AppliedAt, "round %d: applied_at stays", i)
+		assert.True(t, route(st, wOn).Pinned, "round %d", i)
+		if e.now.Sub(t0) < tunnel.DefaultGrace {
+			assert.Equal(t, tunnel.StateApplying, rep.State, "round %d", i)
+			continue
+		}
+		assert.Equal(t, tunnel.StateDown, rep.State, "round %d", i)
+		if downAt.IsZero() {
+			downAt = e.now
+		}
+		if assert.NotNil(t, rep.DownSince, "round %d", i) {
+			assert.Equal(t, downAt, *rep.DownSince, "round %d: down_since stays", i)
+		}
+		assert.Equal(t, tunnel.ViaDirect, route(st, wOff).Via, "round %d", i)
+	}
+	assert.Equal(t, t0.Add(tunnel.DefaultGrace), downAt, "down once the grace has passed")
+	assert.NotEmpty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All(),
+		"a repair is logged as one")
 }
 
 // kernelClamp is what WireGuard's kernel makes of a private key it is given (curve25519_clamp_secret): the key it
@@ -1170,19 +1248,6 @@ func (e *denv) stackFamily(priv wgtypes.Key, endpoint string) tunnel.Config {
 			{Source: wOff, Kind: tunnel.KindWorker, Tunnel: id, Owner: "w-0000000000000002"},
 		}
 	})
-}
-
-// deviceRepairs are the changes to a link or its WireGuard device the daemon logged as put back, as the stack's log
-// had "the WireGuard device fhwg-1" every round. A route that moves between its tunnel and the main table is logged
-// there too, and touches no device.
-func (e *denv) deviceRepairs() []string {
-	var out []string
-	for _, entry := range e.logs.FilterMessage("put back what was removed or changed on the host").All() {
-		if s := fmt.Sprint(entry.ContextMap()["changes"]); strings.Contains(s, tunnel.IfacePrefix) {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // deviceCalls are the calls of the fake that touch a link or its WireGuard device: those that reset a session or
@@ -1241,7 +1306,7 @@ func TestDownPeerReachesDown(t *testing.T) {
 				assert.Equal(t, tunnel.ViaDirect, off.Via, "round %d: the kill switch off goes direct", i)
 			}
 			assert.Equal(t, t0.Add(tunnel.DefaultGrace), downAt, "down once the grace has passed")
-			assert.Empty(t, e.deviceRepairs())
+			assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
 		})
 	}
 }
@@ -1294,7 +1359,7 @@ func TestPeerAwayAndBack(t *testing.T) {
 	assert.Empty(t, e.k.deviceCalls())
 	assert.Equal(t, tunnel.ViaTunnel, route(st, wOff).Via, "back in the tunnel")
 	assert.True(t, route(st, wOn).Pinned)
-	assert.Empty(t, e.deviceRepairs())
+	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
 }
 
 // TestAppliedAtMovesOnlyOnARealApply: the same tunnel written again (a new seq: the firewall's resume writes the
@@ -1329,5 +1394,5 @@ func TestAppliedAtMovesOnlyOnARealApply(t *testing.T) {
 		assert.Equal(t, applied, st.Tunnels[0].AppliedAt, "%s", e.now)
 	}
 	assert.Len(t, e.logs.FilterMessage("applied the config").All(), 2, "the build and the new key")
-	assert.Empty(t, e.deviceRepairs())
+	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
 }
