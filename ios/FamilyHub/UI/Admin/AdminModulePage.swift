@@ -78,6 +78,17 @@ struct ModuleView: View {
             }
         }
         .debugOpen("workers-scroll") { proxy.scrollTo("workers", anchor: .top) }
+        .debugOpen("workers-limit") {
+            Task { @MainActor in
+                for _ in 0..<40 where workers?.workers == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                workers?.editingLimit = true
+            }
+        }
+        .sheet(isPresented: Binding(get: { workers?.editingLimit == true }, set: { workers?.editingLimit = $0 })) {
+            if let workers, let state = workers.workers {
+                WorkersLimitSheet(current: state.limit, max: state.max) { await workers.setLimit($0) }
+            }
+        }
         .debugOpen("workers-stop") {
             Task { @MainActor in
                 guard let first = workers?.workers?.workers.first else { return }

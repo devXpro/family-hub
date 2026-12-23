@@ -24,6 +24,8 @@ struct SnapshotKeysTests {
         // The demo's: a deployed module's release tag, and the polished rows (a person's colour and initial, a lead's
         // symbol or monogram and its colour key, a section's preview, a row's tap).
         "color", "initial", "lead", "lead.key", "monogram", "preview", "symbol", "tag", "tap",
+        // Discovery's `live` (the hub serves the live session viewer, UI0 §2.3): a flag, not a session.
+        "live",
     ]
 
     /// Keys that must never be on disk.

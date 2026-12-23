@@ -90,12 +90,10 @@ struct WorkersSection: View {
     let model: WorkersModel
 
     var body: some View {
-        @Bindable var model = model
         if model.declares, let workers = model.workers {
             Section {
                 LimitRow(workers: workers, column: !workers.workers.isEmpty) { model.editingLimit = true }
                     .id("workers")
-                    .debugOpen("workers-limit") { model.editingLimit = true }
                 if workers.workers.isEmpty {
                     Text(L.Admin.sessionsEmpty)
                         .foregroundStyle(Color.secondary)
@@ -109,9 +107,6 @@ struct WorkersSection: View {
                 Text(workers.runningCount == 0 ? L.Admin.sessionsHeader : L.Admin.sessionsHeaderRunning(workers.runningCount))
             } footer: {
                 Text(L.Admin.sessionsFooter(workers.max)).noHyphenation()
-            }
-            .sheet(isPresented: $model.editingLimit) {
-                LimitSheet(current: workers.limit, max: workers.max) { await model.setLimit($0) }
             }
         }
     }
@@ -218,7 +213,7 @@ private struct WorkerRow: View {
 
 /// WA2: «Сессий одновременно» as a checkmark list «1 сессия … 4 сессии»; ✕ closes, ✓ saves with the step-up and stays
 /// off until another value is ticked. Opaque.
-private struct LimitSheet: View {
+struct WorkersLimitSheet: View {
     let current: Int
     let max: Int
     let save: (Int) async -> Bool

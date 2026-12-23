@@ -37,6 +37,16 @@ struct ModuleFormSheet: View {
             .navigationTitle(Text(verbatim: form.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // The sheet's title is never cut (R8): it wraps between ✕ and ✓, with no hyphenation.
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: form.title)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.85)
+                        .noHyphenation()
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { attemptClose() }
                         .accessibilityIdentifier("form.close")
@@ -168,16 +178,13 @@ struct ModuleFormSheet: View {
     }
 }
 
-/// The background of a scan-layout form's sheet: the system's opaque one instead of glass.
+/// The background of a form's sheet: opaque, never glass (iD7): the scan layout's the system's opaque one, a form's
+/// the grouped background of its fields.
 private struct OpaqueShortSheet: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
-        if on {
-            content.presentationBackground(Color(.secondarySystemBackground))
-        } else {
-            content
-        }
+        content.presentationBackground(on ? Color(.secondarySystemBackground) : Color(.systemGroupedBackground))
     }
 }
 

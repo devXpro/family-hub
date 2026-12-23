@@ -60,6 +60,8 @@ extension FakeHub: PushPublicAPI {
         var keys: MDeviceKeys?
         /// `confirm_features` of its current registration: what it can approve beyond plain confirmations.
         var confirmFeatures: [String] = []
+        /// The language the app shows the hub in (`lang`, UI0 §2.4); nil: none.
+        var lang: String?
     }
 
     struct MDeviceKeys: Sendable {
@@ -269,6 +271,7 @@ extension FakeHub: PushPublicAPI {
             if let keys { d.keys = keys }
             // Kept with the device; a put that names none says the device can approve none.
             d.confirmFeatures = r.confirmFeatures ?? []
+            if let lang = r.lang { d.lang = lang.isEmpty ? nil : lang }
             d.lastUsedAt = now()
             db.push.devices[i] = d
             dropTokenHolders(of: d)
@@ -281,11 +284,14 @@ extension FakeHub: PushPublicAPI {
         let d = MDevice(id: id, person: v.id, platform: r.platform, bundle: r.bundle, env: r.env,
                         voipToken: r.voipToken, alertToken: r.alertToken, sealKey: key, name: r.name,
                         ring: r.ring ?? true, secretHash: Data(SHA256.hash(data: Data(secret.utf8))), createdAt: now(),
-                        keys: keys, confirmFeatures: r.confirmFeatures ?? [])
+                        keys: keys, confirmFeatures: r.confirmFeatures ?? [], lang: r.lang.flatMap { $0.isEmpty ? nil : $0 })
         db.push.devices.append(d)
         dropTokenHolders(of: d)
         return DeviceRegistered(device: deviceOut(d), secret: secret)
     }
+
+    /// The `lang` a device registered with (the hub's `GET /api/me/devices` shows it); nil: none.
+    public func deviceLang(id: String) -> String? { db.push.devices.first { $0.id == id }?.lang }
 
     /// A token another device already has moves to this one (a reinstall): that device goes.
     private func dropTokenHolders(of d: MDevice) {

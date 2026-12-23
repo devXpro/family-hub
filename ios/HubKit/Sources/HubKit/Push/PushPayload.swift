@@ -80,16 +80,19 @@ public struct PushPayload: Sendable, Hashable, Codable {
     public var api: String?
     /// A confirmation's short code (`^[A-Z0-9]{4,8}$`), shown in the notification's body.
     public var code: String?
+    /// An alert's live session of its module (`l-` and 16 hex digits, UI0 §2.3): a tap opens its viewer on a hub that
+    /// says `live`. Nil: none, or a malformed id.
+    public var live: String?
 
     enum CodingKeys: String, CodingKey {
-        case v, hub, kind, id, module, title, subtitle, body, speech, url, urgent, t0, exp, cap, api, code
+        case v, hub, kind, id, module, title, subtitle, body, speech, url, urgent, t0, exp, cap, api, code, live
         case moduleName = "module_name"
     }
 
     public init(hub: String, kind: Kind, id: String, module: String? = nil, moduleName: String? = nil,
                 title: String? = nil, subtitle: String? = nil, body: String? = nil, speech: String? = nil,
                 url: String? = nil, urgent: Bool = false, t0: Int64? = nil, exp: Int64? = nil, cap: String? = nil,
-                api: String? = nil, code: String? = nil) {
+                api: String? = nil, code: String? = nil, live: String? = nil) {
         self.v = Self.version
         self.hub = hub
         self.kind = kind
@@ -107,6 +110,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         self.cap = cap
         self.api = api
         self.code = code
+        self.live = live
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +136,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         cap = try text(.cap)
         api = try text(.api)
         code = try text(.code)
+        live = (try? text(.live)).flatMap { $0 }.flatMap { TabAction.isLiveSession($0) ? $0 : nil }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -153,6 +158,7 @@ public struct PushPayload: Sendable, Hashable, Codable {
         try c.encodeIfPresent(cap, forKey: .cap)
         try c.encodeIfPresent(api, forKey: .api)
         try c.encodeIfPresent(code, forKey: .code)
+        try c.encodeIfPresent(live, forKey: .live)
     }
 
     /// What a call reads aloud on answer: `speech`, else `title`, then `body`; nil for a test (the app's own words).

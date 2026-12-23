@@ -46,6 +46,8 @@ enum ModuleTabDebug {
         guard let row = model.screen?.row(section: parts[1], row: parts[2]),
               let action = row.actions.first(where: { $0.id == parts[3] }) else { return }
         try? await Task.sleep(for: .milliseconds(300))
+        // A tab scrolled at launch asks once the scroll is done: the question points at its row.
+        if UserDefaults.standard.string(forKey: "fakeTabScroll") != nil { try? await Task.sleep(for: .milliseconds(1400)) }
         await waitForConfirms()
         model.choose(action, on: row)
     }

@@ -20786,91 +20786,91 @@
       }
     },
     "session.stop.text" : {
-      "comment" : "Under the question «Stop Alice's session?»: what stopping does.",
+      "comment" : "Under the question «Stop Alice's session?»: what stopping does. The module is the service the session belongs to.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يُحفظ الملف الشخصي. سيعرف المساعد أن مسؤولًا أوقف الجلسة."
+            "value" : "ستتوقف الجلسة. ستعرف الوحدة أن مسؤولًا أوقفها."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Profil bleibt erhalten. Der Assistent erfährt, dass ein Administrator die Sitzung beendet hat."
+            "value" : "Die Sitzung wird beendet. Das Modul erfährt, dass ein Administrator sie beendet hat."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The profile is kept. The assistant learns that an administrator stopped the session."
+            "value" : "The session will stop. The module will know an administrator stopped it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El perfil se conserva. El asistente sabrá que un administrador detuvo la sesión."
+            "value" : "La sesión se detendrá. El módulo sabrá que la detuvo un administrador."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le profil est conservé. L’assistant saura qu’un administrateur a arrêté la session."
+            "value" : "La session va s’arrêter. Le module saura qu’un administrateur l’a arrêtée."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il profilo viene conservato. L’assistente saprà che un amministratore ha interrotto la sessione."
+            "value" : "La sessione verrà interrotta. Il modulo saprà che l’ha interrotta un amministratore."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het profiel blijft bewaard. De assistent hoort dat een beheerder de sessie heeft gestopt."
+            "value" : "De sessie stopt. De module hoort dat een beheerder haar heeft gestopt."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profil zostanie zachowany. Asystent dowie się, że sesję zatrzymał administrator."
+            "value" : "Sesja zostanie zatrzymana. Moduł dowie się, że zatrzymał ją administrator."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O perfil é mantido. O assistente saberá que um administrador parou a sessão."
+            "value" : "A sessão vai parar. O módulo saberá que um administrador a parou."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профиль сохранится. Ассистент узнает, что сессию остановил администратор."
+            "value" : "Сессия остановится. Модуль узнает, что её остановил администратор."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profil korunur. Asistan, oturumu bir yöneticinin durdurduğunu öğrenir."
+            "value" : "Oturum durdurulacak. Modül, onu bir yöneticinin durdurduğunu öğrenir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Профіль збережеться. Асистент дізнається, що сесію зупинив адміністратор."
+            "value" : "Сесія зупиниться. Модуль дізнається, що її зупинив адміністратор."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "资料会保留。助手会知道是管理员停止了会话。"
+            "value" : "会话将停止。模块会知道是管理员停止了它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "設定檔會保留。助理會知道是管理員停止了工作階段。"
+            "value" : "工作階段將停止。模組會知道是管理員停止了它。"
           }
         }
       }
