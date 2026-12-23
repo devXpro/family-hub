@@ -623,8 +623,8 @@ go build -tags integration -o /tmp/localstack ./e2e/localstack
   in its image.
 - **People** sign up with virtual passkeys as the app does (the session in the header); `api` makes one call in a
   person's session, signing them in again when it has ended, with `-stepup` for a fresh assertion first.
-- **The phone** registers with a seal key and device keys (`confirm_features: trust`), opens its pushes from the
-  relay (`phone pushes`: kind, id, module, title, live session, code; never the capability), answers a confirmation
+- **The phone** registers with a seal key and device keys (`confirm_features: trust`) and, with `-lang`, the app's language, opens its pushes from the
+  relay (`phone pushes`: kind, id, module, title, live session, code, the collapse id and the interruption level; never the capability), answers a confirmation
   as Face ID does (`phone confirm`: a trust checked against the code the person typed, or a login whose bundle it
   opens and seals to the receiver), and sends a module's form, sealed to the device where the form says so
   (`phone add-login`, `phone form`).

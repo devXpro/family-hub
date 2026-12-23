@@ -82,6 +82,7 @@ func cmdPhone(ctx context.Context, args []string) error {
 	passFile := fs.String("password-file", "", "add-login: a file that holds the password")
 	form := fs.String("form", "", "form: the form id")
 	values := fs.String("values", "{}", "form: the values as a JSON object")
+	lang := fs.String("lang", "", "register: the app's language (the device's lang), e.g. ru")
 	if err := parse(fs, args[1:]); err != nil {
 		return err
 	}
@@ -99,7 +100,7 @@ func cmdPhone(ctx context.Context, args []string) error {
 	}
 	switch sub {
 	case "register":
-		return s.registerPhone(ctx, hc, p)
+		return s.registerPhone(ctx, hc, p, *lang)
 	case "pushes":
 		return s.showPushes(ctx, p, *kind, *module, *wait)
 	case "confirm":
@@ -122,7 +123,7 @@ func cmdPhone(ctx context.Context, args []string) error {
 
 // registerPhone registers the person's iPhone as the app does: a seal key for its pushes, its signing and agreement
 // keys with their proof, and then the trust feature, so pairings reach it.
-func (s *state) registerPhone(ctx context.Context, hc *http.Client, p *person) error {
+func (s *state) registerPhone(ctx context.Context, hc *http.Client, p *person, lang string) error {
 	if p.Device == nil {
 		seal := make([]byte, 32)
 		_, _ = rand.Read(seal)
@@ -154,11 +155,15 @@ func (s *state) registerPhone(ctx context.Context, hc *http.Client, p *person) e
 	voip, alert := make([]byte, 32), make([]byte, 32)
 	_, _ = rand.Read(voip)
 	_, _ = rand.Read(alert)
-	b, _ := json.Marshal(map[string]any{"platform": "ios", "bundle": appBundle, "env": pushrelay.EnvProduction,
+	body := map[string]any{"platform": "ios", "bundle": appBundle, "env": pushrelay.EnvProduction,
 		"voip_token": hex.EncodeToString(voip), "alert_token": hex.EncodeToString(alert),
 		"seal_key": base64.StdEncoding.EncodeToString(d.Seal), "name": "iPhone",
 		"keys": map[string]string{"sign": confirm.Encode(signPub), "agree": confirm.Encode(agreePub),
-			"proof": confirm.Encode(proof)}})
+			"proof": confirm.Encode(proof)}}
+	if lang != "" {
+		body["lang"] = lang // the app's language, as the app sends it: the hub's own alerts come in it
+	}
+	b, _ := json.Marshal(body)
 	status, raw, err := s.call(ctx, hc, p, http.MethodPut, "/api/me/devices/"+d.ID, b)
 	if err != nil || (status != http.StatusCreated && status != http.StatusOK) {
 		return failed("register the device", status, raw, err)
@@ -187,6 +192,8 @@ type push struct {
 	At    time.Time
 	Topic string
 	Plain notify.Plain
+	// Collapse is the push's apns-collapse-id; Level its outer interruption level ("passive" for a quiet hub alert).
+	Collapse, Level string
 }
 
 // pushesOf opens every push the relay kept for the person's phone.
@@ -214,8 +221,11 @@ func (s *state) pushesOf(p *person) ([]push, error) {
 			continue
 		}
 		var outer struct {
-			R string `json:"r"`
-			S string `json:"s"`
+			R   string `json:"r"`
+			S   string `json:"s"`
+			APS struct {
+				Level string `json:"interruption-level"`
+			} `json:"aps"`
 		}
 		if json.Unmarshal(line.Payload, &outer) != nil || outer.R != p.Device.ID {
 			continue
@@ -229,7 +239,7 @@ func (s *state) pushesOf(p *person) ([]push, error) {
 		if json.Unmarshal(bytes.TrimRight(padded, "\x00"), &pl) != nil {
 			continue
 		}
-		out = append(out, push{At: line.At, Topic: line.Topic, Plain: pl})
+		out = append(out, push{At: line.At, Topic: line.Topic, Plain: pl, Collapse: line.CollapseID, Level: outer.APS.Level})
 	}
 	return out, sc.Err()
 }
@@ -252,7 +262,8 @@ func (s *state) showPushes(ctx context.Context, p *person, kind, module string, 
 			for _, ps := range match {
 				b, _ := json.Marshal(map[string]any{"at": ps.At, "kind": ps.Plain.Kind, "id": ps.Plain.ID,
 					"module": ps.Plain.Module, "title": ps.Plain.Title, "body": ps.Plain.Body, "live": ps.Plain.Live,
-					"code": ps.Plain.Code, "urgent": ps.Plain.Urgent, "cap": ps.Plain.Cap != ""})
+					"code": ps.Plain.Code, "urgent": ps.Plain.Urgent, "cap": ps.Plain.Cap != "",
+					"collapse_id": ps.Collapse, "level": ps.Level})
 				fmt.Println(string(b))
 			}
 			if len(match) == 0 && wait > 0 {
