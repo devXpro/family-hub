@@ -372,10 +372,11 @@ struct TabRowView: View {
     /// The «⋯» trails a row that has actions and no page, link or sole tap.
     @ViewBuilder private var withMore: some View {
         if row.showsMore {
-            HStack(alignment: .top, spacing: 4) {
+            // Centred on a text block of up to three lines; from four on, on the title line.
+            HStack(alignment: pinsToTitle ? .top : .center, spacing: 4) {
                 content
                 RowMoreMenu(row: row, model: model)
-                    .padding(.top, moreOffset)
+                    .padding(.top, pinsToTitle ? titleLine - 22 : 0)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -384,12 +385,8 @@ struct TabRowView: View {
         }
     }
 
-    /// The «⋯» (44 pt) centred on the row's text, or on its title line when the text runs to four lines or more.
-    private var moreOffset: CGFloat {
-        guard lookHeight > 0 else { return 0 }
-        if lookHeight > threeLines { return titleLine - 22 }
-        return max(0, (lookHeight - 44) / 2)
-    }
+    /// The row's text runs to four lines or more: the «⋯» (44 pt) sits on its title line.
+    private var pinsToTitle: Bool { lookHeight > threeLines }
 
     private var rowBody: some View {
         withMore
@@ -543,8 +540,9 @@ private struct WholePointHeight: Layout {
 /// Where a row's leading and trailing elements sit (R1): centred on a text block of up to three lines, on the title
 /// line from four lines on.
 enum RowGrid {
-    /// The tallest text block of three lines at the default size (a title line and two meta lines).
-    static let threeLines: CGFloat = 70
+    /// Between the tallest text block of three lines at the default size (a two-line title and the people's 24 pt line
+    /// 12 pt under it: 80) and the shortest of four (a title and three meta lines: 92).
+    static let threeLines: CGFloat = 86
     /// The middle of the title's first line at the default size.
     static let titleLine: CGFloat = 11
 }
@@ -566,7 +564,10 @@ struct RowContent: View {
     var zoom: Namespace.ID?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
-    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    /// Half the leading tile as drawn (its frame is 4 pt shorter above and below, `RowLead`).
+    private var tileHalf: CGFloat { (column?.side ?? 30) / 2 * scale.tileFactor }
 
     private var hasFacts: Bool { row.detail != nil || row.subtitle != nil || row.badge != nil }
 
@@ -595,8 +596,10 @@ struct RowContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // The list's separator starts where the text starts.
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            .alignmentGuide(.rowLead) { [threeLines, titleLine] in
-                $0.height > threeLines ? titleLine : $0[VerticalAlignment.center]
+            // Up to three lines the tile centres on the text; from four its top is the title's top (its middle half a
+            // tile under it), with no inset of its own.
+            .alignmentGuide(.rowLead) { [threeLines, tileHalf] in
+                $0.height > threeLines ? tileHalf : $0[VerticalAlignment.center]
             }
             // A row with a link ends with the open glyph, never «⋯» (R7).
             if row.url != nil, !row.page, !typeSize.isAccessibilitySize {

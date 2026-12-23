@@ -43,7 +43,8 @@ struct ServiceCard: Identifiable, Hashable, Sendable {
     var leaving: LeavingModule?
 
     var id: String { module?.id ?? leaving?.id ?? "" }
-    var name: String { module?.name ?? leaving?.name ?? "" }
+    /// The name shown: a module's as its tab shows it, in the app's language (the admin pages' `shownName`).
+    var name: String { module?.displayName(AppLanguage.tag) ?? leaving?.name ?? "" }
     var description: String { module?.description ?? "" }
     var isBare: Bool { module == nil }
     var enabled: Bool { module?.enabled ?? false }
@@ -331,6 +332,11 @@ final class ServicesModel {
         return (bundle?.modules ?? []).sorted { (order[$0.id] ?? .max, $0.name) < (order[$1.id] ?? .max, $1.name) }
     }
 
+    /// A service of the bundle named as its card is (by its tab), else by the name the bundle sent.
+    func bundleName(_ module: BundleModule) -> String {
+        cards.first { $0.id == module.id && !$0.isBare }?.name ?? module.name
+    }
+
     /// The bundle as a card the connect section draws (its address, its name).
     var bundleServiceCard: ServiceCard? {
         guard let bundle else { return nil }
@@ -372,7 +378,7 @@ final class ServicesModel {
         if on { ticked.insert(id) } else { ticked.remove(id) }
         let ids = current.modules.map(\.id).filter(ticked.contains)
         do {
-            let action = on ? L.Services.stepUpBundleAdd(ServicesFormat.quote(module.name)) : nil
+            let action = on ? L.Services.stepUpBundleAdd(ServicesFormat.quote(bundleName(module))) : nil
             let fresh = try await hub.call(stepUp: action) { try await $0.setBundle(modules: ids) }
             bundle = fresh
         } catch is CancellationError {

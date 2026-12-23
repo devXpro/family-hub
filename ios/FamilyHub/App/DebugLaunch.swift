@@ -52,7 +52,7 @@ import UserNotifications
 ///   school:today:t1` pushes a row's page, and `-fakeTabPageEdit YES` opens its "Edit" form (`ModuleTabDebug`).
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
 ///   a Face ID that says yes) and registered once the tabs show.
-///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner` does that too, then the fake module asks and
+///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner|browser` does that too, then the fake module asks and
 ///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
 ///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
 ///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-scan`: the
@@ -453,7 +453,14 @@ enum DebugLaunch {
         case "plain", "banner": .plain
         case "mismatch": .mismatch
         case "forged": .forged
+        case "browser": .browserLogin
         default: .login
+        }
+        // `browser`: this iPhone read the vault's form before (as when the login was saved on it), so the checked value
+        // shows the field's label.
+        if kind == .browserLogin {
+            FormLabels.keep(["site": "Сайт", "alias": "Короткое имя"], origin: hub.origin.string, module: "school",
+                            form: "add")
         }
         guard await hub.askConfirm(kind) != nil else { return }
         guard name != "banner",

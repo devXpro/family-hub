@@ -16,7 +16,7 @@ import { copyWithToast, qrPath, usePhoneLayout } from '@/lib/tabui'
 /**
  * AttentionCard is the document's `attention` under the hub's own header «Waiting for you»: the tone's status glyph in
  * the leading column, the title (3 lines, then cut), the subtitle (a meta line, never cut), and a full-width tinted
- * button at the card's insets with the action's icon and label. It never speaks with the hub's voice: the glyph and the
+ * button on the tab's row margins (20) with the action's icon and label. It never speaks with the hub's voice: the glyph and the
  * words are the module's. A live action is a link to the hub's own viewer route; any other kind goes to `onAction`.
  */
 export function AttentionCard({ attention, to, onAction }: { attention: TabAttention; to?: string; onAction: () => void }) {
@@ -34,7 +34,8 @@ export function AttentionCard({ attention, to, onAction }: { attention: TabAtten
           {attention.subtitle && <MetaLine parts={metaParts(attention.subtitle)} className="mt-1 type-subheadline text-label-2" />}
         </span>
       </div>
-      <div className="px-4 pb-4">
+      {/* The button on the tab's row margins (20, as the rows; FIXES-polish P6, D-B5). */}
+      <div className="px-5 pb-4">
         {to ? (
           <ButtonLink to={to} variant="tinted" size="md" className="min-h-11 w-full" icon={icon}>
             {attention.action.title}

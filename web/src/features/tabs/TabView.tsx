@@ -209,19 +209,30 @@ function ShowAllRow({ column, total, to }: { column: 0 | 30 | 42; total: number;
 
 /** A row's text block taller than this (a title and two lines) has 4 lines or more. */
 const THREE_LINES = 80
+/** One meta line: the hysteresis of a row whose «…» floats on its title line. */
+const META_LINE = 20
 
 /**
- * useTall measures a row's text block: 4 lines and more put the lead and the trailing control on the title line (R1).
- * Once tall a row stays so (no flip-flop as its text widens).
+ * useTall measures a row's text block on every change of its size: 4 lines and more put the lead and the trailing
+ * control on the title line (R1); under 4 lines both are centred. It never latches: a layout seen for a moment (a page
+ * drawn narrower before it settles, a resized window) must not pin a two-line row. Only a row whose «…» floats on its
+ * title line (`canFloat`, a phone) keeps tall down to one line under the threshold, because the floating «…» gives
+ * its width back to the lines under the title, which may then take a line less and would flip the row back and forth.
  */
-function useTall() {
+function useTall(canFloat: boolean) {
   const ref = useRef<HTMLSpanElement>(null)
   const [tall, setTall] = useState(false)
+  const float = useRef(canFloat)
+  useLayoutEffect(() => {
+    float.current = canFloat
+  }, [canFloat])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const check = () => {
-      if (el.getBoundingClientRect().height > THREE_LINES) setTall(true)
+      // offsetHeight is the layout height: a transform of a page transition does not change it.
+      const h = el.offsetHeight
+      setTall((was) => h > THREE_LINES || (was && float.current && h > THREE_LINES - META_LINE))
     }
     check()
     const ro = new ResizeObserver(check)
@@ -247,7 +258,6 @@ function TabRowView({
 } & RowHandlers) {
   const { t } = useTranslation()
   const phone = usePhoneLayout()
-  const { ref, tall } = useTall()
   // Only an https URL with a host is ever offered; the hub checks it too, so anything else is just a row. A page wins over a URL.
   const link = !to && !!hostOf(row.url)
   const actions = row.actions ?? []
@@ -258,6 +268,7 @@ function TabRowView({
   // The "…" opens the menu (R7); a row with a URL shows the open glyph instead, its actions stay in the context menu.
   const ellipsis = hasActions && !to && !link && !soleTap
   const menuRow = hasActions && !to && !link && !tap
+  const { ref, tall } = useTall(ellipsis && phone)
   const people = row.people ?? []
   const lead = leadOf(row)
   // An action row ("Add…"): a tap with a lead in the accent tone draws its title in the accent colour, like Settings;

@@ -70,19 +70,23 @@ extension FakeHub {
                                        footer: "Сайты появятся, когда браузер впервые остановится.",
                                        rows: [TabRow(id: "none", title: "Пока ничего не сохранено", lead: .symbol("globe"))]))
         }
-        sections.append(TabSection(id: "reset", footer: "Удалит все cookies, входы и данные сайтов браузера.", rows: [
-            TabRow(id: "reset", title: "Сбросить профиль",
-                   actions: [TabAction(id: "reset", title: "Сбросить", style: .destructive,
-                                       confirm: "Сбросить весь профиль браузера? Вы выйдете со всех сайтов.")],
-                   lead: .symbol("reset", tone: .danger), tap: "reset"),
-        ]))
+        // A fresh profile has nothing to reset (B10).
+        if sample != .empty {
+            sections.append(TabSection(id: "reset", footer: "Удалит все cookies, входы и данные сайтов браузера.", rows: [
+                TabRow(id: "reset", title: "Сбросить профиль",
+                       actions: [TabAction(id: "reset", title: "Сбросить", style: .destructive,
+                                           confirm: "Сбросить весь профиль браузера? Вы выйдете со всех сайтов.")],
+                       lead: .symbol("reset", tone: .danger), tap: "reset"),
+            ]))
+        }
         switch sample {
         case .empty:
+            // Not connected: the accent call to action; its pairing page (`vault`/`pair`) holds the QR element.
             sections.append(TabSection(id: "vault", title: "Сейф",
-                                       footer: "Откройте код и отсканируйте его в Сейфе на iPhone.",
-                                       rows: [TabRow(id: "pair", title: "Код для Сейфа", subtitle: "ещё 9 мин", page: true,
-                                                     lead: .symbol("qrcode", tone: .accent))],
-                                       phone: TabSectionPhone(footer: "Откройте код, скопируйте его и вставьте в Сейфе: «Новое подключение».")))
+                                       footer: "Ассистенты смогут входить на сайты с вашими логинами из Сейфа, не видя паролей.",
+                                       rows: [TabRow(id: "connect", title: "Подключить к Сейфу",
+                                                     actions: [TabAction(id: "pair", title: "Подключить к Сейфу")],
+                                                     lead: .symbol("link", tone: .accent), tap: "pair")]))
         default:
             sections.append(TabSection(id: "vault", title: "Сейф", rows: [
                 TabRow(id: "connected", title: "Подключён к Сейфу", subtitle: "Проверено 2 мин назад",
@@ -146,11 +150,11 @@ extension FakeHub {
                          caption: "K7QX M2PA R9TD W4HE"),
                 TabBlock(type: "steps", title: "Как подключить", steps: [
                     "На iPhone откройте Сейф в приложении Family Hub.",
-                    "Нажмите «Новое подключение» и отсканируйте код или введите его.",
+                    "Нажмите «Новое\u{00A0}подключение» и отсканируйте код или введите его.",
                     "Подтвердите через Face\u{00A0}ID: браузер подключится сам.",
                 ], phone: TabBlockPhone(steps: [
                     "Скопируйте код.",
-                    "Откройте Сейф и нажмите «Новое подключение».",
+                    "Откройте Сейф и нажмите «Новое\u{00A0}подключение».",
                     "Вставьте код и подтвердите через Face\u{00A0}ID: браузер подключится сам.",
                 ])),
             ], actions: [TabAction(id: "cancel", title: "Отменить", style: .destructive)],

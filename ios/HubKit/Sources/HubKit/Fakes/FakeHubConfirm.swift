@@ -32,6 +32,9 @@ extension FakeHub {
         case plain
         /// A bundle for the receiver whose `expect` names another site: the phone must refuse (`mismatch`).
         case mismatch
+        /// «Войти в shop.example.net?», a vault's login asked by a browser session (the V03 mock-up): the lines in Russian,
+        /// «Через: Браузер (Alice)», `expect` on the site.
+        case browserLogin
         /// "Log in to example.com?" with a bundle the fake module forged: sealed to the phone's public agree key with
         /// the right binding, but signed with a key of its own. The phone must refuse it (`open`) and warn.
         case forged
@@ -234,8 +237,12 @@ extension FakeHub {
                                lines: ["To: Bella's teacher", "Subject: Field trip"], code: code,
                                requires: ConfirmRequires.device, createdAt: created,
                                expiresAt: Self.rfc3339(expires))
-        case .login, .show, .mismatch, .forged:
-            let made = DeviceBundle(values: Self.fakeLogin, bound: Self.fakeBound)
+        case .login, .show, .mismatch, .forged, .browserLogin:
+            let browser = kind == .browserLogin
+            let made = DeviceBundle(values: browser ? ["login": "alice@example.net", "password": "correct horse battery staple"]
+                                        : Self.fakeLogin,
+                                    bound: browser ? ["site": "https://shop.example.net", "alias": "shop.example.net"]
+                                        : Self.fakeBound)
             let value: String?
             if kind == .forged {
                 // All a module or hub has: the phone's public agree key. Its own key signs.
@@ -259,13 +266,17 @@ extension FakeHub {
                                    requires: ConfirmRequires.device, createdAt: created,
                                    expiresAt: Self.rfc3339(expires), bundle: bundle)
             } else {
-                let site = kind == .mismatch ? "https://login.example.net" : Self.fakeBound["site"]!
+                let site = browser ? "https://shop.example.net"
+                    : kind == .mismatch ? "https://login.example.net" : Self.fakeBound["site"]!
                 bundle.expect = ["site": site]
                 bundle.receiver = makeReceiverKey(module: moduleID, nonce: "c_\(n)", now: t0)
                 bundle.context = "{\"v\":1,\"req\":\"c_\(n)\",\"exp\":\(Int64(expires.timeIntervalSince1970))}"
                 item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid,
-                                   title: kind == .mismatch ? "Log in to example.net?" : "Log in to example.com?",
-                                   lines: ["Site: \(site)", "Receiver: \(db.push.receiver.name)"], code: code,
+                                   title: browser ? "Войти в shop.example.net?"
+                                       : kind == .mismatch ? "Log in to example.net?" : "Log in to example.com?",
+                                   lines: browser ? ["Сайт: shop.example.net", "Через: Браузер (Alice)",
+                                                     "Логин: alice@example.net", "Запросил: Claude"]
+                                       : ["Site: \(site)", "Receiver: \(db.push.receiver.name)"], code: code,
                                    requires: ConfirmRequires.device, createdAt: created,
                                    expiresAt: Self.rfc3339(expires), bundle: bundle)
             }

@@ -16,6 +16,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/gateway"
+	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/modules"
 )
 
@@ -69,6 +70,9 @@ type errorJSON struct {
 func (h *Handler) fail(c *gin.Context, err error) {
 	ae := h.classify(err)
 	if ae == nil {
+		if httpx.ClientGone(c, h.log, err) {
+			return
+		}
 		h.log.Error("admin: request failed", zap.String("method", c.Request.Method), zap.String("route", c.FullPath()),
 			zap.Error(err))
 		ae = errInternal
@@ -80,6 +84,9 @@ func (h *Handler) fail(c *gin.Context, err error) {
 // deployer being unreachable, 502 upstream.
 func (h *Handler) failDeployer(c *gin.Context, err error) {
 	if h.classify(err) == nil {
+		if httpx.ClientGone(c, h.log, err) {
+			return
+		}
 		h.log.Warn("admin: the deployer failed", zap.String("route", c.FullPath()), zap.Error(err))
 		h.fail(c, newError(http.StatusBadGateway, codeUpstream, "the deployer did not answer"))
 		return

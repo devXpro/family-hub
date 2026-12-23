@@ -4,6 +4,7 @@
 
 import { label, type Lang } from '@devxpro/mcp-gatekeeper-ui'
 import type { TFunction } from 'i18next'
+import { tabLabel } from './tabs'
 import type { AccountModule, FHAccount, LeavingModule, SetupState, SetupStep } from './types'
 
 /** isPersonal: every person of the family has their own setup of m (setup_scope "person"), members included. */
@@ -33,14 +34,18 @@ export interface BareCard {
   leaving: LeavingModule
 }
 
-/** serviceCards are the cards of /connect for account a: its modules, then the bare cards of what it no longer lists. */
-export function serviceCards(a: FHAccount): ServiceCard[] {
+/**
+ * serviceCards are the cards of /connect for account a: its modules, then the bare cards of what it no longer lists. A
+ * module with a tab is named as its tab is, in language lang (the admin pages' adminName); one without keeps its name.
+ */
+export function serviceCards(a: FHAccount, lang: string): ServiceCard[] {
   const modules = a.modules ?? []
   const leaving = a.leaving ?? []
   return [
     ...modules.map((m) => {
       const l = leaving.find((x) => x.id === m.id)
-      return l ? { ...m, leaving: l } : m
+      const named = m.tab ? { ...m, name: tabLabel(m.tab, lang) || m.name } : m
+      return l ? { ...named, leaving: l } : named
     }),
     ...leaving
       .filter((l) => !modules.some((m) => m.id === l.id))

@@ -76,11 +76,26 @@ test('the screen opened on another device comes back with «Open here»', async 
   await csp.expectClean()
 })
 
+test('the bar and the box stay in L01 until the first frame, whatever the module said', async ({ page }) => {
+  await open(page, VIEWER, 'live', '&live=noframe')
+  await expect(page.getByText('Your assistant says: “Solve the captcha on shop.example.net and tap Done”')).toBeVisible()
+  await expect(page.locator('[data-live-state="connecting"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeDisabled()
+  await expect(page.getByText('Sklep Przykład — logowanie')).toBeHidden()
+  // The box sits inside the free area, below the words.
+  const words = await page.getByText(/^Your assistant says/).boundingBox()
+  const box = await page.getByRole('application', { name: 'Browser screen' }).boundingBox()
+  const footer = await page.locator('footer').boundingBox()
+  if (!words || !box || !footer) throw new Error('no layout')
+  expect(box.y).toBeGreaterThan(words.y + words.height)
+  expect(box.y + box.height).toBeLessThanOrEqual(footer.y)
+})
+
 test('the close codes show their cards', async ({ page }) => {
   const cases: [string, string][] = [
     ['ended', 'Screen closed'],
     ['expired', 'Time’s up'],
-    ['idle', 'Screen closed after two idle minutes'],
+    ['idle', 'Screen closed'],
     ['noaccess', 'No access'],
     ['down', 'Browser isn’t answering'],
   ]

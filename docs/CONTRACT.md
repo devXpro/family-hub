@@ -1115,7 +1115,8 @@ the key against what the person entered, and one Face ID pins it.
   into the field unchanged; the web app draws the plain field. Any form may use it.
 - `pins: receiver` (`contract.PinsReceiver`), at most one field per form: the value is the fingerprint of a receiver
   being paired. When a POST of the form succeeds, the phone that sent it keeps the value, with spaces, dashes and line
-  breaks dropped and in upper case, for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
+  breaks dropped, in upper case, and a typed `0` read as `O` and `1` as `I` (the code is base32, A–Z and 2–7, so
+  nothing is lost; Vault reads them the same way), for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
   the app's suspension (it is a public fingerprint, not a secret). The web app ignores `pins`.
   **A module never prefills a `pins` field.** The phone keeps only what the person scanned or typed on it, so a code
   the module (or anything between it and the phone) put there would make the check a rubber stamp. The hub drops a

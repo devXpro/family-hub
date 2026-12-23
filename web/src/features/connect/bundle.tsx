@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
 import { BUNDLE_ID, resourceId } from '@/lib/bundle'
 import { qk, useBundle } from '@/lib/queries'
+import { tabLabel } from '@/lib/tabs'
 import type { AccountBundle, BundleModule, FHAccount } from '@/lib/types'
 import { ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from './slots'
 
@@ -13,11 +14,22 @@ import { ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from './slots'
 // card: the same header, connect block and connections as a service's, with the person's ticks at the top of its body.
 // The card exists from two services on; the ticks are the person's own (GET and PUT /api/account/bundle).
 
+/** useServiceName names a service of the bundle as its card does: by its tab's title in the viewer's language, if it has a tab. */
+function useServiceName(): (m: Pick<BundleModule, 'id' | 'name'>) => string {
+  const lang = useLang()
+  const modules = useAccount<FHAccount>().data?.modules
+  return (m) => {
+    const tab = modules?.find((x) => x.id === m.id)?.tab
+    return (tab && tabLabel(tab, lang)) || m.name
+  }
+}
+
 /** useSeparate: the services in the bundle that the viewer also has connected on their own, in the order they connected them. */
 function useSeparate(b: AccountBundle): string[] {
   const me = useMe().data
   const connections = useConnections().data ?? []
-  const ticked = new Map(b.modules.filter((m) => m.selected).map((m) => [m.id, m.name]))
+  const name = useServiceName()
+  const ticked = new Map(b.modules.filter((m) => m.selected).map((m) => [m.id, name(m)]))
   const own = connections
     .filter((c) => c.person.id === me?.person.id && ticked.has(resourceId(c)))
     .sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
@@ -66,13 +78,14 @@ function NewPill() {
 function Ticks({ bundle: b }: { bundle: AccountBundle }) {
   const { t } = useTranslation()
   const lang = useLang()
+  const name = useServiceName()
   const qc = useQueryClient()
   const { withStepUp } = useStepUp()
   const set = useMutation({
     mutationFn: ({ ids, id }: { ids: string[]; id: string }) =>
       withStepUp(
         () => api.put<AccountBundle>('/account/bundle', { modules: ids }),
-        t('stepup.action.bundle_add', { module: quote(b.modules.find((m) => m.id === id)?.name ?? id, lang) }),
+        t('stepup.action.bundle_add', { module: quote(name(b.modules.find((m) => m.id === id) ?? { id, name: id }), lang) }),
       ),
     // undefined: the person cancelled the confirmation, and nothing changed.
     onSuccess: (saved) => {
@@ -99,7 +112,7 @@ function Ticks({ bundle: b }: { bundle: AccountBundle }) {
             <ModuleTile id={m.id} size="sm" />
             <span className="flex min-w-0 flex-1 flex-col">
               <span id={`bt-${m.id}`} className="flex min-w-0 items-center gap-2">
-                <span className="truncate type-body">{m.name}</span>
+                <span className="truncate type-body">{name(m)}</span>
                 {m.new && <NewPill />}
               </span>
               {m.needs_setup && <span className="type-subheadline text-warning-text">{t('bundle.setup')}</span>}

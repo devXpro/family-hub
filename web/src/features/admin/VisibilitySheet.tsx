@@ -22,6 +22,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { qk } from '@/lib/queries'
+import { adminName } from '@/lib/tabs'
 import type { AdminModule } from '@/lib/types'
 
 // Which families may switch a module on (docs/SECURITY.md §4: PUT /api/admin/modules/{id}/visibility, step-up). Each
@@ -53,7 +54,7 @@ function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: ()
       const done = await withStepUp(async () => {
         await api.put(`/admin/modules/${seg(m.id)}/visibility`, visibility)
         return true
-      }, t('stepup.action.visibility', { module: quote(m.name, lang) }))
+      }, t('stepup.action.visibility', { module: quote(adminName(m, lang), lang) }))
       if (!done) return
       qc.setQueryData<AdminModule[]>(qk.adminModules, (l) => l?.map((x) => (x.id === m.id ? { ...x, visibility } : x)))
       void qc.invalidateQueries({ queryKey: qk.adminModules })

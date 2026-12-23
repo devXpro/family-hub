@@ -42,6 +42,16 @@ struct ServicesModelTests {
         #expect(ServicesModel.hint(personal: false, look: .ok, owner: false).key == "connect.hint")
     }
 
+    @Test func aCardIsNamedAsItsTab() {
+        let photos = AccountModule(id: "photos", name: "Photos", description: "", enabled: true, configured: true,
+                                   healthy: true, mcpURL: "https://hub.example.org/mcp/photos",
+                                   tab: ModuleTab(title: ["en": "Pictures"], icon: "image"))
+        let notes = AccountModule(id: "notes", name: "Notes", description: "", enabled: true, configured: true,
+                                  healthy: true, mcpURL: "https://hub.example.org/mcp/notes")
+        let account = Account(id: "acc", name: "Rivera", members: [], invites: [], modules: [photos, notes], leaving: [])
+        #expect(ServiceCard.cards(account).map(\.name) == ["Pictures", "Notes"])
+    }
+
     @Test func cardsListModulesThenWhatIsLeftToLeave() {
         let m = { (id: String, name: String, enabled: Bool) in
             AccountModule(id: id, name: name, description: "", enabled: enabled, configured: true, healthy: true,
@@ -77,7 +87,8 @@ struct ServicesModelTests {
 
     @Test func theOwnerSeesTheFamilysServicesWorking() async throws {
         let (_, model, _) = try await ready(.default)
-        #expect(model.cards.map(\.id) == ["photos", "school"])
+        // By the shown name: the diary's tab («Дневник» / "Diary") sorts before «Фотоальбом».
+        #expect(model.cards.map(\.id) == ["school", "photos"])
         for card in model.cards {
             #expect(model.look(card) == .ok)
             #expect(model.detail(card) == nil)

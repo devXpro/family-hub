@@ -81,7 +81,7 @@ private struct BundleTickRow: View {
             ModuleTileView(id: module.id, size: .row)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(verbatim: module.name)
+                    Text(verbatim: model.bundleName(module))
                         .nameText()
                     if module.new, !module.selected { NewBadge() }
                 }

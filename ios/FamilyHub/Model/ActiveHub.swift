@@ -63,6 +63,12 @@ final class ActiveHub: Identifiable {
     /// Every module that has a tab, pinned or not: what a service's page opens ("Open") and a notification falls back
     /// to. Nil until the account was read.
     private(set) var moduleScreens: [ModuleTabItem]?
+    /// Module `id`'s name as its tab shows it (`moduleScreens`), else `fallback`: a list that names modules from
+    /// elsewhere (the notification settings) names them as the tabs and Services do.
+    func moduleName(_ id: String, fallback: String) -> String {
+        moduleScreens?.first { $0.id == id }?.label ?? fallback
+    }
+
     /// The hub keeps per-person pins of module tabs (discovery's `tab_pins`).
     var hasTabPins: Bool { document?.tabPins == true }
     /// Whether the hub can be reached (G2, G3), and the retries when it cannot.

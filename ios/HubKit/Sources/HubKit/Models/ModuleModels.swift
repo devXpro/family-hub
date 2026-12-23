@@ -159,6 +159,12 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         access = (try? c.decodeIfPresent(ModuleAccess.self, forKey: .access)) ?? nil
     }
 
+    /// Its name as its tab shows it in `language` (ModuleTab.label), else the manifest's name.
+    public func displayName(_ language: String) -> String {
+        let label = tab?.label(language) ?? ""
+        return label.isEmpty ? name : label
+    }
+
     /// Every person of the family has their own setup of it.
     public var isPersonal: Bool { setupScope == .person }
 }

@@ -243,11 +243,17 @@ Packages worth knowing:
   as resolved and as roamed, each interface taking replies to its own address only), the addresses and peers a host may not take (`TestAddressProblem`, `TestEndpointProblem`), a
   tunnel's health and the fallback (`TestHealth`, `TestNextVia`) and the trace's parser. `internal/deployer/tunneld`
   runs the daemon over a fake kernel: the order (the inbound drop before the interface, the rules last), no change and
-  no session reset when nothing changed, the fallback to direct and back, a new endpoint without a new grace, repairs
-  logged as warnings, a host without WireGuard left alone, the tunnels it refuses each alone (an address the host has
+  no session reset when nothing changed, also with a private key that is not clamped, which the kernel keeps clamped
+  (`TestDownPeerReachesDown`: a peer that never answers, at an address or with a name that gives none, is down after
+  the grace with the kill switch on pinned; `TestPeerAwayAndBack`: down 180 s after the last handshake and up again at
+  a fresh one; `TestAppliedAtMovesOnlyOnARealApply`), the fallback to direct and back (a route's switch said at info
+  in its own words, never as a repair), a new endpoint without a new grace, repairs logged as warnings, a host
+  without WireGuard left alone, the tunnels it refuses each alone (an address the host has
   or reaches, another tunnel's, one not private, a family's private peer, a family's peer at the host's own address;
   `TestRefusedTunnels`), a host network that comes to hold a tunnel's address, the host's networks unreadable, a
-  family's peer never roaming to a private address, the drop of the peer's address following its roaming, the
+  family's peer never roaming to a private address (put back as a repair, not a new peer, so one that reaches the
+  server only from such an address is down after the grace: `TestFamilyPeerStaysPublic`,
+  `TestRoamingPeerReachesDown`), the drop of the peer's address following its roaming, the
   connections of a route that moved, changed tunnel or owner, or went forgotten, all of a round in one pass
   (`TestRouteChangeForgetsTheConnections`, `TestConntrackFlushedOncePerRound`), also of a route that moved while no
   daemon ran (`TestRestoreKeepsTheRoutesTunnelAndOwner`), the rules it could not delete reported as leftovers
@@ -399,7 +405,8 @@ has it built in) and `apk` to reach Alpine's mirrors once (`wireguard-tools-wg`)
 address, the hub's and the deployer's traffic going direct, LAN denied and allowed per route (only through the
 tunnel, never to the VM's own networks, with positive controls), the MSS clamp (a 4 MB download over the black hole
 works, and stalls with the clamp removed while the daemon is paused), the exit check, the kill switch on a tunnel
-whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake), tunnels the host
+whose home is away (blocked, and never direct) and off (direct, and back after a fresh handshake; that family
+tunnel's private key is not clamped, as a profile's may be, and its device is never configured again), tunnels the host
 may not take each in error while the others work (an address in a network of the VM's, another tunnel's address, a
 family's peer whose name gives a private address, a public address), one home's reply into the other tunnel's
 connection dropped (and let in with the chain's last rule removed while the daemon is paused), the endpoint

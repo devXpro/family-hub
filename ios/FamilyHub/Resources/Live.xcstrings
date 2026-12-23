@@ -722,91 +722,91 @@
       }
     },
     "ios.live.expired.text" : {
-      "comment" : "The screen viewer: under the title «Time's up».",
+      "comment" : "The screen viewer: under the title «Time's up» (the screen's time ran out).",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "انتهى وقت الشاشة. إن كنت لا تزال بحاجة إليها، فاطلب من مساعدك مرة أخرى."
+            "value" : "إن كنت لا تزال بحاجة إليها، فاطلب من مساعدك مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Zeit für den Bildschirm ist abgelaufen. Wenn Sie ihn noch brauchen, bitten Sie Ihren Assistenten erneut."
+            "value" : "Wenn Sie ihn noch brauchen, bitten Sie Ihren Assistenten erneut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The screen’s time is up. If you still need it, ask your assistant again."
+            "value" : "If you still need it, ask your assistant again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se acabó el tiempo de la pantalla. Si aún la necesitas, pídeselo de nuevo a tu asistente."
+            "value" : "Si aún la necesitas, pídeselo de nuevo a tu asistente."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le temps de l’écran est écoulé. S’il vous le faut encore, redemandez à votre assistant."
+            "value" : "S’il vous le faut encore, redemandez à votre assistant."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il tempo dello schermo è scaduto. Se ti serve ancora, chiedilo di nuovo al tuo assistente."
+            "value" : "Se ti serve ancora, chiedilo di nuovo al tuo assistente."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De tijd van het scherm is om. Heb je het nog nodig, vraag het je assistent dan opnieuw."
+            "value" : "Heb je het nog nodig, vraag het je assistent dan opnieuw."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Czas ekranu minął. Jeśli nadal go potrzebujesz, poproś asystenta jeszcze raz."
+            "value" : "Jeśli nadal go potrzebujesz, poproś asystenta jeszcze raz."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O tempo da tela acabou. Se ainda precisar, peça de novo ao seu assistente."
+            "value" : "Se ainda precisar, peça de novo ao seu assistente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Время экрана вышло. Если ещё нужно, попросите ассистента ещё раз."
+            "value" : "Если ещё нужно, попросите ассистента ещё раз."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekranın süresi doldu. Hâlâ gerekiyorsa asistanınızdan yeniden isteyin."
+            "value" : "Hâlâ gerekiyorsa asistanınızdan yeniden isteyin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Час екрана вийшов. Якщо ще потрібно, попросіть асистента ще раз."
+            "value" : "Якщо ще потрібно, попросіть асистента ще раз."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕时间已到。如果还需要，请再请求你的助手一次。"
+            "value" : "如果还需要，请再请求你的助手一次。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "畫面時間已到。如果還需要，請再請你的助理一次。"
+            "value" : "如果還需要，請再請你的助理一次。"
           }
         }
       }
@@ -1081,6 +1081,96 @@
         }
       }
     },
+    "ios.live.idle.text" : {
+      "comment" : "The screen viewer: under the title «Screen closed» when nothing happened on the screen for two minutes.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دقيقتان دون أي نشاط. افتحها مجددًا إن كنت لا تزال بحاجة إليها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwei Minuten ohne Aktivität. Öffnen Sie ihn erneut, wenn Sie ihn noch brauchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Two minutes without any action. Open it again if you still need it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dos minutos sin actividad. Ábrela de nuevo si aún la necesitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deux minutes sans activité. Rouvrez-le si vous en avez encore besoin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due minuti senza attività. Riaprilo se ti serve ancora."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twee minuten zonder activiteit. Open het opnieuw als je het nog nodig hebt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dwie minuty bez działania. Otwórz ponownie, jeśli nadal potrzebujesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dois minutos sem atividade. Abra de novo se ainda precisar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Две минуты без действий. Откройте снова, если ещё нужно."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İki dakika boyunca işlem yapılmadı. Hâlâ gerekiyorsa yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дві хвилини без дій. Відкрийте знову, якщо ще потрібно."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "两分钟没有操作。如果还需要，请重新打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "兩分鐘沒有操作。如果還需要，請重新開啟。"
+          }
+        }
+      }
+    },
     "ios.live.idle.title" : {
       "comment" : "The screen viewer: title of the card when the screen closed because nothing happened for two minutes (it can be opened again).",
       "extractionState" : "extracted_with_value",
@@ -1088,85 +1178,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أُغلقت الشاشة بعد دقيقتين دون نشاط"
+            "value" : "أُغلقت الشاشة"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bildschirm nach zwei Minuten ohne Aktivität geschlossen"
+            "value" : "Bildschirm geschlossen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Screen closed after two idle minutes"
+            "value" : "Screen closed"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pantalla cerrada tras dos minutos sin actividad"
+            "value" : "Pantalla cerrada"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Écran fermé après deux minutes d’inactivité"
+            "value" : "Écran fermé"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schermo chiuso dopo due minuti di inattività"
+            "value" : "Schermo chiuso"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scherm gesloten na twee minuten zonder activiteit"
+            "value" : "Scherm gesloten"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran zamknięty: dwie minuty bez działania"
+            "value" : "Ekran zamknięty"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tela fechada após dois minutos sem atividade"
+            "value" : "Tela fechada"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Экран закрыт: две минуты без действий"
+            "value" : "Экран закрыт"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İki dakika işlem yapılmadığı için ekran kapandı"
+            "value" : "Ekran kapandı"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Екран закрито: дві хвилини без дій"
+            "value" : "Екран закрито"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "两分钟无操作，屏幕已关闭"
+            "value" : "屏幕已关闭"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "兩分鐘無操作，畫面已關閉"
+            "value" : "畫面已關閉"
           }
         }
       }
@@ -1261,8 +1351,98 @@
         }
       }
     },
+    "ios.live.noAccess.text" : {
+      "comment" : "The screen viewer: under the title «No access»: the screen belongs to someone else of the family.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذه الشاشة مفتوحة لشخص آخر في العائلة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Bildschirm ist für eine andere Person in der Familie geöffnet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This screen is open for another person in the family."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta pantalla está abierta para otra persona de la familia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet écran est ouvert pour une autre personne de la famille."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo schermo è aperto per un’altra persona della famiglia."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit scherm is geopend voor iemand anders in de familie."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten ekran jest otwarty dla innej osoby w rodzinie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta tela está aberta para outra pessoa da família."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот экран открыт для другого человека в семье."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ekran ailedeki başka biri için açık."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей екран відкрито для іншої людини в родині."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此屏幕是为家庭中的另一位成员打开的。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此畫面是為家庭中的另一位成員開啟的。"
+          }
+        }
+      }
+    },
     "ios.live.openAgain" : {
-      "comment" : "The screen viewer: the filled button that opens the screen again after it closed for two idle minutes.",
+      "comment" : "The screen viewer: the card's one button that opens the screen again after it closed for two idle minutes.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
@@ -1712,7 +1892,7 @@
       }
     },
     "ios.live.retry" : {
-      "comment" : "The screen viewer: the filled button that tries to open the screen again when the module did not answer.",
+      "comment" : "The screen viewer: the card's one button that tries to open the screen again when the module did not answer.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
@@ -1977,6 +2157,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「%@」沒有回應"
+          }
+        }
+      }
+    },
+    "ios.live.unavailable.text" : {
+      "comment" : "The screen viewer: under the title «… isn't answering» (the module behind the screen does not answer).",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حاول مرة أخرى بعد دقيقة. إن لم يُجدِ ذلك، فأخبر المسؤول."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versuchen Sie es in einer Minute erneut. Hilft das nicht, sagen Sie es Ihrem Administrator."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Try again in a minute. If that doesn’t help, tell your administrator."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inténtalo dentro de un minuto. Si no funciona, avisa al administrador."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayez dans une minute. Si cela ne suffit pas, prévenez l’administrateur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova tra un minuto. Se non funziona, avvisa l’amministratore."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probeer het over een minuut opnieuw. Helpt dat niet, laat het je beheerder weten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spróbuj za minutę. Jeśli to nie pomoże, powiedz administratorowi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tente de novo em um minuto. Se não resolver, avise o administrador."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Попробуйте через минуту. Не помогло — скажите администратору."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dakika sonra yeniden deneyin. İşe yaramazsa yöneticinize söyleyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спробуйте за хвилину. Не допомогло — скажіть адміністраторові."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请一分钟后再试。如果仍不行，请告诉管理员。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請一分鐘後再試。如果仍不行，請告訴管理員。"
           }
         }
       }
