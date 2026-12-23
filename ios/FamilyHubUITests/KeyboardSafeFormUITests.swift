@@ -7,7 +7,7 @@ import XCTest
 /// test …`).
 @MainActor
 final class KeyboardSafeFormUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

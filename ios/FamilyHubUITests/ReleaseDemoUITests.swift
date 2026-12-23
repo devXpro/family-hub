@@ -9,7 +9,7 @@ import XCTest
 /// set with `xcrun simctl ui <udid> appearance`) it saves a screenshot of each step.
 @MainActor
 final class ReleaseDemoUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
