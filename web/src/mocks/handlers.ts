@@ -12,6 +12,7 @@ import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
 import { pagesCheck, pagesPage } from './pages'
+import { genericAction, genericDocument, genericPage, workersView } from './generic'
 
 // ---------------------------------------------------------------- state
 
@@ -351,6 +352,14 @@ function account(accountId: string): FHAccount {
       .map((m) => ({ ...accountModule(accountId, m.id), ...(v?.role === 'owner' ? { access: accessOf(accountId, m.id) } : {}) })),
     leaving: v ? leavingOf(v) : [],
     ...(v ? { self_delete: selfDeleteOf(v) } : {}),
+    // The family's colours as the hub gives them (core.FamilyColors): by when each joined, ties by id, in the palette
+    // order purple, teal, orange, pink, green, blue, indigo, brown.
+    people_colors: Object.fromEntries(
+      db.people
+        .filter((p) => p.account === accountId)
+        .sort((x, y) => x.joined_at.localeCompare(y.joined_at) || x.id.localeCompare(y.id))
+        .map((p, i) => [p.id, [1, 4, 2, 3, 5, 0, 6, 7][i % 8]]),
+    ),
   }
 }
 
@@ -609,7 +618,9 @@ function plan(repo: string, ref: string): PlanResponse {
 
 export const handlers = [
   // ------------------------------------------------ discovery (the part the module tabs read)
-  http.get('/.well-known/family-hub', () => HttpResponse.json({ tab_pages: !!db.chores?.pages, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [] })),
+  http.get('/.well-known/family-hub', () =>
+    HttpResponse.json({ tab_pages: !!db.chores?.pages || !!db.generic, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [], ...(db.generic && { live: true }) }),
+  ),
 
   // ------------------------------------------------ auth
   http.get('/api/me', async () => {
@@ -1099,6 +1110,37 @@ export const handlers = [
     return HttpResponse.json(bundleCard(v))
   }),
 
+  // ------------------------------------------------ a module's workers for the superadmin (internal/workers/admin.go)
+  http.get('/api/admin/modules/:id/workers', async ({ request, params }) => {
+    await delay(ms(150))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    if (params.id !== 'browser' || !db.generic) return fail(404, 'not_found', 'the module declares no workers')
+    return HttpResponse.json(workersView(db.generic))
+  }),
+  http.put('/api/admin/modules/:id/workers', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    if (params.id !== 'browser' || !db.generic) return fail(404, 'not_found', 'the module declares no workers')
+    const b = await body<{ limit?: number }>(request)
+    const n = b.limit ?? 0
+    if (!Number.isInteger(n) || n < 1 || n > db.generic.max) return fail(400, 'invalid', `the limit must be 1 to ${db.generic.max}`)
+    db.generic.limit = n
+    save()
+    return HttpResponse.json(workersView(db.generic))
+  }),
+  http.post('/api/admin/modules/:id/workers/:wid/stop', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    const w = params.id === 'browser' ? db.generic?.workers.find((x) => x.id === params.wid) : undefined
+    if (!w) return fail(404, 'not_found', 'no such worker')
+    w.state = 'stopping'
+    save()
+    return HttpResponse.json({ id: w.id, state: 'stopping' }, { status: 202 })
+  }),
+
   // ------------------------------------------------ module tabs (CONTRACT.md "Tabs", internal/tabs)
   http.get('/api/account/modules/:id/tab', async ({ request, params }) => {
     await delay(ms(200))
@@ -1108,6 +1150,7 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (m.id === 'browser' && db.generic) return HttpResponse.json(genericDocument(db.generic, new URL(request.url).searchParams.get('lang') ?? 'en', new URL(request.url).origin))
     if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
     if (db.chores.fail) {
       db.chores.fail -= 1
@@ -1126,8 +1169,12 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
-    if (m.id !== 'chores' || !db.chores?.pages) return fail(404, 'not_found', 'no such page')
     const q = new URL(request.url).searchParams
+    if (m.id === 'browser' && db.generic) {
+      const gp = genericPage(q.get('lang') ?? 'en', q.get('row') ?? '')
+      return gp ? HttpResponse.json(gp) : fail(404, 'gone', 'that is gone')
+    }
+    if (m.id !== 'chores' || !db.chores?.pages) return fail(404, 'not_found', 'no such page')
     const page = pagesPage(db.chores.pages, q.get('lang') ?? 'en', q.get('row') ?? '')
     return page ? HttpResponse.json(page) : fail(404, 'gone', 'that is gone')
   }),
@@ -1140,9 +1187,10 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
-    if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
     const b = await body<{ section?: string; row?: string; action?: string }>(request)
     const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
+    if (m.id === 'browser' && db.generic) return HttpResponse.json(genericAction(lang, b.action ?? ''))
+    if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
     const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
     save()
     return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(out.result)

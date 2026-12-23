@@ -95,6 +95,12 @@ export interface TabAction {
   form?: string
   /** a name of docs/snippets/tab-icons.json: a document action with one is a round icon button in the header; every action shows it in menus and on pages */
   icon?: string
+  /** the hub copies this text to the clipboard and says so; nothing is posted to the module */
+  copy?: string
+  /** an https link the hub opens (R9); nothing is posted to the module */
+  url?: string
+  /** a live session of this module (`l-` and 16 hex): the hub opens its screen; nothing is posted to the module */
+  live?: string
 }
 
 /**
@@ -151,6 +157,20 @@ export interface TabSection {
   /** 0 or absent: every row is drawn; else the first `preview` rows, then "Show all (N)" opens the section's page */
   preview?: number
   rows: TabRow[] | null
+  /** a search over the section's rows on its own page: true, or the field's placeholder */
+  search?: boolean | string
+  /** what a phone shows instead (the app, or the web below 600 px) */
+  phone?: { footer?: string }
+}
+
+/** Something of the module that waits for the person (at most one per document), drawn above the sections under «Waiting for you». */
+export interface TabAttention {
+  title: string
+  subtitle?: string
+  /** "warning" (also when empty) or "danger" */
+  tone?: string
+  /** any kind of action; its title is the button's label */
+  action: TabAction
 }
 
 export interface TabEmpty {
@@ -167,13 +187,17 @@ export interface TabDocument {
   refresh_after?: number
   /** at most 2 buttons of the whole document, posted with an empty section and row */
   actions?: TabAction[] | null
+  /** the attention card above the sections */
+  attention?: TabAttention
 }
 
-export type TabBlockType = 'text' | 'facts' | 'people'
+export type TabBlockType = 'text' | 'facts' | 'people' | 'qr' | 'steps'
 
 export interface TabFact {
   label: string
   value: string
+  /** the value in the monospaced face (a key, a code), selectable; on a phone under its label */
+  mono?: boolean
 }
 
 /** One card of a page; a block of a type this app does not know is skipped. */
@@ -183,6 +207,12 @@ export interface TabBlock {
   text?: string
   facts?: TabFact[] | null
   people?: TabPerson[] | null
+  /** qr: the code a person reads and types, in mono (without it, `text` is shown) */
+  caption?: string
+  /** steps: the numbered steps */
+  steps?: string[] | null
+  /** steps: what a phone shows instead */
+  phone?: { steps?: string[] | null }
 }
 
 /** GET /api/account/modules/{id}/tab/page?section=&row=: one row's own screen. 404 `gone` when the row is gone. */
@@ -202,6 +232,8 @@ export interface TabPage {
 /** The part of GET /.well-known/family-hub the module tabs read. A hub that predates a key sends none of it. */
 export interface TabDiscovery {
   tab_pages?: boolean
+  /** the hub serves the live viewer (`/live/…`) */
+  live?: boolean
   /** the field types the hub validates beyond the first ones */
   form_fields?: string[]
 }
@@ -212,6 +244,8 @@ export interface TabActionResult {
   toast?: string
   /** the id of a confirmation the action just opened: the iPhone app opens it in place, the web has its own list and ignores it */
   confirm?: string
+  /** a live session the action just made: its screen opens instead of the toast */
+  live?: string
 }
 
 /** The manifest's tab, as GET /api/account sends it for a module that declares one. */
@@ -300,7 +334,7 @@ export const TAB_ICONS: Record<string, LucideIcon> = {
   download: Download,
   share: Share,
   copy: Copy,
-  // File types: drawn in their own tint as a lead (the snippet's `tint`).
+  // File types: drawn in their own tint as a lead (TAB_TINTS).
   file: File,
   'file-pdf': FileText,
   'file-image': FileImage,
@@ -310,6 +344,29 @@ export const TAB_ICONS: Record<string, LucideIcon> = {
   'file-text': FileText,
   'file-audio': FileAudio,
   'file-video': FileVideo,
+}
+
+/** A symbol's own colour, light and dark (docs/snippets/tab-icons.json `tint`). */
+export interface TabTint {
+  light: string
+  dark: string
+}
+
+/**
+ * TAB_TINTS are the symbols with their own colour (contract.TabIcons' `tint`; a test checks them against the snippet):
+ * as a lead they are drawn in it on the neutral tile, whatever the lead's tone; in menus and on buttons they take the
+ * menu's or the button's colour, as every icon does.
+ */
+export const TAB_TINTS: Record<string, TabTint> = {
+  file: { light: '#8E8E93', dark: '#8E8E93' },
+  'file-pdf': { light: '#FF3B30', dark: '#FF453A' },
+  'file-image': { light: '#BF5AF2', dark: '#BF5AF2' },
+  'file-archive': { light: '#A2845E', dark: '#AC8E68' },
+  'file-sheet': { light: '#30D158', dark: '#30D158' },
+  'file-doc': { light: '#0A84FF', dark: '#0A84FF' },
+  'file-text': { light: '#8E8E93', dark: '#8E8E93' },
+  'file-audio': { light: '#FF375F', dark: '#FF375F' },
+  'file-video': { light: '#5E5CE6', dark: '#5E5CE6' },
 }
 
 /** STATUS_ICONS are the TabIcons entries marked `status: true`: a lead of one is drawn bare (no tile), filled, in its tone. */
@@ -485,9 +542,97 @@ export function splitHeaderActions(actions: readonly TabAction[] | null | undefi
 /** The blocks of a page this app draws, in order; one of an unknown type, or without its content, is skipped. */
 export function knownBlocks(blocks: readonly TabBlock[] | null | undefined): TabBlock[] {
   return (blocks ?? []).filter(
-    (b) => (b.type === 'text' && !!b.text) || (b.type === 'facts' && (b.facts ?? []).length > 0) || (b.type === 'people' && (b.people ?? []).length > 0),
+    (b) =>
+      (b.type === 'text' && !!b.text) ||
+      (b.type === 'facts' && (b.facts ?? []).length > 0) ||
+      (b.type === 'people' && (b.people ?? []).length > 0) ||
+      (b.type === 'qr' && !!b.text) ||
+      (b.type === 'steps' && (b.steps ?? []).length > 0),
   )
 }
+
+// ---------------------------------------------------------------- the elements of the UI build (docs/CONTRACT.md "Tabs")
+
+/** LIVE_SESSION is a live session id's shape (contract.LiveSessionPattern). */
+export const LIVE_SESSION = /^l-[0-9a-f]{16}$/
+
+/** livePath is the hub's own route of a live session's viewer of module `id`; undefined for an id of another shape (R12). */
+export function livePath(id: string, session: string | undefined): string | undefined {
+  if (!session || !LIVE_SESSION.test(session)) return undefined
+  return `/live/${encodeURIComponent(id)}/${session}`
+}
+
+/** What a tap on an action does: the hub runs `copy`, `url` and `live` itself; a `form` opens; anything else is posted. */
+export type ActionKind = 'copy' | 'url' | 'live' | 'form' | 'post'
+
+/** actionKind is the action's kind; the contract allows at most one of form, copy, url and live. */
+export function actionKind(a: TabAction): ActionKind {
+  if (a.copy) return 'copy'
+  if (a.url) return 'url'
+  if (a.live) return 'live'
+  if (a.form) return 'form'
+  return 'post'
+}
+
+/**
+ * opensDirectly (R9): a link to the hub's own origin under `/api/<module>/public/` (the module's public sub-path,
+ * whose risky types the hub serves as downloads) opens at once; any other link asks first with its host. The check is
+ * exact: this origin, https (or the page's own scheme), no credentials, and this module's prefix only.
+ */
+export function opensDirectly(url: string | undefined, module: string, origin: string): boolean {
+  if (!url) return false
+  try {
+    const u = new URL(url)
+    const own = new URL(origin)
+    if (u.origin !== own.origin || u.username || u.password) return false
+    const prefix = `/api/${encodeURIComponent(module)}/public/`
+    // The path as the server sees it: no dot segments survive URL parsing, and an encoded slash stays encoded.
+    return u.pathname.startsWith(prefix) && u.pathname.length > prefix.length
+  } catch {
+    return false
+  }
+}
+
+/** searchOf is a section's search: off, or on with the placeholder (the module's string, else `fallback`). */
+export function searchOf(s: Pick<TabSection, 'search'>, fallback: string): string | undefined {
+  if (s.search === true) return fallback
+  if (typeof s.search === 'string' && s.search.trim()) return s.search
+  return undefined
+}
+
+/** footerOf is a section's footer for the device: the phone's own on a phone, else the section's. */
+export function footerOf(s: Pick<TabSection, 'footer' | 'phone'>, phone: boolean): string | undefined {
+  return (phone && s.phone?.footer) || s.footer || undefined
+}
+
+/** stepsOf is a steps block's steps for the device: the phone's own on a phone, else the block's. */
+export function stepsOf(b: Pick<TabBlock, 'steps' | 'phone'>, phone: boolean): string[] {
+  const own = phone ? (b.phone?.steps ?? []) : []
+  return own.length > 0 ? own : (b.steps ?? [])
+}
+
+/** META_SEPARATOR is the separator of a subtitle's parts: a space, U+00B7, a space. */
+export const META_SEPARATOR = ' \u00B7 '
+
+/** metaParts are a subtitle's parts (R3): it is split at every « · »; empty parts go. */
+export function metaParts(subtitle: string | undefined): string[] {
+  return (subtitle ?? '').split(META_SEPARATOR).filter((p) => p.trim() !== '')
+}
+
+/** STATUS_TONES are the tones whose lines are status or error lines (R5): they wrap and are never cut. */
+const STATUS_TONES = ['warning', 'danger']
+
+/**
+ * isStatusRow (R5): the row's meta line is a status or error line, never cut: its lead is a status symbol, or its lead's
+ * or badge's tone is warning or danger.
+ */
+export function isStatusRow(row: Pick<TabRow, 'lead' | 'badge'>): boolean {
+  const lead = row.lead
+  return isStatusIcon(lead?.symbol) || STATUS_TONES.includes(lead?.tone ?? '') || STATUS_TONES.includes(row.badge?.tone ?? '')
+}
+
+/** attentionTone is the attention card's tone: danger, else warning (an empty or unknown tone). */
+export const attentionTone = (a: Pick<TabAttention, 'tone'>): 'warning' | 'danger' => (a.tone === 'danger' ? 'danger' : 'warning')
 
 // ---------------------------------------------------------------- leads
 

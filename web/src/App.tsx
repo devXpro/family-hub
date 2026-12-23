@@ -1,7 +1,7 @@
 import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
-import { useMemo, type ComponentType } from 'react'
+import { useCallback, useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
@@ -12,6 +12,7 @@ import { adminBadge } from '@/lib/alerts'
 import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/bundle'
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
+import { personColorOf } from '@/lib/people'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
@@ -141,6 +142,15 @@ function useModuleTabs(): TabDef[] {
   }, [modules, lang])
 }
 
+/**
+ * usePersonColor is the gatekeeper's avatar slot: a person's colour from the hub's `people_colors` palette indices, the
+ * same circle colour as on tabs, in the sessions admin and in the iPhone app.
+ */
+function usePersonColor() {
+  const colors = useAccount<FHAccount>().data?.people_colors
+  return useCallback((id: string) => personColorOf(colors, id), [colors])
+}
+
 export function App() {
   return (
     <GatekeeperApp
@@ -154,6 +164,7 @@ export function App() {
       connect={connect}
       consent={consent}
       setupDoneTo="/admin"
+      usePersonColor={usePersonColor}
       {...(appLinks && { appLinks })}
     />
   )

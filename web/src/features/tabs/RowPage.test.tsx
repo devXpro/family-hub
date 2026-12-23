@@ -85,7 +85,7 @@ describe('the page of a row', () => {
     expect(screen.getByText('👧')).toBeInTheDocument()
     expect(screen.getByText('call').className).toContain('bg-accent-tint')
     expect(screen.getByText('call').className).toContain('rounded-full')
-    expect(screen.getByText('today, 21:15', { selector: 'p' })).toBeInTheDocument()
+    expect(screen.getByText('today, 21:15', { selector: '[data-meta-line] span span' })).toBeInTheDocument()
     const headers = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headers).toEqual(['Text', 'Who', 'When'])
     // The text keeps its line break and is plain text.
@@ -139,7 +139,7 @@ describe('the page of a row', () => {
     })
     await user.click(await screen.findByRole('button', { name: 'Snooze' }))
     expect(await screen.findAllByText('Snoozed')).not.toHaveLength(0)
-    expect(await screen.findByText('tomorrow', { selector: 'p' })).toBeInTheDocument()
+    expect(await screen.findByText('tomorrow', { selector: '[data-meta-line] span span' })).toBeInTheDocument()
     const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
     expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en')
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: 'today', row: 'homework', action: 'snooze' })
