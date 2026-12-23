@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -161,4 +162,45 @@ func TestConfirmTrustApproved(t *testing.T) {
 	plain := pair
 	plain.Trust = nil
 	assert.Error(t, confirm.VerifyAnswer(hubURL, string(vault), plain, r), "the signature covers the trust")
+}
+
+// TestDeviceLang: the app registers the language it shows the hub in; the hub keeps it, shows it, keeps it on an update
+// that leaves it out, clears it on "", refuses a tag that is no language, and the device's own secret never sets it.
+func TestDeviceLang(t *testing.T) {
+	e := newConfirmEnv(t)
+	const id = "dAlice-iPhone-000001"
+	body := map[string]any{"platform": "ios", "bundle": iosApp, "env": "production", "voip_token": tokenHex(id, "v"),
+		"alert_token": tokenHex(id, "a"), "seal_key": b64(make([]byte, 32)), "name": "iPhone", "lang": "pt-BR"}
+	a := e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, body)
+	require.Equal(t, http.StatusCreated, a.code, "%v", a.body)
+	secret, _ := a.body["secret"].(string)
+	dev, _ := a.body["device"].(map[string]any)
+	assert.Equal(t, "pt-BR", dev["lang"])
+	d, _ := e.st.GetDevice(ctx, id)
+	assert.Equal(t, "pt-BR", d.Lang)
+
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"ring": false})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	d, _ = e.st.GetDevice(ctx, id)
+	assert.Equal(t, "pt-BR", d.Lang, "left out: kept")
+
+	a = e.do(nobody, http.MethodPost, PublicPrefix+"/devices/"+id+"/tokens",
+		map[string]any{"voip_token": tokenHex(id, "w"), "lang": "de"}, "Authorization", "Device "+secret)
+	require.Equal(t, http.StatusNoContent, a.code, "%v", a.body)
+	d, _ = e.st.GetDevice(ctx, id)
+	assert.Equal(t, "pt-BR", d.Lang, "the device's secret sets no language")
+
+	for _, bad := range []any{"português", "en_US", "e", "en-" + strings.Repeat("a", 9), "zh-Hant-TW-x-y",
+		"en-aaaaaaaa-bbbbbbbb-cccccccc-ddddddd", 7} {
+		a = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"lang": bad})
+		assert.Equal(t, http.StatusBadRequest, a.code, "%v", bad)
+	}
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"lang": "zh-Hant-TW"})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/"+id, map[string]any{"lang": ""})
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	dev, _ = a.body["device"].(map[string]any)
+	assert.NotContains(t, dev, "lang")
+	d, _ = e.st.GetDevice(ctx, id)
+	assert.Empty(t, d.Lang, "cleared")
 }

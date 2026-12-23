@@ -47,6 +47,8 @@ type Record struct {
 	// RequestID is the id of the module's request that made the worker (r-<16 hex>), "" when none was given. The same
 	// request offered again (the hub restarted before its answer went out) removes this worker and makes a new one.
 	RequestID string
+	// HoldUntil is the module's hold of the worker (contract.OpWorkersHold), shown to the superadmin; nil without one.
+	HoldUntil *time.Time
 }
 
 // Store keeps the records and the superadmin's limits; internal/store implements it on MongoDB. Deleting an account or
@@ -65,6 +67,8 @@ type Store interface {
 	MarkWorkerReleased(ctx context.Context, id string, at time.Time, reason string) (Record, bool, error)
 	// DeleteWorker removes the record of id; a missing one is no error.
 	DeleteWorker(ctx context.Context, id string) error
+	// SetWorkerHold sets (nil: clears) the hold of worker id of module m; false when there is no such worker of m.
+	SetWorkerHold(ctx context.Context, id string, m core.ModuleID, until *time.Time) (bool, error)
 	// WorkerLimits returns the limits the superadmin set for module m's kinds of workers.
 	WorkerLimits(ctx context.Context, m core.ModuleID) (map[string]int, error)
 	// SetWorkerLimit sets the limit of kind of module m.
@@ -112,9 +116,10 @@ func (DirectRoutes) RouteForWorker(context.Context, core.AccountID, core.ModuleI
 	return Route{}, nil
 }
 
-// People finds the person of a request; core.PersonStore has it.
+// People finds the person of a request, and a family's people for their colours; core.PersonStore has it.
 type People interface {
 	Get(ctx context.Context, id core.PersonID) (core.Person, error)
+	ListByAccount(ctx context.Context, a core.AccountID) ([]core.Person, error)
 }
 
 // Accounts finds a family's name for the superadmin; core.AccountStore has it.

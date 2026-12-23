@@ -94,6 +94,12 @@ struct PushVectorTests {
                 #expect(call.isRinging(at: Date(timeIntervalSince1970: 1_765_357_244)))
                 #expect(!call.isRinging(at: Date(timeIntervalSince1970: 1_765_357_245)))
                 #expect(!call.description.contains(call.cap))
+            case .alert where opened.payload.live != nil:
+                // An alert with a live session (UI0 §2.3): a tap opens its viewer; it never has a link.
+                #expect(opened.call == nil)
+                #expect(opened.payload.live == "l-0123456789abcdef")
+                #expect(opened.payload.module == "browser" && opened.payload.url == nil)
+                #expect(opened.payload.t0 == 1_765_357_400_000 && opened.payload.cap == nil)
             case .alert:
                 #expect(opened.call == nil)
                 #expect(opened.payload.subtitle == "от Беллы")

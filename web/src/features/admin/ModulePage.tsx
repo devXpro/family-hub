@@ -45,6 +45,7 @@ import type { AdminModule, Job } from '@/lib/types'
 import { JobView } from './JobView'
 import { SecretsSheet } from './SecretsSheet'
 import { VisibilitySheet } from './VisibilitySheet'
+import { WorkersSection } from './WorkersSection'
 
 // One module for the superadmin (/admin/modules/:id, DESIGN.md §8.7.2): where it comes from, who may switch it on,
 // and the deployer's actions. Every action needs a fresh passkey and shows its job.
@@ -194,6 +195,9 @@ export function ModulePage() {
         />
         <Row iconInset leading={<span className="w-[30px]" />} title={t('module.enabled_in')} trailing={<RowValue className="tabular-nums">{count(m.enabled_in)}</RowValue>} />
       </Section>
+
+      {/* The module's sessions (workers), only for a module that declares them. */}
+      <WorkersSection moduleId={m.id} />
 
       <Section header={t('module.manage')} className="mt-8">
         <UpdateRows module={m} />

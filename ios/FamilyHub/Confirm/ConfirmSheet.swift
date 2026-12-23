@@ -111,7 +111,7 @@ private struct RequestView: View {
                         LabeledContent {
                             Text(verbatim: pair.value).font(.callout).multilineTextAlignment(.trailing)
                         } label: {
-                            Label { Text(verbatim: pair.key) } icon: { Image(systemName: "checkmark.shield") }
+                            Label { Text(verbatim: fieldLabel(pair.key)) } icon: { Image(systemName: "checkmark.shield") }
                         }
                     }
                 } header: {
@@ -159,7 +159,15 @@ private struct RequestView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .safeAreaInset(edge: .bottom) { buttons }
+        // The buttons sit in a bottom bar with the system's scroll edge under it: the last section («Получатель»)
+        // scrolls fully clear of them and is never left half under a translucent strip.
+        .safeAreaBar(edge: .bottom) { buttons }
+    }
+
+    /// The label of a checked field as this iPhone last read the bundle's form, else its key.
+    private func fieldLabel(_ key: String) -> String {
+        guard let form = request.item.bundle?.form, let origin = HubOrigin(request.hub)?.string else { return key }
+        return FormLabels.label(key, origin: origin, module: request.module, form: form) ?? key
     }
 
     /// A pairing under a warning: «Deny» comes first and «Approve» is not the filled default, as in the trust step.
@@ -183,7 +191,6 @@ private struct RequestView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(.bar)
     }
 
     private var approve: some View {

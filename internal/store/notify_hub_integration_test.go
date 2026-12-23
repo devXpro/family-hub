@@ -12,13 +12,13 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 )
 
-// TestNotifyHubItems: a hub alert (no module) keeps its three flags, is due with the hub's own items, and its key is
-// taken once per person.
+// TestNotifyHubItems: a hub alert (no module) keeps its three flags and its group's collapse id, is due with the hub's
+// own items, and its key is taken once per person.
 func TestNotifyHubItems(t *testing.T) {
 	n := newStore(t).Notify()
 	now := ms()
 	it := testItem("ntf_hubaaaaaaaaaaaaa", "", "hub|tunnel|f-0123456789abcdef|1|down|per_aaaaaaaaaaaaaaaa", now)
-	it.Hub, it.Quiet, it.OwnersOnly = true, true, true
+	it.Hub, it.Quiet, it.OwnersOnly, it.Collapse = true, true, true, "0123456789abcdef0123456789abcdef"
 	require.NoError(t, n.InsertItem(ctx, it))
 	got, err := n.GetItem(ctx, it.ID)
 	require.NoError(t, err)

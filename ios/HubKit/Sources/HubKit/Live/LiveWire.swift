@@ -1,0 +1,252 @@
+import Foundation
+
+// A live session's wire (docs/CONTRACT.md, "Live sessions"; the hub's `pkg/contract/live.go`): a module streams its
+// screen to one person's viewer, one JPEG frame after another, and gets that person's pointer, wheel, text and «done»
+// back. The hub relays both ways and checks the person; it reads nothing. Everything the module sends is untrusted
+// here: a frame is decoded only as a JPEG of a bounded size (`LiveFrameDecoder`), and `meta`'s title and address are
+// plain text with their format characters taken out (`LiveText`).
+
+/// The fixed names and limits of the wire.
+public enum LiveWire {
+    /// The type byte of a binary message that carries one full JPEG frame (`contract.LiveFrame`).
+    public static let frameType: UInt8 = 0x01
+    /// The largest binary message the hub relays, its type byte included (`LiveMaxBinary`).
+    public static let maxBinary = 512 << 10
+    /// The largest text message either way (`LiveMaxText`).
+    public static let maxText = 8 << 10
+    /// The largest text a `text` input may carry, in UTF-8 bytes (`LiveMaxTextInput`).
+    public static let maxTextInput = 4 << 10
+    /// A frame's size before the module's `meta` says otherwise.
+    public static let defaultSize = LiveSize(width: 1280, height: 800)
+
+    /// A session id of the hub's form: "l-" and 16 lowercase hex digits (`LiveSessionPattern`).
+    public static func isSessionID(_ s: String) -> Bool {
+        let u = Array(s.utf8)
+        guard u.count == 18, u[0] == UInt8(ascii: "l"), u[1] == UInt8(ascii: "-") else { return false }
+        return u[2...].allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    }
+
+    /// The viewer's WebSocket path at the hub: `/api/account/modules/{module}/live/{session}`, nil for a module id
+    /// that is not a hub module id or a session id that is not the hub's form.
+    public static func viewerPath(module: String, session: String) -> String? {
+        guard isModuleID(module), isSessionID(session) else { return nil }
+        return "/api/account/modules/\(module)/live/\(session)"
+    }
+
+    /// A module id of the manifest's form (`^[a-z][a-z0-9-]{1,30}$`).
+    public static func isModuleID(_ s: String) -> Bool {
+        let u = Array(s.utf8)
+        guard (2...31).contains(u.count), (0x61...0x7A).contains(u[0]) else { return false }
+        return u.allSatisfy { (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == UInt8(ascii: "-") }
+    }
+}
+
+/// A frame's size in the page's pixels.
+public struct LiveSize: Sendable, Hashable {
+    public var width: Int
+    public var height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    /// Width over height; 1.6 for a size that is not one.
+    public var aspect: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 1.6 }
+}
+
+/// The module's `meta`: the frame's size, the page's title and its address. Title and address are the page's words,
+/// shown strictly as text.
+public struct LiveMeta: Sendable, Hashable {
+    public var size: LiveSize
+    public var title: String
+    public var url: String
+
+    public init(size: LiveSize, title: String = "", url: String = "") {
+        self.size = size
+        self.title = title
+        self.url = url
+    }
+}
+
+/// The module's `state`: `live`, `waiting`, `done` or `ended` (any other word is kept as it came), with an optional
+/// reason.
+public struct LiveModuleState: Sendable, Hashable {
+    public var state: String
+    public var reason: String
+
+    public init(state: String, reason: String = "") {
+        self.state = state
+        self.reason = reason
+    }
+}
+
+/// A message to the viewer, as it reads it: the hub's `session`, then the module's `meta`, `state` and frames.
+public enum LiveMessage: Sendable, Equatable {
+    /// The hub's own first message on connect (UI0 §7.7): the session's title as `live.create` stored it, the words
+    /// the module wrote for the person, attribution included. The hub drops a module's `session`.
+    case session(title: String)
+    case meta(LiveMeta)
+    case state(LiveModuleState)
+    /// One JPEG frame: the bytes after the type byte, not decoded yet.
+    case frame(Data)
+
+    /// A text message: `session`, `meta` or `state`; nil for anything else (another type, bad JSON, too long), which
+    /// the viewer skips as the contract says.
+    public static func decode(text: String) -> LiveMessage? {
+        let data = Data(text.utf8)
+        guard data.count <= LiveWire.maxText,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let t = obj["t"] as? String
+        else { return nil }
+        switch t {
+        case "session":
+            guard let title = obj["title"] as? String else { return nil }
+            return .session(title: LiveText.clean(title))
+        case "meta":
+            let w = (obj["w"] as? NSNumber)?.intValue ?? 0
+            let h = (obj["h"] as? NSNumber)?.intValue ?? 0
+            let size = (1...16384).contains(w) && (1...16384).contains(h) ? LiveSize(width: w, height: h)
+                                                                           : LiveWire.defaultSize
+            return .meta(LiveMeta(size: size, title: LiveText.clean(obj["title"] as? String ?? ""),
+                                  url: LiveText.clean(obj["url"] as? String ?? "")))
+        case "state":
+            guard let state = obj["state"] as? String else { return nil }
+            return .state(LiveModuleState(state: state, reason: LiveText.clean(obj["reason"] as? String ?? "")))
+        default:
+            return nil
+        }
+    }
+
+    /// A binary message: a frame when its type byte is `LiveWire.frameType`, its size within the hub's limit and its
+    /// bytes start as a JPEG's; nil otherwise.
+    public static func decode(binary: Data) -> LiveMessage? {
+        guard binary.count > 4, binary.count <= LiveWire.maxBinary, binary.first == LiveWire.frameType else {
+            return nil
+        }
+        let jpeg = binary.dropFirst()
+        let start = jpeg.startIndex
+        guard jpeg[start] == 0xFF, jpeg[start + 1] == 0xD8, jpeg[start + 2] == 0xFF else { return nil }
+        return .frame(Data(jpeg))
+    }
+}
+
+/// What the viewer sends the module: the person's input (always JSON text).
+public enum LiveInput: Sendable, Equatable {
+    public enum Phase: String, Sendable {
+        case down, move, up
+    }
+
+    /// A pointer event at x and y, 0…1 over the frame, with the left button.
+    case pointer(Phase, x: Double, y: Double)
+    /// A scroll by dx and dy page pixels at x and y (0…1).
+    case wheel(x: Double, y: Double, dx: Double, dy: Double)
+    /// Text to type as it is (at most `LiveWire.maxTextInput` bytes: longer text is not sent).
+    case text(String)
+    /// The person is finished.
+    case done
+    /// The viewer's size in points and its pixel scale.
+    case hello(width: Int, height: Int, scale: Double)
+
+    /// The message's JSON text; nil for a text over the limit.
+    public var json: String? {
+        var m = Wire(t: "")
+        switch self {
+        case .pointer(let phase, let x, let y):
+            m = Wire(t: "pointer", phase: phase.rawValue, x: Self.unit(x), y: Self.unit(y), button: "left")
+        case .wheel(let x, let y, let dx, let dy):
+            m = Wire(t: "wheel", x: Self.unit(x), y: Self.unit(y), dx: Self.whole(dx), dy: Self.whole(dy))
+        case .text(let s):
+            guard !s.isEmpty, s.utf8.count <= LiveWire.maxTextInput else { return nil }
+            m = Wire(t: "text", text: s)
+        case .done:
+            m = Wire(t: "done")
+        case .hello(let w, let h, let scale):
+            m = Wire(t: "hello", w: w, h: h, scale: scale.isFinite ? scale : 1)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(m) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The JSON of every input; absent fields are left out.
+    private struct Wire: Encodable {
+        var t: String
+        var phase: String?
+        var x: Double?
+        var y: Double?
+        var button: String?
+        var dx: Double?
+        var dy: Double?
+        var text: String?
+        var w: Int?
+        var h: Int?
+        var scale: Double?
+    }
+
+    /// A scroll distance in whole pixels, at most 10 000 either way.
+    static func whole(_ v: Double) -> Double {
+        guard v.isFinite else { return 0 }
+        return min(max(v, -10000), 10000).rounded()
+    }
+
+    /// A coordinate clamped to 0…1 and rounded to 4 decimals (a tenth of a pixel on a 1280 px frame).
+    static func unit(_ v: Double) -> Double {
+        guard v.isFinite else { return 0 }
+        return (min(max(v, 0), 1) * 10000).rounded() / 10000
+    }
+}
+
+/// How a viewer's WebSocket ended: its close code (`contract.LiveClose…`, or a WebSocket one) and reason.
+public struct LiveClose: Sendable, Hashable {
+    /// The close code; `abnormal` (1006) when the line dropped without one.
+    public var code: Int
+    public var reason: String
+
+    public init(code: Int, reason: String = "") {
+        self.code = code
+        self.reason = reason
+    }
+
+    public static let normal = 1000
+    public static let goingAway = 1001
+    public static let abnormal = 1006
+    /// Ended by the module (`live.delete`, or its WebSocket closed normally).
+    public static let ended = 4000
+    /// The session reached its end.
+    public static let expired = 4001
+    /// Another viewer opened the session.
+    public static let replaced = 4002
+    /// The person may no longer use the module, or their sign-in ended.
+    public static let access = 4003
+    /// No such session for this person.
+    public static let unknown = 4004
+    /// A limit was broken; reason `idle` after two minutes without a frame or input.
+    public static let limits = 4008
+    /// The module cannot be reached.
+    public static let unavailable = 4009
+}
+
+/// Untrusted words of a page (its title, its address): shown as plain text, never as markup or a link.
+public enum LiveText {
+    /// `s` without control and format characters (bidi overrides and isolates, zero-width marks): a line break or a
+    /// tab becomes a space, the others go; trimmed, and cut to 2048 characters.
+    public static func clean(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            switch u.properties.generalCategory {
+            case .lineSeparator, .paragraphSeparator:
+                out.append(" ")
+            case .control:
+                if u == "\n" || u == "\r" || u == "\t" { out.append(" ") }
+            case .format:
+                break
+            default:
+                out.append(u)
+            }
+        }
+        let trimmed = String(out).trimmingCharacters(in: .whitespaces)
+        return trimmed.count > 2048 ? String(trimmed.prefix(2048)) : trimmed
+    }
+}

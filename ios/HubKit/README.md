@@ -45,6 +45,7 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 | `Icons/` | `PNGCheck`, `IconCache`, `ModuleIcons` and `TilePalette` |
 | `Push/` | Devices, switches, the sealed push payload, the device entries in the Keychain and the public call API ([below](#pushes-calls-and-tabs)) |
 | `Tabs/` | A module's tab: `ModuleTab`, `TabIcons`, `TabDocument` |
+| `Live/` | A live session's viewer (docs/CONTRACT.md "Live sessions"): `LiveWire` (ids, the hub's `session`, `meta`, `state`, frames, the inputs' JSON), `LiveConnection` (the WebSocket, close codes as events), `LiveFrameDecoder` and `LiveFrameQueue` (JPEG only, bounded, newest wins) |
 | `Snapshot/` | `HubSnapshot` (the last good answers of a hub and person, nothing secret) and `SnapshotStore` (an actor: one protected, never backed up, schema-versioned and bounded file each, named with a keyed hash under the install's salt; [Snapshots](../README.md#snapshots)) |
 | `Fakes/` | `FakeHub`, a whole hub in memory for previews and tests |
 

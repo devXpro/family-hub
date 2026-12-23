@@ -46,6 +46,7 @@ func TestClient(t *testing.T) {
 			return
 		}
 		ctx := context.Background()
+		_ = c.Write(ctx, websocket.MessageText, []byte(`{"t":"session","title":"Shop: captcha"}`)) // the hub's, first
 		_ = c.Write(ctx, websocket.MessageText, []byte(`{"t":"meta","w":1280,"h":800,"title":"Shop"}`))
 		_ = c.Write(ctx, websocket.MessageText, []byte(`{"t":"state","state":"live"}`))
 		_ = c.Write(ctx, websocket.MessageBinary, append([]byte{contract.LiveFrame}, frame...))
@@ -73,6 +74,10 @@ func TestClient(t *testing.T) {
 	c, err := Dial(ctx, Config{Hub: srv.URL + "/", Module: "browser", Session: "l-0123456789abcdef", Token: "tok"})
 	require.NoError(t, err)
 	ev, err := c.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, KindSession, ev.Kind)
+	assert.Equal(t, contract.LiveSessionInfo{T: "session", Title: "Shop: captcha"}, ev.Session)
+	ev, err = c.Next(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, KindMeta, ev.Kind)
 	assert.Equal(t, contract.LiveMeta{T: "meta", W: 1280, H: 800, Title: "Shop"}, ev.Meta)

@@ -562,6 +562,36 @@ public actor HubClient: HubAPI {
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
     }
 
+    // MARK: Live sessions
+
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        let request = try liveRequest(moduleID: moduleID, session: session)
+        let used = stored?.token
+        let connection = URLSessionLiveConnection(request: request, configuration: sessionConfiguration)
+        do {
+            try await connection.open()
+        } catch let error as HubError {
+            // As every request: a `no_session` to the token in use drops it, and the caller signs in again.
+            if error.code == .noSession, let used, stored?.token == used { forgetSession() }
+            throw error
+        }
+        return connection
+    }
+
+    /// The viewer's upgrade request: `wss://` to the hub's origin, the session and the User-Agent, no `Origin`. Throws
+    /// `invalid` for a module or session id the hub does not make. Internal for tests.
+    func liveRequest(moduleID: String, session: String) throws -> URLRequest {
+        guard let path = LiveWire.viewerPath(module: moduleID, session: session) else {
+            throw HubError(code: .invalid, message: "not a live session of a module")
+        }
+        var r = request("GET", path)
+        var c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!
+        c.scheme = "wss"
+        r.url = c.url
+        r.setValue(nil, forHTTPHeaderField: "Accept")
+        return r
+    }
+
     // MARK: Superadmin: families
 
     public func adminAccounts() async throws -> [AdminAccount] {
@@ -597,6 +627,19 @@ public actor HubClient: HubAPI {
 
     public func keptModules() async throws -> [KeptModule] {
         try await list(KeptModule.self, "/api/admin/modules/kept")
+    }
+
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/workers")
+    }
+
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "PUT", "/api/admin/modules/\(Self.seg(moduleID))/workers",
+                       body: ["limit": limit])
+    }
+
+    public func stopWorker(moduleID: String, id: String) async throws {
+        try await perform("POST", "/api/admin/modules/\(Self.seg(moduleID))/workers/\(Self.seg(id))/stop")
     }
 
     public func release(moduleID: String, refresh: Bool) async throws -> ModuleRelease {

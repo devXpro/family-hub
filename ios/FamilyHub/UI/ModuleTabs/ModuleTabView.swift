@@ -120,7 +120,7 @@ private struct ModuleTabScreen: View {
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
                                                                set: { if !$0 { model.linking = nil } }),
                    presenting: model.linking) { link in
-                Button { openURL(link.url) } label: { Text(L.Tabs.linkOpen) }
+                Button { model.show(link.url) } label: { Text(L.Tabs.linkOpen) }
                 Button(role: .cancel) {} label: { Text(L.cancel) }
             } message: { link in
                 Text(plain: L.Tabs.linkMessage(link.host))
@@ -167,13 +167,36 @@ private struct ModuleTabScreen: View {
 
     @ViewBuilder private var content: some View {
         if let screen = model.screen {
-            if screen.isEmpty {
+            if screen.isEmpty, let attention = screen.attention {
+                // With no rows at all, the attention card is drawn above the empty state.
+                List {
+                    Section {
+                        AttentionCard(attention: attention, model: model)
+                    } header: {
+                        Text(L.Tabs.attentionHeader)
+                    }
+                    Section {
+                        TabEmptyView(empty: screen.empty, symbol: item.symbol)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.insetGrouped)
+            } else if screen.isEmpty {
                 ScrollView {
                     TabEmptyView(empty: screen.empty, symbol: item.symbol)
                         .padding(.top, 80)
                 }
             } else {
+                ScrollViewReader { proxy in
                 List {
+                    // What waits for the person: the module's card under the hub's own header, on the tab's list only.
+                    if let attention = screen.attention {
+                        Section {
+                            AttentionCard(attention: attention, model: model)
+                        } header: {
+                            Text(L.Tabs.attentionHeader)
+                        }
+                    }
                     ForEach(screen.sections) { section in
                         Section {
                             // The leading column is there when any row of the section has a lead or an emoji, so the
@@ -186,13 +209,19 @@ private struct ModuleTabScreen: View {
                                 ShowAllRow(section: section, column: column)
                             }
                         } header: {
-                            if let header = section.header { Text(verbatim: header) }
+                            SectionHeader(section: section)
                         } footer: {
-                            if let footer = section.footer { Text(verbatim: footer) }
+                            // A footer explains a state: it wraps in full and never hyphenates (R5).
+                            if let footer = section.footer { Text(verbatim: footer).noHyphenation() }
                         }
+                        .id("section.\(section.id)")
                     }
                 }
                 .listStyle(.insetGrouped)
+                #if DEBUG
+                .task { await ModuleTabDebug.scroll(model) { proxy.scrollTo("section.\($0)", anchor: .top) } }
+                #endif
+                }
             }
         } else if let error = model.loadError {
             ErrorStateView(error: error) { Task { await model.load(force: true) } }
@@ -225,15 +254,12 @@ private struct DocumentActionButton: View {
             }
         }
         .accessibilityIdentifier("docAction.\(action.id)")
-        .confirmationDialog(
-            Text(verbatim: action.confirm ?? ""),
-            isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button(role: action.isDestructive ? .destructive : nil) {
+        .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
+            Question(message: action.confirm ?? "", action: action.title, destructive: action.isDestructive) {
                 Task { await model.confirmDocument(action) }
-            } label: { Text(verbatim: action.title) }
-            Button { model.confirmingDocument = nil } label: { Text(L.cancel) }
+            } cancel: {
+                model.confirmingDocument = nil
+            }
         }
     }
 }
@@ -289,17 +315,16 @@ struct TabRowView: View {
     }
 
     var body: some View {
+        // The question is a 300 pt popover at the row it is about, which stays in sight (iD5).
         rowBody
-            .confirmationDialog(
-                Text(verbatim: model.confirming?.action.confirm ?? ""),
-                isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirming = nil } }),
-                titleVisibility: .visible, presenting: model.confirming
-            ) { pending in
-                Button(role: pending.action.isDestructive ? .destructive : nil) {
-                    Task { await model.confirm(pending) }
-                } label: { Text(verbatim: pending.action.title) }
-                // No cancel role: a popover hides that button, and the person should see a way out.
-                Button { model.confirming = nil } label: { Text(L.cancel) }
+            .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirming = nil } })) {
+                let pending = model.confirming
+                return Question(message: pending?.action.confirm ?? "", action: pending?.action.title ?? "",
+                                destructive: pending?.action.isDestructive ?? false) {
+                    if let pending { Task { await model.confirm(pending) } }
+                } cancel: {
+                    model.confirming = nil
+                }
             }
     }
 
@@ -308,7 +333,13 @@ struct TabRowView: View {
     private var look: some View {
         WholePointHeight { RowContent(row: row, column: column, zoom: row.page ? zoom : nil) }
             .accessibilityIdentifier("row.\(key)")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lookHeight = $0 }
     }
+
+    /// The row's height, for where its «⋯» sits (R1: centred on up to three lines, on the title line from four on).
+    @State private var lookHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
+    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
     /// The row's text as what a tap does: a link to its page, a button for its link or its `tap`, the menu of its
     /// actions, or plain.
@@ -329,7 +360,7 @@ struct TabRowView: View {
                 .accessibilityAddTraits(.isButton)
         case .menu:
             // A tap anywhere on the row opens the same menu as its «⋯», anchored to the row.
-            Menu { RowActionItems(row: row, model: model) } label: { look }
+            Menu { TitledRowActions(row: row, model: model) } label: { look }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .accessibilityHint(Text(L.Tabs.rowMenuHint))
@@ -341,13 +372,23 @@ struct TabRowView: View {
     /// The «⋯» trails a row that has actions and no page, link or sole tap.
     @ViewBuilder private var withMore: some View {
         if row.showsMore {
-            HStack(alignment: .center, spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
                 content
                 RowMoreMenu(row: row, model: model)
+                    .padding(.top, moreOffset)
             }
+            // The separator runs to the list's trailing inset, as on rows without «⋯».
+            .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
         } else {
             content
         }
+    }
+
+    /// The «⋯» (44 pt) centred on the row's text, or on its title line when the text runs to four lines or more.
+    private var moreOffset: CGFloat {
+        guard lookHeight > 0 else { return 0 }
+        if lookHeight > threeLines { return titleLine - 22 }
+        return max(0, (lookHeight - 44) / 2)
     }
 
     private var rowBody: some View {
@@ -410,6 +451,20 @@ struct RowActionItems: View {
     }
 }
 
+/// A row's menu with the row's title on top (iD7), so the row it acts on is named even where the menu covers it.
+struct TitledRowActions: View {
+    let row: TabScreen.Row
+    let model: ModuleTabModel
+
+    var body: some View {
+        Section {
+            RowActionItems(row: row, model: model)
+        } header: {
+            Text(verbatim: row.title)
+        }
+    }
+}
+
 /// The «⋯» of a row that has actions and no page, link or sole tap: one menu with all of them (a tap on the row, the
 /// swipe and the long press stay; this is the way a person sees there is more). It asks the row's question the same
 /// way (`ModuleTabModel.choose`).
@@ -421,7 +476,7 @@ private struct RowMoreMenu: View {
 
     var body: some View {
         Menu {
-            RowActionItems(row: row, model: model)
+            TitledRowActions(row: row, model: model)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 17, weight: .medium))
@@ -485,6 +540,24 @@ private struct WholePointHeight: Layout {
     }
 }
 
+/// Where a row's leading and trailing elements sit (R1): centred on a text block of up to three lines, on the title
+/// line from four lines on.
+enum RowGrid {
+    /// The tallest text block of three lines at the default size (a title line and two meta lines).
+    static let threeLines: CGFloat = 70
+    /// The middle of the title's first line at the default size.
+    static let titleLine: CGFloat = 11
+}
+
+extension VerticalAlignment {
+    private enum RowLeadAlignment: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+
+    /// The row's lead: the text block's middle, or its title line (`RowGrid`).
+    static let rowLead = VerticalAlignment(RowLeadAlignment.self)
+}
+
 /// The row's look; VoiceOver reads it as one element: title, detail, subtitle, badge and the people.
 struct RowContent: View {
     let row: TabScreen.Row
@@ -492,11 +565,19 @@ struct RowContent: View {
     /// The namespace the row's tile zooms from into its page; nil: no zoom.
     var zoom: Namespace.ID?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
+    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
     private var hasFacts: Bool { row.detail != nil || row.subtitle != nil || row.badge != nil }
 
+    private var titleColor: Color {
+        if row.isCallToAction { return Color.accentColor }
+        if row.isDangerAction { return Color.dangerText }
+        return Color(.label)
+    }
+
     var body: some View {
-        AdaptiveHStack(alignment: .center, spacing: 12) {
+        AdaptiveHStack(alignment: .rowLead, spacing: 12) {
             if let column, row.lead != nil || row.emoji != nil || !typeSize.isAccessibilitySize {
                 tile(column)
                     // Stacked above the title (accessibility sizes), the tile gets 8 pt more room under the card's top
@@ -506,7 +587,7 @@ struct RowContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: row.title)
                     .font(.body)
-                    .foregroundStyle(row.isCallToAction ? Color.accentColor : Color(.label))
+                    .foregroundStyle(titleColor)
                     .readableLineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if hasFacts || !row.people.isEmpty { meta }
@@ -514,6 +595,17 @@ struct RowContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // The list's separator starts where the text starts.
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            .alignmentGuide(.rowLead) { [threeLines, titleLine] in
+                $0.height > threeLines ? titleLine : $0[VerticalAlignment.center]
+            }
+            // A row with a link ends with the open glyph, never «⋯» (R7).
+            if row.url != nil, !row.page, !typeSize.isAccessibilitySize {
+                Image(systemName: "arrow.up.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .alignmentGuide(.rowLead) { $0[VerticalAlignment.center] }
+                    .accessibilityHidden(true)
+            }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
@@ -544,7 +636,7 @@ struct RowContent: View {
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
-                    facts
+                    facts.fixedSize()
                     Spacer(minLength: 8)
                     PeopleChips(people: row.people)
                 }
@@ -558,36 +650,17 @@ struct RowContent: View {
         }
     }
 
+    /// The meta line (R3, R4): it breaks only before a «·» and never starts a line with one; the badge wraps whole
+    /// before anything is cut. An ordinary line takes at most three lines; a status or error line wraps in full and
+    /// never hyphenates (R5).
     @ViewBuilder private var facts: some View {
         if hasFacts {
-            HStack(spacing: 6) {
-                if row.detail != nil || row.subtitle != nil {
-                    metaText
-                        .font(.subheadline)
-                        .foregroundStyle(Color.label2)
-                        .readableLineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if let badge = row.badge { TabBadgeView(badge: badge) }
-            }
+            let line = MetaLine(parts: MetaPart.of(detail: row.detail, subtitle: row.subtitle, badge: row.badge),
+                                maxLines: row.isStatusLine || typeSize.isAccessibilitySize ? nil : 3)
+                .font(.subheadline)
+                .foregroundStyle(Color.label2)
+            if row.isStatusLine { line.noHyphenation() } else { line }
         }
-    }
-
-    /// The detail (medium, tabular digits), « · » in the tertiary colour, the subtitle.
-    private var metaText: Text {
-        var joined = AttributedString()
-        if let detail = row.detail {
-            var d = AttributedString(detail)
-            d.font = .subheadline.weight(.medium).monospacedDigit()
-            joined.append(d)
-        }
-        if row.detail != nil, row.subtitle != nil {
-            var dot = AttributedString(" · ")
-            dot.foregroundColor = Color(.tertiaryLabel)
-            joined.append(dot)
-        }
-        if let subtitle = row.subtitle { joined.append(AttributedString(subtitle)) }
-        return Text(joined)
     }
 
     /// What VoiceOver says: title, detail, subtitle, badge, then "For" and the people's names.
@@ -601,7 +674,8 @@ struct RowContent: View {
     }
 }
 
-/// A badge: 12 pt semibold words in the tone's text colour on the tone's soft fill, a 17.3 pt capsule.
+/// A badge (UI0 §1.8, P2): 12 pt semibold words in the tone's text colour on the tone's tint, a capsule 17 pt tall with
+/// 7 pt at its sides; one line, never cut and never shrunk (it wraps as a whole, R4).
 struct TabBadgeView: View {
     let badge: TabScreen.Badge
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -610,6 +684,7 @@ struct TabBadgeView: View {
         Text(verbatim: badge.text)
             .font(.caption.weight(.semibold))
             .foregroundStyle(badge.tone.textColor)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .padding(.horizontal, 7)
             .padding(.vertical, 1.5)
             .background(badge.tone.fill, in: typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 9)) : AnyShape(Capsule()))
@@ -618,25 +693,25 @@ struct TabBadgeView: View {
 }
 
 extension TabTone {
-    /// The words' colour: the app's status colours for words, the accent, or secondary grey.
+    /// The words' colour (UI0 §1.8): `--label-2` for neutral, `--accent-tinted`, and the status colours for words.
     var textColor: Color {
         switch self {
-        case .neutral: Color(.secondaryLabel)
-        case .accent: Color.accentColor
+        case .neutral: Color.label2
+        case .accent: Color.accentTinted
         case .success: Color.successText
         case .warning: Color.warningText
         case .danger: Color.dangerText
         }
     }
 
-    /// The soft fill behind the words: the system colour of the tone, faint.
+    /// The tint behind the words: `--fill`, the accent tint (12 % light, 18 % dark), the status colours at 15 %.
     var fill: Color {
         switch self {
         case .neutral: Color(.tertiarySystemFill)
-        case .accent: Color.accentColor.opacity(0.14)
-        case .success: Color.green.opacity(0.16)
-        case .warning: Color.orange.opacity(0.18)
-        case .danger: Color.red.opacity(0.14)
+        case .accent: Color.accentTint
+        case .success: Color.hub(light: 0x34C759, dark: 0x30D158, lightAlpha: 0.15, darkAlpha: 0.15)
+        case .warning: Color.hub(light: 0xFF9500, dark: 0xFF9F0A, lightAlpha: 0.15, darkAlpha: 0.15)
+        case .danger: Color.hub(light: 0xFF3B30, dark: 0xFF453A, lightAlpha: 0.15, darkAlpha: 0.15)
         }
     }
 }

@@ -10,12 +10,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/tunnels"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -357,6 +359,48 @@ func (s *Service) TunnelRoutes(ctx context.Context) ([]deployapi.WorkerRoute, er
 	for _, r := range recs {
 		if route := wireRoute(r); route != nil {
 			out = append(out, *route)
+		}
+	}
+	return out, nil
+}
+
+// Hold is workers.hold for module m: it keeps (or, with no until or one not ahead, clears) the module's hold of one of
+// its workers, which the superadmin's list shows. An until past contract.WorkerMaxHoldSeconds (and the skew) ahead is
+// 400 invalid; a worker that is gone or another module's is 204 and nothing changes.
+func (s *Service) Hold(ctx context.Context, m core.ModuleID, args contract.WorkerHold) Reply {
+	if !reWorkerID.MatchString(args.ID) {
+		return invalid()
+	}
+	now := s.now()
+	until := args.Until
+	switch {
+	case until == nil:
+	case until.After(now.Add((contract.WorkerMaxHoldSeconds + contract.WorkerHoldSkewSeconds) * time.Second)):
+		return invalid()
+	case !until.After(now):
+		until = nil
+	default:
+		u := until.UTC().Truncate(time.Millisecond)
+		until = &u
+	}
+	if _, err := s.d.Store.SetWorkerHold(ctx, args.ID, m, until); err != nil {
+		s.log.Warn("workers: keep a worker's hold", zap.String("id", args.ID), zap.Error(err))
+		return unavailable("the hub could not keep the hold")
+	}
+	return reply(http.StatusNoContent, "", nil)
+}
+
+// TunnelWorkers lists the workers whose route goes through tunnel (a WireID), the oldest first (the tunnels'
+// WorkerRoutes): the sessions of a family's card, starting, running or released, until their record goes.
+func (s *Service) TunnelWorkers(ctx context.Context, tunnel string) ([]tunnels.TunnelWorker, error) {
+	recs, err := s.d.Store.ListWorkers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []tunnels.TunnelWorker
+	for _, r := range recs {
+		if tunnel != "" && r.Route.Tunnel == tunnel {
+			out = append(out, tunnels.TunnelWorker{ID: r.ID, Module: r.Module, Person: r.Person})
 		}
 	}
 	return out, nil

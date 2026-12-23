@@ -296,3 +296,27 @@ export interface TelegramSettings {
   /** the module ids the hub checks for the alerts, sorted; none until the superadmin picks them */
   watched: string[]
 }
+
+/** One worker of GET /api/admin/modules/{id}/workers: the family's and the person's names, never their ids. */
+export interface AdminWorker {
+  id: string
+  worker: string
+  /** "" when the family is gone */
+  family: string
+  /** "" when the person is gone */
+  person: string
+  /** the person's people-palette index in their own family's order; null when gone, absent on an older hub */
+  color?: number | null
+  since: string
+  state: 'starting' | 'running' | 'stopping'
+  /** RFC 3339 while the module holds the worker open into the future, else null (display only) */
+  hold_until?: string | null
+}
+
+/** GET /api/admin/modules/{id}/workers (and the answer of its PUT): the limit and the max of the module's first kind. */
+export interface AdminWorkers {
+  limit: number
+  max: number
+  workers: AdminWorker[] | null
+  kinds: { worker: string; limit: number; max: number; running: number }[] | null
+}

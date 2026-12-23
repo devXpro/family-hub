@@ -43,7 +43,7 @@ test('ticks: removing saves at once, adding asks for Face ID first and the switc
   // Adding: the switch does not move before the confirmation, and cancelling leaves it as it was.
   const notes = card.getByRole('switch', { name: /Notes/ })
   await notes.click()
-  await expect(stepUpDialog(page).getByText('To add “Notes” to “All in one”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To add “Notes” to “All in one”, confirm with your passkey.')).toBeVisible()
   await expect(notes).not.toBeChecked()
   await expect(card.getByRole('img', { name: 'Waiting for confirmation' })).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Cancel' }).click()

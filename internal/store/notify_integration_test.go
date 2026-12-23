@@ -412,17 +412,20 @@ func TestNotifyConfirm(t *testing.T) {
 	d := testDevice("dAlice-iPhone-000001", "acc_a", "per_alice", "aa01", now)
 	d.Keys = &notify.DeviceKeys{Sign: bytes.Repeat([]byte{4}, 65), Agree: bytes.Repeat([]byte{5}, 65), SetAt: now}
 	d.ConfirmFeatures = []string{contract.ConfirmFeatureTrust}
+	d.Lang = "pt-BR"
 	require.NoError(t, n.PutDevice(ctx, d))
 	got, err := n.GetDevice(ctx, d.ID)
 	require.NoError(t, err)
 	assert.Equal(t, d, got)
-	d.Keys, d.ConfirmFeatures = nil, nil
-	require.NoError(t, n.PutDevice(ctx, d), "a replace without keys and features")
+	d.Keys, d.ConfirmFeatures, d.Lang = nil, nil, ""
+	require.NoError(t, n.PutDevice(ctx, d), "a replace without keys, features and language")
 	got, err = n.GetDevice(ctx, d.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.Keys)
 	assert.Nil(t, got.ConfirmFeatures)
+	assert.Empty(t, got.Lang)
 	assert.NotContains(t, rawDoc(t, db, "notify_devices", d.ID), "confirm_features")
+	assert.NotContains(t, rawDoc(t, db, "notify_devices", d.ID), "lang")
 
 	oi := contract.OutboxItem{ID: "vault:lr_7", Account: "acc_a", Person: "per_alice", Kind: contract.NotifyConfirm,
 		Title: "Log in to <example.com> & more? 👩‍👩‍👧", Lines: []string{"Site: https://login.example.com", "Zoë"},

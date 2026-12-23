@@ -19,7 +19,7 @@ import (
 // request's raw args (nil when it had none).
 type Op func(ctx context.Context, module core.ModuleID, requestID string, args json.RawMessage) Reply
 
-// Ops returns workers.create, workers.list and workers.delete. Args that are not the op's are 400 invalid.
+// Ops returns workers.create, workers.list, workers.delete and workers.hold. Args that are not the op's are 400 invalid.
 func (s *Service) Ops() map[string]Op {
 	return map[string]Op{
 		contract.OpWorkersCreate: func(ctx context.Context, m core.ModuleID, requestID string, raw json.RawMessage) Reply {
@@ -42,6 +42,13 @@ func (s *Service) Ops() map[string]Op {
 				return invalid()
 			}
 			return s.Delete(ctx, m, args)
+		},
+		contract.OpWorkersHold: func(ctx context.Context, m core.ModuleID, _ string, raw json.RawMessage) Reply {
+			var args contract.WorkerHold
+			if err := decodeArgs(raw, &args); err != nil {
+				return invalid()
+			}
+			return s.Hold(ctx, m, args)
 		},
 	}
 }

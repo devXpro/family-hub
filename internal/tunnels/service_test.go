@@ -24,6 +24,7 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/modules"
+	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -905,9 +906,13 @@ func TestFamilyIncident(t *testing.T) {
 	assert.Equal(t, acc.ID, a.Account)
 	assert.ElementsMatch(t, []core.PersonID{owner.ID, second.ID}, a.People, "the active owners only")
 	assert.Equal(t, "tunnel|"+id+"|"+fmt.Sprint(time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC).UnixMilli())+"|down", a.Key)
-	assert.Equal(t, "Home tunnel is down", a.Title)
-	assert.Equal(t, "No handshake with your home router since 20:00 UTC. The kill switch holds back the traffic that "+
-		"goes through it until it is back.", a.Body)
+	assert.Equal(t, "The tunnel is down", a.Title)
+	assert.Equal(t, "Your router hasn't answered since\u00a021:00. Services wait for the tunnel to come back.", a.Body,
+		"the Warsaw clock")
+	assert.Equal(t, "Роутер не отвечает с\u00a021:00. Сервисы ждут, пока туннель вернётся.", a.Texts["ru"].Body)
+	assert.Len(t, a.Texts, 13, "every other language of the hub")
+	group := "tunnel|" + id + "|" + fmt.Sprint(time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC).UnixMilli())
+	assert.Equal(t, group, a.Group, "the incident's alerts are one group")
 	assert.False(t, a.Quiet)
 	assert.Equal(t, 6*time.Hour, a.TTL)
 	assert.True(t, a.OwnersOnly, "checked again when it goes out")
@@ -928,9 +933,10 @@ func TestFamilyIncident(t *testing.T) {
 	sent = e.ntf.Alerts()
 	require.Len(t, sent, 2)
 	assert.True(t, sent[1].Quiet)
-	assert.Equal(t, "Home tunnel is back", sent[1].Title)
-	assert.Equal(t, "The traffic goes through your home connection again since 20:04 UTC.", sent[1].Body)
+	assert.Equal(t, "The tunnel works again", sent[1].Title)
+	assert.Equal(t, "Traffic goes through your router again since\u00a021:04.", sent[1].Body)
 	assert.True(t, strings.HasSuffix(sent[1].Key, "|restored"))
+	assert.Equal(t, group, sent[1].Group, "the restored replaces the down")
 	for _, s := range sent {
 		for _, text := range []string{s.Title, s.Body} {
 			assert.NotContains(t, text, string(acc.ID))
@@ -1035,17 +1041,57 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 }
 
-// TestFamilyTextsFitAPush: every family push, the day's last with its note included, is an item notify takes.
+// TestFamilyTextsFitAPush: every family push, in every language, the day's last with its note included, is an item
+// notify takes, with the time on the Warsaw clock joined to its word by a no-break space.
 func TestFamilyTextsFitAPush(t *testing.T) {
-	back := time.Date(2026, 12, 21, 20, 30, 0, 0, time.UTC)
-	for _, inc := range []Incident{{Since: back, Blocked: true}, {Since: back}, {Since: back, RecoveredAt: &back}} {
+	warsaw, err := time.LoadLocation(alertZone)
+	require.NoError(t, err)
+	since := time.Date(2026, 12, 22, 11, 12, 0, 0, time.UTC) // 12:12 in Warsaw
+	back := since.Add(19 * time.Minute)
+	require.Len(t, familyAlertTexts, 14, "the web app's languages")
+	for _, inc := range []Incident{{Since: since, Blocked: true}, {Since: since}, {Since: since, RecoveredAt: &back}} {
 		for _, last := range []bool{false, true} {
-			title, body, _, _ := familyText(inc, inc.RecoveredAt != nil, last)
-			assert.LessOrEqual(t, utf8.RuneCountInString(title), contract.ItemMaxTitle)
-			assert.LessOrEqual(t, utf8.RuneCountInString(body), contract.ItemMaxBody)
-			assert.Equal(t, last, strings.HasSuffix(body, lastNote), body)
+			en, others, _, _ := familyText(inc, inc.RecoveredAt != nil, last, warsaw)
+			require.Len(t, others, 13)
+			for lang, tx := range map[string]notify.HubText{"en": en, "ru": others["ru"], "zh-Hant": others["zh-Hant"],
+				"ar": others["ar"], "pl": others["pl"], "tr": others["tr"]} {
+				assert.NotEmpty(t, tx.Title, lang)
+				assert.LessOrEqual(t, utf8.RuneCountInString(tx.Title), contract.ItemMaxTitle, lang)
+				assert.LessOrEqual(t, utf8.RuneCountInString(tx.Body), contract.ItemMaxBody, lang)
+			}
+			for lang, tx := range others {
+				w := familyAlertTexts[lang]
+				assert.Equal(t, last, strings.HasSuffix(tx.Body, w.muted), "%s: %s", lang, tx.Body)
+				assert.NotContains(t, tx.Body, "%", lang)
+				want := "\u00a012:12"
+				if inc.RecoveredAt != nil {
+					want = "\u00a012:31"
+				}
+				assert.Contains(t, tx.Body, want, "%s: the Warsaw time after a no-break space", lang)
+			}
 		}
 	}
+
+	// The words of the mock-ups (FORKS Part A), exactly.
+	en, others, kind, _ := familyText(Incident{Since: since, Blocked: true}, false, false, warsaw)
+	assert.Equal(t, "down", kind)
+	assert.Equal(t, notify.HubText{Title: "The tunnel is down",
+		Body: "Your router hasn't answered since\u00a012:12. Services wait for the tunnel to come back."}, en)
+	assert.Equal(t, notify.HubText{Title: "Туннель не работает",
+		Body: "Роутер не отвечает с\u00a012:12. Сервисы ждут, пока туннель вернётся."}, others["ru"])
+	_, others, _, _ = familyText(Incident{Since: since}, false, false, warsaw)
+	assert.Equal(t, "Роутер не отвечает с\u00a012:12. Пока туннель не вернётся, сервисы идут напрямую с сервера.",
+		others["ru"].Body)
+	_, others, kind, _ = familyText(Incident{Since: since, RecoveredAt: &back}, true, false, warsaw)
+	assert.Equal(t, "restored", kind)
+	assert.Equal(t, notify.HubText{Title: "Туннель снова работает",
+		Body: "Трафик снова идёт через ваш роутер с\u00a012:31."}, others["ru"])
+	_, others, _, _ = familyText(Incident{Since: since, Blocked: true}, false, true, warsaw)
+	assert.Equal(t, "Роутер не отвечает с\u00a012:12. Сервисы ждут. Сегодня много обрывов: следующие оповещения — завтра.",
+		others["ru"].Body)
+	_, others, _, _ = familyText(Incident{Since: since}, false, true, warsaw)
+	assert.Equal(t, "Роутер не отвечает с\u00a012:12. Сервисы идут напрямую. Сегодня много обрывов: следующие оповещения — завтра.",
+		others["ru"].Body)
 }
 
 // whys is broken without the hashes: key → why.

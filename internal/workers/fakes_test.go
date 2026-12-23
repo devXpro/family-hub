@@ -95,6 +95,18 @@ func (m *memStore) DeleteWorker(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) SetWorkerHold(_ context.Context, id string, mod core.ModuleID, until *time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.recs[id]
+	if !ok || r.Module != mod {
+		return false, nil
+	}
+	r.HoldUntil = until
+	m.recs[id] = r
+	return true, nil
+}
+
 func (m *memStore) WorkerLimits(_ context.Context, mod core.ModuleID) (map[string]int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -305,6 +317,16 @@ func (f fakePeople) Get(_ context.Context, id core.PersonID) (core.Person, error
 	return p, nil
 }
 
+func (f fakePeople) ListByAccount(_ context.Context, a core.AccountID) ([]core.Person, error) {
+	var out []core.Person
+	for _, p := range f {
+		if p.AccountID == a {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 type fakeAccounts map[core.AccountID]core.Account
 
 func (f fakeAccounts) Get(_ context.Context, id core.AccountID) (core.Account, error) {
@@ -471,10 +493,12 @@ func newTenv(t *testing.T, edit ...func(d *Deps)) *tenv {
 		deny: map[core.PersonID]bool{},
 	}
 	e.ppl = fakePeople{
-		"per_owner":  {ID: "per_owner", AccountID: "acc_a", Name: "Owner", Role: core.RoleOwner},
-		"per_member": {ID: "per_member", AccountID: "acc_a", Name: "Member", Role: core.RoleMember},
-		"per_other":  {ID: "per_other", AccountID: "acc_b", Name: "Other", Role: core.RoleOwner},
-		"per_admin":  {ID: "per_admin", AccountID: "acc_c", Name: "Admin", Role: core.RoleOwner, Superadmin: true},
+		"per_owner": {ID: "per_owner", AccountID: "acc_a", Name: "Owner", Role: core.RoleOwner,
+			CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
+		"per_member": {ID: "per_member", AccountID: "acc_a", Name: "Member", Role: core.RoleMember,
+			CreatedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)},
+		"per_other": {ID: "per_other", AccountID: "acc_b", Name: "Other", Role: core.RoleOwner},
+		"per_admin": {ID: "per_admin", AccountID: "acc_c", Name: "Admin", Role: core.RoleOwner, Superadmin: true},
 	}
 	d := Deps{Store: e.store, People: e.ppl, Accounts: fakeAccounts{"acc_a": {ID: "acc_a", Name: "Family A"},
 		"acc_b": {ID: "acc_b", Name: "Family B"}}, Audit: e.audit, Modules: e.reg, Deployer: e.dep, Releaser: e.rel,

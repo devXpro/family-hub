@@ -6,6 +6,7 @@ import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
 import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
 import { applyDemo } from './demo'
+import { GENERIC, seedGeneric, type MGeneric } from './generic'
 import type { MPages } from './pages'
 
 export const SCENARIOS = [
@@ -37,7 +38,10 @@ export const SCENARIOS = [
   'bundle-empty',
   'bundle-old-hub',
   'bundle-recovery',
+  'live',
   'demo',
+  'generic',
+  'generic-calm',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -268,6 +272,8 @@ export interface MockState {
   confirms?: MConfirm[]
   /** the chores module's tab: what was done to its rows */
   chores?: MChores
+  /** the scenarios "generic" and "generic-calm": the module of the UI build's generic elements and its workers (generic.ts) */
+  generic?: MGeneric
   /** the people's saved bundle choices (GET and PUT /api/account/bundle); without it the hub has no bundle (an old hub) and both routes are 404 */
   bundles?: MBundleChoice[]
   /** the viewer's "Show in tab bar" pins by module id; without it the hub knows no pins and sends none (an old hub) */
@@ -411,6 +417,23 @@ export const CHORES: Manifest = {
   storage: { volume: false },
   notify: ['alert', 'call'],
   tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' },
+}
+
+/**
+ * BROWSER is a module with live sessions (CONTRACT.md "Live sessions"): its tab opens the screen of a session, the
+ * viewer at /live/browser/<session> (mocks/live.ts plays the module's side of the WebSocket).
+ */
+export const BROWSER: Manifest = {
+  contract: 1,
+  id: 'browser',
+  name: 'Browser',
+  description: 'A browser your assistant drives, with a screen you can take over.',
+  version: '1.0.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [{ name: 'browser_open', title: 'Open a page', access: 'write' }],
+  storage: { volume: false },
+  notify: ['alert'],
+  tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe' },
 }
 
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
@@ -589,6 +612,18 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
   switch (scenario) {
     case 'default':
       break
+    case 'generic':
+    case 'generic-calm': {
+      // The mock-ups' names: the family and its neighbours in Russian, the module on and pinned for the family.
+      const names: Record<string, string> = { acc_family: 'Наша семья', acc_kowalscy: 'Брауны', acc_nowak: 'Грины' }
+      s.accounts = s.accounts.map((a) => ({ ...a, name: names[a.id] ?? a.name }))
+      s.modules.push({ id: 'browser', repo: 'github.com/example/browser-module', path: '', commit: commitOf('browser-0.1.0'), state: 'running', deployed_at: ago(D), visibility: { all: true, accounts: [] }, manifest: GENERIC })
+      s.allowlist.push('github.com/example/browser-module@main')
+      s.switches.push({ account: 'acc_family', module: 'browser', enabled: true, set: {}, healthy: true })
+      s.pins = { browser: true }
+      s.generic = seedGeneric(scenario === 'generic-calm')
+      break
+    }
     case 'member':
       s.session = 'per_bob'
       break
@@ -696,6 +731,23 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
         s.bundles = [{ account: fam, person: 'per_alice', modules: scenario === 'bundle-empty' ? [] : ['photos', 'school'], seen: ['photos', 'school'] }]
       }
       if (scenario === 'bundle-old-hub') delete s.bundles
+      break
+    }
+    case 'live': {
+      // A module with a live session for Alice: its tab opens the screen; /live/browser/<session> shows it.
+      s.modules.push({
+        id: 'browser',
+        repo: 'github.com/example/browser-module',
+        path: '',
+        commit: commitOf('browser-1.0.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: ['acc_family'] },
+        manifest: BROWSER,
+      })
+      s.allowlist.push('github.com/example/browser-module@main')
+      s.switches.push({ account: 'acc_family', module: 'browser', enabled: true, set: {}, healthy: true })
+      s.pins = { browser: true }
       break
     }
     case 'tabs':

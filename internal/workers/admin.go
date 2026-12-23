@@ -29,12 +29,17 @@ const (
 
 // adminWorkerJSON is one worker as the superadmin sees it: the family's and the person's names, never their ids.
 type adminWorkerJSON struct {
-	ID     string    `json:"id"`
-	Worker string    `json:"worker"`
-	Family string    `json:"family"`
-	Person string    `json:"person"`
-	Since  time.Time `json:"since"`
-	State  string    `json:"state"`
+	ID     string `json:"id"`
+	Worker string `json:"worker"`
+	Family string `json:"family"`
+	Person string `json:"person"`
+	// Color is the person's contract.PeoplePalette index in their own family's order (core.FamilyColors), so a person
+	// has one colour on every screen; null for a person who is gone.
+	Color *int      `json:"color"`
+	Since time.Time `json:"since"`
+	State string    `json:"state"`
+	// HoldUntil is the module's hold (contract.OpWorkersHold) while it is ahead, else null.
+	HoldUntil *time.Time `json:"hold_until"`
 }
 
 // adminKindJSON is one kind of worker of a module: the server's limit, the manifest's max and how many run.
@@ -121,10 +126,22 @@ func (s *Service) adminView(c *gin.Context, id core.ModuleID, man contract.Manif
 	}
 	out := adminWorkersJSON{Workers: make([]adminWorkerJSON, 0, len(recs))}
 	running := map[string]int{}
+	colors := map[core.AccountID]map[core.PersonID]int{} // each family's order, read once
+	now := s.now()
 	for _, r := range recs {
 		running[r.Kind]++
-		out.Workers = append(out.Workers, adminWorkerJSON{ID: r.ID, Worker: r.Kind, Family: s.familyName(c, r.Account),
-			Person: s.personName(c, r.Person), Since: r.StartedAt, State: r.State})
+		w := adminWorkerJSON{ID: r.ID, Worker: r.Kind, Family: s.familyName(c, r.Account),
+			Person: s.personName(c, r.Person), Since: r.StartedAt, State: r.State}
+		if _, ok := colors[r.Account]; !ok {
+			colors[r.Account] = s.familyColors(c, r.Account)
+		}
+		if col, ok := colors[r.Account][r.Person]; ok {
+			w.Color = &col
+		}
+		if h := r.HoldUntil; h != nil && h.After(now) {
+			w.HoldUntil = h
+		}
+		out.Workers = append(out.Workers, w)
 	}
 	for i, kind := range slices.Sorted(maps.Keys(man.Workers)) {
 		k := adminKindJSON{Worker: kind, Limit: limits[kind], Max: man.Workers[kind].Max, Running: running[kind]}
@@ -143,6 +160,15 @@ func (s *Service) familyName(c *gin.Context, a core.AccountID) string {
 		return ""
 	}
 	return acc.Name
+}
+
+// familyColors are the colours of family a's people in the family order; none when they cannot be read.
+func (s *Service) familyColors(c *gin.Context, a core.AccountID) map[core.PersonID]int {
+	people, err := s.d.People.ListByAccount(c.Request.Context(), a)
+	if err != nil {
+		return nil
+	}
+	return core.FamilyColors(people)
 }
 
 func (s *Service) personName(c *gin.Context, p core.PersonID) string {

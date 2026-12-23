@@ -227,7 +227,7 @@ describe('approve', () => {
     show(ConfirmsPage)
     await user.click(await screen.findByRole('button', { name: /^Approve/ }))
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(dialog).toHaveTextContent('To approve a request from Chores, confirm with Face ID or Touch ID.')
+    expect(dialog).toHaveTextContent('To approve a request from Chores, confirm with your passkey.')
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(toasts()).toContain('Approved'))
     expect(h.writes()).toEqual([

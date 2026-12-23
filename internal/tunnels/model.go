@@ -94,8 +94,22 @@ type Record struct {
 	Events     []Event // the oldest first, at most MaxEvents
 	Incident   *Incident
 	Alerts     AlertCount // the alerts of the day the last one went out on
-	UpdatedAt  time.Time
-	UpdatedBy  core.PersonID
+	// Check is the last exit check through the tunnel, as it was answered; nil before any, and once a profile is
+	// uploaded or replaced.
+	Check     *Check
+	UpdatedAt time.Time
+	UpdatedBy core.PersonID
+}
+
+// Check is an exit check through a tunnel as the hub answered it (its error already the scope's words) and when it
+// ran.
+type Check struct {
+	OK      bool
+	ExitIP  string
+	Country string
+	Colo    string
+	Error   string
+	At      time.Time
 }
 
 // hasProfile reports whether the record holds a profile, readable or not.
@@ -117,8 +131,8 @@ type Store interface {
 	Tunnel(ctx context.Context, key string) (Record, error)
 	// Tunnels returns every tunnel, by key.
 	Tunnels(ctx context.Context) ([]Record, error)
-	// SetProfile stores p sealed, with its facts f, clears the incident and adds an EventProfile; it makes the tunnel of
-	// key (of account a) when there is none. It keeps no p that fails Profile.Check.
+	// SetProfile stores p sealed, with its facts f, clears the incident and the last check and adds an EventProfile;
+	// it makes the tunnel of key (of account a) when there is none. It keeps no p that fails Profile.Check.
 	SetProfile(ctx context.Context, key string, a core.AccountID, p Profile, f Facts, ch Change) error
 	// SetSwitches sets the general switches, making the tunnel when there is none.
 	SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool, ch Change) error
@@ -127,6 +141,9 @@ type Store interface {
 	// SetIncident sets the incident of an existing tunnel (nil clears it), and its alert count and ev when they are set;
 	// a tunnel that is gone is core.ErrNotFound and is not made again.
 	SetIncident(ctx context.Context, key string, inc *Incident, alerts *AlertCount, ev *Event) error
+	// SetCheck keeps c as the last exit check of an existing tunnel; a tunnel that is gone is core.ErrNotFound and is
+	// not made again.
+	SetCheck(ctx context.Context, key string, c Check) error
 	// DeleteTunnel removes the tunnel of key; a missing one is not an error.
 	DeleteTunnel(ctx context.Context, key string) error
 	// NextGeneration returns a generation above every one it returned before and above after.
