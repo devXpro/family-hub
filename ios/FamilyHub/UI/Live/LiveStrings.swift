@@ -86,19 +86,24 @@ extension L.Live {
     }
 
     static var expiredText: LocalizedStringResource {
-        .init("ios.live.expired.text",
-              defaultValue: "The screen’s time is up. If you still need it, ask your assistant again.",
-              table: "Live", comment: "The screen viewer: under the title «Time's up».")
+        .init("ios.live.expired.text", defaultValue: "If you still need it, ask your assistant again.", table: "Live",
+              comment: "The screen viewer: under the title «Time's up» (the screen's time ran out).")
     }
 
     static var idleTitle: LocalizedStringResource {
-        .init("ios.live.idle.title", defaultValue: "Screen closed after two idle minutes", table: "Live",
+        .init("ios.live.idle.title", defaultValue: "Screen closed", table: "Live",
               comment: "The screen viewer: title of the card when the screen closed because nothing happened for two minutes (it can be opened again).")
+    }
+
+    static var idleText: LocalizedStringResource {
+        .init("ios.live.idle.text", defaultValue: "Two minutes without any action. Open it again if you still need it.",
+              table: "Live",
+              comment: "The screen viewer: under the title «Screen closed» when nothing happened on the screen for two minutes.")
     }
 
     static var openAgain: LocalizedStringResource {
         .init("ios.live.openAgain", defaultValue: "Open again", table: "Live",
-              comment: "The screen viewer: the filled button that opens the screen again after it closed for two idle minutes.")
+              comment: "The screen viewer: the card's one button that opens the screen again after it closed for two idle minutes.")
     }
 
     static var noAccess: LocalizedStringResource {
@@ -106,14 +111,26 @@ extension L.Live {
               comment: "The screen viewer: title of the card when this person may not open the screen (no longer allowed, or the screen is not theirs).")
     }
 
+    static var noAccessText: LocalizedStringResource {
+        .init("ios.live.noAccess.text", defaultValue: "This screen is open for another person in the family.",
+              table: "Live",
+              comment: "The screen viewer: under the title «No access»: the screen belongs to someone else of the family.")
+    }
+
     static func unavailable(_ module: String) -> LocalizedStringResource {
         .init("ios.live.unavailable", defaultValue: "\(module) isn’t answering", table: "Live",
               comment: "The screen viewer: title of the card when the module behind the screen does not answer. The placeholder is the module's name as the family sees it, e.g. «Browser»; keep it as it is.")
     }
 
+    static var unavailableText: LocalizedStringResource {
+        .init("ios.live.unavailable.text",
+              defaultValue: "Try again in a minute. If that doesn’t help, tell your administrator.", table: "Live",
+              comment: "The screen viewer: under the title «… isn't answering» (the module behind the screen does not answer).")
+    }
+
     static var retry: LocalizedStringResource {
         .init("ios.live.retry", defaultValue: "Try again", table: "Live",
-              comment: "The screen viewer: the filled button that tries to open the screen again when the module did not answer.")
+              comment: "The screen viewer: the card's one button that tries to open the screen again when the module did not answer.")
     }
 
     static var page: LocalizedStringResource {
