@@ -8,8 +8,9 @@ import "regexp"
 // opens a WebSocket to the module's GET /hub/v1/live/{session} (ScopeLive, the viewer's identity) and relays every
 // message both ways, unchanged, within the limits below. One viewer at a time: a new one replaces the old.
 //
-// This file holds the wire types and names only. The hub reads none of the messages: they are the module's and the
-// viewer's, typed here for both.
+// This file holds the wire types and names only. The hub reads none of the messages but the "t" of the module's text
+// messages, to drop one of its own type (LiveMsgSession); they are the module's and the viewer's, typed here for both.
+// The hub's one message to the viewer, LiveSessionInfo, comes first.
 
 // ScopeLive is the scope of the WebSocket GET /hub/v1/live/{session}: clt hub, acc and sub the session's account and
 // person (the viewer), name and role the viewer's.
@@ -115,8 +116,8 @@ type LiveRef struct {
 // LiveFrame is the type byte of a binary message from the module: one full JPEG frame follows it.
 const LiveFrame byte = 0x01
 
-// The "t" of a text message (LiveMessage.T). meta and state go from the module to the viewer, the others from the
-// viewer to the module.
+// The "t" of a text message (LiveMessage.T). meta and state go from the module to the viewer, session from the hub to
+// the viewer, the others from the viewer to the module.
 const (
 	LiveMsgMeta    = "meta"
 	LiveMsgState   = "state"
@@ -126,6 +127,9 @@ const (
 	LiveMsgText    = "text"
 	LiveMsgDone    = "done"
 	LiveMsgHello   = "hello"
+	// LiveMsgSession is the hub's own: the first message a viewer gets (LiveSessionInfo). The hub drops a message of
+	// the module with this type.
+	LiveMsgSession = "session"
 )
 
 // The values of LiveState.State.
@@ -139,6 +143,14 @@ const (
 // LiveMessage is the part every text message has: read it first to know which type the rest is.
 type LiveMessage struct {
 	T string `json:"t"`
+}
+
+// LiveSessionInfo (hub to viewer) is the first message of every viewer's connection: Title is the session's
+// LiveCreate.Title as the hub stored it, cleaned ("" when there is none). The viewer draws it as plain text in its
+// words card, with no words of its own around it: the module writes whose words they are into the title.
+type LiveSessionInfo struct {
+	T     string `json:"t"` // LiveMsgSession
+	Title string `json:"title"`
 }
 
 // LiveMeta (module to viewer) is sent on connect and on every change: the frame's size in pixels, a title and the

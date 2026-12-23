@@ -46,20 +46,23 @@ type workerDoc struct {
 	KillSwitch bool   `bson:"kill_switch,omitempty"`
 	LAN        bool   `bson:"lan,omitempty"`
 	RequestID  string `bson:"request_id,omitempty"` // the module's request that made it
+	// HoldUntil is the module's hold (workers.hold), shown to the superadmin.
+	HoldUntil *time.Time `bson:"hold_until,omitempty"`
 }
 
 func newWorkerDoc(r workers.Record) workerDoc {
 	return workerDoc{ID: r.ID, ModuleID: string(r.Module), Kind: r.Kind, AccountID: string(r.Account),
 		PersonID: string(r.Person), TokenHash: r.TokenHash, State: r.State, StartedAt: utc(r.StartedAt),
 		ReleasedAt: optTime(r.ReleasedAt), Reason: r.Reason, Tunnel: r.Route.Tunnel, KillSwitch: r.Route.KillSwitch,
-		LAN: r.Route.LAN, RequestID: r.RequestID}
+		LAN: r.Route.LAN, RequestID: r.RequestID, HoldUntil: optTime(r.HoldUntil)}
 }
 
 func (d workerDoc) record() workers.Record {
 	return workers.Record{ID: d.ID, Module: core.ModuleID(d.ModuleID), Kind: d.Kind, Account: core.AccountID(d.AccountID),
 		Person: core.PersonID(d.PersonID), TokenHash: d.TokenHash, State: d.State, StartedAt: utc(d.StartedAt),
 		ReleasedAt: optTime(d.ReleasedAt), Reason: d.Reason,
-		Route: workers.Route{Tunnel: d.Tunnel, KillSwitch: d.KillSwitch, LAN: d.LAN}, RequestID: d.RequestID}
+		Route: workers.Route{Tunnel: d.Tunnel, KillSwitch: d.KillSwitch, LAN: d.LAN}, RequestID: d.RequestID,
+		HoldUntil: optTime(d.HoldUntil)}
 }
 
 // workerLimitDoc is a document of worker_limits, one per (module, kind).
@@ -127,6 +130,19 @@ func (st workerStore) MarkWorkerReleased(ctx context.Context, id string, at time
 
 func (st workerStore) DeleteWorker(ctx context.Context, id string) error {
 	return st.s.c(colWorkers).deleteMany(ctx, idIs(id))
+}
+
+func (st workerStore) SetWorkerHold(ctx context.Context, id string, m core.ModuleID, until *time.Time) (bool, error) {
+	update := bson.D{{Key: "$unset", Value: kv("hold_until", "")}}
+	if until != nil {
+		update = bson.D{{Key: "$set", Value: kv("hold_until", utc(*until))}}
+	}
+	c := st.s.c(colWorkers)
+	res, err := c.c.UpdateOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "module_id", Value: string(m)}}, update)
+	if err != nil {
+		return false, c.wrap("set hold", err)
+	}
+	return res.MatchedCount == 1, nil
 }
 
 func (st workerStore) WorkerLimits(ctx context.Context, m core.ModuleID) (map[string]int, error) {

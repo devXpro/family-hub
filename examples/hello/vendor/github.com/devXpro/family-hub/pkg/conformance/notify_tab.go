@@ -103,7 +103,17 @@ func (r *runner) tab(ctx context.Context) {
 	r.result("tab: get", err)
 	if r.tabDoc != nil {
 		r.actionIcons(*r.tabDoc)
+		r.attentionWords(*r.tabDoc)
 		r.tabPage(ctx, *r.tabDoc)
+	}
+}
+
+// attentionWords warns of an attention card without a subtitle: when its title quotes words that are not the module's
+// own (an assistant's request), the subtitle must say whose they are, or the person reads them as the hub's.
+func (r *runner) attentionWords(doc contract.TabDocument) {
+	if a := doc.Attention; a != nil && strings.TrimSpace(a.Subtitle) == "" {
+		r.warn("tab: attention words", "the attention card has no subtitle; when its title quotes someone else's words "+
+			"(an assistant's request), the subtitle must say whose they are (docs/CONTRACT.md, \"The attention card\")")
 	}
 }
 

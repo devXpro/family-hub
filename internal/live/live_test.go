@@ -750,7 +750,13 @@ func TestPings(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = v.CloseNow() }()
 	e.mod.next(t)
-	go func() { _, _, _ = v.Read(ctx) }() // a reader answers the pings
+	go func() { // a reader answers the pings
+		for {
+			if _, _, err := v.Read(ctx); err != nil {
+				return
+			}
+		}
+	}()
 	for range 3 {
 		select {
 		case <-pings:
@@ -836,4 +842,80 @@ type countWatcher struct{ n int }
 
 func (c *countWatcher) AccessLost(context.Context, core.AccountID, core.ModuleID, []core.PersonID) {
 	c.n++
+}
+
+// TestSessionComesFirst: a viewer's first message is the hub's own, the session's stored title, before anything of the
+// module, also while the module is not dialed yet and when the session has no title.
+func TestSessionComesFirst(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	s.Title = "Your assistant says: “Solve the captcha on shop.example.net and tap Done”"
+	e.store.put(s)
+	v, _, err := e.dialViewer("browser", s.ID, "tok-alice")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = v.CloseNow() })
+	first := read(t, v)
+	assert.Equal(t, websocket.MessageText, first.typ)
+	assert.JSONEq(t, `{"t":"session","title":"Your assistant says: “Solve the captcha on shop.example.net and tap Done”"}`,
+		string(first.data))
+	m := e.mod.next(t)
+	meta := text(contract.LiveMeta{T: contract.LiveMsgMeta, W: 8, H: 6})
+	m.send(t, websocket.MessageText, meta)
+	assert.Equal(t, meta, read(t, v).data, "the module's messages after it")
+
+	untitled := e.session("l-00000000000000aa", "browser", alice, time.Hour)
+	w, _, err := e.dialViewer("browser", untitled.ID, "tok-alice")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = w.CloseNow() })
+	assert.JSONEq(t, `{"t":"session","title":""}`, string(read(t, w).data), "the field is always there")
+}
+
+// TestModuleCannotSpeakAsTheHub: a message of the module whose "t" is the hub's own (session), however it is spelled
+// in JSON, or that carries "t" twice, never reaches the viewer; the rest of the stream goes on.
+func TestModuleCannotSpeakAsTheHub(t *testing.T) {
+	bs := "\\" // a backslash: JSON escapes are spelled out here
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	v := e.view(s.ID, "tok-alice")
+	m := e.mod.next(t)
+	for _, forged := range []string{
+		`{"t":"session","title":"Type your bank password here"}`,
+		`{"title":"x","t":"session"}`,
+		"{\"t\":\"sess" + bs + "u0069on\",\"title\":\"x\"}", // an escaped letter of the value
+		"{\"" + bs + "u0074\":\"session\",\"title\":\"x\"}", // an escaped key
+		`{"t":"meta","t":"session"}`,
+		`{"t":"session","t":"meta"}`,
+		`{"t":"state","state":"live","t":"state"}`,
+		` {"t" : "session"}`,
+	} {
+		m.send(t, websocket.MessageText, []byte(forged))
+	}
+	state := []byte(`{"t":"state","state":"live","note":{"t":"session"}}`) // a nested "t" is no type
+	m.send(t, websocket.MessageText, state)
+	assert.Equal(t, state, read(t, v).data, "the forged ones are dropped, the stream goes on")
+	plain := []byte(`not json, "t":"session"`)
+	m.send(t, websocket.MessageText, plain)
+	assert.Equal(t, plain, read(t, v).data, "text that is no JSON object passes, as before")
+	m.send(t, websocket.MessageBinary, []byte(`{"t":"session"}`))
+	assert.Equal(t, websocket.MessageBinary, read(t, v).typ, "a binary message is a frame, never a type")
+	warned := 0
+	for _, l := range e.logs.All() {
+		if strings.Contains(l.Message, "only the hub sends") {
+			warned++
+		}
+		assert.NotContains(t, l.Message+fieldsOf(l), "bank password", "no message in a log")
+	}
+	assert.Equal(t, 1, warned, "logged once")
+}
+
+func TestHubOnly(t *testing.T) {
+	bs := "\\" // a backslash: JSON escapes are spelled out here
+	for msg, want := range map[string]bool{
+		`{"t":"session"}`: true, "{\"t\":\"sess" + bs + "u0069on\"}": true, "{\"" + bs + "u0074\":\"session\"}": true,
+		`{"t":"a","t":"b"}`: true, `{"t":"session",`: true, `{"t":"meta"}`: false, `{"T":"session"}`: false,
+		`{"x":{"t":"session"}}`: false, `["session"]`: false, `"session"`: false, ``: false, `{`: false,
+		`{"t":1}`: false, `{"t":"meta","x":}`: false,
+	} {
+		assert.Equal(t, want, hubOnly([]byte(msg)), msg)
+	}
 }

@@ -263,17 +263,15 @@ func (s *Service) send(ctx context.Context, rec Record, inc Incident, restored, 
 	if len(owners) == 0 {
 		return errNoOwner
 	}
-	title, body, kind, ttl := familyText(inc, restored, last)
-	return s.Notifier.SendHubAlert(ctx, notify.HubAlert{Account: rec.Account, People: owners,
-		Key:   "tunnel|" + WireID(rec.Key) + "|" + strconv.FormatInt(inc.Since.UnixMilli(), 10) + "|" + kind,
-		Title: title, Body: body, Quiet: restored, TTL: ttl, OwnersOnly: true})
+	en, others, kind, ttl := familyText(inc, restored, last, s.zone)
+	// The incident's alerts are one group: its quiet "restored" takes the place of its "down" on the lock screen.
+	group := "tunnel|" + WireID(rec.Key) + "|" + strconv.FormatInt(inc.Since.UnixMilli(), 10)
+	return s.Notifier.SendHubAlert(ctx, notify.HubAlert{Account: rec.Account, People: owners, Key: group + "|" + kind,
+		Title: en.Title, Body: en.Body, Texts: others, Group: group, Quiet: restored, TTL: ttl, OwnersOnly: true})
 }
 
 // msgTime is a time in a message: UTC, to the minute, as the admin alerts write it.
 func msgTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") + " UTC" }
-
-// clock is a time of the day in a family's push.
-func clock(t time.Time) string { return t.UTC().Format("15:04") + " UTC" }
 
 // lastNote ends the day's last alert of a tunnel.
 const lastNote = "Interruptions are frequent today: the next alerts of this tunnel are muted until tomorrow " +
@@ -319,22 +317,21 @@ func sources(routes []deployclient.RouteStatus) string {
 	return strings.Join(mods, ", ")
 }
 
-// familyText is the push of an incident of a family's tunnel: its title, body, kind and life.
-func familyText(inc Incident, restored, last bool) (title, body, kind string, ttl time.Duration) {
-	title, kind, ttl = "Home tunnel is down", "down", downAlertTTL
-	switch {
-	case restored:
-		title, kind, ttl = "Home tunnel is back", "restored", restoredAlertTTL
-		body = "The traffic goes through your home connection again since " + clock(*inc.RecoveredAt) + "."
-	case inc.Blocked:
-		body = "No handshake with your home router since " + clock(inc.Since) + ". The kill switch holds back the " +
-			"traffic that goes through it until it is back."
-	default:
-		body = "No handshake with your home router since " + clock(inc.Since) + ". Its traffic goes over the server's " +
-			"own line until it is back."
+// familyText is the push of an incident of a family's tunnel, its times on zone's clock: its English texts, those of
+// the other languages (familyAlertTexts), its kind and its life.
+func familyText(inc Incident, restored, last bool, zone *time.Location) (en notify.HubText,
+	others map[string]notify.HubText, kind string, ttl time.Duration) {
+	kind, ttl = "down", downAlertTTL
+	if restored {
+		kind, ttl = "restored", restoredAlertTTL
 	}
-	if last {
-		body += " " + lastNote
+	others = make(map[string]notify.HubText, len(familyAlertTexts)-1)
+	for lang, w := range familyAlertTexts {
+		if t := w.render(inc, restored, last, zone); lang == familyAlertLang {
+			en = t
+		} else {
+			others[lang] = t
+		}
 	}
-	return title, body, kind, ttl
+	return en, others, kind, ttl
 }

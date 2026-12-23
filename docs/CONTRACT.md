@@ -1294,8 +1294,9 @@ Go types.
 
 A live session streams a module's screen, one JPEG frame after another, to **one person's** viewer (the hub's web
 page or the iPhone app), and sends that person's pointer, keys and text back: a person solves a captcha or types a code
-in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged and enforces the
-limits below; it never reads a frame or an input. The wire types are `pkg/contract`'s `Live…` (`live.go`).
+in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged (it sends one of its
+own first, below) and enforces the limits below; it never reads a frame or an input. The wire types are
+`pkg/contract`'s `Live…` (`live.go`).
 
 ```
 module ──request live.create──▶ hub      {"session":"l-…","expires_at":"…","path":"/live/<module>/<session>"}
@@ -1325,7 +1326,10 @@ hub ══WebSocket, X-Hub-Identity (scp live)══▶ module /hub/v1/live/<ses
   database: a restart of the hub loses none (their viewers connect again).
 
 **Tell the person**: an [alert](#notifications) item may carry `"live": {"session": "l-…"}`, a session of the same
-module for the same person (and then no `url`). A tap on the push opens the session's viewer.
+module for the same person (and then no `url`). A tap on the push opens the session's viewer. In your
+[tab](#actions-the-apps-run), an action with `"live": "l-…"` opens it too, and so does an action's answer that names
+one (`live`), e.g. for a screen the person asks for. The viewer is the hub's web page `/live/<module>/<session>`,
+outside the tab's shell, or the iPhone app's own; discovery says `"live": true` on a hub that serves them.
 
 **The viewer** opens `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade, signed in as for every
 account route: the browser's session cookie, from the hub's own pages (an `Origin` must be the hub's public URL and a
@@ -1348,11 +1352,19 @@ the session ends or a limit is broken. Your normal close (1000, or 4000) ends th
 connection with 4009. End a session with `live.delete` (or let it expire), not by closing the WebSocket: the viewer
 could connect again.
 
-**Messages.** Module → viewer:
+**Messages.** Hub → viewer, first (since v1.18.0): `{"t":"session","title":"…"}` (`contract.LiveSessionInfo`), the
+`title` you gave `live.create` as the hub stored it, cleaned (`""` without one), before anything of yours. The viewers
+draw it as plain text in their words card, with no words of their own around it: write whose words they are into
+the title yourself, as for the [attention card](#the-attention-card) ("Your assistant says: “…”" for a hand-off;
+"You opened the screen: your assistant waits until you close it." for a screen the person opened).
+
+Module → viewer:
 
 - binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…;
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
+- The type `session` is the hub's: a text message of yours whose top-level `t` is `session` (however it is spelled in
+  JSON), or that carries `t` more than once, is dropped. The hub reads nothing else of your messages.
 
 Viewer → module, text JSON only:
 
@@ -1481,6 +1493,65 @@ opening or its `confirm` asked first, as from the menu. A row with `tap` has nei
 (`TabRuleTap`). The swipe and the context menu stay; a row whose only action is its `tap` shows no "⋯". Apps that
 predate taps keep the action in the row's menu.
 
+### The attention card
+
+A document may carry one `attention` (`contract.TabAttention`): something that waits for the person. The apps draw it
+above the sections, under a header of the hub's own ("Waiting for you"), as one card: the tone's status glyph, the
+`title` (up to 3 lines), the `subtitle` (wrapped, never cut) and a full-width tinted button, the `action`.
+
+```json
+"attention": {"title": "Solve the captcha on shop.example.net and tap “Done”", "subtitle": "Your assistant's request · since 12:18",
+  "tone": "warning", "action": {"id": "screen", "title": "Open browser screen", "icon": "screen", "live": "l-0123456789abcdef"}}
+```
+
+- `title`: required, at most 200 characters; `subtitle`: at most 300; `tone`: `warning` (also when empty) or `danger`
+  (`TabRuleTone` otherwise).
+- `action`: required, an action of any kind (posted, a `form`, or one of the [kinds the apps run](#actions-the-apps-run)),
+  its `title` the button's label (at most 24 characters), without a `style` (`TabRuleStyle`). A posted one goes to
+  `POST /hub/v1/tab/action` as a document action, with `section` and `row` `""`: its `id` must differ from those of
+  the document's `actions` (`TabRuleDuplicate`).
+- **Whose words.** When the title quotes words that are not yours (an assistant's request), the subtitle MUST say
+  whose they are ("Your assistant's request · since 12:18"): the hub draws them as your document's, never as its own,
+  and cannot tell them apart. Conformance warns of an attention card without a subtitle.
+- Hubs and apps that predate it show none: keep its action reachable another way too (e.g. in a row's menu).
+
+### Actions the apps run
+
+Besides being posted or opening a `form`, an action (of a row, of the document, of a page, or the attention's) may be
+one the hub's apps run themselves, with no request to you:
+
+| Field | Rule | A tap |
+|---|---|---|
+| `copy` | 1–2048 characters | copies the text and says "Copied" |
+| `url` | the rules of a row's `url` | opens the link, as a row's `url` |
+| `live` | a [live session](#live-sessions) id of your module, `^l-[0-9a-f]{16}$` | opens the session's viewer |
+
+An action has at most one of `form`, `copy`, `url` and `live`, and with `copy`, `url` or `live` no `confirm`
+(`contract.TabRuleKind`; a bad `url` is `TabRuleURL`, a long or empty `copy` `TabRuleLength`). A link to your own
+[public sub-path](#app-api-httpapi) on the hub (`https://<hub>/api/<id>/public/…`) opens at once; any other shows its host
+first. An app that predates these kinds shows a plain action and posts it: refuse that with a `message` that asks the
+person to update the app, as for forms.
+
+The answer of a posted action or a form may name a live session the action just made, `live` (the same pattern,
+`TabRuleKind` otherwise): the apps open its viewer instead of showing the `toast`, which you keep for apps that predate
+it. The hub checks only the id's shape; the viewer's connection checks the session.
+
+### Section search and phone variants
+
+A section's `search` puts a magnifier in its header that opens the [section page](#previews-and-section-pages) with
+its search focused: `true` (the hub's placeholder) or a placeholder of at most 40 characters (`TabRuleLength`); `false`,
+`""` or none: no magnifier. Any other JSON type is `TabRuleJSON`. While a filter is on, the page says how many rows
+match in place of the footer.
+
+Some texts read differently on a phone, where a person cannot scan their own screen. A section's `phone` holds a
+`footer` (at most 500 characters) and a `steps` block's `phone` its `steps`, which replace the element's own **on a
+phone: the iPhone app, or the web narrower than 600 px**. The apps choose; you never learn the person's device.
+
+```json
+{"id": "vault", "title": "Vault", "footer": "Open the code and scan it in Vault on your iPhone.",
+ "phone": {"footer": "Open the code, copy it and paste it in Vault: New connection."}, "rows": [ … ]}
+```
+
 ### A confirmation in place
 
 A tab action, or a [form](#forms) submission, that has just written a [confirmation](#confirmations) to the outbox for
@@ -1565,8 +1636,22 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
   whose id differs from the page's actions' ids.
 - A block (`contract.TabBlock`) has a `type`, an optional `title` and the content of its type: `text` (`text`, 1–4000
   characters, line breaks kept, selectable), `facts` (`facts`, 1–20 of `{label` up to 60, `value` up to 200 characters`}`;
-  the value is drawn grey on the right, under the label at accessibility sizes) or `people` (`people`, 1–8, drawn as
-  larger chips). The apps skip a block of a type they do not know, and the hub keeps only its `type` and `title`.
+  the value is drawn grey on the right, under the label at accessibility sizes; a fact with `mono: true` draws its value
+  in the monospaced face, under its label on a phone), `people` (`people`, 1–8, drawn as larger chips), `qr` or
+  `steps`. The apps skip a block of a type they do not know, and the hub keeps only its `type` and `title`; it keeps
+  only the content of a block's own type.
+- A `qr` block shows a code to scan or type: `text`, what the QR encodes (required, at most 256 bytes of UTF-8), and
+  `caption`, the code as a person reads and types it (at most 64 characters, drawn in mono; without it the apps show
+  `text`). Its "Copy" button copies `text`, the value a scan gives. Wide, the QR comes first; on a phone the code comes
+  first and the QR behind a "Show QR code" button.
+- A `steps` block is a numbered list: `steps`, 1–10 of 1–300 characters each, and an optional `phone: {"steps": […]}`
+  with the same rules for a phone ([phone variants](#section-search-and-phone-variants)).
+
+```json
+{"type": "qr", "title": "Type or scan in Vault", "text": "K7QXM2PAR9TDW4HE", "caption": "K7QX M2PA R9TD W4HE"}
+{"type": "steps", "title": "How to connect", "steps": ["On your iPhone, open Vault.", "Tap New connection and scan the code."],
+ "phone": {"steps": ["Copy the code.", "Open Vault, tap New connection and paste it."]}}
+```
 - Actions on a page post through `POST /hub/v1/tab/action` with the page's `section` and `row` and the action's `id`
   (or open their `form` with them); the result's `document` refreshes the list, and the app then reads the page again
   (or goes back if it answers `gone`).
@@ -1590,7 +1675,9 @@ answer of an action, whose `toast` is at most 200 characters and whose `confirm`
 row and 2 of the document; a section's `preview` 0–500; a row's `tap` one of its actions, without `page` or `url`;
 a `lead` as [above](#leads); ids
 `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section, among the actions of a row and
-among those of the document; an action's `form` names a form of the manifest and comes without `confirm`; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
+among those of the document (the [attention card](#the-attention-card)'s action among the document's); an action's
+`form` names a form of the manifest and comes without `confirm`; an action has at most one of `form`, `copy`, `url` and
+`live`, the last three without `confirm`, and a `live` (also an answer's) is a session id; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
 badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
 user name or password and no spaces, at most 2048 bytes, and its host is ASCII (an internationalized name comes as
 punycode, `xn--...`: the hub refuses a Unicode host); `emoji` is at most 16 bytes and holds no ASCII character and no bidirectional control;
@@ -1636,7 +1723,24 @@ them); the status symbols are drawn bare as a lead:
 | | | `trash` | bin | `checkmark` | check mark |
 | | | `eye` | eye | | |
 
-`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`.
+Since v1.18.0 (a hub that predates them refuses them):
+
+| `icon` | | `icon` | | file type `icon` | tint (light / dark) |
+|---|---|---|---|---|---|
+| `globe` | globe | `download` | download | `file` | grey `#8E8E93` |
+| `screen` | display | `share` | share | `file-pdf` | red `#FF3B30` / `#FF453A` |
+| `power` | power | `copy` | copy | `file-image` | purple `#BF5AF2` |
+| `moon` | moon | | | `file-archive` | brown `#A2845E` / `#AC8E68` |
+| | | | | `file-sheet` | green `#30D158` |
+| | | | | `file-doc` | blue `#0A84FF` |
+| | | | | `file-text` | grey `#8E8E93` |
+| | | | | `file-audio` | pink `#FF375F` |
+| | | | | `file-video` | indigo `#5E5CE6` |
+
+A file type is drawn as a lead in its own tint on the neutral tile, whatever the lead's `tone`.
+
+`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`, for
+the file types their `tint`.
 
 ## Forms
 
@@ -1878,6 +1982,7 @@ error code and body of the call of the workers API it mirrors.
 | `workers.create` | `{"worker": "browser", "account": "<acc>", "person": "<sub>"}` | `201 {"id": "w-<16 hex>", "token": "<base64url>", "started_at": "RFC 3339"}`; `429 busy {"running": 2, "limit": 2}`; `403 no_access`; `400 unknown_worker`, `400 invalid`; `503 unavailable {"reason": "..."}` |
 | `workers.list` | none | `200 {"limit": 2, "limits": {"browser": 2}, "workers": [{"id", "worker", "account", "person", "started_at", "state"}]}` |
 | `workers.delete` | `{"id": "w-…"}` | `204`, also for a worker that is gone (idempotent) |
+| `workers.hold` (since v1.18.0) | `{"id": "w-…", "until": "RFC 3339"}`, or `"until": null` | `204`, also for a worker that is gone or not yours (nothing changes); `400 invalid` for an `until` more than an hour (and 60 s for the clocks) ahead |
 
 - **create** starts the worker and answers once its container has started. The person must be of that account and
   active, the family must have your module on and the person may use it, or it is `403 no_access`: take `account`
@@ -1894,6 +1999,10 @@ error code and body of the call of the workers API it mirrors.
 - **list** gives your workers that run or are on their way, `state` `starting`, `running` or `stopping`. After a
   restart of your main process, list and delete the workers you no longer know: each holds a place of the limit.
 - **delete** removes the worker at once. Save what you need from it first.
+- **hold** tells the hub until when you keep a worker for its person (an assistant asked you to), so the
+  superadmin's list of sessions shows it ("stays open until 13:00"). The hold is yours: the hub only shows it while it
+  is ahead, and the superadmin can still stop the worker. Send it whenever it changes; `null`, or a time not ahead,
+  clears it. A hub that predates it answers the op as unknown.
 
 ### The worker's box
 
@@ -2126,6 +2235,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
+| `tab: attention words` | a warning, never a failure (`WARN`): the document's [attention card](#the-attention-card) has no `subtitle`, which must say whose words the title quotes when they are not the module's own |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
 | `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
 | `manifest: workers` | only with `workers`: `requests: true` as well (no `workers.requests` problem of `contract.Validate`) |

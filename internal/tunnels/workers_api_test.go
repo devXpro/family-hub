@@ -14,18 +14,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployclient"
 	"github.com/devXpro/family-hub/internal/tunnels"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // fakeWorkers records what the tunnels ask of the workers: a drain, with the endpoint of the drained tunnel's profile
 // then (held when it does not open, gone without one) and its endpoint in the last state the deployer took (- for
 // none), and the drain's done with both again.
 type fakeWorkers struct {
-	st    *tunnels.MemStore
-	dep   *tunnels.FakeDeployer
-	mu    sync.Mutex
-	calls []string
+	st      *tunnels.MemStore
+	dep     *tunnels.FakeDeployer
+	mu      sync.Mutex
+	calls   []string
+	through []throughWorker // TunnelWorkers' answer
+}
+
+// throughWorker is a worker the fake lists through tunnel.
+type throughWorker struct {
+	tunnels.TunnelWorker
+	tunnel string
 }
 
 func (f *fakeWorkers) DrainTunnel(ctx context.Context, tunnel string) func() {
@@ -64,6 +73,18 @@ func (f *fakeWorkers) Reroute(context.Context) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, "reroute")
+}
+
+func (f *fakeWorkers) TunnelWorkers(_ context.Context, tunnel string) ([]tunnels.TunnelWorker, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []tunnels.TunnelWorker
+	for _, w := range f.through {
+		if w.tunnel == tunnel {
+			out = append(out, w.TunnelWorker)
+		}
+	}
+	return out, nil
 }
 
 // take returns the calls so far and forgets them.
@@ -204,4 +225,73 @@ func TestRouteErrorCodeInTheAnswer(t *testing.T) {
 	assert.Equal(t, deployclient.RouteError, s.Modules[0].Route.State)
 	assert.Equal(t, tunnels.RouteErrorRefused, s.Modules[0].Route.ErrorCode)
 	assert.Equal(t, refused, s.Modules[0].Route.Error, "the superadmin reads the deployer's words")
+}
+
+// A family's card lists, under each module, the workers through the family's tunnel: their person with the family's
+// colour and their route in the family's words; the route counts are theirs. The last exit check is kept with the
+// tunnel until a new profile.
+func TestFamilySessionsAndCheck(t *testing.T) {
+	e := newEnv(t)
+	fw := &fakeWorkers{st: e.tst, dep: e.dep}
+	e.svc.Workers = fw
+	acc, owner := e.account("Family", false)
+	member := e.person(acc, "Bob", core.RoleMember, false)
+	tok := e.session(owner, true)
+	_, super := e.account("Admins", true)
+	e.module("browser", ptr(true), "browser")
+	_, err := e.mods.SetVisibility(t.Context(), "browser", core.Visibility{All: true}, super.ID, "")
+	require.NoError(t, err)
+	require.NoError(t, e.mods.SetEnabled(t.Context(), acc.ID, "browser", true, owner.ID, ""))
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": conf("home.example.net:51820")}, tok).Code)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/modules/browser",
+		map[string]any{"on": true}, tok).Code)
+	fam := tunnels.WireID(tunnels.AccountKey(acc.ID))
+
+	s := decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	require.Len(t, s.Modules, 1)
+	require.NotNil(t, s.Modules[0].Sessions)
+	assert.Empty(t, *s.Modules[0].Sessions, "a family's row lists its sessions, none yet")
+	assert.Equal(t, map[string]int{"tunnel": 0, "pending": 0, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts)
+	assert.Equal(t, "module", s.Modules[0].Defaults.KillSwitch.Source)
+
+	fw.through = []throughWorker{
+		{TunnelWorker: tunnels.TunnelWorker{ID: "w-aaaaaaaaaaaaaaaa", Module: "browser", Person: owner.ID}, tunnel: fam},
+		{TunnelWorker: tunnels.TunnelWorker{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Person: member.ID}, tunnel: fam},
+		{TunnelWorker: tunnels.TunnelWorker{ID: "w-cccccccccccccccc", Module: "browser", Person: member.ID}, tunnel: "hub"},
+	}
+	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
+		Tunnels: []deployclient.TunnelStatus{{ID: fam, State: deployclient.TunnelUp}},
+		Routes: []deployclient.RouteStatus{
+			{Source: deployclient.RouteSource{Worker: "w-aaaaaaaaaaaaaaaa"}, Tunnel: fam, State: deployclient.RouteTunnel},
+			{Source: deployclient.RouteSource{Worker: "w-cccccccccccccccc"}, Tunnel: "hub", State: deployclient.RouteError,
+				Error: "internal words", Code: deployclient.RouteCodeError},
+		}})
+	e.svc.Round(t.Context())
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	sessions := *s.Modules[0].Sessions
+	require.Len(t, sessions, 2, "only the workers through this family's tunnel")
+	assert.Equal(t, string(owner.ID), sessions[0].Person)
+	assert.Equal(t, "Family owner", sessions[0].Name)
+	require.NotNil(t, sessions[0].Color)
+	assert.Equal(t, contract.FamilyColorIndex(0), *sessions[0].Color, "the family's first person: purple")
+	require.NotNil(t, sessions[0].Route)
+	assert.Equal(t, deployclient.RouteTunnel, sessions[0].Route.State)
+	assert.Equal(t, "Bob", sessions[1].Name)
+	assert.Equal(t, contract.FamilyColorIndex(1), *sessions[1].Color)
+	assert.Nil(t, sessions[1].Route, "no status yet")
+	assert.Equal(t, map[string]int{"tunnel": 1, "pending": 1, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts)
+
+	// The exit check is kept with the tunnel, a failed one in the family's words, and goes with a new profile.
+	e.dep.SetCheck(deployclient.TunnelCheck{Error: "curl: (28) timeout via 10.0.0.1"}, nil)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPost, "/api/account/tunnel/check", nil, tok).Code)
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	require.NotNil(t, s.Check)
+	assert.False(t, s.Check.OK)
+	assert.Equal(t, "the check through the tunnel failed", s.Check.Error, "never the deployer's words")
+	assert.NotEmpty(t, s.Check.At)
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": conf("other.example.net:51820")}, tok).Code)
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	assert.Nil(t, s.Check, "a new profile has no check yet")
 }

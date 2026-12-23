@@ -37,6 +37,9 @@ type Device struct {
 	// (docs/PUSH.md, "confirm_features"), only those the hub knows (confirmFeatures), sorted, without repeats; nil:
 	// none.
 	ConfirmFeatures []string
+	// Lang is the BCP 47 tag of the language the device's app shows the hub in ("" when it said none): the hub's own
+	// alerts (SendHubAlert) are written in it.
+	Lang string
 }
 
 // DeviceKeys are a device's two public keys, each the 65-byte uncompressed P-256 point, and when they were set.
@@ -123,6 +126,8 @@ type Item struct {
 	// OwnersOnly is a hub alert for the account's owners only: a person who is no longer one when a round delivers it
 	// gets nothing (refused person).
 	OwnersOnly bool
+	// Collapse is the apns-collapse-id of a hub alert of a group (HubAlert.Group); "": its own id.
+	Collapse string
 }
 
 // Target is one device of an item.

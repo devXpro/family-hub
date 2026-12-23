@@ -324,6 +324,12 @@ func TestEndToEndLive(t *testing.T) {
 		return ev
 	}
 	viewer := view(aliceToken, session)
+	fctx, fcancel := context.WithTimeout(ctx, 15*time.Second)
+	first, err := viewer.Next(fctx)
+	fcancel()
+	require.NoError(t, err)
+	assert.Equal(t, livetest.KindSession, first.Kind, "the hub's own message comes first")
+	assert.Equal(t, "Shop: captcha", first.Session.Title, "the title stored at live.create")
 	ev := wait(viewer, livetest.KindMeta)
 	assert.Equal(t, 8, ev.Meta.W)
 	assert.Equal(t, "https://shop.example.net/checkout", ev.Meta.URL)

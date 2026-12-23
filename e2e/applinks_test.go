@@ -70,7 +70,8 @@ func TestEndToEndAppLinks(t *testing.T) {
 		"tab_pins": true,
 		"tab_pages": true,
 		"form_fields": ["textarea", "emoji", "choice", "people"],
-		"confirm": true
+		"confirm": true,
+		"live": true
 	}`, string(body))
 }
 

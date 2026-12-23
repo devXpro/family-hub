@@ -52,6 +52,10 @@ func cloneRecord(r Record) Record {
 		}
 		r.Incident = &inc
 	}
+	if r.Check != nil {
+		c := *r.Check
+		r.Check = &c
+	}
 	return r
 }
 
@@ -120,9 +124,24 @@ func pushEvent(r *Record, ev Event) {
 
 func (m *MemStore) SetProfile(_ context.Context, key string, a core.AccountID, p Profile, f Facts, ch Change) error {
 	return m.edit(key, a, true, ch, func(r *Record) {
-		r.Profile, r.Facts, r.Unreadable, r.ProfileAt, r.Incident = &p, &f, false, ch.At, nil
+		r.Profile, r.Facts, r.Unreadable, r.ProfileAt, r.Incident, r.Check = &p, &f, false, ch.At, nil, nil
 		pushEvent(r, Event{Kind: EventProfile, At: ch.At})
 	})
+}
+
+func (m *MemStore) SetCheck(_ context.Context, key string, c Check) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail != nil {
+		return m.Fail
+	}
+	r, ok := m.recs[key]
+	if !ok {
+		return core.ErrNotFound
+	}
+	r.Check = &c
+	m.recs[key] = r
+	return nil
 }
 
 func (m *MemStore) SetSwitches(_ context.Context, key string, a core.AccountID, killSwitch, lan bool,

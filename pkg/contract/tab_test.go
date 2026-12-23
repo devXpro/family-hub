@@ -22,7 +22,8 @@ func TestTabIconsSnippet(t *testing.T) {
 	}{
 		Comment: "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab, actions and leads may use, " +
 			"with the SF Symbol the iPhone app draws and the lucide icon the web app draws; status: true marks a status " +
-			"symbol, drawn bare as a lead. A test of pkg/contract checks this file against the Go map.",
+			"symbol, drawn bare as a lead; tint is a symbol's own colour (light and dark appearance), drawn as a lead on the " +
+			"neutral tile whatever the lead's tone. A test of pkg/contract checks this file against the Go map.",
 		Icons: TabIcons,
 	}
 	wantJSON, err := json.MarshalIndent(want, "", "  ")

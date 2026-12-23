@@ -49,21 +49,25 @@ const (
 	KindFrame = "frame" // a binary message: Frame holds the JPEG after the type byte
 	KindMeta  = "meta"
 	KindState = "state"
-	KindText  = "text"  // any other text message
-	KindClose = "close" // the connection ended: Code and Reason
+	// KindSession is the hub's own first message: Session holds it.
+	KindSession = "session"
+	KindText    = "text"  // any other text message
+	KindClose   = "close" // the connection ended: Code and Reason
 )
 
 // Event is one thing the viewer got.
 type Event struct {
-	Kind   string
-	At     time.Time
-	Frame  []byte // KindFrame: the JPEG
-	Type   byte   // KindFrame: the type byte (contract.LiveFrame)
-	Raw    []byte // a text message as it came
-	Meta   contract.LiveMeta
-	State  contract.LiveState
-	Code   websocket.StatusCode // KindClose: the close code (-1 when the connection dropped without one)
-	Reason string               // KindClose
+	Kind  string
+	At    time.Time
+	Frame []byte // KindFrame: the JPEG
+	Type  byte   // KindFrame: the type byte (contract.LiveFrame)
+	Raw   []byte // a text message as it came
+	Meta  contract.LiveMeta
+	State contract.LiveState
+	// Session is the hub's own first message (KindSession): the session's title.
+	Session contract.LiveSessionInfo
+	Code    websocket.StatusCode // KindClose: the close code (-1 when the connection dropped without one)
+	Reason  string               // KindClose
 }
 
 // Client is one viewer's connection.
@@ -151,6 +155,9 @@ func (c *Client) read(ctx context.Context) {
 			case contract.LiveMsgMeta:
 				ev.Kind = KindMeta
 				_ = json.Unmarshal(data, &ev.Meta)
+			case contract.LiveMsgSession:
+				ev.Kind = KindSession
+				_ = json.Unmarshal(data, &ev.Session)
 			case contract.LiveMsgState:
 				ev.Kind = KindState
 				_ = json.Unmarshal(data, &ev.State)

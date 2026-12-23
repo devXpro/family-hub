@@ -87,6 +87,11 @@ type Discovery struct {
 	// confirmations (docs/PUSH.md, "Confirmations"): true whenever Push is. A hub that predates it has no such key,
 	// which a reader takes as false: the app sends its keys, and offers confirmations, only to a hub that says so.
 	Confirm bool `json:"confirm"`
+	// Live says the hub serves modules' live sessions (docs/CONTRACT.md, "Live sessions"; since v1.18.0): the viewer's
+	// WebSocket GET /api/account/modules/{id}/live/{session} and the web page /live/{module}/{session}. Always true. An
+	// app opens a push's live, a tab action's live and an answer's live only on a hub that says so, else the module's
+	// tab; a hub without the key reads as false.
+	Live bool `json:"live"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -138,7 +143,7 @@ func New(o Options) (*Routes, error) {
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
 			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
-			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push})
+			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push, Live: true})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
