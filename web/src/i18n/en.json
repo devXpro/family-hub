@@ -220,7 +220,7 @@
   "live.retry": "Try again",
   "live.type": "Type",
   "live.unavailable.title": "{{module}} isn’t answering",
-  "live.idle.text": "Two minutes without activity. Open it again if you still need it.",
+  "live.idle.text": "Two minutes without any action. Open it again if you still need it.",
   "live.noaccess.text": "This screen is open for another person in the family.",
   "live.unavailable.text": "Try again in a minute. If that doesn’t help, tell your administrator.",
   "module.access": "Access",

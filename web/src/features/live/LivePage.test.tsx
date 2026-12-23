@@ -271,7 +271,7 @@ describe('the screen viewer', () => {
     [4003, '', 'noaccess', 'No access', 'This screen is open for another person in the family.', 'Back to Browser'],
     // An unknown session after a picture: it ended meanwhile.
     [4004, '', 'ended', 'Screen closed', 'Your assistant managed by itself.', 'Back to Browser'],
-    [4008, 'idle', 'idle', 'Screen closed', 'Two minutes without activity. Open it again if you still need it.', 'Open again'],
+    [4008, 'idle', 'idle', 'Screen closed', 'Two minutes without any action. Open it again if you still need it.', 'Open again'],
     [4009, '', 'unavailable', 'Browser isn’t answering', 'Try again in a minute. If that doesn’t help, tell your administrator.', 'Try again'],
   ])('shows the card of close code %i %s', async (code, reason, phase, title, text, action) => {
     const s = await live()
