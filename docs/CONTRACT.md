@@ -1361,11 +1361,16 @@ the title yourself, as for the [attention card](#the-attention-card) ("Your assi
 
 Module → viewer:
 
-- binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…;
+- binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…, at most 4096 pixels a
+  side (`contract.LiveMaxFrameSide`) by its frame header (SOF). The hub drops a frame past that, or one that is no
+  JPEG with a frame header before its scan, before any viewer decodes it;
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
-- The type `session` is the hub's: a text message of yours whose top-level `t` is `session` (however it is spelled in
-  JSON), or that carries `t` more than once, is dropped. The hub reads nothing else of your messages.
+- A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
+  the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
+  viewer reads what the hub checked or nothing.
+- The type `session` is the hub's: a text message of yours whose top-level `t` is `session` (as JSON reads it, escapes
+  resolved), or that carries `t` more than once, is dropped. The hub reads nothing else of your messages.
 
 Viewer → module, text JSON only:
 

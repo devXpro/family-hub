@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"go.uber.org/zap"
@@ -79,6 +80,8 @@ type relay struct {
 
 	active                 atomic.Int64 // UnixNano of the last frame or input
 	forged                 atomic.Int64 // the module's messages of the hub's own type, dropped
+	malformed              atomic.Int64 // the module's text messages that are not one JSON object, dropped
+	oversized              atomic.Int64 // the module's frames over the size cap (or no JPEG), dropped
 	frames, dropped, input atomic.Int64
 
 	// The meters of each direction, each used by its pump alone.
@@ -239,6 +242,102 @@ func (r *relay) sendSession() bool {
 	return r.vc.Write(ctx, websocket.MessageText, msg) == nil
 }
 
+// admitContent reports whether a message of the module may reach the viewer by what it holds: a text message must be
+// one JSON object of a type of the module's own (moduleTextOK), a frame (contract.LiveFrame) a JPEG of at most
+// contract.LiveMaxFrameSide pixels a side (frameOK). Each kind of refusal is logged once per viewer, without the
+// message.
+func (r *relay) admitContent(typ websocket.MessageType, msg []byte) bool {
+	switch {
+	case typ == websocket.MessageText && json.Valid(msg) && hubOnly(msg):
+		// The hub's own type: a module never speaks as the hub.
+		if r.forged.Add(1) == 1 {
+			r.log.Warn("live: the module sent a message of a type only the hub sends; it is dropped")
+		}
+		return false
+	case typ == websocket.MessageText && !moduleTextOK(msg):
+		if r.malformed.Add(1) == 1 {
+			r.log.Warn("live: the module sent a text message that is not exactly one JSON object; it is dropped")
+		}
+		return false
+	case typ == websocket.MessageBinary && !frameOK(msg):
+		if r.oversized.Add(1) == 1 {
+			r.log.Warn("live: the module sent a frame that is no JPEG within the size cap; it is dropped",
+				zap.Int("max_side", contract.LiveMaxFrameSide))
+		}
+		return false
+	}
+	return true
+}
+
+// moduleTextOK reports whether a text message of the module may reach the viewer: valid UTF-8 that is exactly one
+// JSON object, JSON's own white space around it allowed and nothing else (no byte-order mark, comment or trailing
+// data, which one viewer's parser may skip and another refuse), and not of the hub's own type (hubOnly). So every
+// viewer reads the message the hub checked, or none.
+func moduleTextOK(msg []byte) bool {
+	if !utf8.Valid(msg) || !json.Valid(msg) {
+		return false
+	}
+	if body := bytes.TrimLeft(msg, " \t\r\n"); len(body) == 0 || body[0] != '{' {
+		return false
+	}
+	return !hubOnly(msg)
+}
+
+// frameOK reports whether a binary message of the module may reach the viewer: a frame (contract.LiveFrame) must be a
+// JPEG whose frame header says at most contract.LiveMaxFrameSide pixels a side, so no viewer decodes a small file into
+// hundreds of MiB. A binary message of another type passes as before: no viewer decodes it.
+func frameOK(msg []byte) bool {
+	if len(msg) == 0 || msg[0] != contract.LiveFrame {
+		return true
+	}
+	w, h, ok := jpegSize(msg[1:])
+	return ok && w <= contract.LiveMaxFrameSide && h <= contract.LiveMaxFrameSide
+}
+
+// jpegSize reads a JPEG's width and height from its first frame header (SOF0-3, 5-7, 9-11, 13-15), walking the
+// segments from SOI; ok is false for data that is no JPEG, has no frame header before the scan, or says 0 pixels a
+// side.
+func jpegSize(data []byte) (w, h int, ok bool) {
+	if len(data) < 2 || data[0] != 0xff || data[1] != 0xd8 {
+		return 0, 0, false
+	}
+	for i := 2; i < len(data); {
+		if data[i] != 0xff {
+			return 0, 0, false
+		}
+		for i < len(data) && data[i] == 0xff { // fill bytes
+			i++
+		}
+		if i >= len(data) {
+			return 0, 0, false
+		}
+		marker := data[i]
+		i++
+		switch {
+		case marker == 0x01 || marker >= 0xd0 && marker <= 0xd7: // TEM, RSTn: no length
+			continue
+		case marker == 0xd9 || marker == 0xda: // EOI or SOS before a frame header
+			return 0, 0, false
+		}
+		if i+2 > len(data) {
+			return 0, 0, false
+		}
+		n := int(data[i])<<8 | int(data[i+1])
+		if n < 2 || i+n > len(data) {
+			return 0, 0, false
+		}
+		if marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc {
+			if n < 7 {
+				return 0, 0, false
+			}
+			h, w = int(data[i+3])<<8|int(data[i+4]), int(data[i+5])<<8|int(data[i+6])
+			return w, h, w > 0 && h > 0
+		}
+		i += n
+	}
+	return 0, 0, false
+}
+
 // hubOnly reports whether a text message of the module claims a type only the hub sends (contract.LiveMsgSession):
 // a top-level "t" of that value, or more than one "t" (a viewer's parser could take either). The keys and values are
 // compared as JSON reads them, escapes resolved. Text that is no JSON object passes, as the hub reads nothing else of
@@ -355,11 +454,7 @@ func (r *relay) moduleToViewer() {
 			r.dropped.Add(1)
 			continue
 		}
-		if typ == websocket.MessageText && hubOnly(msg) {
-			// The hub's own type: a module never speaks as the hub.
-			if r.forged.Add(1) == 1 {
-				r.log.Warn("live: the module sent a message of a type only the hub sends; it is dropped")
-			}
+		if !r.admitContent(typ, msg) {
 			r.dropped.Add(1)
 			continue
 		}
