@@ -199,14 +199,19 @@ Packages worth knowing:
   `TestBundleRewritesRenamedToolsInAnswers` (the module's own names of its renamed tools reach the assistant as the
   bundle names, in JSON and event streams, the id before or after the result, past the hold, split across reads and
   in an error; never another module's, an image's data, a member called data or `_meta`; `renamed` on the log line;
-  the module's own door passes the answer as it is), `TestBundleOutputSchemaFitsTheRewrittenResult`,
-  `TestBundleKeepsTheCallAliveBeforeTheModuleAnswers` (to a client that takes an event stream, the hub's starts when
-  the call is sent and is pinged before the module's headers, also for a module of the MCP Go SDK; a client that takes
-  only JSON gets JSON), `TestBundleAnswersAFailureInItsOpenStream` (a module down, no headers in time, a refused
-  identity, the total cap: the tool error as an event); `bundle_rewrite_test.go`: the rewrite of names in an answer
-  against an independent reading (`TestNameRewrite*`: boundaries and escapes on either side, a split at every byte,
-  the skipped members, nested structures, JSON inside a text, an error, an answer broken off mid-word, nothing
-  renamed), `TestBundleRenamesAreTheModulesOwn`, `TestRewriteOutputSchema`, and `BenchmarkNameRewrite`;
+  the module's own door passes the answer as it is), `TestBundleOutputSchemaFitsTheRewrittenResult` (a plain output
+  schema's pinned values and the structured result rewritten alike; for one that is not plain, or without the
+  module's definitions, the structured result as it came and the text rewritten),
+  `TestBundleKeepsTheCallAliveBeforeTheModuleAnswers` (an answer that starts within `BundleStreamAfter` framed as the
+  module framed it; later, to a client that takes an event stream, the hub's own stream with pings before the
+  module's headers, also for a module of the MCP Go SDK; a client that takes only JSON gets JSON),
+  `TestBundleAnswersAFailureBeforeTheResponse` (a module down, a refused identity, no headers in time, the total cap:
+  the tool error as JSON or as an event of the open stream, "try again" only when the call never reached the module),
+  `TestBundleSurvivesATransportPanic`; `bundle_rewrite_test.go`: the rewrite of names in an answer against an
+  independent reading (`TestNameRewrite*`: boundaries and escapes on either side, a split at every byte, the skipped
+  members, protocol values and identifiers, a structured result kept, nested structures, JSON inside a text, an
+  error, an answer broken off mid-word, nothing renamed, no allocation per member), `TestBundleRenamesAreTheModulesOwn`,
+  `TestRewriteOutputSchema`, `TestPlainSchema` (what the Python and Go SDKs list is plain), and `BenchmarkNameRewrite`;
   `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
   JSON. Three fuzz targets (`bundle_fuzz_test.go`, `bundle_rewrite_test.go`; their seeds run with every `go test`)
   check the relay, the rewrite of names and the scanner against encoding/json and the go-sdk's own message decoder.

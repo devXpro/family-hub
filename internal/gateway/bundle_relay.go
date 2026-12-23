@@ -745,8 +745,9 @@ func (r *bundleRelay) streamByte(b byte) {
 	r.closeResponse()
 }
 
-// rewriteSliceBytes is how much of a payload the hub rewrites at once: a rewrite adds at most about 20 times the bytes
-// it takes (a two-character name between two boundaries, renamed to 64), so what it writes stays a few chunks long.
+// rewriteSliceBytes is how much of a payload the hub rewrites at once: a rewrite grows what it takes at most about 12
+// times (a two-character name and its boundary, 3 bytes, become at most 35: a 31-character id, "_" and the name), so
+// what it writes stays one chunk or so long.
 const rewriteSliceBytes = 1 << 10
 
 // emit writes p, bytes of the response's payload, with the mentions of renamed tools rewritten (names), a slice at a

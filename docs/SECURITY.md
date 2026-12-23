@@ -531,7 +531,11 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   person's calls (their arguments and identity) to the wrong module. The hub owns the names: a module's service word
   is its id, which no other module has (a manifest cannot choose another), and two tools with one bundle name are
   both left out of the bundle, decided over every module the hub knows whatever its state and whoever ticked it, so no deploy order, update or tick can move a name to another
-  module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle)). The admin hears of each in the hub's audit, a system
+  module ([CONTRACT.md, "The bundle"](CONTRACT.md#the-bundle)). That holds from one version of the hub on; across the
+  upgrade that retired the manifest field `namespace` it does not: a module that had one has its tools named by its
+  id from then on, so a name it held before (`school_grades` of a module `diary` with the namespace `school`) can be
+  another module's afterwards (`grades` of a module `school`), and an assistant that still lists the old name sends
+  that tool's calls there until it refreshes its list. The admin hears of each in the hub's audit, a system
   entry `bundle.left_out` with the reason and the other modules, once while the hub runs (and a warning in the log),
   and so of a module left out for definitions larger than the bundle takes. The consent screen and the door are built
   from the same table (`modules.MakeBundle`), so the consent never shows a tool under a name the door serves from
@@ -591,22 +595,34 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
     `[A-Za-z0-9_]`, on the strings as a client decodes them: an escape counts as its character, and a name split
     across reads is found). Only strings change, and only by whole names: a result's strings (its content's text, an
     embedded resource's text, its `structuredContent`) and an error's `message` and `data`, never a member's name and
-    nothing in a member called (in any letter case) `data`, `blob`, `uri`, `mimeType` (binary payloads and
-    identifiers), `_meta`, `requestState` or `inputRequests` (what the client echoes back to the module). Another
-    module's names, and a module with nothing renamed, pass byte for byte. A tool's output schema has the values that
-    pin or show a structured result (`enum`, `const`, `default`, `examples`) rewritten by the same rule, so a
-    rewritten result still fits it (not a `pattern`, and never an input schema: arguments pass as they came). The
+    nothing in a member called (in any letter case) `data`, `blob`, `mimeType` (binary payloads), `type`,
+    `resultType`, `_meta` (the protocol's own values), `id`, `name`, `path`, `uri`, `src`, `href`, `url`
+    (identifiers and addresses an assistant hands back or follows, which must not merge with an object already called
+    by a bundle name), `requestState` or `inputRequests` (what the client echoes back to the module). Another
+    module's names, and a module with nothing renamed, pass byte for byte. A tool's `structuredContent` is rewritten
+    only when its output schema is plain or missing: every subschema uses only `type`, `properties`, `required`,
+    `items`, `additionalProperties` as a boolean, the annotations (`description`, `title`, `$schema`, `$comment`,
+    `readOnly`, `writeOnly`, `deprecated`), `enum`, `const`, `default`, `examples`, `format`, the numeric keywords,
+    `minLength`, the item and property counts, and `anyOf` or `allOf` of plain subschemas. Then the listed schema
+    has its pinned values (`enum`, `const`, `default`, `examples`) rewritten by the same rule, so a rewritten result
+    still fits it. Any other schema (a `pattern`, a `maxLength`, `uniqueItems`, a `not`, `oneOf`, a shared `$ref`, an
+    `additionalProperties` schema, an unknown keyword) could judge a rewritten string otherwise than the module's,
+    and a client that validates the result (the TypeScript SDK) would refuse it: such a tool's structured result
+    passes as the module sent it, its listed schema keeps its values (its descriptions are still rewritten), and only
+    its text is rewritten. The call decides from the same definitions the listing used; when they cannot be had, the
+    structured result passes as it came. An input schema keeps its values: arguments pass as they came. The
     rewrite holds back at most one word, of at most the longest renamed name (its escapes in their bytes), and one
     byte per open object or array; what it adds is written out in chunks as it grows. The rewrite keeps a valid
     message valid (`FuzzBundleRewrite`), and the sub-call's log line counts the mentions it replaced (`renamed`);
-  - the answer's framing is the hub's: to a client that takes an event stream (its `Accept`), an event stream of
-    `data:` events only, opened as soon as the call is sent, whatever the module answers, JSON or an event stream, so
-    a long call is kept alive also while a module of the MCP Go SDK, which sends its headers only with its first
-    message, has not answered at all; to a client that takes only JSON, JSON for a JSON body. In an event stream the
-    hub pings the client every 25 s that it wrote nothing to it (never inside a message), and never sends the
-    module's event ids, `retry` or comments, so the client never resumes. A failure before the module's response
-    (it cannot be reached, sends no headers within 90 s, refuses the hub's identity, the call's total cap) is then the
-    call's tool error as an event of that stream;
+  - the answer's framing is the hub's: JSON for a JSON body, an event stream of `data:` events only for an event
+    stream, as the module framed it when it starts its answer within 10 s (`Options.BundleStreamAfter`). A module
+    that has not started by then (a module of the MCP Go SDK sends its headers only with its first message) gets, for
+    a client that takes an event stream (its `Accept`), the hub's own event stream (the status, the headers and a
+    ping at once), in which its answer, JSON or an event stream, then goes out as one event; a client that takes only
+    JSON gets JSON for a JSON body as before. In an event stream the hub pings the client every 25 s that it wrote
+    nothing to it (never inside a message), and never sends the module's event ids, `retry` or comments, so the
+    client never resumes. A failure before the module's response is the call's tool error, as JSON while no stream
+    is open and as an event once the hub's is;
   - until the response's first byte, an answer that holds no valid response to the call is the call's tool error
     («<name> did not answer this call properly. It may still have done it: check before you try again.»): a 4xx or
     5xx without a JSON-RPC error for the call (a router's 404 in a deploy, a module that refuses the client's
@@ -622,13 +638,14 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   `TestBundleFramesItsOwnEventStream`, `TestBundleKeepsMessagesWithinTheClientsNesting`, `TestBundleRelaysOnlyUTF8`,
   `TestBundleRelaysAPayloadThatEndsInANumber`, `TestBundleRewritesRenamedToolsInAnswers`,
   `TestBundleOutputSchemaFitsTheRewrittenResult`, `TestBundleKeepsTheCallAliveBeforeTheModuleAnswers`,
-  `TestBundleAnswersAFailureInItsOpenStream`, `TestNameRewrite*`). Three fuzz targets check it against encoding/json
-  and the MCP Go SDK's own message decoder: `FuzzBundleRelay` (whatever a module answers, JSON or an event stream, in
-  any read sizes, with names renamed or not, to a client that takes an event stream or not, the client gets the
-  hub's framing, strict JSON the SDK decodes, one response under its own id holding the module's own bytes, and
-  exactly what an independent reading expects, its names rewritten as that reading rewrites them), `FuzzBundleRewrite`
-  (whatever the payload and its read sizes, the output is valid JSON and UTF-8 exactly when the input is, with
-  nothing renamed byte for byte, and decodes to an independent reading's rewrite with as many mentions) and
+  `TestBundleAnswersAFailureBeforeTheResponse`, `TestBundleSurvivesATransportPanic`, `TestNameRewrite*`). Three fuzz
+  targets check it against encoding/json and the MCP Go SDK's own message decoder: `FuzzBundleRelay` (whatever a
+  module answers, JSON or an event stream, in any read sizes, with names renamed or not, a structured result
+  rewritten or kept, before or after the hub opened its own stream, the client gets the hub's framing, strict JSON
+  the SDK decodes, one response under its own id holding the module's own bytes, and exactly what an independent
+  reading expects, its names rewritten as that reading rewrites them), `FuzzBundleRewrite` (whatever the payload and
+  its read sizes, the output is valid JSON and UTF-8 exactly when the input is, with nothing renamed byte for byte,
+  and decodes to an independent reading's rewrite with as many mentions) and
   `FuzzJSONScan` (the scan takes what encoding/json takes of UTF-8 within the nesting cap, and closes any prefix into
   strict JSON).
 - **A call has caps.** A bundle call holds its places at most 5 minutes in all (`Options.BundleCallTimeout`), and a
@@ -639,16 +656,22 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
 - **Memory: answers stream.** A module's answer to a tool call goes back to the assistant as it comes: the bundle
   decodes nothing of its result and writes nothing of it again but the renamed names, and holds at most 64 KiB of a
   message (the module's bytes; the cap counts those), one word of the rewrite and 32 KiB buffers (what a rewrite adds
-  goes out as it grows: one 1 KiB slice of payload can add at most about 20 times itself, a two-character name
-  renamed to 64), so no size or shape of an answer costs the hub more than the bytes in flight, and one module or one
-  family cannot hold anything that other people's calls need (`TestBundleRelaysAnAnswerAsIs`,
-  `TestBundleStalledAnswersHoldNothingOfOthers`: a module that announces 4 MiB and goes silent holds only its own
-  calls, and a write's answer is always the module's own). A module door caps no answer's size, and neither does the
-  bundle. Measured (`bundle_memory_test.go`, `FH_BUNDLE_MEMORY=1`, `GOMEMLIMIT=200MiB`): 1, 2 or 4 concurrent answers
+  goes out as it grows: one 1 KiB slice of payload can grow at most about 12 times, as a two-character name and its
+  boundary, 3 bytes, become at most 35: a 31-character id, `_` and the name), so no size or shape of an answer costs
+  the hub more than the bytes in flight, and one module or one family cannot hold anything that other people's calls
+  need (`TestBundleRelaysAnAnswerAsIs`, `TestBundleStalledAnswersHoldNothingOfOthers`: a module that announces 4 MiB
+  and goes silent holds only its own calls, and a write's answer is always the module's own). A module door caps no
+  answer's size, and neither does the bundle. **Accepted:** no cap on the size of one answer, as in v1.17.0. A JSON
+  body has no per-event limit in any client, and the rewrite grows real answers little (`album_list ` becomes
+  `photos_album_list `: about 1.6 times the mentions alone). Only an answer that comes in an event stream, the
+  module's or the hub's own after 10 s, meets a client's per-event cap: the MCP Go SDK's client refuses an event past
+  16 MiB from v1.9 (v1.8.0 caps none unless told, then fails its whole connection); no module answers anywhere
+  near that today (the largest, a kindergarten attachment of about 2.7 MB, is a `blob`, never rewritten). Measured
+  (`bundle_memory_test.go`, `FH_BUNDLE_MEMORY=1`, `GOMEMLIMIT=200MiB`): 1, 2 or 4 concurrent answers
   of 3.9 MiB of any shape (one long text, records, a long list of small objects, bare content items, numbers, a text
   whose every word is a renamed tool, escaped or not, records full of them), JSON or an event stream, through the
   rewrite of a module with renamed tools, +0 to +3 MiB on the heap at the peak, where decoding them cost +109 to
-  +588 MiB; 8 of 7.5 MiB, +4 to +5 MiB; 16 of 2 MiB, +5 MiB. The rewrite itself allocates about 600 bytes per
+  +588 MiB; 8 of 7.5 MiB, +4 to +5 MiB; 16 of 2 MiB, +3 to +5 MiB. The rewrite itself allocates about 600 bytes per
   answer, whatever its size, and runs at 300 to 800 MB/s (`BenchmarkNameRewrite`). The answers of the bundle's own
   SDK server (discover, lists) have a minute to be written (a write deadline on the connection). `GOMEMLIMIT: 200MiB`
   in `deploy/compose.yml` makes the Go runtime collect harder before the container's limit.
@@ -706,9 +729,12 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   is a new `tools/call` of the same bundle name, so it reaches the same module, with a fresh id of its own), and the
   call's own progress (and log messages when asked for). Every module's `input_required` shows in the assistant
   under the bundle's connector: only the tool name tells which module asks. Before the module answers, the door
-  answers for it: a module that cannot be reached, does not start its answer within the door's 90 s or refuses the
-  hub's identity is the tool error «<name> cannot be reached right now; try again in a minute.» (an event of the
-  hub's stream to a client that takes one, which is open by then). Not relayed:
+  answers for it, as JSON or as an event of the hub's own stream once that is open. A call that never reached the
+  module (it could not be dialled, the request was not written whole: `httptrace`'s `WroteRequest`) is the tool error
+  «<name> cannot be reached right now; try again in a minute.». A call that did reach it and got no answer (no
+  headers within the door's 90 s, the call's total cap during that wait, a refused identity) may have been done: it
+  is «<name> did not answer this call properly. It may still have done it: check before you try again.», so the
+  assistant does not repeat a write blindly. Not relayed:
   requests of a module to the client (sampling, elicitation, roots, ping), other notifications, `listChanged` and
   `subscriptions/listen` (acknowledged with nothing and closed, so a stream never holds a place), a client's answer
   to a request of a module (a POST that is a response: refused, see above), prompts and resources (-32601).

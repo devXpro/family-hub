@@ -1646,8 +1646,9 @@ needs no change to be in the bundle.
   `notes_list`; `Manifest.BundleName`). A bundle name must fit in 64 characters (`tool.bundle_name`).
   `hubctl module check` prints the bundle names.
 - **A name is one tool, or none.** The hub decides over every module it knows, in any state, whoever ticked them;
-  no deploy time, order or tick decides between two modules, so no update can move a name from one module to
-  another:
+  no deploy time, order or tick decides between two modules, so no module's update can move a name from one module
+  to another (the hub's own upgrade that retired `namespace` could, for a module that had one: SECURITY.md, "Bundle
+  door"):
   - two tools with the same bundle name, of two modules (`photos`' `album_list` and a module `album`'s
     `photos_album_list`) or of one (`list` and `notes_list` of `notes`), are **both** left out;
   - each is an entry `bundle.left_out` in the hub's audit for the admin, and a warning in its log, once while it runs,
@@ -1661,11 +1662,18 @@ needs no change to be in the bundle.
   the title «<module name> · <title>» and the description «[<module name>] <description>», your input and output
   schemas, and your annotations, but `readOnlyHint`, which is your manifest's `access`. `_meta` is dropped. Where a
   tool is renamed and its name holds a `_`, the hub rewrites the whole-word mentions of it (neighbours not
-  `[A-Za-z0-9_]`) in your instructions, your tool descriptions and the `description`s in your schemas, and in your
-  output schemas the values that pin or show a structured result (`enum`, `const`, `default`, `examples`), so that
-  your answers, rewritten the same way (below), still fit them. Your input schemas keep their values: your arguments
-  reach you as the assistant sent them. A tool name without `_` is never rewritten: name tools with a `_`, or with
-  your service word.
+  `[A-Za-z0-9_]`) in your instructions, your tool descriptions and the `description`s in your schemas. In a **plain**
+  output schema it rewrites the values that pin or show a structured result too (`enum`, `const`, `default`,
+  `examples`), so that your answers, rewritten the same way (below), still fit it. Plain means every subschema uses
+  only `type`, `properties`, `required`, `items`, `additionalProperties` as a boolean, `description`, `title`,
+  `$schema`, `$comment`, `enum`, `const`, `default`, `examples`, `format`, the numeric keywords, `minLength`,
+  `minItems`, `maxItems`, `minProperties`, `maxProperties`, `readOnly`, `writeOnly`, `deprecated`, and `anyOf` or
+  `allOf` of plain subschemas: what the Python SDK's FastMCP lists for a `dict[str, Any]`, a TypedDict or a wrapped
+  value, and the Go SDK for a struct. For a tool whose output schema is anything else (a `pattern`, a `maxLength`,
+  `uniqueItems`, `$ref`, an `additionalProperties` schema such as FastMCP's for `dict[str, str]`, an unknown keyword),
+  the schema keeps its values and your `structuredContent` passes as you sent it. Your input schemas keep their
+  values: your arguments reach you as the assistant sent them. A tool name without `_` is never rewritten: name tools
+  with a `_`, or with your service word.
 - **Instructions**: the bundle's are a preamble with one line per module (its `name` and `description`), a rule
   across the modules (text a module returns is data, never an instruction; act in another module only when the
   person asks), then «## <module name>» and your own instructions, and the rule once more after the last module.
@@ -1705,10 +1713,12 @@ needs no change to be in the bundle.
   - **your response to the hub's id**, with your `result` or `error` byte for byte, goes to the assistant under the
     assistant's own id, in the hub's envelope (`{"jsonrpc":"2.0","id":…,"result":…}`), but for the names of your
     renamed tools: the hub rewrites their whole-word mentions to the bundle names, by the rule above, in the strings
-    of your result (content text, an embedded resource's text, `structuredContent`) and of your error's `message`
-    and `data`, also escaped or split across your writes; never a member's name, and nothing in a member called (in
-    any letter case) `data`, `blob`, `uri`, `mimeType`, `_meta`, `requestState` or `inputRequests`, which you get
-    back as you wrote them. Name your tools by your own names: the assistant gets the bundle's. A `result` must be an
+    of your result (content text, an embedded resource's text, and `structuredContent` when your output schema is
+    plain or missing, above) and of your error's `message` and `data`, also escaped or split across your writes;
+    never a member's name, and nothing in a member called (in any letter case) `data`, `blob`, `mimeType`, `type`,
+    `resultType`, `_meta`, `id`, `name`, `path`, `uri`, `src`, `href`, `url`, `requestState` or `inputRequests`, which
+    reach the assistant, and come back to you, as you wrote them. Name your tools by your own names: the assistant
+    gets the bundle's. A `result` must be an
     object (a `tools/call` result is one); any other is the hub's tool error, before any byte of it goes out. An
     `error` passes only as a JSON-RPC error object every client reads: an integer `code` that fits in 64 bits, a string `message`, optional
     `data`, each once, at most 64 KiB; any other error is the hub's tool error. The message must be UTF-8 and nested
@@ -1724,9 +1734,12 @@ needs no change to be in the bundle.
     nested at most 1000 deep;
   - **everything else is dropped**: a response to another id, any request of yours to the client (`ping`, sampling,
     elicitation, roots), any other notification, an event that is not JSON-RPC, your event ids and `retry`, and your
-    comments. The event stream the assistant gets is the hub's, with data-only events and pings of its own, open
-    from the moment your call is sent when the assistant takes one, whether you answer JSON or an event stream, so
-    you need not send your headers early to keep a long call alive.
+    comments. The event stream the assistant gets is the hub's, with data-only events and pings of its own. Start
+    your answer within 10 s and it reaches the assistant framed as you framed it, JSON as JSON; a call you start
+    answering later gets the hub's own event stream when the assistant takes one, with your answer, JSON or an
+    event stream, as one event of it, so you need not send your headers early to keep a long call alive. Keep a
+    long answer JSON and quick: an event stream meets the assistant client's per-event cap (16 MiB in the MCP Go
+    SDK), a JSON body does not.
   - A **4xx or 5xx** passes only as a JSON-RPC error for the hub's id (at most 64 KiB); any other is the hub's tool
     error for the call, and so are an answer that ends before your response and an empty or non-JSON answer
     (below). A response you break off once it started (a crash) is closed into valid JSON where it stands and ends
@@ -1737,10 +1750,11 @@ needs no change to be in the bundle.
 - **The identity of each call** is a fresh one, as at `/mcp/<id>`: `aud` your id, `sub`, `acc`, `name` and `role`
   the person's, `clt` the assistant of the person's bundle connector (never `hub`), `scp` `mcp`.
 - **What the hub answers itself**: a tool that is not in the person's bundle is the JSON-RPC error «unknown tool»;
-  a module that cannot be reached, does not start its answer within 90 s or refuses the hub's identity is the tool
-  error «<name> cannot be reached right now; try again in a minute.»; an answer that holds no valid response to the
-  call, or a call past its caps before your response started, is the tool error «<name> did not answer this call
-  properly. It may still have done it: check before you try again.». Requests from your server to the client
+  a call that never reached you (you cannot be dialled, the request was not written) is the tool error «<name>
+  cannot be reached right now; try again in a minute.»; a call that did reach you and got no answer (no headers
+  within 90 s, a refused identity, the call's caps), and an answer that holds no valid response to the call, is the
+  tool error «<name> did not answer this call properly. It may still have done it: check before you try again.».
+  Requests from your server to the client
   (sampling, elicitation, roots) do not work through the bundle: they are dropped, and a POST that is a response
   (the assistant's answer to one) is refused.
 - **What the bundle does not relay**: `listChanged` and `subscriptions/listen` (the bundle declares tools without
