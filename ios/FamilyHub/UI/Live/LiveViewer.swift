@@ -313,8 +313,9 @@ private struct LiveFrameBox: View {
     }
 }
 
-/// An end state's card: a solid surface, a plain glyph, the title, the secondary text, the primary action filled and
-/// the close tinted (iD2).
+/// An end state's card (FORKS Part L; FIXES-built-round1 D-B3, D-B4): a solid surface, a plain glyph, the title, the
+/// secondary text, and one action. L04 takes the screen back with the filled «Открыть здесь» (the bar's ✕ closes);
+/// idle and unavailable open it again with a tinted button; the others close the viewer with the tinted «Закрыть».
 private struct LiveEndCard: View {
     let end: LiveEnd
     let moduleName: String
@@ -326,15 +327,14 @@ private struct LiveEndCard: View {
             glyph
             Text(title).font(.headline).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if let text {
-                Text(text).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            buttons.padding(.top, 6)
+            Text(text).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            action.padding(.top, 6)
         }
-        .padding(.horizontal, 20)
+        // #26: the text column as wide as the frame's box allows, so the titles wrap as the mock-ups' do.
+        .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .frame(maxWidth: 320)
+        .frame(maxWidth: 352)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
     }
@@ -348,6 +348,12 @@ private struct LiveEndCard: View {
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(Color(.systemGreen), in: .circle)
+                .accessibilityHidden(true)
+        case .unavailable:
+            // The module does not answer: a warning, orange (D2).
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 28))
+                .foregroundStyle(Color(.systemOrange))
                 .accessibilityHidden(true)
         default:
             Image(systemName: symbol)
@@ -364,7 +370,7 @@ private struct LiveEndCard: View {
         case .ended: "stop.circle"
         case .idle: "pause.circle"
         case .noAccess: "lock"
-        case .unavailable: "exclamationmark.circle"
+        case .unavailable: "exclamationmark.triangle"
         case .done: "checkmark"
         }
     }
@@ -381,43 +387,32 @@ private struct LiveEndCard: View {
         }
     }
 
-    private var text: LocalizedStringResource? {
+    private var text: LocalizedStringResource {
         switch end {
         case .replaced: L.Live.replacedText
         case .done: L.Live.doneText
         case .expired: L.Live.expiredText
         case .ended: L.Live.endedText
-        case .idle, .noAccess, .unavailable: nil
+        case .idle: L.Live.idleText
+        case .noAccess: L.Live.noAccessText
+        case .unavailable: L.Live.unavailableText
         }
     }
 
-    @ViewBuilder private var buttons: some View {
-        let closeButton = Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
-            .buttonStyle(HubTintedButtonStyle())
-        if let again = reopenWords {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    closeButton
-                    Button(action: reopen) { Text(again).font(.headline).lineLimit(1) }.buttonStyle(HubFilledButtonStyle())
-                }
-                VStack(spacing: 8) {
-                    Button(action: reopen) { Text(again).font(.headline).lineLimit(1) }
-                        .buttonStyle(HubFilledButtonStyle(fill: true))
-                    Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
-                        .buttonStyle(HubTintedButtonStyle(fill: true))
-                }
-            }
-        } else {
-            closeButton
-        }
-    }
-
-    private var reopenWords: LocalizedStringResource? {
+    @ViewBuilder private var action: some View {
         switch end {
-        case .replaced: L.Live.openHere
-        case .idle: L.Live.openAgain
-        case .unavailable: L.Live.retry
-        default: nil
+        case .replaced:
+            Button(action: reopen) { Text(L.Live.openHere).font(.headline).lineLimit(1) }
+                .buttonStyle(HubFilledButtonStyle())
+        case .idle:
+            Button(action: reopen) { Text(L.Live.openAgain).font(.headline).lineLimit(1) }
+                .buttonStyle(HubTintedButtonStyle())
+        case .unavailable:
+            Button(action: reopen) { Text(L.Live.retry).font(.headline).lineLimit(1) }
+                .buttonStyle(HubTintedButtonStyle())
+        case .done, .expired, .ended, .noAccess:
+            Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
+                .buttonStyle(HubTintedButtonStyle())
         }
     }
 }
