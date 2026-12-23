@@ -1671,7 +1671,10 @@ needs no change to be in the bundle.
   `allOf` of plain subschemas: what the Python SDK's FastMCP lists for a `dict[str, Any]`, a TypedDict or a wrapped
   value, and the Go SDK for a struct. For a tool whose output schema is anything else (a `pattern`, a `maxLength`,
   `uniqueItems`, `$ref`, an `additionalProperties` schema such as FastMCP's for `dict[str, str]`, an unknown keyword),
-  the schema keeps its values and your `structuredContent` passes as you sent it. Your input schemas keep their
+  the schema keeps its values and your `structuredContent` passes as you sent it. A call decides by the definitions
+  the hub kept from its last listing of you for that person and assistant, and never asks you for them: with none
+  kept (after a restart, a new version, a failed listing), your `structuredContent` passes as you sent it too, and
+  your text is still rewritten. Your input schemas keep their
   values: your arguments reach you as the assistant sent them. A tool name without `_` is never rewritten: name tools
   with a `_`, or with your service word.
 - **Instructions**: the bundle's are a preamble with one line per module (its `name` and `description`), a rule

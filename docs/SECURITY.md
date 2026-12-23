@@ -609,7 +609,9 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
     `additionalProperties` schema, an unknown keyword) could judge a rewritten string otherwise than the module's,
     and a client that validates the result (the TypeScript SDK) would refuse it: such a tool's structured result
     passes as the module sent it, its listed schema keeps its values (its descriptions are still rewritten), and only
-    its text is rewritten. The call decides from the same definitions the listing used; when they cannot be had, the
+    its text is rewritten. The call decides from the definitions the listing left in the hub's cache, and never asks
+    the module for them, so it never waits on a listing (and a module with nothing renamed is not looked up at all);
+    with none kept (no listing since the hub started or the module changed version, a listing that failed), the
     structured result passes as it came. An input schema keeps its values: arguments pass as they came. The
     rewrite holds back at most one word, of at most the longest renamed name (its escapes in their bytes), and one
     byte per open object or array; what it adds is written out in chunks as it grows. The rewrite keeps a valid
@@ -662,7 +664,8 @@ bundle"](CONTRACT.md#the-bundle)). It exists for assistant plans that allow one 
   need (`TestBundleRelaysAnAnswerAsIs`, `TestBundleStalledAnswersHoldNothingOfOthers`: a module that announces 4 MiB
   and goes silent holds only its own calls, and a write's answer is always the module's own). A module door caps no
   answer's size, and neither does the bundle. **Accepted:** no cap on the size of one answer, as in v1.17.0. A JSON
-  body has no per-event limit in any client, and the rewrite grows real answers little (`album_list ` becomes
+  body meets no per-event limit in the clients read (the MCP Go SDK reads it whole; the TypeScript SDK has no event
+  cap either), and the rewrite grows real answers little (`album_list ` becomes
   `photos_album_list `: about 1.6 times the mentions alone). Only an answer that comes in an event stream, the
   module's or the hub's own after 10 s, meets a client's per-event cap: the MCP Go SDK's client refuses an event past
   16 MiB from v1.9 (v1.8.0 caps none unless told, then fails its whole connection); no module answers anywhere

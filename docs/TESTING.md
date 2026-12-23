@@ -207,8 +207,10 @@ Packages worth knowing:
   module's headers, also for a module of the MCP Go SDK; a client that takes only JSON gets JSON),
   `TestBundleAnswersAFailureBeforeTheResponse` (a module down, a refused identity, no headers in time, the total cap:
   the tool error as JSON or as an event of the open stream, "try again" only when the call never reached the module),
-  `TestBundleSurvivesATransportPanic`; `bundle_rewrite_test.go`: the rewrite of names in an answer against an
-  independent reading (`TestNameRewrite*`: boundaries and escapes on either side, a split at every byte, the skipped
+  `TestBundleSurvivesATransportPanic`, `TestBundleCallNeverWaitsForDefinitions` (a call asks the module for nothing
+  but the call: definitions from the cache only, none for a module with nothing renamed); `bundle_rewrite_test.go`:
+  the rewrite of names in an answer against an independent reading (`TestNameRewrite*`: boundaries and escapes on
+  either side, a split at every byte, the skipped
   members, protocol values and identifiers, a structured result kept, nested structures, JSON inside a text, an
   error, an answer broken off mid-word, nothing renamed, no allocation per member), `TestBundleRenamesAreTheModulesOwn`,
   `TestRewriteOutputSchema`, `TestPlainSchema` (what the Python and Go SDKs list is plain), and `BenchmarkNameRewrite`;
