@@ -532,7 +532,7 @@ func TestBundleCallCaps(t *testing.T) {
 					case <-time.After(failsafe):
 					}
 				}
-			}, answerTooLong, "Photos cannot be reached right now"},
+			}, answerTooLong, notProperly},
 		{"a response past the total cap", Options{BundleCallTimeout: 300 * time.Millisecond},
 			trickle(`data: {"jsonrpc":"2.0","id":ID,"result":{"content":[{"type":"text","text":"a`, "a"),
 			answerCutShort, "aaa"},
@@ -1124,7 +1124,8 @@ func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 // TestBundleAnswersAFailureBeforeTheResponse: a module that cannot be reached, that sends no headers within the
 // door's time, that refuses the hub's identity, or a call that runs past its total cap before the module answers, is
 // the hub's tool error for the call: plain JSON while the hub's own event stream is not open (as in v1.17.0), an event
-// of that stream once it is.
+// of that stream once it is. Its text (SR5 L4) says "try again" only when the call never reached the module; one that
+// did, and may have been done, says to check first.
 func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
 	const unreachable = "Photos cannot be reached right now; try again in a minute."
 	stall := func(b *bundleHarness, stop <-chan struct{}) {
@@ -1143,17 +1144,17 @@ func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
 			unreachable, http.StatusBadGateway, ""},
 		{"the module refuses the hub's identity", Options{}, func(b *bundleHarness, _ <-chan struct{}) {
 			b.photosAnswer(func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnauthorized) })
-		}, false, unreachable, http.StatusBadGateway, ""},
+		}, false, notProperly, http.StatusBadGateway, ""},
 		{"no headers within the door's time", Options{HeaderTimeout: 100 * time.Millisecond}, stall, false,
-			unreachable, http.StatusGatewayTimeout, ""},
+			notProperly, http.StatusGatewayTimeout, ""},
 		{"no headers within the door's time, the stream open",
 			Options{HeaderTimeout: 150 * time.Millisecond, BundleStreamAfter: 50 * time.Millisecond}, stall, true,
-			unreachable, http.StatusGatewayTimeout, ""},
-		{"past the total cap", Options{BundleCallTimeout: 100 * time.Millisecond}, stall, false, unreachable,
+			notProperly, http.StatusGatewayTimeout, ""},
+		{"past the total cap", Options{BundleCallTimeout: 100 * time.Millisecond}, stall, false, notProperly,
 			http.StatusGatewayTimeout, answerTooLong},
 		{"past the total cap, the stream open",
 			Options{BundleCallTimeout: 150 * time.Millisecond, BundleStreamAfter: 50 * time.Millisecond}, stall, true,
-			unreachable, http.StatusGatewayTimeout, answerTooLong},
+			notProperly, http.StatusGatewayTimeout, answerTooLong},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.o.PingInterval = 30 * time.Millisecond

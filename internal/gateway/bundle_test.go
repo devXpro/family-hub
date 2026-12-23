@@ -268,8 +268,8 @@ func TestBundleModuleFailures(t *testing.T) {
 
 	res, err := call("photos_album_slow")
 	require.NoError(t, err)
-	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text(res),
-		"no answer within the door's time")
+	assert.Equal(t, "Photos did not answer this call properly. It may still have done it: check before you try "+
+		"again.", text(res), "no answer within the door's time: the call reached the module, which may have done it")
 
 	b.notes.srv.Close()
 	res, err = call("notes_list")

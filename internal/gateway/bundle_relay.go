@@ -345,8 +345,7 @@ func (r *bundleRelay) endOfAnswer() {
 // logged with status: a tool error of the hub's when nothing of the response went out yet, else what went out closed
 // into valid JSON.
 func (r *bundleRelay) giveUp(status int, why string) {
-	r.end(status, r.name+" did not answer this call properly. It may still have done it: check before you try "+
-		"again.", why)
+	r.end(status, notProperlyText(r.name), why)
 }
 
 // end completes the client's answer: the response closed where it stands, or a tool error of text; nothing when it

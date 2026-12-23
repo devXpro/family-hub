@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -48,6 +50,10 @@ type target struct {
 	// or the call fails, which answered's closing tells, and returns then; nil is the module doors' way. The bundle
 	// opens its event stream to the client there (bundleRelay.await).
 	wait func(answered <-chan struct{})
+	// reached, when set, is set once the request was written to the module whole (httptrace's WroteRequest without
+	// an error), so that failed and the caller tell a call that never reached the module from one that may have run;
+	// nil is the module doors' way, untraced.
+	reached *atomic.Bool
 }
 
 // forward sends the call to the module with a fresh identity token and streams the answer back. The request's
@@ -90,6 +96,15 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 	}
 	t.request(req.Header, c.Request.Header)
 	setHubHeaders(req, header, token, e.requestID)
+	if t.reached != nil {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			WroteRequest: func(info httptrace.WroteRequestInfo) {
+				if info.Err == nil {
+					t.reached.Store(true)
+				}
+			},
+		}))
+	}
 
 	resp, err := g.send(req, t.wait)
 	if err != nil {

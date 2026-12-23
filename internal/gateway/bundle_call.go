@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -40,9 +41,11 @@ import (
 // "all", for at most the call's total cap (Options.BundleCallTimeout).
 //
 // Until the module's response starts, the door answers for it: a name the person's bundle does not have is the
-// JSON-RPC error "unknown tool"; a module that cannot be reached, does not answer within the door's time or refuses
-// the hub's identity is a tool error ("<name> cannot be reached right now; try again in a minute."), and so is an
-// answer that holds no valid response to the call (bundleRelay).
+// JSON-RPC error "unknown tool"; a call that never reached the module (it could not be reached, the request was not
+// written) is the tool error "<name> cannot be reached right now; try again in a minute."; one that did reach it and
+// got no answer (no headers within the door's time, the call's total cap, a refused identity), and an answer that
+// holds no valid response to the call (bundleRelay), is "<name> did not answer this call properly. It may still have
+// done it: check before you try again." (failedText).
 
 // bundleCall sends msg, a tools/call of the bundle request c (body), on to the module of its tool.
 func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, person core.Person, msg bundleMessage,
@@ -79,7 +82,8 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		e.clientGone, e.streamCut = sub.clientGone, sub.streamCut
 	}()
 	name := m.Name()
-	var relay *bundleRelay // the call's answer once it is sent
+	var relay *bundleRelay  // the call's answer once it is sent
+	var reached atomic.Bool // the call was written to the module (target.reached)
 	answer := func(s int, text string) {
 		status = s
 		if relay != nil && relay.started { // the hub's event stream is open: the tool error is an event of it
@@ -125,13 +129,24 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
-		watch: watch, wait: relay.await, relay: relay.relay,
-		failed: func(s int) { answer(s, unreachableText(name)) },
+		watch: watch, wait: relay.await, relay: relay.relay, reached: &reached,
+		failed: func(s int) { answer(s, failedText(name, reached.Load())) },
 	}, call)
 	if ctx.Err() == nil && relay.unanswered(c.Writer.Written()) { // the call's cap ended it before the module answered
 		sub.clientGone, sub.answerEnd = false, answerTooLong
-		answer(http.StatusGatewayTimeout, unreachableText(name))
+		answer(http.StatusGatewayTimeout, failedText(name, reached.Load()))
 	}
+}
+
+// failedText is the tool error of a call the module gave no answer to: one that never reached the module (it could
+// not be reached, the request was not written) can be tried again; one that did (no headers in the door's time, the
+// total cap, a refused identity) may have been done, and the assistant must check before it tries again, or a write
+// happens twice.
+func failedText(name string, reached bool) string {
+	if reached {
+		return notProperlyText(name)
+	}
+	return unreachableText(name)
 }
 
 // acceptsEventStream reports whether a client's Accept takes an event stream, as the MCP SDK reads it:
@@ -282,6 +297,10 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 
 func unreachableText(name string) string {
 	return name + " cannot be reached right now; try again in a minute."
+}
+
+func notProperlyText(name string) string {
+	return name + " did not answer this call properly. It may still have done it: check before you try again."
 }
 
 // toolErrorAnswer is the JSON-RPC response of a tool error the door answers for a module.
