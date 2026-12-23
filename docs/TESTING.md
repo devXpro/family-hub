@@ -277,7 +277,10 @@ Packages worth knowing:
   errors that go once the tunnel is up (`TestTunnelErrorsClearOnceUp`: the daemon's silence on the runtime's own
   clock, so a wall clock that stepped by minutes is no silence, and a failed lookup of the peer's name), no error
   while the daemon's first report is awaited after the tunnels' or the deployer's start, only once a silence would
-  be one (`TestTunnelStartWithoutError`), the deployer's own refusals of a tunnel (the
+  be one (`TestTunnelStartWithoutError`), a tunnel that has just appeared or whose spec has just changed applying,
+  without an error, until the daemon's first report of a config with it, also when read right after the PUT of a
+  deployer up longer than a silence may last, whose silence counts only from the moment tunnels exist
+  (`TestTunnelAppliesAfterAPut`), the deployer's own refusals of a tunnel (the
   module pool, a Docker network, a resolver, another tunnel's address, a family's peer whose literal or name is not
   public, checked again on every resolution), the cleanup and the check.
   `deploy/firewall_test.go` checks `fh-firewall --tun` (one jump, the chain's life) with a stub iptables,

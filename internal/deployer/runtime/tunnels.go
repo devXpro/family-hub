@@ -17,6 +17,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -143,6 +146,9 @@ type tunnels struct {
 	// silence is measured from it, not from At: At is the daemon's wall clock, which a host that slept may step by
 	// minutes, and a daemon that reported a round ago would look silent all the while.
 	reported time.Time
+	// changes are, by tunnel id, the last change of each tunnel's spec this process took (tunnelChange): until the
+	// daemon reports a config with it, the tunnel is applying, whatever the daemon said of it before.
+	changes  map[string]*tunnelChange
 	instance string // the token of the daemon container that runs; "" when none does
 	resolved map[string]*resolution
 	unpinned map[string]time.Time // module id -> since when its kill-switch route is seen unpinned while it runs
@@ -155,6 +161,67 @@ type tunnels struct {
 	checking map[string]bool // tunnels with an exit check running
 	daemon   restarts        // the backoff of the daemon's restarts
 	kick     chan struct{}
+}
+
+// tunnelChange is the last change of one tunnel's spec (it appeared, or its WireGuard settings or keys changed): the
+// digest of the spec, the generation of the state that brought it and when it came, and the seq of the first config
+// written for that state (0 until a round wrote one). The daemon's report of that seq or a later one is its first
+// word on the tunnel as it is now.
+type tunnelChange struct {
+	digest string
+	gen    int64
+	since  time.Time
+	seq    uint64
+}
+
+// noteChanges takes the tunnels of state s, just kept: a new one or one whose spec changed is applying from now until
+// the daemon reports it. The first tunnel after none starts the wait for the daemon's report (reported) too, so the
+// daemon's silence counts only from the moment tunnels exist. t.mu is held.
+func (t *tunnels) noteChanges(s tunnel.State, hadTunnels bool) {
+	now := t.r.now()
+	if !hadTunnels && len(s.Tunnels) > 0 {
+		t.reported = now
+	}
+	seen := map[string]bool{}
+	for _, tun := range s.Tunnels {
+		raw, _ := json.Marshal(tun) // its keys too: a new key is a change; the digest stays in memory
+		sum := sha256.Sum256(raw)
+		digest := hex.EncodeToString(sum[:])
+		seen[tun.ID] = true
+		if c := t.changes[tun.ID]; c == nil || c.digest != digest {
+			t.changes[tun.ID] = &tunnelChange{digest: digest, gen: s.Generation, since: now}
+		}
+	}
+	for id := range t.changes {
+		if !seen[id] {
+			delete(t.changes, id)
+		}
+	}
+}
+
+// writtenFor notes seq, the config written for the state of generation gen, as the first config of every change that
+// state holds; t.mu is held.
+func (t *tunnels) writtenFor(gen int64, seq uint64) {
+	for _, c := range t.changes {
+		if c.seq == 0 && c.gen <= gen {
+			c.seq = seq
+		}
+	}
+}
+
+// reflects tells whether ds, the daemon's status, says something of tunnel id as it is now: a status of the first
+// config written after its last change or later, or any once that change is older than a silence may last.
+func (t *tunnels) reflects(ds *tunnel.DaemonStatus, id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	c := t.changes[id]
+	switch {
+	case c == nil:
+		return true
+	case c.seq != 0 && ds.Seq >= c.seq:
+		return true
+	}
+	return t.o.Every > 0 && t.r.now().Sub(c.since) > 4*t.o.Every
 }
 
 // resolution is what the runtime knows of one tunnel's endpoint.
@@ -183,7 +250,8 @@ func newTunnels(r *Runtime) *tunnels {
 		r: r, h: r.h, o: r.h.cfg.Tunnels.withDefaults(), log: r.log.Named("tunnels"),
 		file:     &tunnelFile{path: r.h.tunnelsPath()},
 		resolved: map[string]*resolution{}, unpinned: map[string]time.Time{}, marks: map[string]routeMark{},
-		pinned: map[string]bool{}, routeSeq: map[netip.Prefix]uint64{}, goneSeq: map[netip.Prefix]uint64{},
+		changes: map[string]*tunnelChange{},
+		pinned:  map[string]bool{}, routeSeq: map[netip.Prefix]uint64{}, goneSeq: map[netip.Prefix]uint64{},
 		checking: map[string]bool{}, kick: make(chan struct{}, 1), reported: r.now(),
 	}
 }
@@ -317,6 +385,9 @@ func (t *tunnels) round(ctx context.Context) {
 		t.log.Error("write the tunnels' config", zap.Error(err))
 		return
 	}
+	t.mu.Lock()
+	t.writtenFor(rec.Generation, seq)
+	t.mu.Unlock()
 	if !rec.Active && len(rec.State.Tunnels) > 0 {
 		// Before the daemon starts: from here on the host may hold tunnels until a daemon reports it clean.
 		err := t.file.update(func(cur *tunnelRecord, err error) (*tunnelRecord, error) {

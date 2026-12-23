@@ -843,6 +843,64 @@ func TestTunnelStartWithoutError(t *testing.T) {
 	quiet(rt2, "the deployer just started")
 }
 
+// TestTunnelAppliesAfterAPut (J1 fix 1): a tunnel that has just appeared, or whose spec has just changed, is applying,
+// without an error, until the daemon's first report of a config with it, also when the hub asks right after its PUT,
+// before any round, of a deployer that has been up longer than a silence may last: the silence counts only from the
+// moment tunnels exist. What the daemon said of the tunnel before its change says nothing of it now.
+func TestTunnelAppliesAfterAPut(t *testing.T) {
+	e := newTunnelUnit(t)
+	ctx := t.Context()
+	step := e.stepClock()
+	require.NoError(t, e.rt.Reconcile(ctx, nil))
+	e.rt.tun.o.Every = 15 * time.Second // the status checks the daemon's silence (no loop runs: the test rounds)
+	status := func() tunnel.LinkStatus {
+		t.Helper()
+		st := e.rt.Tunnels(ctx)
+		require.Len(t, st.Tunnels, 1)
+		return st.Tunnels[0]
+	}
+	applying := func(what string) {
+		t.Helper()
+		ts := status()
+		assert.Equal(t, tunnel.StateApplying, ts.State, what)
+		assert.Empty(t, ts.Error, what)
+		assert.Empty(t, ts.Code, what)
+	}
+	step(time.Hour) // the deployer has been up an hour
+
+	e.put(e.state(1))
+	applying("the hub's read right after its PUT, before any round")
+	e.round()
+	applying("the round started the daemon, which has not reported yet")
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	assert.Equal(t, tunnel.StateUp, status().State)
+
+	// The daemon said the tunnel is in error; the hub sends another spec (a new peer): applying again, not the old
+	// word, until the daemon reports the config with it.
+	e.answer(func(_ tunnel.Config, st *tunnel.DaemonStatus) {
+		st.Tunnels[0].State, st.Tunnels[0].Error = tunnel.StateError, "configure the WireGuard device fhwg-1: invalid"
+	})
+	e.rt.tun.readStatus()
+	assert.Equal(t, tunnel.StateError, status().State)
+	e.put(e.state(2))
+	applying("the hub's read right after its PUT of the new spec")
+	e.round()
+	applying("the config with it is written; the daemon's last report is of the one before")
+	e.answer(nil)
+	e.rt.tun.readStatus()
+	assert.Equal(t, tunnel.StateUp, status().State, "the daemon's first report after the change")
+
+	// Another change the daemon says nothing of for as long as a silence may last: its last report counts again,
+	// with the silence's error.
+	e.put(e.state(3))
+	e.round()
+	step(4*e.rt.tun.o.Every + time.Second)
+	ts := status()
+	assert.Equal(t, tunnel.StateUp, ts.State, "the change is older than a silence: the last report counts")
+	assert.Contains(t, ts.Error, "the tunnel daemon has not reported since")
+}
+
 // The endpoint is resolved when it is new and every round while its tunnel is down, at most once a round interval,
 // never while it is up.
 func TestTunnelEndpointResolution(t *testing.T) {
