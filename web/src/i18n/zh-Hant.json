@@ -373,7 +373,7 @@
   "workers.starting": "正在啟動…",
   "workers.stop": "停止工作階段",
   "workers.stop.aria": "停止 {{name}} 的工作階段",
-  "workers.stop.text": "個人檔案會保留。助理會知道是管理員停止了工作階段。",
+  "workers.stop.text": "工作階段將停止。模組會知道是管理員停止了它。",
   "workers.stop.title": "停止 {{name}} 的工作階段？",
   "workers.stopped": "工作階段將在 30 秒內停止",
   "workers.stopping": "正在停止…"

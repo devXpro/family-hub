@@ -373,7 +373,7 @@
   "workers.starting": "正在启动…",
   "workers.stop": "停止会话",
   "workers.stop.aria": "停止 {{name}} 的会话",
-  "workers.stop.text": "个人资料会保留。助手会知道是管理员停止了会话。",
+  "workers.stop.text": "会话将停止。模块会知道是管理员停止了它。",
   "workers.stop.title": "停止 {{name}} 的会话？",
   "workers.stopped": "会话将在 30 秒内停止",
   "workers.stopping": "正在停止…"

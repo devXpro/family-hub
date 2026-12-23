@@ -380,7 +380,7 @@
   "workers.starting": "avvio…",
   "workers.stop": "Ferma sessione",
   "workers.stop.aria": "Ferma la sessione di {{name}}",
-  "workers.stop.text": "Il profilo resta salvato. L’assistente saprà che un amministratore ha fermato la sessione.",
+  "workers.stop.text": "La sessione si fermerà. Il modulo saprà che l’ha fermata un amministratore.",
   "workers.stop.title": "Fermare la sessione di {{name}}?",
   "workers.stopped": "La sessione si ferma entro 30 secondi",
   "workers.stopping": "arresto…"

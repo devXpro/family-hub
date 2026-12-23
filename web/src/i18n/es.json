@@ -380,7 +380,7 @@
   "workers.starting": "iniciando…",
   "workers.stop": "Detener sesión",
   "workers.stop.aria": "Detener la sesión de {{name}}",
-  "workers.stop.text": "El perfil se conserva. El asistente sabrá que un administrador detuvo la sesión.",
+  "workers.stop.text": "La sesión se detendrá. El módulo sabrá que un administrador la detuvo.",
   "workers.stop.title": "¿Detener la sesión de {{name}}?",
   "workers.stopped": "La sesión se detiene en 30 segundos",
   "workers.stopping": "deteniéndose…"

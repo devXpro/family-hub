@@ -380,7 +380,7 @@
   "workers.starting": "iniciando…",
   "workers.stop": "Parar sessão",
   "workers.stop.aria": "Parar a sessão de {{name}}",
-  "workers.stop.text": "O perfil é mantido. O assistente saberá que um administrador parou a sessão.",
+  "workers.stop.text": "A sessão vai parar. O módulo saberá que um administrador a parou.",
   "workers.stop.title": "Parar a sessão de {{name}}?",
   "workers.stopped": "A sessão para em até 30 segundos",
   "workers.stopping": "parando…"

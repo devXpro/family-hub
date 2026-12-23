@@ -374,7 +374,7 @@
   "workers.gone": "Removed person",
   "workers.stop": "Stop session",
   "workers.stop.title": "Stop {{name}}'s session?",
-  "workers.stop.text": "The profile is kept. The assistant learns that the administrator stopped the session.",
+  "workers.stop.text": "The session will stop. The module will know an administrator stopped it.",
   "workers.stop.aria": "Stop {{name}}'s session",
   "workers.stopped": "The session stops within 30 seconds",
   "stepup.action.worker_stop": "stop {{name}}'s session",
