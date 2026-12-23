@@ -124,8 +124,8 @@ private struct LiveTopBar: View {
                     if !over { LivePill(connected: model.phase == .live) }
                 }
                 Spacer(minLength: 8)
-                Button { model.done() } label: { Text(L.Live.done).font(.headline) }
-                    .buttonStyle(LiveFilledButtonStyle())
+                Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
+                    .buttonStyle(HubFilledButtonStyle())
                     .disabled(!model.acceptsInput)
                     // Once over, the control goes but keeps its place.
                     .opacity(over ? 0 : 1)
@@ -223,8 +223,8 @@ private struct LiveBottomBar: View {
                     .frame(minHeight: 44)
                     .background(Color(.tertiarySystemFill), in: Capsule())
                     .disabled(!model.acceptsInput)
-                Button { model.sendText() } label: { Text(L.Live.type).font(.body.weight(.semibold)) }
-                    .buttonStyle(LiveTintedButtonStyle())
+                Button { model.sendText() } label: { Text(L.Live.type).font(.body.weight(.semibold)).lineLimit(1) }
+                    .buttonStyle(HubTintedButtonStyle())
                     .disabled(!model.canSendText)
             }
         }
@@ -392,19 +392,19 @@ private struct LiveEndCard: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        let closeButton = Button(action: close) { Text(L.Live.close).font(.headline) }
-            .buttonStyle(LiveTintedButtonStyle())
+        let closeButton = Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
+            .buttonStyle(HubTintedButtonStyle())
         if let again = reopenWords {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     closeButton
-                    Button(action: reopen) { Text(again).font(.headline) }.buttonStyle(LiveFilledButtonStyle())
+                    Button(action: reopen) { Text(again).font(.headline).lineLimit(1) }.buttonStyle(HubFilledButtonStyle())
                 }
                 VStack(spacing: 8) {
-                    Button(action: reopen) { Text(again).font(.headline) }
-                        .buttonStyle(LiveFilledButtonStyle(fill: true))
-                    Button(action: close) { Text(L.Live.close).font(.headline) }
-                        .buttonStyle(LiveTintedButtonStyle(fill: true))
+                    Button(action: reopen) { Text(again).font(.headline).lineLimit(1) }
+                        .buttonStyle(HubFilledButtonStyle(fill: true))
+                    Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
+                        .buttonStyle(HubTintedButtonStyle(fill: true))
                 }
             }
         } else {
@@ -418,72 +418,6 @@ private struct LiveEndCard: View {
         case .idle: L.Live.openAgain
         case .unavailable: L.Live.retry
         default: nil
-        }
-    }
-}
-
-// MARK: The buttons (iD3, iD4)
-
-/// A colour by its light and dark hex: the hub's tokens, never the system's palette (iD3).
-private func liveColor(_ light: UInt32, _ lightAlpha: CGFloat = 1, _ dark: UInt32, _ darkAlpha: CGFloat = 1) -> Color {
-    Color(UIColor { traits in
-        let isDark = traits.userInterfaceStyle == .dark
-        let hex = isDark ? dark : light
-        return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                       blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? darkAlpha : lightAlpha)
-    })
-}
-
-/// The filled button: the exact `--accent-fill` (`AccentFill`), white words; disabled, the shared grey look.
-struct LiveFilledButtonStyle: ButtonStyle {
-    var fill = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        StyledBody(configuration: configuration, fill: fill)
-    }
-
-    private struct StyledBody: View {
-        let configuration: ButtonStyleConfiguration
-        let fill: Bool
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            configuration.label
-                .lineLimit(1)
-                .foregroundStyle(enabled ? Color.white : Color(.tertiaryLabel))
-                .padding(.horizontal, 18)
-                .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
-                .background(enabled ? Color("AccentFill") : Color(.tertiarySystemFill), in: Capsule())
-                .contentShape(Capsule())
-                .opacity(configuration.isPressed ? 0.75 : 1)
-        }
-    }
-}
-
-/// The one tinted button (iD4): `--accent-tint` (12 % light, 18 % dark) under `--accent-tinted` words; disabled, the
-/// shared grey look.
-struct LiveTintedButtonStyle: ButtonStyle {
-    var fill = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        StyledBody(configuration: configuration, fill: fill)
-    }
-
-    private struct StyledBody: View {
-        let configuration: ButtonStyleConfiguration
-        let fill: Bool
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            configuration.label
-                .lineLimit(1)
-                .foregroundStyle(enabled ? liveColor(0x005BB5, 1, 0x64B0FF, 1) : Color(.tertiaryLabel))
-                .padding(.horizontal, 16)
-                .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
-                .background(enabled ? liveColor(0x0066CC, 0.12, 0x0A84FF, 0.18) : Color(.tertiarySystemFill),
-                            in: Capsule())
-                .contentShape(Capsule())
-                .opacity(configuration.isPressed ? 0.6 : 1)
         }
     }
 }

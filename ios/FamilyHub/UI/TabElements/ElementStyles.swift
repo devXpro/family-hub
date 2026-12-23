@@ -77,6 +77,35 @@ private struct HubTintedButtonBody: View {
     }
 }
 
+/// iD4's filled button: the exact `--accent-fill` (`AccentFill`) under white words, at least 44 pt tall. Disabled: the
+/// same grey look as the tinted one.
+struct HubFilledButtonStyle: ButtonStyle {
+    /// The button takes its container's width.
+    var fill = false
+    var height: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        HubFilledButtonBody(configuration: configuration, fill: fill, height: height)
+    }
+}
+
+private struct HubFilledButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let fill: Bool
+    let height: CGFloat
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(enabled ? Color.white : Color(.tertiaryLabel))
+            .padding(.horizontal, 18)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
+            .background(enabled ? Color("AccentFill") : Color(.tertiarySystemFill), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
 /// The copy feedback (R11): the text goes to the clipboard of this device only (no Handoff), and the hub's capsule
 /// says «Скопировано», with no haptic.
 @MainActor
