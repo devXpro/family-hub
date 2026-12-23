@@ -24,7 +24,8 @@ jobs:
     # The Xcode 27 image on the standard arm64 runner (3 M1 cores, 7 GB): free on a public repository. Never a
     # `-large` or `-xlarge` label: those are billed even here.
     runs-on: xcode-27
-    timeout-minutes: 120
+    # About twice a measured run: 70 minutes, of which xcodebuild test took 58 (the UI tests 48).
+    timeout-minutes: 140
     defaults:
       run:
         shell: bash
