@@ -5,7 +5,7 @@ import XCTest
 /// «Approve» and Face ID, the outcome, a changed receiver's warning, the values of `show` and the banner.
 @MainActor
 final class ConfirmSheetUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

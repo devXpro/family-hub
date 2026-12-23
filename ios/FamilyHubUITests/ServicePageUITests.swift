@@ -5,7 +5,7 @@ import XCTest
 /// in the bar.
 @MainActor
 final class ServicePageUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

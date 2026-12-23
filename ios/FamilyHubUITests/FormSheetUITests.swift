@@ -10,7 +10,7 @@ import XCTest
 /// `TEST_RUNNER_FH_SHOTS_SIZE=default|ax3`).
 @MainActor
 final class FormSheetUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

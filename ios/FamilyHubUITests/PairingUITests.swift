@@ -10,7 +10,7 @@ import XCTest
 /// runner has it (`TEST_RUNNER_FH_SHOTS_DIR=<folder> xcodebuild test …`).
 @MainActor
 final class PairingUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
