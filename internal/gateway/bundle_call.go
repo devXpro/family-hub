@@ -94,7 +94,9 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		writeToolError(c, msg.id, text)
 	}
 
-	textOnly := !g.rewritesStructured(ctx, m, person, string(info.Assistant), e.requestID, tool.Tool.Name)
+	renames := bundleRenames(b, tool.Member)
+	// with nothing renamed there is nothing to keep: the module's definitions are not needed
+	textOnly := len(renames) > 0 && !g.rewritesStructured(m, person, string(info.Assistant), tool.Tool.Name)
 	release, ok := g.guard.TryAdmit(info, m.Module.ID)
 	if !ok {
 		answer(http.StatusTooManyRequests, "Too many calls to "+name+" at once; try again shortly.")
@@ -123,7 +125,7 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	watch := accessOf(r, info)
 	watch.module = m.Module.ID
 	relay = &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
-		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: bundleRenames(b, tool.Member),
+		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: renames,
 		textOnly: textOnly, takesEvents: acceptsEventStream(r.Header), streamAfter: g.bundleStreamAfter, w: c.Writer,
 		rc: http.NewResponseController(c.Writer)}
 	g.forward(c, sub, target{
@@ -165,14 +167,13 @@ func acceptsEventStream(h http.Header) bool {
 }
 
 // rewritesStructured reports whether the answer of member m's tool (its own name) has its structuredContent
-// rewritten: as the bundle listed the tool to this person and assistant, from the same definitions (memberDefs), its
-// output schema is missing or plain (structuredRewritten); a tool the module does not list has no schema to keep. When
-// the definitions cannot be had, nothing says what the assistant was shown, and the structured result passes as it
-// came.
-func (g *Gateway) rewritesStructured(ctx context.Context, m modules.BundleMember, p core.Person, client,
-	requestID, tool string) bool {
-	defs, err := g.memberDefs(ctx, m, p, client, requestID)
-	if err != nil {
+// rewritten: as the bundle listed the tool to this person and assistant, from the definitions the listing left in
+// the cache (defsCache.peek), its output schema is missing or plain (structuredRewritten); a tool the module does not
+// list has no schema to keep. The call never asks the module for its definitions: with none kept (a cold cache, a
+// listing that failed), nothing says what the assistant was shown, and the structured result passes as it came.
+func (g *Gateway) rewritesStructured(m modules.BundleMember, p core.Person, client, tool string) bool {
+	defs, ok := g.defs.peek(memberDefsKey(m, p, client))
+	if !ok {
 		return false
 	}
 	for _, t := range defs.tools {

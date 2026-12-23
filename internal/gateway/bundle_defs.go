@@ -94,6 +94,18 @@ func newDefsCache(now func() time.Time, maxEntries int) *defsCache {
 		holders: map[defsKey]defsKey{}, lru: list.New(), inFlight: map[defsKey]*defsFetch{}}
 }
 
+// peek returns the definitions kept of k, stale ones too, and never asks the module: a bundle call reads what the
+// listing left (rewritesStructured), and nothing of the call path may wait on a module's listing.
+func (c *defsCache) peek(k defsKey) (moduleDefs, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[k]
+	if !ok || e.err != nil {
+		return moduleDefs{}, false
+	}
+	return e.defs, true
+}
+
 // get returns the definitions of k, fetching them with fetch when none are kept: a failure is kept for
 // defsFailureTTL and returned meanwhile without fetching; definitions older than defsTTL are returned at once and
 // fetched again in the background.
@@ -208,11 +220,16 @@ func (c *defsCache) len() int {
 	return len(c.entries)
 }
 
+// memberDefsKey is the cache key of member m's definitions for person p and assistant client.
+func memberDefsKey(m modules.BundleMember, p core.Person, client string) defsKey {
+	return defsKey{module: m.Module.ID, version: m.Module.Version, commit: m.Module.Commit, account: p.AccountID,
+		person: p.ID, client: client}
+}
+
 // memberDefs returns the definitions of member m for person p, asked with client as the assistant.
 func (g *Gateway) memberDefs(ctx context.Context, m modules.BundleMember, p core.Person, client,
 	requestID string) (moduleDefs, error) {
-	k := defsKey{module: m.Module.ID, version: m.Module.Version, commit: m.Module.Commit, account: p.AccountID,
-		person: p.ID, client: client}
+	k := memberDefsKey(m, p, client)
 	return g.defs.get(ctx, k, func(ctx context.Context) (moduleDefs, error) {
 		d, err := g.fetchDefs(ctx, moduleRequest{member: m, person: p, client: client, requestID: requestID})
 		d.gen = defsGen.Add(1)

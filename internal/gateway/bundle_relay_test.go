@@ -1222,3 +1222,65 @@ func TestBundleSurvivesATransportPanic(t *testing.T) {
 	_, err = cs.ListTools(t.Context(), nil)
 	require.NoError(t, err, "the hub serves on")
 }
+
+// rpcMethods are the JSON-RPC methods of the requests module m got, in order.
+func rpcMethods(t *testing.T, m *fakeModule) []string {
+	t.Helper()
+	var out []string
+	for _, r := range m.requests() {
+		var msg struct {
+			Method string `json:"method"`
+		}
+		require.NoError(t, json.Unmarshal(r.body, &msg))
+		out = append(out, msg.Method)
+	}
+	return out
+}
+
+// TestBundleCallNeverWaitsForDefinitions (SR5b L1): a bundle call never asks the module for its definitions. With
+// renamed tools and nothing in the definitions cache (no listing since the hub started, say), the module gets the
+// call alone, and its structured result passes as it came (nothing says what the assistant was shown) while its text
+// is rewritten; a module whose tools/list hangs costs the call nothing. A module with nothing renamed has no use for
+// definitions at all.
+func TestBundleCallNeverWaitsForDefinitions(t *testing.T) {
+	b := newBundleHarness(t, Options{})
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	b.photosMu.Lock()
+	b.onPhotos = func(_ http.ResponseWriter, method, _ string, _ map[string]any) bool {
+		if method == "tools/list" || method == "server/discover" {
+			<-hang // a listing that hangs: the call must not wait for it
+			return true
+		}
+		return false
+	}
+	b.photosMu.Unlock()
+	b.photosAnswer(jsonAnswer(`"result":{"content":[{"type":"text","text":"see album_list"}],` +
+		`"structuredContent":{"next":"album_list"}}`))
+	start := time.Now()
+	a := b.rpc(t, "tok-all-alice", "2026-07-28",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"photos_album_show"}}`)
+	assert.Less(t, time.Since(start), time.Second, "the call did not wait for a listing")
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	res := a.message(t)["result"].(map[string]any)
+	assert.Equal(t, "see photos_album_list", res["content"].([]any)[0].(map[string]any)["text"])
+	assert.Equal(t, map[string]any{"next": "album_list"}, res["structuredContent"], "no definitions: as it came")
+	assert.Equal(t, []string{"tools/call"}, rpcMethods(t, b.photos), "the module got the call alone")
+
+	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	diary := b.addModule(t, contract.Manifest{Contract: contract.Version, ID: "diary", Name: "Diary", Version: "1.0.0",
+		HTTP:  contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
+		Tools: []contract.Tool{{Name: "diary_read", Title: "Read", Access: contract.AccessRead}}}, early,
+		[]any{map[string]any{"name": "diary_read", "inputSchema": map[string]any{"type": "object"}}})
+	b.sel.set("per_alice", "notes", "photos", "diary")
+	a = b.rpc(t, "tok-all-alice", "2026-07-28",
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"diary_read"}}`)
+	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
+	assert.Contains(t, string(a.body), "answered by diary")
+	assert.Equal(t, []string{"tools/call"}, rpcMethods(t, diary), "nothing renamed: no definitions asked")
+	b.gw.defs.mu.Lock()
+	for k := range b.gw.defs.entries {
+		assert.NotEqual(t, core.ModuleID("diary"), k.module, "and none kept")
+	}
+	b.gw.defs.mu.Unlock()
+}
