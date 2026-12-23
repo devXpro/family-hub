@@ -112,6 +112,12 @@ test('an address naming no module of the account neither connects nor shows its 
   await expect(page.getByRole('heading', { name: 'No access' })).toBeVisible()
   await expect(page.getByText(text)).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/connect')
+  // The frame box keeps the place L01 gives it: under the (empty, invisible) words card, not right under the bar (R7 M2).
+  const card = await page.locator('main > div').first().boundingBox()
+  const box = await page.getByRole('application').boundingBox()
+  if (!card || !box) throw new Error('no layout')
+  expect(card.height).toBeGreaterThan(30)
+  expect(box.y).toBeGreaterThan(card.y + card.height)
   expect(await page.evaluate(() => (window as unknown as { __fhLive?: { connections: number } }).__fhLive?.connections ?? 0)).toBe(0)
   await csp.expectClean()
 })

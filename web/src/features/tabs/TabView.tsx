@@ -116,7 +116,8 @@ export function SectionView({ s, focusSearch = false, ...handlers }: { s: TabSec
   const placeholder = searchOf(s, t('tabpage.search')) ?? t('tabpage.search')
   return (
     <>
-      <SearchField value={query} onChange={setQuery} placeholder={placeholder} autoFocus={focusSearch} className="mb-5" />
+      {/* 40 from the field to the card (the mockup, B05): the margin collapses with the section's own 32. */}
+      <SearchField value={query} onChange={setQuery} placeholder={placeholder} autoFocus={focusSearch} className="mb-10" />
       {rows.length > 0 ? (
         // The section's title is the page's; the card keeps it as its accessible name.
         <SectionCard

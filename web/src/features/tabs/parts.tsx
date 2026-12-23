@@ -95,7 +95,7 @@ export function SearchField({
         // The magnifier asked for the field: focusing it is the point.
         autoFocus={autoFocus}
         // Tailwind 4's outline-none also sets the outline style to none: the ring needs outline-solid to show.
-        className="h-10 w-full rounded-full bg-fill ps-10 pe-11 type-body text-label caret-accent outline-none placeholder:text-label-2 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent focus-visible:outline-solid [&::-webkit-search-cancel-button]:appearance-none"
+        className="h-10 w-full rounded-full bg-fill ps-10 pe-11 type-body text-label caret-accent outline-none placeholder:text-label-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:outline-solid [&::-webkit-search-cancel-button]:appearance-none"
       />
       {value && (
         <button
