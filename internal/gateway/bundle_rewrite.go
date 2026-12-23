@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf8"
 )
@@ -23,14 +24,22 @@ import (
 // holds back at most one word that may still be a mention: at most the longest renamed name, each of its characters
 // at most the six bytes of a \u escape. Its memory is that word and one byte per open object or array.
 
-// skippedMembers are the members whose values the rewrite never touches, anywhere in a payload: binary payloads and
-// identifiers (data, blob, uri, mimeType), the protocol's metadata (_meta), and what the client sends back to the
-// module as it got it when it answers a request for more input (requestState, inputRequests; MRTR).
-var skippedMembers = []string{"data", "blob", "uri", "mimeType", "_meta", "requestState", "inputRequests"}
+// skippedMembers are the members whose values the rewrite never touches, anywhere in a payload: binary payloads
+// (data, blob, mimeType); the protocol's own values (type, resultType) and metadata (_meta); identifiers and
+// addresses an assistant hands back or follows (id, name, path, uri, src, href, url); and what the client sends back
+// to the module as it got it when it answers a request for more input (requestState, inputRequests; MRTR).
+var skippedMembers = []string{"data", "blob", "mimeType", "type", "resultType", "_meta", "id", "name", "path", "uri",
+	"src", "href", "url", "requestState", "inputRequests"}
 
-// maxSkippedName caps the bytes of a member's name that the rewrite decodes to compare with skippedMembers: the
-// longest of them, each character in a three-byte form that folds to it.
-const maxSkippedName = 3 * len("inputRequests")
+// structuredContent is the member of a result that a textOnlyResult keeps as it came.
+const structuredContent = "structuredContent"
+
+// structuredContentName is structuredContent as bytes.
+var structuredContentName = []byte(structuredContent)
+
+// maxSkippedName caps the bytes of a member's name that the rewrite decodes to compare with skippedMembers and
+// structuredContent: the longest of them, each character in a three-byte form that folds to it.
+const maxSkippedName = 3 * len(structuredContent)
 
 // skippedMember reports whether name, a member's name as a client decodes it, is one of skippedMembers in any letter
 // case (Unicode's simple folding, as encoding/json matches a struct's fields).
@@ -43,8 +52,37 @@ func skippedMember(name string) bool {
 	return false
 }
 
-// errorMembers are the members of a JSON-RPC error whose values the rewrite takes.
-var errorMembers = []string{"message", "data"}
+// skippedNames are skippedMembers as bytes, for the rewrite's comparison without a string per member's name.
+var skippedNames = func() [][]byte {
+	out := make([][]byte, len(skippedMembers))
+	for i, s := range skippedMembers {
+		out[i] = []byte(s)
+	}
+	return out
+}()
+
+// skippedName is skippedMember of name as bytes.
+func skippedName(name []byte) bool {
+	for _, s := range skippedNames {
+		if bytes.EqualFold(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// payloadKind is what the payload of a response is, and so which of its members the rewrite takes.
+type payloadKind uint8
+
+const (
+	// resultPayload is a tools/call result: every string the rule takes.
+	resultPayload payloadKind = iota
+	// textOnlyResult is a result whose structuredContent passes as it came, as the tool's output schema is not plain
+	// (plainSchema): a rewritten value could fail it.
+	textOnlyResult
+	// errorPayload is a JSON-RPC error: its message and data.
+	errorPayload
+)
 
 // wordByte is the characters a tool name is made of: a mention is a whole run of them.
 var wordByte = func() (t [256]bool) {
@@ -89,9 +127,9 @@ const (
 // its first byte. A nil *nameRewrite passes every byte as it is.
 type nameRewrite struct {
 	renames map[string]string
-	longest int  // the longest name renames has
-	isError bool // the payload is a JSON-RPC error
-	n       int  // the mentions replaced
+	longest int         // the longest name renames has
+	kind    payloadKind // what the payload is
+	n       int         // the mentions replaced
 
 	stack      []uint8 // the open objects and arrays (frameObject, frameSkipped)
 	expectKey  bool    // in an object, the next string is a member's name
@@ -112,11 +150,11 @@ type nameRewrite struct {
 	heldWord []byte // and decoded
 }
 
-// newNameRewrite is the rewrite of renames (a tool's own name -> its bundle name) in a payload, a JSON-RPC error when
-// isError, else a result; nil when renames has nothing to rewrite. A pair the rewrite could not find or write plainly
-// (a name that is not a run of [A-Za-z0-9_]) is left out: a tool name never is one.
-func newNameRewrite(renames map[string]string, isError bool) *nameRewrite {
-	w := &nameRewrite{renames: map[string]string{}, isError: isError}
+// newNameRewrite is the rewrite of renames (a tool's own name -> its bundle name) in a payload of kind; nil when
+// renames has nothing to rewrite. A pair the rewrite could not find or write plainly (a name that is not a run of
+// [A-Za-z0-9_]) is left out: a tool name never is one.
+func newNameRewrite(renames map[string]string, kind payloadKind) *nameRewrite {
+	w := &nameRewrite{renames: map[string]string{}, kind: kind}
 	for from, to := range renames {
 		if from != to && plainName(from) && plainName(to) {
 			w.renames[from] = to
@@ -289,16 +327,22 @@ func (w *nameRewrite) valueSkipped() bool {
 }
 
 // skipsMember reports whether the value of the member whose name was just read is skipped by its name: one of
-// skippedMembers; of a JSON-RPC error's own members, all but message and data.
+// skippedMembers; of a JSON-RPC error's own members, all but message and data; a textOnlyResult's structuredContent.
+// It compares bytes, with no string per name.
 func (w *nameRewrite) skipsMember() bool {
-	name := ""
-	if w.keyLen >= 0 {
-		name = string(w.key[:w.keyLen])
+	known := w.keyLen >= 0
+	name := w.key[:max(w.keyLen, 0)]
+	if len(w.stack) == 1 {
+		switch w.kind {
+		case errorPayload:
+			return !known || (string(name) != "message" && string(name) != "data")
+		case textOnlyResult:
+			if known && bytes.EqualFold(name, structuredContentName) {
+				return true
+			}
+		}
 	}
-	if w.isError && len(w.stack) == 1 {
-		return w.keyLen < 0 || (name != errorMembers[0] && name != errorMembers[1])
-	}
-	return w.keyLen >= 0 && skippedMember(name)
+	return known && skippedName(name)
 }
 
 // keyByte reads b, a byte of a member's name as it came.

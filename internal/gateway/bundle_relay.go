@@ -682,7 +682,11 @@ func (r *bundleRelay) respond(prefix []byte) {
 	r.out = append(r.out, `{"jsonrpc":"2.0","id":`...)
 	r.out = append(r.out, r.clientID...)
 	r.out = append(r.out, `,"`+r.msg.payload+`":`...)
-	r.names = newNameRewrite(r.renames, r.msg.payload == "error")
+	kind := resultPayload
+	if r.msg.payload == "error" {
+		kind = errorPayload
+	}
+	r.names = newNameRewrite(r.renames, kind)
 	for i, b := range prefix { // the message's own bytes, held, which the hub drops now
 		prefix[i] = r.oneLine(b)
 	}

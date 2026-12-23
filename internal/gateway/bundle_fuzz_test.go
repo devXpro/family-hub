@@ -492,7 +492,11 @@ func checkRelayed(t *testing.T, mode byte, body []byte, w *httptest.ResponseReco
 				!bytes.Equal(msgs[i][:len(msgs[i])-len(got[2].value)-1], ref.msgs[i][:len(ref.msgs[i])-len(want[2].value)-1]) {
 				t.Fatalf("the response:\n got %q\nwant %q", msgs[i], ref.msgs[i])
 			}
-			toks, n := refRewrite(t, want[2].value, fuzzRenames, want[2].name == "error")
+			kind := resultPayload
+			if want[2].name == "error" {
+				kind = errorPayload
+			}
+			toks, n := refRewrite(t, want[2].value, fuzzRenames, kind)
 			if !reflect.DeepEqual(toks, tokensOf(t, got[2].value)) || n != e.renamed {
 				t.Fatalf("the response's payload, %d renamed (want %d):\n got %q\nwant %q rewritten", e.renamed, n,
 					msgs[i], ref.msgs[i])
