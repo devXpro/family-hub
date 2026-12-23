@@ -83,6 +83,10 @@ type Options struct {
 	// BundleCallTimeout caps a tool call of the bundle as a whole; 0 means 5 minutes. BundleIdleTimeout ends one
 	// whose module sends no byte for that long; 0 means 2 minutes (bundle_relay.go).
 	BundleCallTimeout, BundleIdleTimeout time.Duration
+	// BundleStreamAfter is how long a tool call of the bundle waits for the module to start its answer before the
+	// bundle opens its own event stream to a client that takes one, to keep the call alive; 0 means 10 s
+	// (bundleRelay.await).
+	BundleStreamAfter time.Duration
 }
 
 // defaultPingInterval is mcpguard's, which the bundle's own event streams keep too.
@@ -129,6 +133,7 @@ type Gateway struct {
 	bundleWriteTimeout time.Duration
 	bundleCallTimeout  time.Duration
 	bundleIdleTimeout  time.Duration
+	bundleStreamAfter  time.Duration
 	ping               time.Duration
 	version            string
 }
@@ -179,6 +184,7 @@ func New(d Deps, o Options) *Gateway {
 		bundleWriteTimeout: defaultBundleWriteTimeout,
 		bundleCallTimeout:  cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
 		bundleIdleTimeout:  cmp.Or(o.BundleIdleTimeout, defaultBundleIdleTimeout),
+		bundleStreamAfter:  cmp.Or(o.BundleStreamAfter, defaultBundleStreamAfter),
 		ping:               cmp.Or(o.PingInterval, defaultPingInterval),
 		version:            cmp.Or(o.Version, "dev"),
 	}

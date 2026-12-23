@@ -100,10 +100,10 @@ const (
 	fuzzNoToken                 // the client sent no progressToken
 	fuzzNumberID                // the client's id is 42, else "c-1"
 	fuzzRenamed                 // the bundle renamed some of the module's tools (fuzzRenames)
-	fuzzTakesEvents             // the client takes an event stream: the hub's starts before the module answers
+	fuzzTakesEvents             // the module answers after the hub opened its own event stream to the client
 )
 
-// fuzzSSEOut reports whether the client gets an event stream in mode: it takes one, or the module answers one.
+// fuzzSSEOut reports whether the client gets an event stream in mode: the hub opened its own, or the module sent one.
 func fuzzSSEOut(mode byte) bool {
 	return mode&fuzzTakesEvents != 0 || (mode&fuzzSSE != 0 && mode&fuzzFailure == 0)
 }
@@ -159,8 +159,7 @@ func relayOnce(t *testing.T, mode, chunks byte, body []byte) (*httptest.Response
 	e, status := &logEntry{}, 0
 	w := httptest.NewRecorder()
 	r := &bundleRelay{idle: time.Minute, ping: time.Hour, e: e, status: &status, name: "Photos", ours: fuzzOurs,
-		clientID: id, progress: token, logging: mode&fuzzLogging != 0, textOnly: fuzzTextOnly(chunks),
-		sse: mode&fuzzTakesEvents != 0, w: w,
+		clientID: id, progress: token, logging: mode&fuzzLogging != 0, textOnly: fuzzTextOnly(chunks), w: w,
 		rc: http.NewResponseController(w)}
 	if mode&fuzzRenamed != 0 {
 		r.renames = fuzzRenames
@@ -174,9 +173,9 @@ func relayOnce(t *testing.T, mode, chunks byte, body []byte) (*httptest.Response
 	}
 	resp := &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {ct}},
 		Body: io.NopCloser(&chunkReader{data: body, seed: uint32(chunks)})}
-	answered := make(chan struct{})
-	close(answered)
-	r.await(answered) // the call was sent: to a client that takes an event stream the hub's starts now
+	if mode&fuzzTakesEvents != 0 {
+		r.openStream() // the module has not answered within streamAfter: the hub's own event stream is open
+	}
 	if err := r.relay(context.Background(), w, resp); err != nil {
 		t.Fatalf("relay: %v", err)
 	}
@@ -611,8 +610,9 @@ func relaySeeds() []struct {
 
 // FuzzBundleRelay: whatever a module answers, the client gets what checkRelayed allows, and exactly what the
 // reference reading expects when it can tell; with renamed tools (fuzzRenamed), the response's payload as the reference
-// rewrite of names leaves the module's (refRewrite); to a client that takes an event stream (fuzzTakesEvents), the
-// hub's event stream whatever the module answers.
+// rewrite of names leaves the module's (refRewrite), its structuredContent as it came for a tool whose output schema
+// is not plain (fuzzTextOnly); once the hub opened its own event stream (fuzzTakesEvents), that stream whatever the
+// module answers.
 func FuzzBundleRelay(f *testing.F) {
 	for _, s := range relaySeeds() {
 		f.Add(s.mode, byte(0), []byte(s.body))

@@ -27,9 +27,9 @@ import (
 // one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
 // to that id (and the call's own progress) reaches the assistant, under the assistant's own id. In that response the
 // mentions of the module's tools that the bundle renamed are rewritten to their bundle names as it streams
-// (bundleRenames, nameRewrite): the module names its tools by its own names, the assistant knows the bundle's. To an
-// assistant that takes an event stream the answer is the hub's event stream from the moment the call is sent, pinged
-// while the module has not answered yet (bundleRelay.await).
+// (bundleRenames, nameRewrite): the module names its tools by its own names, the assistant knows the bundle's. When
+// the module has not started its answer within a while (Options.BundleStreamAfter), an assistant that takes an event
+// stream gets the hub's own, pinged while the module has not answered yet (bundleRelay.await).
 //
 // The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
 // (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
@@ -120,7 +120,8 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	watch.module = m.Module.ID
 	relay = &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
 		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: bundleRenames(b, tool.Member),
-		textOnly: textOnly, sse: acceptsEventStream(r.Header), w: c.Writer, rc: http.NewResponseController(c.Writer)}
+		textOnly: textOnly, takesEvents: acceptsEventStream(r.Header), streamAfter: g.bundleStreamAfter, w: c.Writer,
+		rc: http.NewResponseController(c.Writer)}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),

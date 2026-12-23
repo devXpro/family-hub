@@ -32,10 +32,11 @@ import (
 //     hub's envelope;
 //   - everything else is dropped and counted in the call's log line, never relayed: another response, a request of
 //     the module (ping, roots/list, elicitation, sampling), another notification, anything that is not JSON-RPC;
-//   - the answer to the client is framed by the hub: an event stream of data-only events (no event ids, no retry, so
-//     the client never has a reason to resume) to a client that takes one, started as soon as the call is sent
-//     (await), whatever the module answers, JSON or an event stream; JSON to a client that takes only JSON. In an
-//     event stream the hub pings the client whenever it wrote nothing to it for the ping interval, between messages;
+//   - the answer to the client is framed by the hub: JSON for a JSON body, an event stream of data-only events for an
+//     event stream (no event ids, no retry, so the client never has a reason to resume); and when the module has not
+//     started its answer within streamAfter, to a client that takes one, the hub's own event stream (await), in
+//     which the module's answer, JSON or an event stream, goes out as an event. In an event stream the hub pings the
+//     client whenever it wrote nothing to it for the ping interval, between messages;
 //   - until the response's first byte, a module answer that is no valid response to the call (a 4xx or 5xx without
 //     a JSON-RPC error for the call, a stream that ends before the response, a module silent for the idle cap, a call
 //     past its total cap) becomes a tool error of the hub's for the call. Once the response streams, a module that
@@ -61,6 +62,10 @@ const (
 	defaultBundleCallTimeout = 5 * time.Minute
 	defaultBundleIdleTimeout = 2 * time.Minute
 )
+
+// defaultBundleStreamAfter is how long a bundle call waits for the module's answer to start before the hub opens its
+// own event stream to a client that takes one (bundleRelay.await).
+const defaultBundleStreamAfter = 10 * time.Second
 
 // errBundleCallTooLong is the cause of a bundle call cut at its total cap.
 var errBundleCallTooLong = errors.New("the bundle call took longer than its cap")
@@ -101,11 +106,15 @@ type bundleRelay struct {
 	// textOnly keeps a result's structuredContent as the module sent it: the tool's output schema is not plain
 	// (rewritesStructured)
 	textOnly bool
+	// takesEvents: the client takes an event stream, which the hub opens when the module has not started its answer
+	// within streamAfter (await)
+	takesEvents bool
+	streamAfter time.Duration
 
 	w          http.ResponseWriter
 	rc         *http.ResponseController
 	werr       error
-	sse        bool      // the answer to the client is an event stream: the client takes one, or the module sent one
+	sse        bool      // the answer to the client is an event stream: the hub's own, or the module sent one
 	events     bool      // the module's answer is an event stream
 	started    bool      // the client's status and headers went out
 	wrote      time.Time // when the hub last wrote to the client
@@ -153,17 +162,25 @@ const (
 )
 
 // await is forward's wait for a bundle call's answer (target.wait), from the moment the call is sent until the
-// module's answer starts or the call fails (answered closes). A client that takes an event stream gets the hub's at
-// once, its status and headers, then a ping each interval, so a long call keeps its connection however late the
-// module starts its answer (a module of the MCP Go SDK sends its headers only with its first message); the module's
-// response, or the hub's tool error, then goes out as an event of it. A client that takes only JSON waits as before.
+// module's answer starts or the call fails (answered closes). A module that starts its answer within streamAfter has
+// it framed as the module framed it, JSON or an event stream. When it has not by then, a client that takes an event
+// stream gets the hub's own (openStream), pinged each interval from the last write, so a long call keeps its
+// connection however late the module starts (a module of the MCP Go SDK sends its headers only with its first
+// message); the module's response, or the hub's tool error, then goes out as an event of it. A client that takes
+// only JSON waits as before.
 func (r *bundleRelay) await(answered <-chan struct{}) {
-	if !r.sse {
+	if !r.takesEvents {
 		<-answered
 		return
 	}
-	r.start()
-	r.werr = r.rc.Flush() // the status and headers go out now
+	after := time.NewTimer(r.streamAfter)
+	defer after.Stop()
+	select {
+	case <-answered:
+		return
+	case <-after.C:
+	}
+	r.openStream()
 	ping := time.NewTimer(r.untilPing())
 	defer ping.Stop()
 	for {
@@ -175,6 +192,15 @@ func (r *bundleRelay) await(answered <-chan struct{}) {
 			ping.Reset(r.untilPing())
 		}
 	}
+}
+
+// openStream opens the hub's event stream to the client before the module answered: status 200, the headers and a
+// ping, at once.
+func (r *bundleRelay) openStream() {
+	r.sse = true
+	r.start()
+	r.out = append(r.out, pingFrame...)
+	_ = r.flush()
 }
 
 // relay is forward's relay of a bundle call (target.relay): the module's answer, resp, as the hub passes it on to

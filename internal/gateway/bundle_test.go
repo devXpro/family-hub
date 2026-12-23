@@ -493,41 +493,49 @@ func TestBundleLongCallStaysAlive(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request, also while the hub's
-// event stream to it is open and the module has not answered yet.
+// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request, before any answer and
+// while the hub's own event stream to it is open and the module has not answered yet.
 func TestBundleClientGoneCancelsTheModule(t *testing.T) {
-	b := newBundleHarness(t, Options{})
-	ended := make(chan struct{})
-	started := make(chan struct{})
-	b.photos.handle(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"album_slow"`) {
-			close(started)
-			<-r.Context().Done()
-			close(ended)
-			return
+	for _, streamAfter := range []time.Duration{0, 20 * time.Millisecond} {
+		b := newBundleHarness(t, Options{BundleStreamAfter: streamAfter})
+		ended := make(chan struct{})
+		started := make(chan struct{})
+		b.photos.handle(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"album_slow"`) {
+				close(started)
+				<-r.Context().Done()
+				close(ended)
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+			b.photosJSON(w, r)
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
+			strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_slow"}}`))
+		req = req.WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		opened := make(chan struct{})
+		go func() {
+			wait(t, started, "the module call")
+			if streamAfter > 0 {
+				wait(t, opened, "the hub's event stream")
+			}
+			cancel()
+		}()
+		resp, err := b.client.Do(req)
+		if err == nil { // the hub's own event stream is open; the client leaves while it reads it
+			assert.Positive(t, streamAfter, "no stream before BundleStreamAfter")
+			close(opened)
+			_, err = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
 		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
-		b.photosJSON(w, r)
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
-		strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_slow"}}`))
-	req = req.WithContext(ctx)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
-	go func() {
-		wait(t, started, "the module call")
-		cancel()
-	}()
-	resp, err := b.client.Do(req)
-	if err == nil { // the hub's event stream started at once; the client leaves while it reads it
-		_, err = io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+		require.Error(t, err)
+		wait(t, ended, "the module's request to end")
 	}
-	require.Error(t, err)
-	wait(t, ended, "the module's request to end")
 }
 
 // TestBundleRecheckCutsACall: a call that runs while the person loses the module is cut at the next re-check.

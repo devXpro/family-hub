@@ -664,9 +664,9 @@ func TestBundleDoorAndSDKReadOneMessage(t *testing.T) {
 
 // TestBundleRelaysAnAnswerAsIs: a module's answer to a tool call reaches the assistant byte for byte, whatever its
 // size or shape, but for its id (the module answers the hub's id, the assistant gets its own), the mentions of renamed
-// tools (none here) and the hub's own framing: an event stream of data-only events to a client that takes one,
-// whether the module answered JSON or an event stream, and JSON to a client that takes only JSON when the module
-// answered JSON. The bundle decodes nothing of it and writes nothing of it again, so no shape of an answer costs the
+// tools (none here) and the hub's own framing of an event stream (data-only events); a JSON body is JSON, whatever the
+// client takes, as the module answers in time. The bundle decodes nothing of it and writes nothing of it again, so no
+// shape of an answer costs the
 // hub more memory than its own bytes in flight (numbers the SDK would write longer, items it would fill in,
 // characters it would escape, an answer past the old 4 MiB cap).
 func TestBundleRelaysAnAnswerAsIs(t *testing.T) {
@@ -685,8 +685,6 @@ func TestBundleRelaysAnAnswerAsIs(t *testing.T) {
 				body, want := msg, msg // the module answers the id it got in place of the 5
 				if sse {
 					body = append(append([]byte("event: message\ndata: "), msg...), "\n\n"...)
-				}
-				if sse || accept != "application/json" {
 					want = append(append([]byte("data: "), msg...), "\n\n"...)
 				}
 				b.answerBig(body, sse, 0)

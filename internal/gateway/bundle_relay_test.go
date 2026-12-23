@@ -1016,30 +1016,34 @@ func streamEvents(t *testing.T, a answer) []string {
 	return strings.Split(strings.TrimSuffix(string(a.body), "\n\n"), "\n\n")
 }
 
-// TestBundleKeepsTheCallAliveBeforeTheModuleAnswers: to a client that takes an event stream, the hub's answer starts
-// as soon as the call is sent, its status and headers, and the hub pings it at the interval while the module has not
-// even sent its headers; the module's answer, JSON or an event stream, then goes out as an event of that stream. A
-// client that takes only JSON gets the module's JSON as before, with no ping. A module of the MCP Go SDK, which sends
-// its headers only with its first message, is kept alive the same way.
+// TestBundleKeepsTheCallAliveBeforeTheModuleAnswers (SR5 L1): a module that starts its answer within
+// BundleStreamAfter has it framed as it framed it, a JSON body as JSON, an event stream as an event stream, as in
+// v1.17.0. One that has not started by then: to a client that takes an event stream, the hub opens its own (the status,
+// the headers, a ping) and pings it at the interval; the module's answer, JSON or an event stream, then goes out as
+// an event of that stream. A client that takes only JSON gets the module's JSON as before, with no ping. A module of
+// the MCP Go SDK, which sends its headers only with its first message, is kept alive the same way.
 func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 	call := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_show"}}`
-	want := `data: {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"late photos_album_list"}]}}` + "\n"
+	msg := `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"late photos_album_list"}]}}`
+	answerAfter := func(b *bundleHarness, delay time.Duration, sse bool, sent *atomic.Bool) {
+		b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
+			time.Sleep(delay)
+			sent.Store(true)
+			m := `{"jsonrpc":"2.0","id":` + string(id) + `,"result":{"content":[{"type":"text","text":"late album_list"}]}}`
+			if sse {
+				events(w, "event: message\ndata: "+m+"\n\n")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, m)
+		})
+	}
 	for _, sse := range []bool{false, true} {
-		t.Run(fmt.Sprintf("the module answers an event stream: %v", sse), func(t *testing.T) {
-			b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+		t.Run(fmt.Sprintf("late, the module answers an event stream: %v", sse), func(t *testing.T) {
+			b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond,
+				BundleStreamAfter: 50 * time.Millisecond})
 			var sent atomic.Bool
-			b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
-				time.Sleep(150 * time.Millisecond) // over two ping intervals before the module's headers
-				sent.Store(true)
-				msg := `{"jsonrpc":"2.0","id":` + string(id) + `,"result":{"content":[{"type":"text",` +
-					`"text":"late album_list"}]}}`
-				if sse {
-					events(w, "event: message\ndata: "+msg+"\n\n")
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, msg)
-			})
+			answerAfter(b, 250*time.Millisecond, sse, &sent)
 			req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(call))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json, text/event-stream")
@@ -1047,13 +1051,13 @@ func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 			resp, err := b.client.Do(req)
 			require.NoError(t, err)
 			defer resp.Body.Close()
-			assert.False(t, sent.Load(), "the status and the headers came before the module's")
+			assert.False(t, sent.Load(), "the hub's status and headers came before the module's")
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
 			assert.Equal(t, "no-cache, no-store", resp.Header.Get("Cache-Control"))
 			assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"))
 			r := bufio.NewReader(resp.Body)
-			for range 2 {
+			for range 3 { // the one the stream opens with, then the interval's
 				assert.Equal(t, ": ping\n", readEvent(t, r))
 			}
 			assert.False(t, sent.Load(), "pinged while the module had not answered")
@@ -1061,7 +1065,7 @@ func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 			for last == ": ping\n" {
 				last = readEvent(t, r)
 			}
-			assert.Equal(t, want, last, "the module's answer as an event of the hub's stream")
+			assert.Equal(t, "data: "+msg+"\n", last, "the module's answer as an event of the hub's stream")
 			rest, err := io.ReadAll(r)
 			require.NoError(t, err)
 			assert.Empty(t, rest)
@@ -1069,18 +1073,33 @@ func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 			a := b.rpcAccepting(t, "tok-all-alice", "2026-07-28", "application/json", call)
 			require.Equal(t, http.StatusOK, a.status)
 			if sse {
-				assert.Equal(t, []string{strings.TrimSuffix(want, "\n")}, streamEvents(t, a),
-					"the module's event stream is the hub's, without pings before the module's headers")
+				assert.Equal(t, []string{"data: " + msg}, streamEvents(t, a),
+					"the module's event stream, with no ping before the module's headers")
 				return
 			}
 			assert.Equal(t, "application/json", a.header.Get("Content-Type"))
-			assert.Equal(t, strings.TrimSuffix(strings.TrimPrefix(want, "data: "), "\n"), string(a.body),
-				"a client that takes only JSON gets JSON, and no ping")
+			assert.Equal(t, msg, string(a.body), "a client that takes only JSON gets JSON, and no ping")
+		})
+	}
+
+	for _, sse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("in time, the module answers an event stream: %v", sse), func(t *testing.T) {
+			b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+			var sent atomic.Bool
+			answerAfter(b, 100*time.Millisecond, sse, &sent) // pings would be due, but the stream waits for 10 s
+			a := b.rpc(t, "tok-all-alice", "2026-07-28", call)
+			require.Equal(t, http.StatusOK, a.status)
+			if sse {
+				assert.Equal(t, []string{"data: " + msg}, streamEvents(t, a), "the module's event stream, as v1.17.0")
+				return
+			}
+			assert.Equal(t, "application/json", a.header.Get("Content-Type"), "a JSON body as JSON, as v1.17.0")
+			assert.Equal(t, msg, string(a.body))
 		})
 	}
 
 	t.Run("a module of the MCP Go SDK", func(t *testing.T) {
-		b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond})
+		b := newBundleHarness(t, Options{PingInterval: 20 * time.Millisecond, BundleStreamAfter: 50 * time.Millisecond})
 		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice", strings.NewReader(
 			`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"notes_wait"}}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -1102,32 +1121,39 @@ func TestBundleKeepsTheCallAliveBeforeTheModuleAnswers(t *testing.T) {
 	})
 }
 
-// TestBundleAnswersAFailureInItsOpenStream: once the hub's event stream to the client is open, a module that cannot
-// be reached, that sends no headers within the door's time, that refuses the hub's identity, or a call that runs past
-// its total cap before the module answers, is the hub's tool error for the call as an event of that stream.
-func TestBundleAnswersAFailureInItsOpenStream(t *testing.T) {
-	unreachable := `data: {"jsonrpc":"2.0","id":"c-9","result":{"content":[{"type":"text","text":"Photos cannot be ` +
-		`reached right now; try again in a minute."}],"isError":true}}`
+// TestBundleAnswersAFailureBeforeTheResponse: a module that cannot be reached, that sends no headers within the
+// door's time, that refuses the hub's identity, or a call that runs past its total cap before the module answers, is
+// the hub's tool error for the call: plain JSON while the hub's own event stream is not open (as in v1.17.0), an event
+// of that stream once it is.
+func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
+	const unreachable = "Photos cannot be reached right now; try again in a minute."
+	stall := func(b *bundleHarness, stop <-chan struct{}) {
+		b.photosAnswer(func(http.ResponseWriter, json.RawMessage) { <-stop })
+	}
 	for _, tc := range []struct {
-		name   string
-		o      Options
-		setup  func(b *bundleHarness, stop <-chan struct{})
-		status int64
-		end    string
+		name     string
+		o        Options
+		setup    func(b *bundleHarness, stop <-chan struct{})
+		streamed bool
+		text     string
+		status   int64
+		end      string
 	}{
-		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.photos.srv.Close() },
-			http.StatusBadGateway, ""},
-		{"no headers within the door's time", Options{HeaderTimeout: 100 * time.Millisecond},
-			func(b *bundleHarness, stop <-chan struct{}) {
-				b.photosAnswer(func(http.ResponseWriter, json.RawMessage) { <-stop })
-			}, http.StatusGatewayTimeout, ""},
+		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.photos.srv.Close() }, false,
+			unreachable, http.StatusBadGateway, ""},
 		{"the module refuses the hub's identity", Options{}, func(b *bundleHarness, _ <-chan struct{}) {
 			b.photosAnswer(func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnauthorized) })
-		}, http.StatusBadGateway, ""},
-		{"past the total cap", Options{BundleCallTimeout: 100 * time.Millisecond},
-			func(b *bundleHarness, stop <-chan struct{}) {
-				b.photosAnswer(func(http.ResponseWriter, json.RawMessage) { <-stop })
-			}, http.StatusGatewayTimeout, answerTooLong},
+		}, false, unreachable, http.StatusBadGateway, ""},
+		{"no headers within the door's time", Options{HeaderTimeout: 100 * time.Millisecond}, stall, false,
+			unreachable, http.StatusGatewayTimeout, ""},
+		{"no headers within the door's time, the stream open",
+			Options{HeaderTimeout: 150 * time.Millisecond, BundleStreamAfter: 50 * time.Millisecond}, stall, true,
+			unreachable, http.StatusGatewayTimeout, ""},
+		{"past the total cap", Options{BundleCallTimeout: 100 * time.Millisecond}, stall, false, unreachable,
+			http.StatusGatewayTimeout, answerTooLong},
+		{"past the total cap, the stream open",
+			Options{BundleCallTimeout: 150 * time.Millisecond, BundleStreamAfter: 50 * time.Millisecond}, stall, true,
+			unreachable, http.StatusGatewayTimeout, answerTooLong},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.o.PingInterval = 30 * time.Millisecond
@@ -1138,10 +1164,18 @@ func TestBundleAnswersAFailureInItsOpenStream(t *testing.T) {
 			a := b.rpc(t, "tok-all-alice", "2026-07-28",
 				`{"jsonrpc":"2.0","id":"c-9","method":"tools/call","params":{"name":"photos_album_show"}}`)
 			require.Equal(t, http.StatusOK, a.status)
-			evs := streamEvents(t, a)
-			assert.Equal(t, unreachable, evs[len(evs)-1])
-			for _, ev := range evs[:len(evs)-1] {
-				assert.Equal(t, ": ping", ev, "only the hub's pings before it")
+			want := `{"jsonrpc":"2.0","id":"c-9","result":{"content":[{"type":"text","text":"` + tc.text +
+				`"}],"isError":true}}`
+			if tc.streamed {
+				evs := streamEvents(t, a)
+				assert.Equal(t, "data: "+want, evs[len(evs)-1])
+				require.Greater(t, len(evs), 1, "the stream opened with a ping")
+				for _, ev := range evs[:len(evs)-1] {
+					assert.Equal(t, ": ping", ev, "only the hub's pings before it")
+				}
+			} else {
+				assert.Equal(t, "application/json; charset=utf-8", a.header.Get("Content-Type"))
+				assert.JSONEq(t, want, string(a.body))
 			}
 			var line map[string]any
 			for _, l := range b.moduleCalls() {
