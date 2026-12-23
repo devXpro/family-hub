@@ -331,7 +331,7 @@ struct ModuleRow: View {
         AdaptiveHStack(spacing: 12) {
             ModuleTileView(id: module.id, size: .list)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: module.name)
+                Text(verbatim: module.shownName)
                 DotSubtitle(color: alertWords == nil ? module.state.tone : .red, text: subtitle)
                     .font(.subheadline).foregroundStyle(Color.secondary)
             }

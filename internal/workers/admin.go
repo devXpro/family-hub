@@ -96,6 +96,9 @@ func (s *Service) adminModule(c *gin.Context) (core.ModuleID, contract.Manifest,
 }
 
 func (s *Service) internal(c *gin.Context, err error) {
+	if httpx.ClientGone(c, s.log, err) {
+		return
+	}
 	s.log.Error("workers: a superadmin request failed", zap.String("route", c.FullPath()), zap.Error(err))
 	httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
 }

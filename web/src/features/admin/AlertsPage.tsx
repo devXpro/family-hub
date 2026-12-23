@@ -28,6 +28,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
 import { qk, useAdminModules, useAlerts, useTelegram } from '@/lib/queries'
+import { adminName } from '@/lib/tabs'
 import type { TelegramSettings } from '@/lib/types'
 
 // "Alerts" (/admin/alerts): where the admin alerts go (Telegram: a bot token, write-only, and a chat id), which
@@ -43,7 +44,10 @@ export function AlertsPage() {
   const [editing, setEditing] = useState(false)
   const [sending, setSending] = useState(false)
   const showSkeleton = useDelayed(alerts.isPending)
-  const nameOf = (id: string) => modules.data?.find((m) => m.id === id)?.name ?? id
+  const nameOf = (id: string) => {
+    const m = modules.data?.find((x) => x.id === id)
+    return m ? adminName(m, lang) : id
+  }
   const ready = !!telegram.data?.token_set && !!telegram.data?.chat_id
 
   const sendTest = async () => {
@@ -151,7 +155,7 @@ export function WatchedSection() {
   })
   const installed = modules.data ?? []
   const rows = [
-    ...installed.map((m) => ({ id: m.id, name: m.name, missing: false })),
+    ...installed.map((m) => ({ id: m.id, name: adminName(m, lang), missing: false })),
     ...watched.filter((id) => !installed.some((m) => m.id === id)).map((id) => ({ id, name: id, missing: true })),
   ]
   const failed = (telegram.error && !telegram.data) || (modules.error && !modules.data)
