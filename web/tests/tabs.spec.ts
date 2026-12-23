@@ -196,7 +196,7 @@ test('a module the person has not pinned has no tab; "/" lands on "Services"', a
 test('"Open" shows the screen of an unpinned module under "Services", with a way back', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect', 'tabs-unpinned')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await card.getByRole('link', { name: 'Open' }).click()
   await expect(page).toHaveURL(/\/module\/chores$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
@@ -222,7 +222,7 @@ test('/tab/:id of an unpinned module is the screen without a tab, and /module/:i
 
 test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin stays', async ({ page }) => {
   await open(page, '/connect', 'tabs-unpinned')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   const pin = card.getByRole('switch', { name: 'Show in tab bar' })
   await expect(pin).not.toBeChecked()
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/module/chores')
@@ -239,7 +239,7 @@ test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin
 
   // Off again: the tab leaves the bar, and the open tab becomes the screen without a tab.
   await page.goto('/connect')
-  const again = await openCard(page, 'Home chores')
+  const again = await openCard(page, 'Chores')
   await again.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
   await mockSaved(page, (db) => db.pins?.chores === false)
@@ -253,7 +253,7 @@ test('"Show in tab bar" goes back and says why when the hub refuses', async ({ p
     sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
   })
   await page.goto('/connect')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await card.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(page.getByText('Something broke on the hub. Try later.').first()).toBeVisible()
   await expect(card.getByRole('switch', { name: 'Show in tab bar' })).not.toBeChecked()
@@ -263,7 +263,7 @@ test('"Show in tab bar" goes back and says why when the hub refuses', async ({ p
 test('a member pins their own tab: the pin is the viewer’s, not the family’s', async ({ page }) => {
   await open(page, '/connect', 'tabs-member')
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
   await card.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
@@ -272,7 +272,7 @@ test('a member pins their own tab: the pin is the viewer’s, not the family’s
 test('a hub without pins keeps every tab and has no switch', async ({ page }) => {
   await open(page, '/connect', 'tabs-old-hub')
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
   await expect(card.getByRole('switch', { name: 'Show in tab bar' })).toHaveCount(0)
 })
