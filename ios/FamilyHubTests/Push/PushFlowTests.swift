@@ -148,14 +148,29 @@ struct PushFlowTests {
         return ["aps": ["alert": ["title-loc-key": "PUSH_TITLE"]], "r": entry.deviceID, "s": sealed]
     }
 
-    @Test func aTapWithALinkToItsHubOpensIt() async throws {
+    /// Only the module's own public sub-path on its hub opens at once (R9, SR3-hub I5).
+    @Test func aTapWithALinkUnderItsModulesPublicPathOpensIt() async throws {
         let hub = Self.hub()
         let app = await Self.make([hub], decision: .allowed)
-        let link = "\(hub.origin.string)/s/school"
+        let link = "\(hub.origin.string)/api/school/public/f/T0k3n/report.pdf"
         await app.model.push.openNotification(try Self.alert(app, on: hub, url: link))
         #expect(app.opened.urls == [URL(string: link)!])
         #expect(app.model.push.linking == nil)
         #expect(app.model.opensService == nil)
+    }
+
+    /// Any other path of the hub's own origin, another module's public path, or an alert without a module asks first.
+    @Test func aTapWithAnotherLinkOfItsHubAsksFirst() async throws {
+        let hub = Self.hub()
+        let app = await Self.make([hub], decision: .allowed)
+        for (module, path) in [("school", "/s/school"), ("school", "/api/photos/public/f/x"),
+                               ("school", "/api/school/public/../../api/me"), (nil, "/api/school/public/f/x")] as [(String?, String)] {
+            let link = "\(hub.origin.string)\(path)"
+            await app.model.push.openNotification(try Self.alert(app, on: hub, module: module, url: link))
+            #expect(app.opened.urls.isEmpty, "\(path) opens only after the person saw its host")
+            #expect(app.model.push.linking?.url == URL(string: link)!)
+            app.model.push.linking = nil
+        }
     }
 
     /// A link outside the hub opens only after the person saw its host (as a tab's links).
@@ -268,13 +283,13 @@ struct PushFlowTests {
     @Test func aTapIsActedOnOnce() async throws {
         let hub = Self.hub()
         let app = await Self.make([hub], decision: .allowed)
-        let info = try Self.alert(app, on: hub, id: "ntf_once", url: "\(hub.origin.string)/s/school")
+        let info = try Self.alert(app, on: hub, id: "ntf_once", url: "\(hub.origin.string)/api/school/public/f/a.pdf")
         await app.model.push.openNotification(info)
         await app.model.push.openNotification(info)
         #expect(app.opened.urls.count == 1)
         // Another notification still acts.
         await app.model.push.openNotification(try Self.alert(app, on: hub, id: "ntf_other",
-                                                             url: "\(hub.origin.string)/s/photos"))
+                                                             url: "\(hub.origin.string)/api/school/public/f/b.pdf"))
         #expect(app.opened.urls.count == 2)
     }
 
