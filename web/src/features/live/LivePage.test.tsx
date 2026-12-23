@@ -134,11 +134,13 @@ function Where() {
 
 const WORDS = 'Your assistant says: “Solve the captcha and tap Done”'
 
-/** goLive is the hub's session message, then the module's greeting: meta and the live state. */
-function goLive(s: FakeSocket) {
+/** goLive is the hub's session message, the module's greeting (meta, the live state), then its first frame. */
+async function goLive(s: FakeSocket) {
   s.text({ t: 'session', title: WORDS })
   s.text(META)
   s.text({ t: 'state', state: 'live' })
+  s.binary([1, 0xff, 0xd8])
+  await waitFor(() => expect(state()).toBe('live'))
 }
 
 const state = () => document.querySelector('[data-live-state]')?.getAttribute('data-live-state')
@@ -147,6 +149,9 @@ const frameBox = () => screen.getByRole('application', { name: 'Browser screen' 
 beforeEach(() => {
   FakeSocket.all = []
   vi.stubGlobal('WebSocket', FakeSocket)
+  // jsdom decodes and draws nothing: every frame is a 1280 × 800 picture.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1280, height: 800, close: vi.fn() })))
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -171,7 +176,8 @@ describe('the screen viewer', () => {
     s.text({ t: 'session', title: '<script>alert(1)</script> „Done“' })
     s.text({ ...META, title: '<img src=x onerror=alert(1)>', url: 'https://shop.example.net/<b>x</b>' })
     s.text({ t: 'state', state: 'live', reason: 'not drawn' })
-    expect(state()).toBe('live')
+    s.binary([1, 0xff, 0xd8])
+    await waitFor(() => expect(state()).toBe('live'))
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
     expect(screen.getByText('shop.example.net')).toBeInTheDocument()
     expect(screen.getByText('/%3Cb%3Ex%3C/b%3E')).toBeInTheDocument()
@@ -179,6 +185,25 @@ describe('the screen viewer', () => {
     expect(screen.queryByText('not drawn')).toBeNull()
     expect(document.querySelector('img[src=x], script, b')).toBeNull()
     expect(screen.getAllByText('Connected').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+  })
+
+  it('stays in L01 until the first frame: the module’s name, «Connecting…», «Done» off; the frame’s own size then', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: WORDS })
+    s.text({ ...META, w: 3000, h: 3000 })
+    s.text({ t: 'state', state: 'live' })
+    expect(state()).toBe('connecting')
+    expect(screen.getByText('Browser')).toBeInTheDocument()
+    expect(screen.queryByText(META.title)).toBeNull()
+    expect(screen.queryByText('Connected')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
+    expect(screen.getAllByText('Connecting…').length).toBeGreaterThan(1)
+    s.binary([1, 0xff, 0xd8])
+    await waitFor(() => expect(state()).toBe('live'))
+    expect(screen.getByText(META.title)).toBeInTheDocument()
+    expect(screen.getByText('shop.example.net')).toBeInTheDocument()
+    expect(screen.queryByText(/https:/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
   })
 
@@ -207,7 +232,7 @@ describe('the screen viewer', () => {
   it('types the field’s text into the page with «Type», then clears it', async () => {
     const user = userEvent.setup()
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const field = screen.getByRole('textbox', { name: 'Text for the page…' })
     expect(screen.getByRole('button', { name: 'Type' })).toBeDisabled()
     await user.type(field, '4821 09')
@@ -227,7 +252,7 @@ describe('the screen viewer', () => {
   it('sends done with «Done», shows the done card and leads back to the module', async () => {
     const user = userEvent.setup()
     const s = await live()
-    goLive(s)
+    await goLive(s)
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(s.input).toEqual([{ t: 'done' }])
     expect(state()).toBe('done')
@@ -241,43 +266,59 @@ describe('the screen viewer', () => {
   })
 
   it.each([
-    [4000, '', 'ended', 'Screen closed', 'Back to Browser'],
-    [4001, '', 'expired', 'Time’s up', 'Back to Browser'],
-    [4003, '', 'noaccess', 'No access', 'Back to Browser'],
-    [4004, '', 'noaccess', 'No access', 'Back to Browser'],
-    [4008, 'idle', 'idle', 'Screen closed after two idle minutes', 'Open again'],
-    [4008, 'flood', 'idle', 'Screen closed', 'Open again'],
-    [4009, '', 'unavailable', 'Browser isn’t answering', 'Try again'],
-  ])('shows the card of close code %i %s', async (code, reason, phase, title, action) => {
+    [4000, '', 'ended', 'Screen closed', 'Your assistant managed by itself.', 'Back to Browser'],
+    [4001, '', 'expired', 'Time’s up', 'If you still need it, ask your assistant again.', 'Back to Browser'],
+    [4003, '', 'noaccess', 'No access', 'This screen is open for another person in the family.', 'Back to Browser'],
+    // An unknown session after a picture: it ended meanwhile.
+    [4004, '', 'ended', 'Screen closed', 'Your assistant managed by itself.', 'Back to Browser'],
+    [4008, 'idle', 'idle', 'Screen closed', 'Two minutes without activity. Open it again if you still need it.', 'Open again'],
+    [4009, '', 'unavailable', 'Browser isn’t answering', 'Try again in a minute. If that doesn’t help, tell your administrator.', 'Try again'],
+  ])('shows the card of close code %i %s', async (code, reason, phase, title, text, action) => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     s.shut(code, reason)
     expect(state()).toBe(phase)
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
-    expect(screen.getByRole(action.startsWith('Back') ? 'link' : 'button', { name: action })).toBeInTheDocument()
+    expect(screen.getByText(text)).toBeInTheDocument()
+    // One tinted action (D-B4).
+    const action_ = screen.getByRole(action.startsWith('Back') ? 'link' : 'button', { name: action })
+    expect(action_.className).toContain('bg-accent-tint')
+    // The frame box keeps its place under the card.
+    expect(screen.getByRole('application', { hidden: true })).toBeInTheDocument()
     // The controls hide but keep their place.
     expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
   })
 
-  it('says the screen’s time is up on 4001, naming no duration it cannot know', async () => {
+  it('shows no access for an unknown session before any picture', async () => {
     const s = await live()
-    goLive(s)
-    s.shut(4001)
-    expect(screen.getByText('The screen’s time is up. If you still need it, ask your assistant again.')).toBeInTheDocument()
+    s.shut(4004)
+    expect(screen.getByRole('heading', { name: 'No access' })).toBeInTheDocument()
+    expect(screen.getByText('This screen is open for another person in the family.')).toBeInTheDocument()
+  })
+
+  it('closes a 4008 that is not idle as «Screen closed», without the two minutes', async () => {
+    const s = await live()
+    await goLive(s)
+    s.shut(4008, 'flood')
+    expect(screen.getByRole('heading', { name: 'Screen closed' })).toBeInTheDocument()
+    expect(screen.queryByText(/Two minutes/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open again' })).toBeInTheDocument()
   })
 
   it('takes the screen back from another device with «Open here»: a new connection', async () => {
     const user = userEvent.setup()
     const s = await live()
-    goLive(s)
+    await goLive(s)
     s.shut(4002, 'replaced')
     expect(state()).toBe('replaced')
     expect(screen.getByRole('heading', { name: 'Opened on another device' })).toBeInTheDocument()
+    // L04's one action is filled.
+    expect(screen.getByRole('button', { name: 'Open here' }).className).toContain('bg-accent-fill')
     await user.click(screen.getByRole('button', { name: 'Open here' }))
     const again = await socket(2)
     expect(state()).toBe('connecting')
     again.open()
-    goLive(again)
+    await goLive(again)
     expect(state()).toBe('live')
   })
 
@@ -285,7 +326,7 @@ describe('the screen viewer', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const s = await live()
-      goLive(s)
+      await goLive(s)
       s.shut(1006)
       expect(state()).toBe('connecting')
       await act(async () => {
@@ -331,7 +372,7 @@ describe('the input on the frame', () => {
 
   it('maps a click to the page’s coordinates, with the button', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const box = frameBox()
     fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
     fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
@@ -347,7 +388,7 @@ describe('the input on the frame', () => {
 
   it('coalesces moves: only the last of a short window goes, before the next press', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const box = frameBox()
     for (let x = 0; x <= 100; x += 10) fireEvent.pointerMove(box, { pointerType: 'mouse', clientX: x, clientY: 0, pointerId: 1 })
     fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 128, clientY: 0, pointerId: 1 })
@@ -359,7 +400,7 @@ describe('the input on the frame', () => {
 
   it('sends wheel turns summed, and keys with their modifiers while the frame has the focus', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const box = frameBox()
     act(() => {
       box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
@@ -381,7 +422,7 @@ describe('the input on the frame', () => {
 
   it('turns a tap into a click, a double tap into the zoom, and a pinch into the zoom, sending nothing for them', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const box = frameBox()
     const touch = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
     touch('pointerDown', 1, 640, 400)
@@ -429,7 +470,7 @@ describe('the input on the frame', () => {
 
   it('drags on the page with one finger (a slider), and scrolls it with two', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     const box = frameBox()
     const touch = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
     touch('pointerDown', 1, 128, 400)
@@ -459,7 +500,7 @@ describe('the input on the frame', () => {
 
   it('takes no input on a card', async () => {
     const s = await live()
-    goLive(s)
+    await goLive(s)
     s.shut(4001)
     const box = screen.getByRole('application', { hidden: true })
     fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10, pointerId: 1 })

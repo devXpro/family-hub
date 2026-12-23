@@ -110,16 +110,25 @@ describe('the viewer’s messages', () => {
 })
 
 describe('the state machine', () => {
-  it('connects, then goes live with the module’s state or its first frame', () => {
+  it('connects, and goes live only with the first frame, whatever the module’s state says', () => {
     expect(initialLive.phase).toBe('connecting')
     expect(run([{ type: 'connect' }, { type: 'meta', meta }]).phase).toBe('connecting')
-    expect(run([{ type: 'connect' }, { type: 'session', title: 'Solve it' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: '' }])).toMatchObject({ phase: 'live', meta, words: 'Solve it' })
-    expect(run([{ type: 'connect' }, { type: 'frame' }])).toMatchObject({ phase: 'live', framed: true })
+    const greeted = run([{ type: 'connect' }, { type: 'session', title: 'Solve it' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: '' }])
+    expect(greeted).toMatchObject({ phase: 'connecting', meta, words: 'Solve it' })
+    expect(greeted.frame).toBeUndefined()
+    expect(liveReducer(greeted, { type: 'frame', w: 1024, h: 768 })).toMatchObject({ phase: 'live', framed: true, frame: { w: 1024, h: 768 } })
+  })
+
+  it('takes the box’s size from the frames: a new size replaces it, a reconnect keeps it', () => {
+    let m = run([{ type: 'frame', w: 1280, h: 800 }, { type: 'frame', w: 800, h: 1280 }])
+    expect(m.frame).toEqual({ w: 800, h: 1280 })
+    m = run([{ type: 'close', code: 1006, reason: '' }, { type: 'connect' }], m)
+    expect(m).toMatchObject({ phase: 'connecting', framed: false, frame: { w: 800, h: 1280 } })
   })
 
   it('waits while the module waits before any frame, and keeps the picture after one', () => {
     expect(run([{ type: 'connect' }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('connecting')
-    expect(run([{ type: 'connect' }, { type: 'frame' }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('live')
+    expect(run([{ type: 'connect' }, { type: 'frame', w: 1280, h: 800 }, { type: 'state', state: 'waiting', reason: '' }]).phase).toBe('live')
   })
 
   it('keeps the first session words: a later session message or a state’s reason never changes them', () => {
@@ -129,7 +138,7 @@ describe('the state machine', () => {
   })
 
   it('is done when the person presses «Готово» or the module says so, and ended when the module ends', () => {
-    const live = run([{ type: 'frame' }])
+    const live = run([{ type: 'frame', w: 1280, h: 800 }])
     expect(liveReducer(live, { type: 'done' }).phase).toBe('done')
     expect(liveReducer(initialLive, { type: 'done' }).phase).toBe('connecting')
     expect(liveReducer(live, { type: 'state', state: 'done', reason: '' }).phase).toBe('done')
@@ -151,19 +160,22 @@ describe('the state machine', () => {
       [4999, null],
     ]
     for (const [code, phase] of cases) expect([code, closePhase(code)]).toEqual([code, phase])
-    expect(run([{ type: 'frame' }, { type: 'close', code: 4008, reason: 'idle' }])).toMatchObject({ phase: 'idle', idle: true })
-    expect(run([{ type: 'frame' }, { type: 'close', code: 4008, reason: 'flood' }])).toMatchObject({ phase: 'idle', idle: false })
+    // 4004 is no access before any picture, an ended session after one.
+    expect(run([{ type: 'close', code: 4004, reason: '' }]).phase).toBe('noaccess')
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4004, reason: '' }]).phase).toBe('ended')
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4008, reason: 'idle' }])).toMatchObject({ phase: 'idle', idle: true })
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4008, reason: 'flood' }])).toMatchObject({ phase: 'idle', idle: false })
   })
 
   it('keeps a card whatever comes after it: «Готово» then the module’s close stays done', () => {
-    const done = run([{ type: 'frame' }, { type: 'done' }])
-    for (const e of [{ type: 'close', code: 4000, reason: '' }, { type: 'frame' }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: 'x' }] as LiveEvent[]) {
+    const done = run([{ type: 'frame', w: 1280, h: 800 }, { type: 'done' }])
+    for (const e of [{ type: 'close', code: 4000, reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'meta', meta }, { type: 'state', state: 'live', reason: 'x' }] as LiveEvent[]) {
       expect(liveReducer(done, e).phase).toBe('done')
     }
   })
 
   it('reconnects quietly after a lost connection, and says the module does not answer after a few', () => {
-    let m = run([{ type: 'connect' }, { type: 'meta', meta }, { type: 'frame' }])
+    let m = run([{ type: 'connect' }, { type: 'meta', meta }, { type: 'frame', w: 1280, h: 800 }])
     for (let i = 1; i < MAX_DROPS; i++) {
       m = liveReducer(m, { type: 'close', code: 1006, reason: '' })
       expect(m).toMatchObject({ phase: 'connecting', drops: i, framed: false, meta })
@@ -199,17 +211,17 @@ describe('the state machine', () => {
 })
 
 describe('the address in the bar', () => {
-  it('drops https, keeps the host apart from the rest', () => {
-    expect(splitURL('https://shop.example.net/login?next=/cart')).toEqual({ scheme: '', host: 'shop.example.net', rest: '/login?next=/cart' })
-    expect(splitURL('https://shop.example.net/')).toEqual({ scheme: '', host: 'shop.example.net', rest: '' })
-    expect(splitURL('https://shop.example.net:8443/a#b')).toEqual({ scheme: '', host: 'shop.example.net:8443', rest: '/a#b' })
+  it('drops the scheme, keeps the host apart from the rest', () => {
+    expect(splitURL('https://shop.example.net/login?next=/cart')).toEqual({ host: 'shop.example.net', rest: '/login?next=/cart' })
+    expect(splitURL('https://shop.example.net/')).toEqual({ host: 'shop.example.net', rest: '' })
+    expect(splitURL('https://shop.example.net:8443/a#b')).toEqual({ host: 'shop.example.net:8443', rest: '/a#b' })
+    expect(splitURL('http://192.0.2.80:8000/live')).toEqual({ host: '192.0.2.80:8000', rest: '/live' })
   })
 
-  it('keeps another scheme, shows a host in ASCII, and leaves what is no URL as text', () => {
-    expect(splitURL('http://shop.example.net/')).toEqual({ scheme: 'http://', host: 'shop.example.net', rest: '' })
+  it('shows a host in ASCII, and leaves what is no URL as text', () => {
     expect(splitURL('https://bücher.example.net/x').host).toBe('xn--bcher-kva.example.net')
-    expect(splitURL('about:blank')).toEqual({ scheme: '', host: '', rest: 'about:blank' })
-    expect(splitURL('<b>not a url</b>')).toEqual({ scheme: '', host: '', rest: '<b>not a url</b>' })
+    expect(splitURL('about:blank')).toEqual({ host: '', rest: 'about:blank' })
+    expect(splitURL('<b>not a url</b>')).toEqual({ host: '', rest: '<b>not a url</b>' })
   })
 })
 
