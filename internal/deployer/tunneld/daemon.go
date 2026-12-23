@@ -222,7 +222,12 @@ func (d *Daemon) round() {
 }
 
 // changes collects what a round had to change on the host, for its log line.
-type changes struct{ list []string }
+type changes struct {
+	list []string
+	// switched are the rule changes of routes that switched between their tunnel and the direct way this round: the
+	// daemon's own decision, never a repair.
+	switched []string
+}
 
 func (c *changes) add(format string, args ...any) {
 	c.list = append(c.list, fmt.Sprintf(format, args...))
@@ -249,13 +254,13 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	repair := cfg.Seq == d.applied
 	defer func() {
 		d.applied = cfg.Seq
-		if len(ch.list) == 0 {
-			return
-		}
-		if repair {
+		switch {
+		case !repair && len(ch.list)+len(ch.switched) > 0:
+			d.log.Info("applied the config", zap.Uint64("seq", cfg.Seq),
+				zap.Strings("changes", slices.Concat(ch.list, ch.switched)))
+		case repair && len(ch.list) > 0:
+			// A route's switch is no repair: "a route switched between its tunnel and the direct way" told it.
 			d.log.Warn("put back what was removed or changed on the host", zap.Strings("changes", ch.list))
-		} else {
-			d.log.Info("applied the config", zap.Uint64("seq", cfg.Seq), zap.Strings("changes", ch.list))
 		}
 	}()
 
@@ -391,6 +396,12 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	// and the main table, went to another tunnel or to another owner (a worker on the address of one that went), or
 	// went.
 	flush := map[netip.Prefix]bool{}
+	n := map[string]int{}
+	for _, t := range cfg.Tunnels {
+		n[t.ID] = t.N
+	}
+	// switching are the ip rules a route's switch between its tunnel and the main table adds and deletes: no repair.
+	switching := map[tunnel.RuleSpec]bool{}
 	for _, r := range cfg.Routes {
 		rep, ok := reports[r.Tunnel]
 		if !ok || !r.Source.IsValid() {
@@ -405,8 +416,12 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		via[r.Source] = next
 		if next != cur && cur != "" {
 			flush[r.Source] = true
-			d.log.Info("a route moved", zap.String("source", r.Source.String()), zap.String("tunnel", r.Tunnel),
-				zap.String("from", cur), zap.String("to", next))
+			d.log.Info("a route switched between its tunnel and the direct way", zap.String("source", r.Source.String()),
+				zap.String("tunnel", r.Tunnel), zap.String("tunnel_state", rep.State), zap.String("from", cur),
+				zap.String("to", next))
+			for _, v := range []string{cur, next} {
+				switching[routeRule(r, v, n[r.Tunnel])] = true
+			}
 		}
 		if rs != nil && rs.tunnel != "" && rs.tunnel != r.Tunnel {
 			flush[r.Source] = true
@@ -438,7 +453,7 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 	if e := d.syncRoutes(plan.Routes, &ch); e != nil {
 		st.Error = join(st.Error, e.Error())
 	}
-	if e := d.syncRules(plan.Rules, &ch); e != nil {
+	if e := d.syncRules(plan.Rules, switching, &ch); e != nil {
 		st.Error = join(st.Error, e.Error())
 	}
 	if len(flush) > 0 {
@@ -459,10 +474,6 @@ func (d *Daemon) apply() tunnel.DaemonStatus {
 		if r.Dev == "" && r.Dst.Bits() == 0 {
 			unreachable[r.Table] = true
 		}
-	}
-	n := map[string]int{}
-	for _, t := range cfg.Tunnels {
-		n[t.ID] = t.N
 	}
 	routed := map[netip.Prefix]bool{}
 	for _, r := range cfg.Routes {
@@ -545,6 +556,19 @@ func ruleVia(rules []tunnel.RuleSpec, r tunnel.RouteConfig, table int) (via, bad
 		return "", fmt.Sprintf("its ip rule names table %d, not its tunnel's", x.Table)
 	}
 	return "", ""
+}
+
+// routeRule is the ip rule of route r while it goes via (tunnel.ViaTunnel: its tunnel's table n, else the main
+// table), as tunnel.BuildPlan makes it.
+func routeRule(r tunnel.RouteConfig, via string, n int) tunnel.RuleSpec {
+	prio, table := tunnel.PrioModule, tunnel.MainTable
+	if r.Kind == tunnel.KindWorker {
+		prio = tunnel.PrioWorker
+	}
+	if via == tunnel.ViaTunnel || r.KillSwitch {
+		table = tunnel.Table(n)
+	}
+	return tunnel.RuleSpec{Priority: prio, Src: r.Source, Table: table}
 }
 
 func (d *Daemon) tunState(id string, now time.Time) *tunState {
@@ -724,12 +748,13 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 	}
 	// The endpoint is set when the deployer names a new one, or with a new peer; never to undo the kernel's own
 	// roaming otherwise, unless a family's peer roamed to an address it may not have (tunnel.EndpointProblem): then
-	// the endpoint goes back to the deployer's, or without one the peer is made anew, with none.
+	// the endpoint goes back to the deployer's, or without one the peer is made anew, with none. Either is a repair
+	// that puts back what the config says, not a new peer: applied_at and down_since stay, so a peer that keeps
+	// reaching the server only from such an address is down once the grace has passed, and its family is told.
 	roamed := peer != nil && peer.Endpoint.IsValid() && tunnel.EndpointProblem(t.ID, peer.Endpoint.Addr()) != ""
 	if roamed && t.Endpoint == "" {
 		s.Peer, s.Replace, s.FullTunnel = true, true, true
 		s.PresharedKey, s.Keepalive = &keys.psk, &keepalive
-		rebuilt = true
 	}
 	if t.Endpoint != "" && (t.Endpoint != ts.setEndpoint || s.Replace || roamed) {
 		ap, err := netip.ParseAddrPort(t.Endpoint)
@@ -753,6 +778,8 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		}
 		ch.add("%s up", name)
 	}
+	// A build starts the grace again: a new link (also after the host lost it, a reboot), a new private key, a new peer
+	// (another one in the config, or none left in the kernel). Nothing else does.
 	if rebuilt {
 		ts.appliedAt = now
 		ts.downSince = nil
@@ -762,7 +789,7 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 
 type keyPair struct{ priv, psk wgtypes.Key }
 
-// keys reads a tunnel's keys from its file. Errors never hold a key.
+// keys reads a tunnel's keys from its file, the private key clamped. Errors never hold a key.
 func (d *Daemon) keys(id string) (keyPair, error) {
 	var k tunnel.Keys
 	if err := tunnel.ReadJSON(filepath.Join(d.dir, tunnel.KeysDir, id+".json"), &k); err != nil {
@@ -773,13 +800,24 @@ func (d *Daemon) keys(id string) (keyPair, error) {
 		return keyPair{}, fmt.Errorf("the tunnel's private key: %w", err)
 	}
 	var out keyPair
-	out.priv = priv
+	// The kernel keeps a private key clamped and reads it back so. A profile's key that is not clamped (crypto/ecdh's
+	// X25519 keys are not, and every WireGuard implementation takes one) is the same key: compared unclamped, every
+	// round would take it for a new one and set it again, which ends the peer's session and starts the grace anew, so
+	// a tunnel whose peer is away would never be down.
+	out.priv = clamp(priv)
 	if k.PresharedKey != "" {
 		if out.psk, err = tunnel.ParseKey(k.PresharedKey); err != nil {
 			return keyPair{}, fmt.Errorf("the tunnel's preshared key: %w", err)
 		}
 	}
 	return out, nil
+}
+
+// clamp is a Curve25519 private key in the form X25519 uses it (RFC 7748 §5): the same key, as the kernel keeps it.
+func clamp(k wgtypes.Key) wgtypes.Key {
+	k[0] &= 248
+	k[31] = k[31]&127 | 64
+	return k
 }
 
 func (d *Daemon) dropLink(links map[string]Link, name string, ch *changes) {
@@ -831,11 +869,19 @@ func (d *Daemon) syncRoutes(want []tunnel.RouteSpec, ch *changes) error {
 }
 
 // syncRules makes the daemon's ip rules exactly want: the missing ones first, then the extra ones go, so that a
-// route that changes its table never loses its rule in between.
-func (d *Daemon) syncRules(want []tunnel.RuleSpec, ch *changes) error {
+// route that changes its table never loses its rule in between. The rules of switching are those of routes that
+// switched between their tunnel and the main table: their changes are no repair.
+func (d *Daemon) syncRules(want []tunnel.RuleSpec, switching map[tunnel.RuleSpec]bool, ch *changes) error {
 	have, err := d.k.Rules()
 	if err != nil {
 		return fmt.Errorf("list the ip rules: %w", err)
+	}
+	note := func(r tunnel.RuleSpec, format string) {
+		if switching[r] {
+			ch.switched = append(ch.switched, fmt.Sprintf(format, r))
+		} else {
+			ch.add(format, r)
+		}
 	}
 	var errs []error
 	for _, r := range want {
@@ -846,7 +892,7 @@ func (d *Daemon) syncRules(want []tunnel.RuleSpec, ch *changes) error {
 			errs = append(errs, fmt.Errorf("add the ip rule %s: %w", r, err))
 			continue
 		}
-		ch.add("the ip rule %s", r)
+		note(r, "the ip rule %s")
 	}
 	for _, r := range have {
 		if slices.Contains(want, r) {
@@ -856,7 +902,7 @@ func (d *Daemon) syncRules(want []tunnel.RuleSpec, ch *changes) error {
 			errs = append(errs, fmt.Errorf("delete the ip rule %s: %w", r, err))
 			continue
 		}
-		ch.add("deleted the ip rule %s", r)
+		note(r, "deleted the ip rule %s")
 	}
 	return errors.Join(errs...)
 }
@@ -864,7 +910,7 @@ func (d *Daemon) syncRules(want []tunnel.RuleSpec, ch *changes) error {
 // cleanup removes everything of the daemon's from the host: rules, routes, links and chains.
 func (d *Daemon) cleanup(ch *changes) error {
 	var errs []error
-	if err := d.syncRules(nil, ch); err != nil {
+	if err := d.syncRules(nil, nil, ch); err != nil {
 		errs = append(errs, err)
 	}
 	if err := d.syncRoutes(nil, ch); err != nil {

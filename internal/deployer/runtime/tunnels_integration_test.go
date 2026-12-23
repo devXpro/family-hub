@@ -202,6 +202,29 @@ func key(t *testing.T) wgtypes.Key {
 	return k
 }
 
+// unclampedKey is a private key that is not clamped, as a family's profile may carry one (crypto/ecdh's X25519 keys,
+// which the local stack's home router writes, are the raw scalar). The kernel keeps it clamped: the same key.
+func unclampedKey(t *testing.T) wgtypes.Key {
+	t.Helper()
+	k := key(t)
+	k[0] |= 7
+	return k
+}
+
+// appliedAt is when the daemon last built tunnel id, from its status.
+func (f *tunnelFixture) appliedAt(id string) time.Time {
+	f.t.Helper()
+	var st tunnel.DaemonStatus
+	require.NoError(f.t, tunnel.ReadJSON(filepath.Join(f.stack, dirTunnel, tunnel.StatusFile), &st))
+	for _, l := range st.Tunnels {
+		if l.ID == id {
+			return l.AppliedAt
+		}
+	}
+	f.t.Fatalf("no tunnel %s in the daemon's status", id)
+	return time.Time{}
+}
+
 // useTunnels gives the env a runtime with tunnel options: the test's image, short rounds, the fake resolver.
 func (f *tunnelFixture) useTunnels(opts TunnelOptions) {
 	f.t.Helper()
@@ -344,7 +367,7 @@ func TestIntegrationTunnels(t *testing.T) {
 	ctx := t.Context()
 	tunImg, _ := tunnelImages(t)
 	f := &tunnelFixture{env: e, dns: &resolver{hosts: map[string][]netip.Addr{}}, keys: t.TempDir(),
-		hubKey: key(t), famKey: key(t), home1Key: key(t), home2Key: key(t), wan: "fh-t42-wan-" + e.tag}
+		hubKey: key(t), famKey: unclampedKey(t), home1Key: key(t), home2Key: key(t), wan: "fh-t42-wan-" + e.tag}
 	psk, err := wgtypes.GenerateKey()
 	require.NoError(t, err)
 	f.psk = psk
@@ -541,9 +564,16 @@ func TestIntegrationTunnels(t *testing.T) {
 	for _, n := range []string{"fhwg-3", "fhwg-4", "fhwg-5", "fhwg-6"} {
 		assert.NotContains(t, host, "\n"+n+"\n", "no interface for a refused tunnel")
 	}
+	famApplied := f.appliedAt(familyID)
 	home2 := f.home("home2", home2IP, f.home2Key, f.famKey, "10.5.5.3", far2GW, nil)
 	f.waitTunnel(familyID, tunnel.StateUp, 60*time.Second)
 	f.waitRoutes(20*time.Second, tunnel.RouteTunnel, tunnel.RouteTunnel)
+	// The family's key is not clamped, as the stack's profile's: the kernel's clamped copy is the same key, so the
+	// device was built once and is left alone round after round, its applied_at where it was while the home was away.
+	time.Sleep(3 * f.opts.Every)
+	assert.Equal(t, famApplied, f.appliedAt(familyID), "no new build while nothing changed")
+	assert.NotRegexp(t, `put back what was removed or changed on the host.*the WireGuard device fhwg-2`,
+		e.cli("logs", daemon), "the family's device is never configured again")
 	assert.Equal(t, far2GW, f.sees(mb, farIP), "back in the tunnel after a fresh handshake: the second home's exit")
 	assert.False(t, e.reach(mb, directIP+":8080"))
 	assert.Equal(t, far2GW, f.sees(ma, farIP))
