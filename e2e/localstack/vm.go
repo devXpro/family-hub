@@ -335,16 +335,19 @@ func homeKeys(dir string) error {
 	return nil
 }
 
-// wipeScript removes what the tunnels leave in the VM (their links, rules, tables, chains) and the fixtures' veths.
+// wipeScript removes what the tunnels leave in the VM (their links, rules, tables, chains, IPv4's and IPv6's egress
+// guards in the raw tables) and the fixtures' veths.
 const wipeScript = `for l in $(ip -o link show | grep -o 'fhwg-[0-9]*' | sort -u); do ip link del "$l"; done
 for l in $(ip -o link show | grep -o 'fhi3[a-z0-9]*' | grep -v 'x$' | sort -u); do ip link del "$l" 2>/dev/null || true; done
 for p in 9000 9100 9200; do while ip rule del priority $p 2>/dev/null; do :; done; done
 ip route del '` + homePub + `'/32 2>/dev/null || true
 for n in $(seq 47001 47065); do ip route flush table $n 2>/dev/null || true; done
-for t in filter mangle nat; do
+for t in filter mangle nat raw; do
   for h in PREROUTING POSTROUTING FORWARD OUTPUT INPUT; do while iptables -t $t -D $h -j FAMILY-HUB-TUN 2>/dev/null; do :; done; done
   iptables -t $t -F FAMILY-HUB-TUN 2>/dev/null || true; iptables -t $t -X FAMILY-HUB-TUN 2>/dev/null || true
 done
+for h in PREROUTING OUTPUT; do while ip6tables -t raw -D $h -j FAMILY-HUB-TUN 2>/dev/null; do :; done; done
+ip6tables -t raw -F FAMILY-HUB-TUN 2>/dev/null || true; ip6tables -t raw -X FAMILY-HUB-TUN 2>/dev/null || true
 true`
 
 // wipeVM removes the hub's firewall chains and the tunnels' traces from the VM.
