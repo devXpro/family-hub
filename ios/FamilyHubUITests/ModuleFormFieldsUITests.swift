@@ -8,7 +8,7 @@ import XCTest
 /// `DeviceFormUITests` leaves has "Save a login" instead of "Portal login", so `-fakeTabForm` would find no action.
 @MainActor
 final class ModuleFormFieldsUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

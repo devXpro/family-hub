@@ -5,7 +5,7 @@ import XCTest
 /// on their own, the connect section, and ChatGPT's sheet with the name step. An older hub has no row.
 @MainActor
 final class BundleUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
@@ -78,8 +78,7 @@ final class BundleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["chatgpt.sheet.name"].exists, "the name box")
         let copy = app.buttons["chatgpt.sheet.name.copy"]
         XCTAssertEqual(copy.label, "Copy")
-        copy.tap()
-        XCTAssertEqual(copy.label, "Copied")
+        XCTAssertTrue(UITestLaunch.tapAndSeeCopied(copy), "a tap shows Copied")
         XCTAssertEqual(app.staticTexts["chatgpt.sheet.address"].value as? String, "https://hub.example.org/mcp/all")
     }
 

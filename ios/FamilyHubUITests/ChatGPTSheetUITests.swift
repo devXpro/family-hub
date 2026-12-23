@@ -6,7 +6,7 @@ import XCTest
 final class ChatGPTSheetUITests: XCTestCase {
     private let address = "https://hub.example.org/mcp/school"
 
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
@@ -50,8 +50,7 @@ final class ChatGPTSheetUITests: XCTestCase {
         // Copy confirms in place.
         let copy = app.buttons["chatgpt.sheet.copy"]
         XCTAssertEqual(copy.label, "Copy")
-        copy.tap()
-        XCTAssertEqual(copy.label, "Copied")
+        XCTAssertTrue(UITestLaunch.tapAndSeeCopied(copy), "a tap shows Copied")
 
         // Done closes it, and the page behind is still the service's.
         app.buttons["chatgpt.sheet.done"].tap()

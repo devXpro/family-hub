@@ -3,7 +3,7 @@ import XCTest
 /// The Family tab's About group on FakeHub: Privacy Policy, Support and the version are rows of the list.
 @MainActor
 final class AboutUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
