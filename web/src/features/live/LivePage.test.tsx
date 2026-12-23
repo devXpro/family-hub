@@ -70,6 +70,11 @@ class FakeSocket {
   }
 }
 
+/** jpeg is the head of a JPEG of w × h pixels: SOI, then a baseline SOF0 with three components. */
+const jpeg = (w: number, h: number) => [0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]
+/** frame is a frame message of the module: the type byte, the JPEG's head, and a tag byte to tell frames apart. */
+const frame = (w = 1280, h = 800, tag = 0) => [1, ...jpeg(w, h), tag]
+
 const last = () => FakeSocket.all[FakeSocket.all.length - 1]
 
 /** socket waits for the viewer's next connection (it opens a tick after the page mounts). */
@@ -139,7 +144,7 @@ async function goLive(s: FakeSocket) {
   s.text({ t: 'session', title: WORDS })
   s.text(META)
   s.text({ t: 'state', state: 'live' })
-  s.binary([1, 0xff, 0xd8])
+  s.binary(frame())
   await waitFor(() => expect(state()).toBe('live'))
 }
 
@@ -176,7 +181,7 @@ describe('the screen viewer', () => {
     s.text({ t: 'session', title: '<script>alert(1)</script> „Done“' })
     s.text({ ...META, title: '<img src=x onerror=alert(1)>', url: 'https://shop.example.net/<b>x</b>' })
     s.text({ t: 'state', state: 'live', reason: 'not drawn' })
-    s.binary([1, 0xff, 0xd8])
+    s.binary(frame())
     await waitFor(() => expect(state()).toBe('live'))
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
     expect(screen.getByText('shop.example.net')).toBeInTheDocument()
@@ -199,7 +204,7 @@ describe('the screen viewer', () => {
     expect(screen.queryByText('Connected')).toBeNull()
     expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
     expect(screen.getAllByText('Connecting…').length).toBeGreaterThan(1)
-    s.binary([1, 0xff, 0xd8])
+    s.binary(frame())
     await waitFor(() => expect(state()).toBe('live'))
     expect(screen.getByText(META.title)).toBeInTheDocument()
     expect(screen.getByText('shop.example.net')).toBeInTheDocument()
@@ -352,6 +357,20 @@ describe('the screen viewer', () => {
   it('opens nothing for an address that names no session', async () => {
     mount({ at: '/live/browser/l-NOT-A-SESSION' })
     expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+
+  it.each([
+    ['a module id of another form', `/live/${encodeURIComponent('Вам пишет банк')}/${SESSION}`, 'Вам пишет банк'],
+    ['a module that is not the account’s', `/live/evil-module/${SESSION}`, 'evil-module'],
+  ])('neither connects to nor names %s: «No access» under a generic name (SR3 L2)', async (_what, at, shown) => {
+    mount({ at })
+    expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument()
+    // Nowhere in the viewer (the router's own path output aside).
+    expect(document.querySelector('[data-live-state]')?.textContent).not.toContain(shown)
+    expect(screen.getByText('Screen')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/connect')
     await new Promise((r) => setTimeout(r, 20))
     expect(FakeSocket.all).toHaveLength(0)
   })
@@ -510,6 +529,19 @@ describe('the input on the frame', () => {
 })
 
 describe('the frames', () => {
+  it.each([
+    ['wider than 4096 px', frame(8192, 600)],
+    ['taller than 4096 px', frame(600, 4097)],
+    ['without a size', [1, 0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x00]],
+    ['no JPEG at all', [1, 0x89, 0x50, 0x4e, 0x47]],
+  ])('drops a frame %s before decoding it (SR3 L3)', async (_what, bytes) => {
+    const s = await live()
+    s.binary(bytes)
+    s.binary(frame(4096, 4096))
+    await waitFor(() => expect(state()).toBe('live'))
+    expect(vi.mocked(createImageBitmap)).toHaveBeenCalledTimes(1)
+  })
+
   it('draws each JPEG on the canvas through createImageBitmap, decoding only the newest while one is busy', async () => {
     const draw = vi.fn()
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: draw } as unknown as CanvasRenderingContext2D)
@@ -521,16 +553,16 @@ describe('the frames', () => {
     vi.stubGlobal('createImageBitmap', decode)
     const s = await live()
     s.text(META)
-    s.binary([1, 0xff, 0xd8, 1])
-    s.binary([1, 0xff, 0xd8, 2])
-    s.binary([1, 0xff, 0xd8, 3])
-    s.binary([2, 0xff, 0xd8, 4])
+    s.binary(frame(1280, 800, 1))
+    s.binary(frame(1280, 800, 2))
+    s.binary(frame(1280, 800, 3))
+    s.binary([2, ...jpeg(1280, 800), 4])
     expect(decode).toHaveBeenCalledTimes(1)
     const close = vi.fn()
     await act(async () => resolvers[0]({ width: 1280, height: 800, close } as unknown as ImageBitmap))
     await waitFor(() => expect(decode).toHaveBeenCalledTimes(2))
     // The frame in between was dropped; the newest one decodes next.
-    expect(await (decode.mock.calls[1][0] as Blob).arrayBuffer()).toEqual(new Uint8Array([0xff, 0xd8, 3]).buffer)
+    expect(await (decode.mock.calls[1][0] as Blob).arrayBuffer()).toEqual(new Uint8Array([...jpeg(1280, 800), 3]).buffer)
     expect(draw).toHaveBeenCalledTimes(1)
     expect(close).toHaveBeenCalled()
     const canvas = document.querySelector('canvas')

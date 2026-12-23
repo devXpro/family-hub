@@ -211,6 +211,7 @@
   "live.expired.title": "Tempo scaduto",
   "live.field": "Testo per la pagina…",
   "live.frame": "Schermo di «{{module}}»",
+  "live.generic": "Schermo",
   "live.idle.open": "Riapri",
   "live.idle.text": "Due minuti senza attività. Riaprilo se serve ancora.",
   "live.live": "Connesso",

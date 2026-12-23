@@ -211,6 +211,7 @@
   "live.expired.title": "Se acabó el tiempo",
   "live.field": "Texto para la página…",
   "live.frame": "Pantalla de «{{module}}»",
+  "live.generic": "Pantalla",
   "live.idle.open": "Abrir de nuevo",
   "live.idle.text": "Dos minutos sin actividad. Ábrela de nuevo si aún la necesitas.",
   "live.live": "Conectado",

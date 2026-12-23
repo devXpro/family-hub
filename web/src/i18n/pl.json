@@ -219,6 +219,7 @@
   "live.expired.title": "Czas minął",
   "live.field": "Tekst dla strony…",
   "live.frame": "Ekran „{{module}}”",
+  "live.generic": "Ekran",
   "live.idle.open": "Otwórz ponownie",
   "live.idle.text": "Dwie minuty bez działań. Otwórz ponownie, jeśli nadal trzeba.",
   "live.live": "Połączono",

@@ -226,6 +226,7 @@
   "live.expired.title": "انتهى الوقت",
   "live.field": "نص للصفحة…",
   "live.frame": "شاشة «{{module}}»",
+  "live.generic": "الشاشة",
   "live.idle.open": "فتح مجددًا",
   "live.idle.text": "دقيقتان دون نشاط. افتحها مجددًا إن كنت لا تزال بحاجة إليها.",
   "live.live": "متصل",
