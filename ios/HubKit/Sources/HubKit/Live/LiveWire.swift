@@ -79,6 +79,18 @@ public struct LiveModuleState: Sendable, Hashable {
         self.state = state
         self.reason = reason
     }
+
+    /// Why an `ended` came, when its reason is a token the viewers know (docs/CONTRACT.md "Messages"); nil for any
+    /// other reason, none, or another state. The app shows its own words for it, never the module's string.
+    public var endReason: LiveEndReason? {
+        state == "ended" ? LiveEndReason(rawValue: reason) : nil
+    }
+}
+
+/// The module's `ended` reasons the viewers know.
+public enum LiveEndReason: String, Sendable, Hashable {
+    /// The module closed the person's own screen because nobody used it for a while.
+    case idle
 }
 
 /// A message to the viewer, as it reads it: the hub's `session`, then the module's `meta`, `state` and frames.

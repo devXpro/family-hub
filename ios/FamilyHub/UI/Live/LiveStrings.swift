@@ -80,6 +80,12 @@ extension L.Live {
               comment: "The screen viewer: under the title «Screen closed»: the assistant did it without the person.")
     }
 
+    static var endedIdleText: LocalizedStringResource {
+        .init("ios.live.ended.idle", defaultValue: "Nothing happened for a while. Open the screen again if you still need it.",
+              table: "Live",
+              comment: "The screen viewer: under the title «Screen closed» when the module closed the person's own screen because nobody used it for a while (the person opens it again from the module's tab).")
+    }
+
     static var expiredTitle: LocalizedStringResource {
         .init("ios.live.expired.title", defaultValue: "Time’s up", table: "Live",
               comment: "The screen viewer: title of the card when the screen's time ran out.")

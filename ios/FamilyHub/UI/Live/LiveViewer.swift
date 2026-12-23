@@ -354,7 +354,7 @@ private struct LiveEndCard: View {
         switch end {
         case .replaced: "laptopcomputer.and.iphone"
         case .expired: "clock"
-        case .ended: "stop.circle"
+        case .ended, .endedIdle: "stop.circle"
         case .idle: "pause.circle"
         case .noAccess: "lock"
         case .unavailable: "exclamationmark.triangle"
@@ -367,7 +367,7 @@ private struct LiveEndCard: View {
         case .replaced: L.Live.replacedTitle
         case .done: L.Live.doneTitle
         case .expired: L.Live.expiredTitle
-        case .ended: L.Live.endedTitle
+        case .ended, .endedIdle: L.Live.endedTitle
         case .idle: L.Live.idleTitle
         case .noAccess: L.Live.noAccess
         case .unavailable: L.Live.unavailable(moduleName)
@@ -380,6 +380,7 @@ private struct LiveEndCard: View {
         case .done: L.Live.doneText
         case .expired: L.Live.expiredText
         case .ended: L.Live.endedText
+        case .endedIdle: L.Live.endedIdleText
         case .idle: L.Live.idleText
         case .noAccess: L.Live.noAccessText
         case .unavailable: L.Live.unavailableText
@@ -397,7 +398,7 @@ private struct LiveEndCard: View {
         case .unavailable:
             Button(action: reopen) { Text(L.Live.retry).font(.headline).lineLimit(1) }
                 .buttonStyle(HubTintedButtonStyle())
-        case .done, .expired, .ended, .noAccess:
+        case .done, .expired, .ended, .endedIdle, .noAccess:
             Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
                 .buttonStyle(HubTintedButtonStyle())
         }
