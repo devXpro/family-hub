@@ -148,8 +148,10 @@ export interface LiveModel {
    * wrote it with its own attribution («Ваш ассистент говорит: «…»»); empty until then. The first one stays.
    */
   words: string
-  /** a frame has been drawn in this connection */
+  /** a frame has been drawn in this connection: only that makes the screen live (the module's `live` state does not) */
   framed: boolean
+  /** the size in pixels of the last frame drawn, whatever connection drew it: the box keeps its ratio */
+  frame?: { w: number; h: number }
   /** connections lost in a row (no close code of the hub's), reset by any message */
   drops: number
   /** 4008 with the reason "idle" (two minutes without a frame or input), not another broken limit */
@@ -166,7 +168,8 @@ export type LiveEvent =
   | { type: 'session'; title: string }
   | { type: 'meta'; meta: LiveMeta }
   | { type: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
-  | { type: 'frame' }
+  /** a frame was drawn, of w × h pixels */
+  | { type: 'frame'; w: number; h: number }
   /** the person pressed «Готово»: `done` went to the module */
   | { type: 'done' }
   | { type: 'close'; code: number; reason: string }
@@ -222,17 +225,19 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
     case 'meta':
       return { ...m, meta: e.meta, drops: 0 }
     case 'frame':
-      return { ...m, phase: 'live', framed: true, drops: 0 }
+      return { ...m, phase: 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
     case 'state':
       if (e.state === 'done') return { ...m, phase: 'done', drops: 0 }
       if (e.state === 'ended') return { ...m, phase: 'ended', drops: 0 }
-      // `live` with no frame yet still shows the screen: the frame follows. `waiting` before any frame keeps
-      // «Подключение…»; after one, the last picture stays.
-      return { ...m, phase: e.state === 'live' || m.framed ? 'live' : 'connecting', drops: 0 }
+      // `live` or `waiting`: the screen is live only once a frame is drawn (L01 until then, «Готово» off); after one,
+      // the last picture stays.
+      return { ...m, phase: m.framed ? 'live' : 'connecting', drops: 0 }
     case 'done':
       return m.phase === 'live' ? { ...m, phase: 'done' } : m
     case 'close': {
-      const phase = closePhase(e.code)
+      let phase = closePhase(e.code)
+      // An unknown session after a picture was shown is a session that ended meanwhile, not someone else's screen.
+      if (e.code === 4004 && m.frame) phase = 'ended'
       if (phase) return { ...m, phase, idle: phase === 'idle' && e.reason === 'idle' }
       const drops = m.drops + 1
       return drops >= MAX_DROPS ? { ...m, phase: 'unavailable', drops } : { ...m, phase: 'connecting', framed: false, drops }
@@ -252,19 +257,19 @@ export const reconnectDelay = (drops: number) => 1000 * 2 ** Math.max(0, drops -
 
 /**
  * splitURL splits the page's address for the bar: the host in the label colour, the rest (path, query, fragment) in
- * the secondary one. An https address drops its scheme; any other keeps it, before the host, in the secondary colour.
- * Something that is no URL is all secondary text. Text only: nothing here is ever a link.
+ * the secondary one, with no scheme (as the mock-ups). Something that is no URL with a host is all secondary text.
+ * Text only: nothing here is ever a link.
  */
-export function splitURL(raw: string): { scheme: string; host: string; rest: string } {
+export function splitURL(raw: string): { host: string; rest: string } {
   let u: URL
   try {
     u = new URL(raw)
   } catch {
-    return { scheme: '', host: '', rest: raw }
+    return { host: '', rest: raw }
   }
-  if (!u.host) return { scheme: '', host: '', rest: raw }
+  if (!u.host) return { host: '', rest: raw }
   const rest = (u.pathname === '/' && !u.search && !u.hash ? '' : u.pathname) + u.search + u.hash
-  return { scheme: u.protocol === 'https:' ? '' : `${u.protocol}//`, host: u.host, rest }
+  return { host: u.host, rest }
 }
 
 // ---------------------------------------------------------------- geometry and zoom

@@ -1,5 +1,5 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
-import { CircleStop, Clock, CloudOff, Keyboard, Lock, MessageSquareText, MonitorSmartphone, SendHorizontal, TimerOff, X } from 'lucide-react'
+import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, MonitorSmartphone, SendHorizontal, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -62,8 +62,10 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const view = viewOf(phase, text)
   const on = phase === 'live'
   const over = isOver(phase)
-  const meta = model.meta
-  const frame = meta && meta.w > 0 ? { w: meta.w, h: meta.h } : DEFAULT_FRAME
+  // Until a first picture, the bar says the module's name and «Подключение…» (L01), whatever `meta` came already; the
+  // box takes its ratio from the frames themselves, never from the remote window's size.
+  const meta = model.frame ? model.meta : undefined
+  const frame = model.frame ?? DEFAULT_FRAME
 
   return (
     <div data-live-state={view} className="flex h-dvh flex-col overflow-hidden bg-canvas">
@@ -91,7 +93,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           frame={frame}
           interactive={on}
           dim={over}
-          connecting={phase === 'connecting' && !model.framed}
+          placeholder={phase === 'connecting' && !model.framed ? 'connecting' : !model.frame ? 'empty' : undefined}
           label={t('live.frame', { module: name })}
           live={input}
         >
@@ -169,7 +171,6 @@ function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; nam
         )}
         {meta.url && (
           <span dir="ltr" className="truncate text-start font-mono text-[12px] leading-[17px]">
-            {url.scheme && <span className="text-label-2">{url.scheme}</span>}
             <span className="text-label">{url.host}</span>
             <span className="text-label-2">{url.rest}</span>
           </span>
@@ -194,8 +195,8 @@ function Words({ text, className }: { text: string; className?: string }) {
 
 /**
  * StateCard is the card of a phase that is over, centred on the frame: one solid surface over the dimmed picture
- * (FORKS.md iD2). The primary action is filled («Открыть здесь», «Открыть снова», «Попробовать снова»); the way back to
- * the module is tinted.
+ * (FORKS.md iD2), a glyph, a title, a line under it, and one action. «Открыть здесь» (L04) is filled; every other
+ * action is tinted (FIXES-built-round1 D-B4).
  */
 function StateCard({ phase, idle, name, backTo, onReconnect }: { phase: LivePhase; idle: boolean; name: string; backTo: string; onReconnect: () => void }) {
   const { t } = useTranslation()
@@ -204,28 +205,30 @@ function StateCard({ phase, idle, name, backTo, onReconnect }: { phase: LivePhas
       {t('live.back', { module: name })}
     </ButtonLink>
   )
-  const again = (label: string) => (
-    <Button variant="filled" size="md" className="w-full" onClick={onReconnect}>
+  const again = (label: string, filled = false) => (
+    <Button variant={filled ? 'filled' : 'tinted'} size="md" className="w-full" onClick={onReconnect}>
       {label}
     </Button>
   )
-  const glyph = (Icon: typeof Clock, accent = false) => <Icon aria-hidden className={cn('size-9', accent ? 'text-accent' : 'text-label-2')} strokeWidth={1.8} />
+  const glyph = (Icon: typeof Clock, tone = 'text-label-2') => <Icon aria-hidden className={cn('size-9', tone)} strokeWidth={1.8} />
   const look: Partial<Record<LivePhase, { icon: ReactNode; title: string; text?: string; action: ReactNode }>> = {
-    replaced: { icon: glyph(MonitorSmartphone, true), title: t('live.replaced.title'), text: t('live.replaced.text'), action: again(t('live.replaced.open')) },
+    replaced: { icon: glyph(MonitorSmartphone, 'text-accent'), title: t('live.replaced.title'), text: t('live.replaced.text'), action: again(t('live.replaced.open'), true) },
     done: { icon: <SuccessCheck size={52} />, title: t('live.donepage.title'), text: t('live.donepage.text'), action: back },
     ended: { icon: glyph(CircleStop), title: t('live.ended.title'), text: t('live.ended.text'), action: back },
     expired: { icon: glyph(Clock), title: t('live.expired.title'), text: t('live.expired.text'), action: back },
-    idle: { icon: glyph(TimerOff), title: t(idle ? 'live.idle.title' : 'live.ended.title'), action: again(t('live.idle.open')) },
-    noaccess: { icon: glyph(Lock), title: t('live.noaccess.title'), action: back },
-    unavailable: { icon: glyph(CloudOff), title: t('live.unavailable.title', { module: name }), action: again(t('live.retry')) },
+    // 4008 is idle almost always; another broken limit gets the same title without the two minutes.
+    idle: { icon: glyph(CirclePause), title: t('live.ended.title'), text: idle ? t('live.idle.text') : undefined, action: again(t('live.idle.open')) },
+    noaccess: { icon: glyph(Lock), title: t('live.noaccess.title'), text: t('live.noaccess.text'), action: back },
+    unavailable: { icon: glyph(TriangleAlert, 'text-warning'), title: t('live.unavailable.title', { module: name }), text: t('live.unavailable.text'), action: again(t('live.retry')) },
   }
   const l = look[phase]
   if (!l) return null
   return (
-    <div role="status" className="flex w-full max-w-[340px] flex-col items-center rounded-2xl bg-surface-2 px-6 pt-6 pb-5 text-center shadow-[0_10px_40px_rgba(0,0,0,0.25)]">
+    // A text column wide enough for «Экран открыт на другом устройстве» to keep «на другом» on its first line (#26).
+    <div role="status" className="flex w-full max-w-[360px] flex-col items-center rounded-2xl bg-surface-2 px-5 pt-6 pb-5 text-center shadow-[0_10px_40px_rgba(0,0,0,0.25)]">
       {l.icon}
-      <h1 className="mt-3 type-title-3 text-balance">{l.title}</h1>
-      {l.text && <p className="mt-1 type-subheadline text-balance text-label-2">{l.text}</p>}
+      <h1 className="mt-3 type-title-3">{l.title}</h1>
+      {l.text && <p className="mt-1 type-subheadline text-label-2">{l.text}</p>}
       <div className="mt-5 w-full">{l.action}</div>
     </div>
   )

@@ -59,7 +59,7 @@ export function LiveFrame({
   frame,
   interactive,
   dim,
-  connecting,
+  placeholder,
   label,
   live,
   children,
@@ -70,8 +70,11 @@ export function LiveFrame({
   interactive: boolean
   /** over: the picture stays, dimmed, under the state's card */
   dim: boolean
-  /** before the first frame: the box filled, a spinner and «Подключение…» inside */
-  connecting: boolean
+  /**
+   * `connecting`: no frame yet in this connection, the box filled with a spinner and «Подключение…» inside (L01);
+   * `empty`: over before any picture, the box filled and dimmed under the card (it keeps its place)
+   */
+  placeholder?: 'connecting' | 'empty'
   label: string
   live: Pick<LiveSession, 'send' | 'move' | 'wheel'>
   /** the state's card, centred on the frame */
@@ -319,12 +322,16 @@ export function LiveFrame({
             ref={canvas}
             aria-hidden
             style={transform ? { transform } : undefined}
-            className={cn('block size-full origin-top-left', connecting && 'invisible')}
+            className={cn('block size-full origin-top-left', placeholder && 'invisible')}
           />
-          {connecting && (
+          {placeholder && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-fill text-label-2">
-              <Spinner />
-              <span className="type-subheadline">{t('live.connecting')}</span>
+              {placeholder === 'connecting' && (
+                <>
+                  <Spinner />
+                  <span className="type-subheadline">{t('live.connecting')}</span>
+                </>
+              )}
             </div>
           )}
         </div>

@@ -1,7 +1,7 @@
 // The module's side of a live session for the mock build (docs/CONTRACT.md "Live sessions"): MSW answers the viewer's
 // WebSocket with the module's `meta` and `state` and a still frame, and records what the viewer sends. The page's
 // `?live=` picks how the first connection goes, so the browser tests and the screenshots reach every state:
-// `connecting` (nothing comes), `replaced` (4002), `ended` (4000), `expired` (4001), `idle` (4008 "idle"),
+// `connecting` (nothing comes), `noframe` (meta and state, no frame), `replaced` (4002), `ended` (4000), `expired` (4001), `idle` (4008 "idle"),
 // `noaccess` (4004), `down` (4009); anything else is a working screen. A later connection («Открыть здесь», «Открыть
 // снова») works. «Готово» is answered as the module does: `state` done, then a normal close.
 
@@ -60,6 +60,7 @@ export const liveHandlers = [
       return
     }
     // The hub's own first message: the session's title, also while the module has not answered yet.
+    // (`noframe`: the module greets but sends no frame; the screen stays in L01.)
     client.send(JSON.stringify({ t: 'session', title: TITLE[lang()] ?? TITLE.en }))
     if (mode === 'connecting') return
     let timer: ReturnType<typeof setInterval> | undefined
@@ -71,6 +72,7 @@ export const liveHandlers = [
     setTimeout(() => {
       client.send(JSON.stringify(META))
       client.send(JSON.stringify({ t: 'state', state: 'live', reason: '' }))
+      if (mode === 'noframe') return
       void sendFrame()
       timer = setInterval(() => void sendFrame(), 1000)
     }, 120)
