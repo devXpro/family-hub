@@ -4,7 +4,7 @@ import XCTest
 /// once the hub is removed.
 @MainActor
 final class HubRemoveUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

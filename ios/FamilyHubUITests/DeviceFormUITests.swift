@@ -7,7 +7,7 @@ import XCTest
 /// and hands it to the receiver. Screenshots go to `$FH_SHOTS_DIR` when the runner has it.
 @MainActor
 final class DeviceFormUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

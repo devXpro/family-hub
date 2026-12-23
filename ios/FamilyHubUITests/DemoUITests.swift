@@ -5,7 +5,7 @@ import XCTest
 /// Screenshots go to `$FH_SHOTS_DIR` when the runner has it.
 @MainActor
 final class DemoUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
@@ -62,20 +62,48 @@ final class DemoUITests: XCTestCase {
                       "the hub's modules")
     }
 
-    /// The launch arguments the store screenshots use: an unpinned module's tab, and a service's connect section.
-    func testUnpinnedTabsAndTheConnectSectionOpenFromLaunchArguments() throws {
-        for (module, text) in [("bank", "$1,284.50"), ("chats", "Grandma"), ("kindergarten", "Breakfast"),
-                               ("car", "Insurance renews in 12 days"), ("pets", "Vet visit"), ("weather", "Partly cloudy"),
-                               ("shopping", "Milk")] {
-            let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", module, "-demoBadge", "hidden"])
-            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 20), "\(module): its tab shows \(text)")
-            XCTAssertEqual(app.tabBars.buttons.count, 5, "the bar still holds only Reminders, Diary, Services, Family, Admin")
-            app.terminate()
-        }
+    /// The launch arguments the store screenshots use: an unpinned module's tab. One launch per test: eight launches in
+    /// one test hung XCTest's terminate on the CI runner, and a failure there cannot be retried on its own.
+    private func checkUnpinnedTab(_ module: String, shows text: String) {
+        let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", module, "-demoBadge", "hidden"])
+        XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 40), "\(module): its tab shows \(text)")
+        XCTAssertEqual(app.tabBars.buttons.count, 5, "the bar still holds only Reminders, Diary, Services, Family, Admin")
+    }
+
+    func testTheUnpinnedBankTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("bank", shows: "$1,284.50")
+    }
+
+    func testTheUnpinnedChatsTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("chats", shows: "Grandma")
+    }
+
+    func testTheUnpinnedKindergartenTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("kindergarten", shows: "Breakfast")
+    }
+
+    func testTheUnpinnedCarTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("car", shows: "Insurance renews in 12 days")
+    }
+
+    func testTheUnpinnedPetsTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("pets", shows: "Vet visit")
+    }
+
+    func testTheUnpinnedWeatherTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("weather", shows: "Partly cloudy")
+    }
+
+    func testTheUnpinnedShoppingTabOpensFromLaunchArguments() throws {
+        checkUnpinnedTab("shopping", shows: "Milk")
+    }
+
+    /// The launch arguments the store screenshots use: a service's connect section.
+    func testTheConnectSectionOpensFromLaunchArguments() throws {
         let (app, _) = UITestLaunch.app(["-demo", "YES", "-demoTab", "services", "-servicesConnect", "pets",
                                           "-demoBadge", "hidden"])
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Connect in ChatGPT")).firstMatch
-            .waitForExistence(timeout: 20), "the connect section is open")
+            .waitForExistence(timeout: 40), "the connect section is open")
     }
 
     func testChatGPTShowsItsSheetAndClaudeExplainsItself() throws {

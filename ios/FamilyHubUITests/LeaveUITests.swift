@@ -5,7 +5,7 @@ import XCTest
 /// hub has no row; in the demo it leaves the demo. Screenshots go to `$FH_SHOTS_DIR` when the runner has it.
 @MainActor
 final class LeaveUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 

@@ -7,7 +7,7 @@ import XCTest
 /// `$FH_SHOTS_SUFFIX`.
 @MainActor
 final class TabPolishUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
