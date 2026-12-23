@@ -24,6 +24,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MetaLine } from '@/components/ui/meta-line'
 import { PersonCircle } from '@/components/ui/people'
+import { dialogsClosed } from '@/lib/dialogs'
 import type { AdminWorker, AdminWorkers } from '@/lib/types'
 
 // The sessions of a module that declares workers, for the superadmin on the module's page (/admin/modules/:id,
@@ -74,6 +75,8 @@ export function WorkersSection({ moduleId }: { moduleId: string }) {
   const setLimit = async (limit: number) => {
     setBusy(true)
     try {
+      // The picker closes first: the step-up sheet must not cross-fade over it.
+      await dialogsClosed()
       const next = await withStepUp(() => api.put<AdminWorkers>(`/admin/modules/${seg(moduleId)}/workers`, { limit }), t('stepup.action.workers_limit'))
       if (next) qc.setQueryData(workersKey(moduleId), next)
     } catch (err) {
@@ -85,6 +88,8 @@ export function WorkersSection({ moduleId }: { moduleId: string }) {
   const stop = async (x: AdminWorker) => {
     setStopping(undefined)
     try {
+      // The confirmation closes first: the step-up sheet must not cross-fade over it.
+      await dialogsClosed()
       const done = await withStepUp(() => api.post(`/admin/modules/${seg(moduleId)}/workers/${seg(x.id)}/stop`, {}), t('stepup.action.worker_stop', { name: x.person }))
       if (done === undefined) return
       qc.setQueryData<AdminWorkers | null>(workersKey(moduleId), (old) => old && { ...old, workers: (old.workers ?? []).map((y) => (y.id === x.id ? { ...y, state: 'stopping' } : y)) })

@@ -404,7 +404,7 @@
   "workers.starting": "démarrage…",
   "workers.stop": "Arrêter la session",
   "workers.stop.aria": "Arrêter la session de {{name}}",
-  "workers.stop.text": "La session va s’arrêter. Le module saura qu’un administrateur l’a arrêtée.",
+  "workers.stop.text": "Votre assistant saura qu’un administrateur l’a arrêtée.",
   "workers.stop.title": "Arrêter la session de {{name}}\u00a0?",
   "workers.stopped": "La session s’arrête d’ici 30 secondes",
   "workers.stopping": "arrêt en cours…"

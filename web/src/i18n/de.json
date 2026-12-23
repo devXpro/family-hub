@@ -404,7 +404,7 @@
   "workers.starting": "startet…",
   "workers.stop": "Sitzung beenden",
   "workers.stop.aria": "Sitzung von {{name}} beenden",
-  "workers.stop.text": "Die Sitzung wird beendet. Das Modul erfährt, dass ein Administrator sie beendet hat.",
+  "workers.stop.text": "Dein Assistent erfährt, dass ein Administrator sie beendet hat.",
   "workers.stop.title": "Sitzung von {{name}} beenden?",
   "workers.stopped": "Die Sitzung endet innerhalb von 30 Sekunden",
   "workers.stopping": "wird beendet…"

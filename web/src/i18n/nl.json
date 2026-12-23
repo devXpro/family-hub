@@ -404,7 +404,7 @@
   "workers.starting": "start…",
   "workers.stop": "Sessie stoppen",
   "workers.stop.aria": "Sessie van {{name}} stoppen",
-  "workers.stop.text": "De sessie stopt. De module hoort dat een beheerder haar heeft gestopt.",
+  "workers.stop.text": "Je assistent hoort dat een beheerder haar heeft gestopt.",
   "workers.stop.title": "Sessie van {{name}} stoppen?",
   "workers.stopped": "De sessie stopt binnen 30 seconden",
   "workers.stopping": "stopt…"
