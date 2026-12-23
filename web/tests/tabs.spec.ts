@@ -33,7 +33,9 @@ test('the tab of a module comes first in the sidebar, "/" lands on it, and the d
 
   const today = page.getByRole('region', { name: 'Today' })
   await expect(today.getByText('Dishes')).toBeVisible()
-  await expect(today.getByText('Alice · by 7 pm')).toBeVisible()
+  // The subtitle's parts are parts of the meta line; its «·» are drawn by CSS (R3).
+  await expect(today.getByText('Alice', { exact: true })).toBeVisible()
+  await expect(today.getByText('by 7 pm')).toBeVisible()
   await expect(today.getByText('in 2 h')).toBeVisible()
   await expect(today.getByText('🍽️')).toBeVisible()
   await expect(today.getByText('Soon')).toBeVisible()
@@ -626,5 +628,50 @@ for (const theme of ['dark', 'light'] as const) {
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
     const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `form ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
     expect(serious).toEqual([])
+  })
+}
+
+// The generic elements of the UI build (scenario `generic`: a module whose tab has an attention card, a searchable
+// section with file leads and badges, a danger row, and pages with qr, steps and mono facts; its sessions admin).
+test('the generic elements: attention card, section search, QR page and the sessions admin, under the CSP', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/tab/browser', 'generic')
+  const waiting = page.getByRole('region', { name: 'Waiting for you' })
+  await expect(waiting.getByRole('link', { name: 'Open browser screen' })).toHaveAttribute('href', '/live/browser/l-0123456789abcdef')
+  await expect(nav(page).getByRole('link', { name: 'Browser' })).toBeVisible()
+  await page.getByRole('link', { name: 'Search files' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search files' })
+  await expect(field).toBeFocused()
+  await field.fill('pdf')
+  await expect(page.getByText('2 of 7 found')).toBeVisible()
+  await open(page, '/tab/browser/vault/connected', 'generic')
+  await expect(page.getByText('YWKM KTLR HZN7 PWC2')).toBeVisible()
+  await open(page, '/tab/browser/vault/pair', 'generic-calm')
+  await expect(page.getByRole('img', { name: 'K7QX M2PA R9TD W4HE' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'How to connect' }).getByRole('listitem')).toHaveCount(3)
+  await open(page, '/admin/modules/browser', 'generic')
+  await expect(page.getByRole('region', { name: 'Sessions · 2 running' })).toBeVisible()
+  await expect(page.getByRole('button', { name: "Stop Alice's session" })).toBeVisible()
+  await csp.expectClean()
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`accessibility: no serious axe violations on the generic elements (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+    for (const [path, scenario, text] of [
+      ['/tab/browser', 'generic', 'Solve the captcha on shop.example.net and tap “Done”'],
+      ['/tab/browser/section/files?search=1', 'generic', 'Wrocław'],
+      ['/tab/browser/vault/pair', 'generic-calm', 'How to connect'],
+      ['/tab/browser/vault/connected', 'generic', 'Browser key'],
+      ['/admin/modules/browser', 'generic', 'Alice'],
+    ]) {
+      await open(page, path, scenario)
+      await expect(page.getByText(text).first()).toBeVisible()
+      await page.waitForTimeout(500)
+      // A monogram tile is decoration (aria-hidden; the row's title names the site), tinted from its key as before.
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).exclude('[data-lead="monogram"]').analyze()
+      const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      expect(serious).toEqual([])
+    }
   })
 }
