@@ -1,0 +1,350 @@
+// The screen viewer of a module's live session (docs/CONTRACT.md "Live sessions"): the wire messages, the viewer's
+// state machine over the close codes, the frame's box and the local zoom, and the mapping of a point on the screen to
+// the page's normalised coordinates. Pure functions only; features/live draws them.
+
+/** LIVE_SESSION is the form of a session id (contract.LiveSessionPattern): "l-" and 16 lowercase hex digits. */
+export const LIVE_SESSION = /^l-[0-9a-f]{16}$/
+
+export const isLiveSession = (id: unknown): id is string => typeof id === 'string' && LIVE_SESSION.test(id)
+
+/** livePath is the hub's own route of a session's viewer, outside the shell (contract.LiveViewerPath). */
+export function livePath(module: string, session: string): string {
+  return `/live/${encodeURIComponent(module)}/${session}`
+}
+
+/** liveSocketURL is the viewer's WebSocket on the hub that serves the page (same origin: the session cookie goes along). */
+export function liveSocketURL(loc: Pick<Location, 'protocol' | 'host'>, module: string, session: string): string {
+  const scheme = loc.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${scheme}//${loc.host}/api/account/modules/${encodeURIComponent(module)}/live/${session}`
+}
+
+// ---------------------------------------------------------------- the wire
+
+/** The type byte of a binary message with one JPEG frame (contract.LiveFrame). */
+export const LIVE_FRAME = 0x01
+/** The longest text the module takes in one `text` message, in UTF-8 bytes (contract.LiveMaxTextInput). */
+export const LIVE_MAX_TEXT_INPUT = 4 << 10
+/** The frame size the box keeps before the module's `meta` says otherwise. */
+export const DEFAULT_FRAME = { w: 1280, h: 800 } as const
+/** Longest title, URL, words and reason kept from a message: anything past it is cut (the hub caps a text message at 8 KiB). */
+const MAX_META_TEXT = 2048
+/** A frame side past this is no frame size: the box keeps what it had. */
+const MAX_SIDE = 16384
+
+export interface LiveMeta {
+  w: number
+  h: number
+  title: string
+  url: string
+}
+
+/** What a text message of the module says; anything else is dropped. */
+export type LiveIncoming =
+  | { t: 'session'; title: string }
+  | { t: 'meta'; meta: LiveMeta }
+  | { t: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
+
+const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, MAX_META_TEXT) : '')
+const side = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= MAX_SIDE ? v : 0)
+
+/**
+ * parseLiveText reads one text message: the hub's `session` (the session's title, the words the module stored at
+ * live.create, sent first on connect; UI0 §7.7), or the module's `meta` (the frame's size, the page's title and
+ * address) or `state`. Every text in them is the module's and untrusted: it is only ever drawn as text (SR2-module
+ * I7). An unknown or broken message is null.
+ */
+export function parseLiveText(data: string): LiveIncoming | null {
+  let m: unknown
+  try {
+    m = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (typeof m !== 'object' || m === null) return null
+  const o = m as Record<string, unknown>
+  if (o.t === 'session') return { t: 'session', title: text(o.title) }
+  if (o.t === 'meta') {
+    const w = side(o.w)
+    const h = side(o.h)
+    return { t: 'meta', meta: { w: w && h ? w : 0, h: w && h ? h : 0, title: text(o.title), url: text(o.url) } }
+  }
+  if (o.t === 'state' && (o.state === 'live' || o.state === 'waiting' || o.state === 'done' || o.state === 'ended')) {
+    return { t: 'state', state: o.state, reason: text(o.reason) }
+  }
+  return null
+}
+
+/** frameBytes is the JPEG of a binary message of the module, or null for another type or an empty frame. */
+export function frameBytes(buf: ArrayBuffer): Uint8Array | null {
+  const b = new Uint8Array(buf)
+  return b.length > 1 && b[0] === LIVE_FRAME ? b.subarray(1) : null
+}
+
+export type PointerPhase = 'down' | 'move' | 'up'
+export type LiveButton = 'left' | 'right'
+export type LiveMod = 'shift' | 'ctrl' | 'alt' | 'meta'
+
+/** The viewer's messages (contract.LivePointer, LiveWheel, LiveKey, LiveText, LiveDone, LiveHello). */
+export type LiveOutgoing =
+  | { t: 'pointer'; phase: PointerPhase; x: number; y: number; button: LiveButton }
+  | { t: 'wheel'; x: number; y: number; dx: number; dy: number }
+  | { t: 'key'; phase: 'down' | 'up'; key: string; code: string; mods: LiveMod[] }
+  | { t: 'text'; text: string }
+  | { t: 'done' }
+  | { t: 'hello'; w: number; h: number; scale: number }
+
+/** round4 keeps a normalised coordinate short on the wire. */
+const round4 = (v: number) => Math.round(v * 10_000) / 10_000
+
+export type LivePointerMsg = Extract<LiveOutgoing, { t: 'pointer' }>
+
+export function pointerMsg(phase: PointerPhase, p: Point, button: LiveButton = 'left'): LivePointerMsg {
+  return { t: 'pointer', phase, x: round4(p.x), y: round4(p.y), button }
+}
+
+export function wheelMsg(p: Point, dx: number, dy: number): LiveOutgoing {
+  return { t: 'wheel', x: round4(p.x), y: round4(p.y), dx: Math.round(dx), dy: Math.round(dy) }
+}
+
+/** modsOf lists the modifiers a keyboard or pointer event holds, in the contract's words. */
+export function modsOf(e: Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>): LiveMod[] {
+  const out: LiveMod[] = []
+  if (e.shiftKey) out.push('shift')
+  if (e.ctrlKey) out.push('ctrl')
+  if (e.altKey) out.push('alt')
+  if (e.metaKey) out.push('meta')
+  return out
+}
+
+export function keyMsg(phase: 'down' | 'up', e: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>): Extract<LiveOutgoing, { t: 'key' }> {
+  return { t: 'key', phase, key: e.key, code: e.code, mods: modsOf(e) }
+}
+
+/** utf8Length is the size of s on the wire. */
+export const utf8Length = (s: string) => new TextEncoder().encode(s).length
+
+/** textFits says whether s may go as one `text` message: not empty, and at most LIVE_MAX_TEXT_INPUT bytes. */
+export const textFits = (s: string) => s.length > 0 && utf8Length(s) <= LIVE_MAX_TEXT_INPUT
+
+// ---------------------------------------------------------------- the state machine
+
+/**
+ * The viewer's phases (FORKS.md Part L). `connecting` until the module says it is live or a frame comes; `live` while
+ * the person works (with text in the field the page draws it as «typing»); the rest are over, each with its own card:
+ * - `replaced` (4002): the screen opened on another device; «Открыть здесь» takes it back;
+ * - `done`: the person pressed «Готово», or the module says it has what it needed;
+ * - `ended` (4000 or the module's `ended`), `expired` (4001), `noaccess` (4003, 4004, a malformed address);
+ * - `idle` (4008): closed by the hub's limits, «Открыть снова»;
+ * - `unavailable` (4009, or the connection lost again and again): «Попробовать снова».
+ */
+export type LivePhase = 'connecting' | 'live' | 'replaced' | 'done' | 'ended' | 'expired' | 'noaccess' | 'idle' | 'unavailable'
+
+export interface LiveModel {
+  phase: LivePhase
+  /** the module's last `meta`; none before the first */
+  meta?: LiveMeta
+  /**
+   * the words of the card under the bar: the session's title from the hub's first `session` message, as the module
+   * wrote it with its own attribution («Ваш ассистент говорит: «…»»); empty until then. The first one stays.
+   */
+  words: string
+  /** a frame has been drawn in this connection */
+  framed: boolean
+  /** connections lost in a row (no close code of the hub's), reset by any message */
+  drops: number
+  /** 4008 with the reason "idle" (two minutes without a frame or input), not another broken limit */
+  idle: boolean
+}
+
+export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false }
+
+/** How many lost connections in a row the viewer quietly reconnects before it says the module does not answer. */
+export const MAX_DROPS = 3
+
+export type LiveEvent =
+  /** the hub's `session` message: the session's title */
+  | { type: 'session'; title: string }
+  | { type: 'meta'; meta: LiveMeta }
+  | { type: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
+  | { type: 'frame' }
+  /** the person pressed «Готово»: `done` went to the module */
+  | { type: 'done' }
+  | { type: 'close'; code: number; reason: string }
+  /** a new connection: «Открыть здесь», «Открыть снова», «Попробовать снова», or a quiet reconnect */
+  | { type: 'connect' }
+  /** the page's address is no session (malformed): nothing connects */
+  | { type: 'invalid' }
+
+/** isOver: the phase shows a card instead of the controls. */
+export const isOver = (p: LivePhase) => p !== 'connecting' && p !== 'live'
+
+/** canReconnect: a card whose action opens the screen again. */
+export const canReconnect = (p: LivePhase) => p === 'replaced' || p === 'idle' || p === 'unavailable'
+
+/** closePhase is the phase a close of the viewer's WebSocket leads to; null for a lost connection worth a reconnect. */
+export function closePhase(code: number): LivePhase | null {
+  switch (code) {
+    case 4000:
+      return 'ended'
+    case 4001:
+      return 'expired'
+    case 4002:
+      return 'replaced'
+    case 4003:
+    case 4004:
+      return 'noaccess'
+    case 4008:
+      return 'idle'
+    case 4009:
+      return 'unavailable'
+    default:
+      // 1001 (the hub stops), 1006 (no close frame: the network, or a refused handshake), anything else.
+      return null
+  }
+}
+
+/** liveReducer moves the viewer between its phases. A card stays until the person asks to connect again. */
+export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
+  switch (e.type) {
+    case 'invalid':
+      return { ...m, phase: 'noaccess' }
+    case 'connect':
+      // A new connection keeps the last meta and words: the bar does not flash back to «Подключение…» on a reconnect.
+      // One the person asked for on a card starts the count of lost connections again.
+      if (m.phase === 'noaccess' || m.phase === 'done' || m.phase === 'ended' || m.phase === 'expired') return m
+      return { ...m, phase: 'connecting', framed: false, idle: false, drops: canReconnect(m.phase) ? 0 : m.drops }
+  }
+  if (isOver(m.phase)) return m
+  switch (e.type) {
+    case 'session':
+      // Only the first: a later one (a reconnect's, or anything else) never changes the words the person read.
+      return m.words || !e.title ? { ...m, drops: 0 } : { ...m, words: e.title, drops: 0 }
+    case 'meta':
+      return { ...m, meta: e.meta, drops: 0 }
+    case 'frame':
+      return { ...m, phase: 'live', framed: true, drops: 0 }
+    case 'state':
+      if (e.state === 'done') return { ...m, phase: 'done', drops: 0 }
+      if (e.state === 'ended') return { ...m, phase: 'ended', drops: 0 }
+      // `live` with no frame yet still shows the screen: the frame follows. `waiting` before any frame keeps
+      // «Подключение…»; after one, the last picture stays.
+      return { ...m, phase: e.state === 'live' || m.framed ? 'live' : 'connecting', drops: 0 }
+    case 'done':
+      return m.phase === 'live' ? { ...m, phase: 'done' } : m
+    case 'close': {
+      const phase = closePhase(e.code)
+      if (phase) return { ...m, phase, idle: phase === 'idle' && e.reason === 'idle' }
+      const drops = m.drops + 1
+      return drops >= MAX_DROPS ? { ...m, phase: 'unavailable', drops } : { ...m, phase: 'connecting', framed: false, drops }
+    }
+  }
+}
+
+/** viewOf is what the page draws: `typing` is `live` with text in the field (L03). */
+export function viewOf(phase: LivePhase, text: string): LivePhase | 'typing' {
+  return phase === 'live' && text.length > 0 ? 'typing' : phase
+}
+
+/** reconnectDelay is the wait before the quiet reconnect after `drops` lost connections: 1 s, 2 s, 4 s. */
+export const reconnectDelay = (drops: number) => 1000 * 2 ** Math.max(0, drops - 1)
+
+// ---------------------------------------------------------------- the address
+
+/**
+ * splitURL splits the page's address for the bar: the host in the label colour, the rest (path, query, fragment) in
+ * the secondary one. An https address drops its scheme; any other keeps it, before the host, in the secondary colour.
+ * Something that is no URL is all secondary text. Text only: nothing here is ever a link.
+ */
+export function splitURL(raw: string): { scheme: string; host: string; rest: string } {
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return { scheme: '', host: '', rest: raw }
+  }
+  if (!u.host) return { scheme: '', host: '', rest: raw }
+  const rest = (u.pathname === '/' && !u.search && !u.hash ? '' : u.pathname) + u.search + u.hash
+  return { scheme: u.protocol === 'https:' ? '' : `${u.protocol}//`, host: u.host, rest }
+}
+
+// ---------------------------------------------------------------- geometry and zoom
+
+export interface Point {
+  x: number
+  y: number
+}
+
+export interface Size {
+  width: number
+  height: number
+}
+
+/** fitBox is the frame's box: a picture of w × h scaled to fit the free area, never past its own pixel size × 2. */
+export function fitBox(area: Size, frame: { w: number; h: number }): Size {
+  if (area.width <= 0 || area.height <= 0 || frame.w <= 0 || frame.h <= 0) return { width: 0, height: 0 }
+  const s = Math.min(area.width / frame.w, area.height / frame.h, 2)
+  return { width: Math.floor(frame.w * s), height: Math.floor(frame.h * s) }
+}
+
+/**
+ * The local zoom of the frame: the picture drawn at `scale` (1…MAX_ZOOM) and moved by (tx, ty) CSS px inside its box,
+ * with the transform's origin at the box's top left. The page in the module's browser never changes size: a new
+ * viewport mid-session would change its fingerprint (FORKS.md Part L).
+ */
+export interface ZoomView {
+  scale: number
+  tx: number
+  ty: number
+}
+
+export const NO_ZOOM: ZoomView = { scale: 1, tx: 0, ty: 0 }
+export const MAX_ZOOM = 4
+/** The zoom a double tap goes to from the whole frame. */
+export const DOUBLE_TAP_ZOOM = 2.5
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+/** clampView keeps the zoom within 1…MAX_ZOOM and the picture over the whole box (no empty edge shows). */
+export function clampView(v: ZoomView, box: Size): ZoomView {
+  const scale = clamp(v.scale, 1, MAX_ZOOM)
+  if (scale === 1) return NO_ZOOM
+  return { scale, tx: clamp(v.tx, box.width - box.width * scale, 0), ty: clamp(v.ty, box.height - box.height * scale, 0) }
+}
+
+/** zoomAt scales the view by factor around p (box-local CSS px): the page's point under p stays under it. */
+export function zoomAt(v: ZoomView, factor: number, p: Point, box: Size): ZoomView {
+  const scale = clamp(v.scale * factor, 1, MAX_ZOOM)
+  const k = scale / v.scale
+  return clampView({ scale, tx: p.x - (p.x - v.tx) * k, ty: p.y - (p.y - v.ty) * k }, box)
+}
+
+/** panBy moves a zoomed view by (dx, dy) CSS px. */
+export function panBy(v: ZoomView, dx: number, dy: number, box: Size): ZoomView {
+  return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box)
+}
+
+/** doubleTap zooms in on p from the whole frame, and back to the whole frame from any zoom. */
+export function doubleTap(v: ZoomView, p: Point, box: Size): ZoomView {
+  return v.scale > 1 ? NO_ZOOM : zoomAt(NO_ZOOM, DOUBLE_TAP_ZOOM, p, box)
+}
+
+/**
+ * toPage maps a point of the box (CSS px from its top left, as the screen shows it) to the page's coordinates,
+ * normalised 0..1 over the frame, through the zoom. Points off the picture clamp to its edge.
+ */
+export function toPage(p: Point, box: Size, v: ZoomView = NO_ZOOM): Point {
+  if (box.width <= 0 || box.height <= 0) return { x: 0, y: 0 }
+  return { x: clamp((p.x - v.tx) / v.scale / box.width, 0, 1), y: clamp((p.y - v.ty) / v.scale / box.height, 0, 1) }
+}
+
+/** pagePixels converts a movement on the screen (CSS px) into the page's pixels, through the box's size and the zoom. */
+export function pagePixels(d: Point, box: Size, frame: { w: number; h: number }, v: ZoomView = NO_ZOOM): Point {
+  if (box.width <= 0 || box.height <= 0) return { x: 0, y: 0 }
+  return { x: (d.x * frame.w) / box.width / v.scale, y: (d.y * frame.h) / box.height / v.scale }
+}
+
+/** wheelPixels is a wheel event's movement in pixels, whatever unit it came in (lines and pages are rare). */
+export function wheelPixels(e: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode'>, pageHeight = 800): Point {
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? pageHeight : 1
+  return { x: e.deltaX * k, y: e.deltaY * k }
+}

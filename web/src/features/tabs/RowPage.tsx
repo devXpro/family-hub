@@ -22,7 +22,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { Navigate, useParams } from 'react-router'
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
 import { MetaLine } from '@/components/ui/meta-line'
 import { PeopleBlock } from '@/components/ui/people'
@@ -35,7 +35,6 @@ import {
   hostOf,
   knownBlocks,
   leadOf,
-  livePath,
   metaParts,
   menuActions,
   moduleScreenPath,
@@ -50,6 +49,8 @@ import {
   type TabPage,
 } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
+import { useOpenLive } from '@/features/live/useOpenLive'
+import { isLiveSession } from '@/lib/live'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { copyWithToast, usePhoneLayout } from '@/lib/tabui'
 import { QrBlock, StepsBlock } from './parts'
@@ -87,10 +88,10 @@ function RowPageScreen() {
   const [asking, setAsking] = useState<{ action: TabAction }>()
   const [form, setForm] = useState<OpenForm>()
   const [opening, setOpening] = useState<string>()
-  const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   // The action that is running: its button shows the spinner, and every button is off meanwhile.
   const [running, setRunning] = useState<string>()
+  const openLive = useOpenLive(m ?? { id })
   const label = m?.tab ? tabLabel(m.tab, lang) : ''
   const back = { to: base, label: label || t('tab.connect') }
 
@@ -140,10 +141,13 @@ function RowPageScreen() {
 
   /** done opens the screen of a live session the module just made (true), else shows its toast. */
   const done = (res: TabActionResult | undefined): boolean => {
-    const live = livePath(id, res?.live)
-    if (live) navigate(live)
-    else if (res?.toast) toast(res.toast)
-    return !!live
+    // A live session the action made opens its screen instead of the toast.
+    if (isLiveSession(res?.live)) {
+      void openLive(res.live)
+      return true
+    }
+    if (res?.toast) toast(res.toast)
+    return false
   }
 
   const open = (url: string | undefined) => {
@@ -161,11 +165,10 @@ function RowPageScreen() {
         if (opensDirectly(action.url, id, window.location.origin)) window.open(action.url, '_blank', 'noopener,noreferrer')
         else setOpening(action.url)
         return
-      case 'live': {
-        const live = livePath(id, action.live)
-        if (live) navigate(live)
+      case 'live':
+        // A live session opens its screen: nothing is posted.
+        void openLive(action.live ?? '')
         return
-      }
     }
     if (action.form) setForm({ module: id, form: action.form, title: action.title, opener: { section, row, action: action.id } })
     else if (action.confirm) setAsking({ action })

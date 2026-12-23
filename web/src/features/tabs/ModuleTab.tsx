@@ -23,7 +23,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, useParams, useSearchParams } from 'react-router'
 import { InlineTitle, PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
@@ -50,6 +50,8 @@ import {
 } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { copyWithToast } from '@/lib/tabui'
+import { useOpenLive } from '@/features/live/useOpenLive'
+import { isLiveSession } from '@/lib/live'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { SectionView, TabView } from './TabView'
 
@@ -112,8 +114,8 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   const [opening, setOpening] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<OpenForm>()
-  const navigate = useNavigate()
   const [params] = useSearchParams()
+  const openLive = useOpenLive(mod ?? { id })
   const label = tab ? tabLabel(tab, lang) : ''
   // A row with a page links to it, under this module's own screen (its tab, or "/module" without one).
   const pageTo = (sectionId: string, row: TabRow) => (hasPage(row, discovery) ? rowPagePath(mod ?? { id }, sectionId, row.id) : undefined)
@@ -147,8 +149,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
 
   /** done ends an action or a form the module took: a live session it just made opens its screen, else its toast shows. */
   const done = (res: TabActionResult | undefined) => {
-    const live = livePath(id, res?.live)
-    if (live) navigate(live)
+    if (isLiveSession(res?.live)) void openLive(res.live)
     else if (res?.toast) toast(res.toast)
   }
 
@@ -164,11 +165,10 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
         if (opensDirectly(pick.action.url, id, window.location.origin)) window.open(pick.action.url, '_blank', 'noopener,noreferrer')
         else setOpening(pick.action.url)
         return
-      case 'live': {
-        const live = livePath(id, pick.action.live)
-        if (live) navigate(live)
+      case 'live':
+        // A live session opens its screen: nothing is posted (the contract allows no `confirm` with it).
+        void openLive(pick.action.live ?? '')
         return
-      }
     }
     // A form is its own question (the contract allows no `confirm` with it): the sheet opens, nothing is posted here.
     if (pick.action.form) setForm({ module: id, form: pick.action.form, title: pick.action.title, opener: { section: pick.section, row: pick.row, action: pick.action.id } })

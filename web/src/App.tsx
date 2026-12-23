@@ -1,4 +1,4 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useCallback, useMemo, type ComponentType } from 'react'
@@ -63,6 +63,10 @@ const routes: RouteObject[] = [
   admin('admin/audit', 'AdminAudit', { page: 'admin/audit', tab: 'admin', depth: 1 }),
   admin('admin/alerts', 'AdminAlerts', { page: 'admin/alerts', tab: 'admin', depth: 1 }),
 ]
+
+// The screen viewer of a module's live session, outside the shell: a focused full-screen task (FORKS.md Part L). It
+// checks the sign-in itself; the hub answers index.html on /live/* (internal/web.SPARoutes).
+const publicRoutes: RouteObject[] = [{ path: '/live/:module/:session', HydrateFallback: Splash, lazy: async () => ({ Component: (await import('@/features/live/LivePage')).LivePage }) }]
 
 // The iPhone app's settings, from the meta tags the hub writes into index.html; none without the app (and in the mock
 // build), and then the package shows nothing about an app.
@@ -156,6 +160,7 @@ export function App() {
     <GatekeeperApp
       tabs={tabs}
       routes={routes}
+      publicRoutes={publicRoutes}
       resources={(a) => serviceCards(a as FHAccount)}
       ResourceTile={ModuleTile}
       useBadges={useBadges}

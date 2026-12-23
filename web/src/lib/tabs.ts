@@ -232,10 +232,10 @@ export interface TabPage {
 /** The part of GET /.well-known/family-hub the module tabs read. A hub that predates a key sends none of it. */
 export interface TabDiscovery {
   tab_pages?: boolean
-  /** the hub serves the live viewer (`/live/…`) */
-  live?: boolean
   /** the field types the hub validates beyond the first ones */
   form_fields?: string[]
+  /** the hub serves the screen viewer of live sessions (/live/<module>/<session>) */
+  live?: boolean
 }
 
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */

@@ -38,6 +38,7 @@ export const SCENARIOS = [
   'bundle-empty',
   'bundle-old-hub',
   'bundle-recovery',
+  'live',
   'demo',
   'generic',
   'generic-calm',
@@ -418,6 +419,23 @@ export const CHORES: Manifest = {
   tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' },
 }
 
+/**
+ * BROWSER is a module with live sessions (CONTRACT.md "Live sessions"): its tab opens the screen of a session, the
+ * viewer at /live/browser/<session> (mocks/live.ts plays the module's side of the WebSocket).
+ */
+export const BROWSER: Manifest = {
+  contract: 1,
+  id: 'browser',
+  name: 'Browser',
+  description: 'A browser your assistant drives, with a screen you can take over.',
+  version: '1.0.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [{ name: 'browser_open', title: 'Open a page', access: 'write' }],
+  storage: { volume: false },
+  notify: ['alert'],
+  tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe' },
+}
+
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
 export const KNOWN: Record<string, Manifest> = {
   'github.com/example/school-module': SCHOOL,
@@ -713,6 +731,23 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
         s.bundles = [{ account: fam, person: 'per_alice', modules: scenario === 'bundle-empty' ? [] : ['photos', 'school'], seen: ['photos', 'school'] }]
       }
       if (scenario === 'bundle-old-hub') delete s.bundles
+      break
+    }
+    case 'live': {
+      // A module with a live session for Alice: its tab opens the screen; /live/browser/<session> shows it.
+      s.modules.push({
+        id: 'browser',
+        repo: 'github.com/example/browser-module',
+        path: '',
+        commit: commitOf('browser-1.0.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: ['acc_family'] },
+        manifest: BROWSER,
+      })
+      s.allowlist.push('github.com/example/browser-module@main')
+      s.switches.push({ account: 'acc_family', module: 'browser', enabled: true, set: {}, healthy: true })
+      s.pins = { browser: true }
       break
     }
     case 'tabs':

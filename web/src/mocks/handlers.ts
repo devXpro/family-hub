@@ -11,6 +11,7 @@ import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBund
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
+import { liveAction, liveDocument, liveHandlers } from './live'
 import { pagesCheck, pagesPage } from './pages'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
 
@@ -618,8 +619,9 @@ function plan(repo: string, ref: string): PlanResponse {
 
 export const handlers = [
   // ------------------------------------------------ discovery (the part the module tabs read)
+  // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.
   http.get('/.well-known/family-hub', () =>
-    HttpResponse.json({ tab_pages: !!db.chores?.pages || !!db.generic, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [], ...(db.generic && { live: true }) }),
+    HttpResponse.json({ tab_pages: !!db.chores?.pages || !!db.generic, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [], live: db.scenario !== 'tabs-old-hub' }),
   ),
 
   // ------------------------------------------------ auth
@@ -1151,6 +1153,7 @@ export const handlers = [
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
     if (m.id === 'browser' && db.generic) return HttpResponse.json(genericDocument(db.generic, new URL(request.url).searchParams.get('lang') ?? 'en', new URL(request.url).origin))
+    if (m.id === 'browser') return HttpResponse.json(liveDocument(new URL(request.url).searchParams.get('lang') ?? 'en'))
     if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
     if (db.chores.fail) {
       db.chores.fail -= 1
@@ -1190,6 +1193,10 @@ export const handlers = [
     const b = await body<{ section?: string; row?: string; action?: string }>(request)
     const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
     if (m.id === 'browser' && db.generic) return HttpResponse.json(genericAction(lang, b.action ?? ''))
+    if (m.id === 'browser') {
+      const res = liveAction(b.action ?? '')
+      return res ? HttpResponse.json(res) : fail(422, 'action_refused', 'Update the app to use this.')
+    }
     if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
     const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
     save()
@@ -1955,6 +1962,7 @@ export const handlers = [
     if (g) return g
     return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
   }),
+  ...liveHandlers,
 ]
 
 /**

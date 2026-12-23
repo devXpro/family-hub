@@ -245,3 +245,21 @@ describe('the page of a row', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled())
   })
 })
+
+describe('live sessions from a row’s page', () => {
+  it('opens the module’s tab for a `live` action when the hub does not serve the viewer, posting nothing', async () => {
+    const user = userEvent.setup()
+    const fetch = screenAt(() => json({ ...PAGE, actions: [{ id: 'screen', title: 'Open the screen', live: 'l-0123456789abcdef' }] }))
+    await user.click(await screen.findByRole('button', { name: 'Open the screen' }))
+    await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent(/^\/tab\/chores$/))
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toEqual([])
+  })
+
+  it('follows the session an action’s answer names in place of its toast', async () => {
+    const user = userEvent.setup()
+    screenAt((_url, init) => (init?.method === 'POST' ? json({ live: 'l-0123456789abcdef', toast: 'Update the app' }) : json(PAGE)))
+    await user.click(await screen.findByRole('button', { name: 'Snooze' }))
+    await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent(/^\/tab\/chores$/))
+    expect(screen.queryByText('Update the app')).toBeNull()
+  })
+})
