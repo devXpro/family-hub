@@ -439,13 +439,46 @@ func (k *linuxKernel) FlushConntrack(srcs []netip.Prefix) error {
 	return err
 }
 
-// iptables runs one command of the backend's and returns its output.
-func (k *linuxKernel) iptables(stdin string, suffix string, args ...string) (string, error) {
+// xtables runs one command of the backend's, of ip6tables with v6, and returns its output.
+func (k *linuxKernel) xtables(v6 bool, stdin string, suffix string, args ...string) (string, error) {
 	b, err := k.backend()
 	if err != nil {
 		return "", err
 	}
+	if v6 {
+		b = strings.Replace(b, "iptables", "ip6tables", 1) // ip6tables-nft or ip6tables-legacy
+	}
 	return run(stdin, b+suffix, args...)
+}
+
+// IPv6 opens an IPv6 socket: a kernel without IPv6 (ipv6.disable=1) has no such family.
+func (k *linuxKernel) IPv6() error {
+	fd, err := unix.Socket(unix.AF_INET6, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("no IPv6 in the host's network namespace: %w", err)
+	}
+	return unix.Close(fd)
+}
+
+func (k *linuxKernel) HostAddrs6() ([]netip.Addr, error) {
+	tun, err := k.tunnelLinks()
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := dump(func() ([]netlink.Addr, error) { return k.h.AddrList(nil, netlink.FAMILY_V6) })
+	if err != nil {
+		return nil, err
+	}
+	out := []netip.Addr{}
+	for _, a := range addrs {
+		if a.IPNet == nil || tun[a.LinkIndex] {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(a.IP); ok && ip.Is6() && !ip.Is4In6() {
+			out = append(out, ip)
+		}
+	}
+	return out, nil
 }
 
 func run(stdin, name string, args ...string) (string, error) {
@@ -483,11 +516,24 @@ func (k *linuxKernel) backend() (string, error) {
 	return "", errors.New("no DOCKER-USER chain was found: the tunnels need Docker's iptables firewall backend")
 }
 
-func (k *linuxKernel) Chain(table string) ([]string, bool, error) {
+func (k *linuxKernel) Chain(table string) ([]string, bool, error)  { return k.chain(false, table) }
+func (k *linuxKernel) Chain6(table string) ([]string, bool, error) { return k.chain(true, table) }
+func (k *linuxKernel) RestoreChain(table string, rules []string) error {
+	return k.restore(false, table, rules)
+}
+func (k *linuxKernel) RestoreChain6(table string, rules []string) error {
+	return k.restore(true, table, rules)
+}
+func (k *linuxKernel) Jump(table, hook string, on bool) error  { return k.jump(false, table, hook, on) }
+func (k *linuxKernel) Jump6(table, hook string, on bool) error { return k.jump(true, table, hook, on) }
+func (k *linuxKernel) DropChain(table string) error            { return k.drop(false, table) }
+func (k *linuxKernel) DropChain6(table string) error           { return k.drop(true, table) }
+
+func (k *linuxKernel) chain(v6 bool, table string) ([]string, bool, error) {
 	if _, err := k.backend(); err != nil {
 		return nil, false, err
 	}
-	out, err := k.iptables("", "", "-t", table, "-S", tunnel.Chain)
+	out, err := k.xtables(v6, "", "", "-t", table, "-S", tunnel.Chain)
 	if err != nil {
 		return nil, false, nil // no such chain
 	}
@@ -500,45 +546,45 @@ func (k *linuxKernel) Chain(table string) ([]string, bool, error) {
 	return rules, true, nil
 }
 
-func (k *linuxKernel) RestoreChain(table string, rules []string) error {
+func (k *linuxKernel) restore(v6 bool, table string, rules []string) error {
 	var in strings.Builder
 	fmt.Fprintf(&in, "*%s\n:%s - [0:0]\n%s\n", table, tunnel.Chain, tunnel.FingerprintRule(rules))
 	for _, r := range rules {
 		in.WriteString(r + "\n")
 	}
 	in.WriteString("COMMIT\n")
-	_, err := k.iptables(in.String(), "-restore", "--noflush")
+	_, err := k.xtables(v6, in.String(), "-restore", "--noflush")
 	return err
 }
 
-func (k *linuxKernel) Jump(table, hook string, on bool) error {
+func (k *linuxKernel) jump(v6 bool, table, hook string, on bool) error {
 	has := func() bool {
-		_, err := k.iptables("", "", "-t", table, "-C", hook, "-j", tunnel.Chain)
+		_, err := k.xtables(v6, "", "", "-t", table, "-C", hook, "-j", tunnel.Chain)
 		return err == nil
 	}
 	if on {
 		if has() {
 			return nil
 		}
-		_, err := k.iptables("", "", "-t", table, "-I", hook, "1", "-j", tunnel.Chain)
+		_, err := k.xtables(v6, "", "", "-t", table, "-I", hook, "1", "-j", tunnel.Chain)
 		return err
 	}
 	for range 16 {
 		if !has() {
 			return nil
 		}
-		if _, err := k.iptables("", "", "-t", table, "-D", hook, "-j", tunnel.Chain); err != nil {
+		if _, err := k.xtables(v6, "", "", "-t", table, "-D", hook, "-j", tunnel.Chain); err != nil {
 			return err
 		}
 	}
 	return fmt.Errorf("the jump from %s %s keeps coming back", table, hook)
 }
 
-func (k *linuxKernel) DropChain(table string) error {
-	if _, err := k.iptables("", "", "-t", table, "-F", tunnel.Chain); err != nil {
+func (k *linuxKernel) drop(v6 bool, table string) error {
+	if _, err := k.xtables(v6, "", "", "-t", table, "-F", tunnel.Chain); err != nil {
 		return err
 	}
-	if _, err := k.iptables("", "", "-t", table, "-X", tunnel.Chain); err != nil && table != "filter" {
+	if _, err := k.xtables(v6, "", "", "-t", table, "-X", tunnel.Chain); err != nil && table != "filter" {
 		return err // in the filter table FAMILY-HUB may still jump to it: fh-firewall deletes it
 	}
 	return nil
