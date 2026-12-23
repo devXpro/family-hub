@@ -208,7 +208,7 @@ final class AdminStore {
     /// A6: start, stop or roll back; a job. Step-up.
     func run(_ action: Action, on module: AdminModule) async throws -> Job {
         guard let hub else { throw CancellationError() }
-        let name = quoted(module.name)
+        let name = quoted(module.shownName)
         switch action {
         case .start: return try await hub.call(stepUp: L.Admin.stepStart(name)) { try await $0.start(moduleID: module.id) }
         case .stop: return try await hub.call(stepUp: L.Admin.stepStop(name)) { try await $0.stop(moduleID: module.id) }
@@ -219,7 +219,7 @@ final class AdminStore {
     /// A9: removes a module, keeping or erasing its data; a job, or nil when nothing was left to do. Step-up.
     func remove(_ module: AdminModule, wipe: Bool) async throws -> Job? {
         guard let hub else { throw CancellationError() }
-        return try await hub.call(stepUp: L.Admin.stepRemove(quoted(module.name))) {
+        return try await hub.call(stepUp: L.Admin.stepRemove(quoted(module.shownName))) {
             try await $0.removeModule(id: module.id, data: wipe ? .wipe : .keep, confirm: nil)
         }
     }
@@ -227,7 +227,7 @@ final class AdminStore {
     /// A7: who may use a module. Step-up.
     func setVisibility(_ module: AdminModule, _ visibility: Visibility) async throws {
         guard let hub else { throw CancellationError() }
-        let updated = try await hub.call(stepUp: L.Admin.stepVisibility(quoted(module.name))) {
+        let updated = try await hub.call(stepUp: L.Admin.stepVisibility(quoted(module.shownName))) {
             try await $0.setVisibility(moduleID: module.id, visibility)
         }
         if let i = modules?.firstIndex(where: { $0.id == module.id }) { modules?[i] = updated }
@@ -237,7 +237,7 @@ final class AdminStore {
     /// A8: sets or replaces secrets (only the filled ones are sent). Step-up.
     func saveSecrets(_ module: AdminModule, values: [String: String]) async throws {
         guard let hub else { throw CancellationError() }
-        try await hub.call(stepUp: L.Admin.stepSecrets(quoted(module.name))) {
+        try await hub.call(stepUp: L.Admin.stepSecrets(quoted(module.shownName))) {
             try await $0.setSecrets(moduleID: module.id, values: values)
         }
     }

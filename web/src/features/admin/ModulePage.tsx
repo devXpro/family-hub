@@ -41,6 +41,7 @@ import { alertsOf, type ModuleAlerts } from '@/lib/alerts'
 import { fetchRelease, qk, useAdminModules, useAlerts, useRelease } from '@/lib/queries'
 import { updateLook } from '@/lib/release'
 import { moduleTone } from '@/lib/status'
+import { adminName } from '@/lib/tabs'
 import type { AdminModule, Job } from '@/lib/types'
 import { JobView } from './JobView'
 import { SecretsSheet } from './SecretsSheet'
@@ -110,7 +111,7 @@ export function ModulePage() {
     )
   }
 
-  const name = quote(m.name, lang)
+  const name = quote(adminName(m, lang), lang)
   const run = async (action: Action) => {
     try {
       const res = await withStepUp(() => api.post<Job | undefined>(`/admin/modules/${seg(m.id)}/${action}`, {}), t(`stepup.action.${action}`, { module: name }))
@@ -147,7 +148,7 @@ export function ModulePage() {
   const running = m.state === 'running' || m.state === 'deploying'
   const github = repoURL(m.repo)
   return (
-    <Page title={m.name} back={back} largeTitle={false}>
+    <Page title={adminName(m, lang)} back={back} largeTitle={false}>
       <Header module={m} />
       {m.state === 'failed' && (
         <div role="status" className="mt-6 flex gap-3 rounded-lg bg-surface-1 p-4">
@@ -211,7 +212,7 @@ export function ModulePage() {
       </Section>
 
       <Section className="mt-8" footer={t('module.remove.footer')}>
-        <Row onClick={() => setRemoving(true)} iconInset leading={<IconTile icon={Trash2} color="red" />} title={t('module.remove', { module: m.name })} destructive />
+        <Row onClick={() => setRemoving(true)} iconInset leading={<IconTile icon={Trash2} color="red" />} title={t('module.remove', { module: adminName(m, lang) })} destructive />
       </Section>
 
       <ActionSheet
@@ -353,7 +354,7 @@ function Header({ module: m }: { module: AdminModule }) {
     <div className="flex flex-col items-center pt-4 text-center">
       <ModuleTile id={m.id} size="lg" />
       <h1 ref={titleRef as RefObject<HTMLHeadingElement>} className="mt-3 type-title-1">
-        {m.name}
+        {adminName(m, lang)}
       </h1>
       <div className="mt-2">
         <StatusPill tone={moduleTone(m.state)}>{t(`module.state.${m.state}`)}</StatusPill>
@@ -371,8 +372,8 @@ function RemoveSheet({ open, module: m, onClose, onRemove }: { open: boolean; mo
   // The deployer needs an explicit choice: nothing is picked until the superadmin picks it.
   const [data, setData] = useState<'keep' | 'wipe'>()
   return (
-    <Sheet open={open} onClose={onClose} title={t('module.remove', { module: m.name })}>
-      <p className="mb-5 px-1 type-subheadline text-label-2">{t('module.remove.text', { module: quote(m.name, lang) })}</p>
+    <Sheet open={open} onClose={onClose} title={t('module.remove', { module: adminName(m, lang) })}>
+      <p className="mb-5 px-1 type-subheadline text-label-2">{t('module.remove.text', { module: quote(adminName(m, lang), lang) })}</p>
       <Section>
         <CheckList<'keep' | 'wipe'>
           label={t('module.remove.data')}
@@ -405,7 +406,7 @@ function RemoveSheet({ open, module: m, onClose, onRemove }: { open: boolean; mo
 function JobSheet({ job, module: m, onClose, onEnd }: { job?: OpenJob; module: AdminModule; onClose: () => void; onEnd: (j: Job) => void }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const name = quote(m.name, lang)
+  const name = quote(adminName(m, lang), lang)
   const [ok, setOk] = useState<string>()
   return (
     <Sheet open={!!job} onClose={onClose} title={job ? t(`job.title.${job.kind}`, { module: name }) : ''}>

@@ -82,7 +82,7 @@ describe('the sessions admin', () => {
     const ask = await screen.findByRole('alertdialog')
     expect(ask).toHaveTextContent("Stop Alice's session?")
     // Hub copy stays generic: it says what the hub does, never what a module keeps.
-    expect(ask).toHaveTextContent('The session will stop. The module will know an administrator stopped it.')
+    expect(ask).toHaveTextContent('Your assistant will know an administrator stopped it.')
     await userEvent.click(within(ask).getByRole('button', { name: 'Stop session' }))
     // The step-up sheet names the action in the hub's words.
     expect(await screen.findByText(/stop Alice's session/)).toBeInTheDocument()

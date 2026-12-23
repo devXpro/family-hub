@@ -54,7 +54,7 @@ struct ModuleView: View {
     }
 
     private func page(_ module: AdminModule) -> some View {
-        let name = quoted(module.name)
+        let name = quoted(module.shownName)
         let alerts = store.alerts(of: module.id)
         return ScrollViewReader { proxy in List {
             Section { header(module) }
@@ -70,7 +70,7 @@ struct ModuleView: View {
                 Button(role: .destructive) { removing = true } label: {
                     AdaptiveHStack(spacing: 12) {
                         IconTile(symbol: "trash.fill", color: .red)
-                        Text(L.Admin.moduleRemove(module.name))
+                        Text(L.Admin.moduleRemove(module.shownName))
                     }
                 }
             } footer: {
@@ -117,7 +117,7 @@ struct ModuleView: View {
         .sheet(isPresented: $editingSecrets) { SecretsSheet(module: module) }
         .sheet(isPresented: $editingVisibility) { VisibilitySheet(module: module) }
         .sheet(item: $job) { run in
-            JobSheet(run: run, moduleName: module.name) { nav.popToRoot() }
+            JobSheet(run: run, moduleName: module.shownName) { nav.popToRoot() }
         }
     }
 
@@ -126,7 +126,7 @@ struct ModuleView: View {
     private func header(_ module: AdminModule) -> some View {
         VStack(spacing: 8) {
             ModuleTileView(id: module.id, size: .header)
-            Text(verbatim: module.name).font(.title2.bold()).nameText()
+            Text(verbatim: module.shownName).font(.title2.bold()).nameText()
             AdminStatusCapsule(words: module.state.words, color: module.state.tone, textColor: module.state.toneText)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
                  + String(localized: L.Admin.moduleSince(AppFormat.day(module.deployedAt))))
@@ -382,10 +382,10 @@ struct RemoveSheet: View {
     @State private var wipe: Bool?
 
     var body: some View {
-        SheetFrame(title: Text(L.Admin.moduleRemove(module.name))) {
+        SheetFrame(title: Text(L.Admin.moduleRemove(module.shownName))) {
             List {
                 Section {
-                    Text(L.Admin.moduleRemoveText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.moduleRemoveText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 Section {
@@ -531,7 +531,7 @@ struct SecretsSheet: View {
         SheetFrame(title: Text(L.Admin.secretsTitle)) {
             List {
                 Section {
-                    Text(L.Admin.secretsText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.secretsText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 if !free {

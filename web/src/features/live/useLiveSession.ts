@@ -128,6 +128,7 @@ export function useLiveSession({
     let busy = false
     let next: Uint8Array | null = null
     let framed = false
+    let size = { w: 0, h: 0 }
     // The hub's `session` message counts only as the first text message of a connection.
     let first = true
     let socket: WebSocket | null = null
@@ -147,9 +148,11 @@ export function useLiveSession({
           if (c.width !== bmp.width) c.width = bmp.width
           if (c.height !== bmp.height) c.height = bmp.height
           c.getContext('2d')?.drawImage(bmp, 0, 0)
-          if (!framed) {
+          // The first frame of a connection makes the screen live; a new size reshapes the box.
+          if (!framed || bmp.width !== size.w || bmp.height !== size.h) {
             framed = true
-            dispatch({ type: 'frame' })
+            size = { w: bmp.width, h: bmp.height }
+            dispatch({ type: 'frame', w: bmp.width, h: bmp.height })
           }
         }
         bmp.close()

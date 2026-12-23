@@ -19,10 +19,11 @@ final class DemoUITests: XCTestCase {
         try? app.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "\(name).png"))
     }
 
-    /// The Services list is alphabetical and longer than the screen: swipes up until the card's name is on screen.
+    /// The Services list is alphabetical and longer than the screen: swipes up until the card's name is on screen. The
+    /// card is looked up in the list, as a module with a tab is named as its tab there («Diary») and the tab bar has one too.
     @discardableResult
     private func scrollToCard(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        let card = app.staticTexts[name]
+        let card = app.collectionViews.staticTexts[name]
         for _ in 0..<6 where !card.exists || !card.isHittable { app.swipeUp() }
         return card
     }
@@ -52,8 +53,8 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Parent meeting"].waitForExistence(timeout: 10))
         openTab(app, "Services")
         XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 10), "the demo family's services")
+        XCTAssertTrue(scrollToCard(app, "Diary").exists)
         XCTAssertTrue(scrollToCard(app, "Photo Album").exists)
-        XCTAssertTrue(scrollToCard(app, "School Diary").exists)
         openTab(app, "Family")
         XCTAssertTrue(app.staticTexts["Bob"].waitForExistence(timeout: 10), "the people of the family")
         openTab(app, "Admin")
@@ -81,7 +82,7 @@ final class DemoUITests: XCTestCase {
         let app = enterDemo()
         openTab(app, "Services")
         XCTAssertTrue(app.staticTexts["Bank"].waitForExistence(timeout: 15))
-        let card = scrollToCard(app, "School Diary")
+        let card = scrollToCard(app, "Diary")
         XCTAssertTrue(card.waitForExistence(timeout: 15))
         card.tap()
         // The connect section is collapsed: open it, then tap an assistant.

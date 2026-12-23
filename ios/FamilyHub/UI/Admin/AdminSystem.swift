@@ -82,7 +82,7 @@ struct AlertsView: View {
                     Text(L.Admin.modulesEmptyTitle).foregroundStyle(Color.secondary)
                 }
                 ForEach(modules) { module in
-                    watchRow(id: module.id, name: module.name, missing: false, watched: telegram.watched)
+                    watchRow(id: module.id, name: module.shownName, missing: false, watched: telegram.watched)
                 }
                 ForEach(missing, id: \.self) { id in
                     watchRow(id: id, name: id, missing: true, watched: telegram.watched)

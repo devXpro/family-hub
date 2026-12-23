@@ -1065,7 +1065,8 @@ extension ModuleFormModel {
     /// A code being typed, as the field shows it: only A–Z and 2–7 (small letters made capital), at most 16, in groups
     /// of four.
     static func typedCode(_ text: String) -> String {
-        let kept = text.uppercased().filter(codeAlphabet.contains).prefix(codeLength)
+        // A typed 0 or 1 is the O or the I it looks like, as `ReceiverCode.normalized` reads it.
+        let kept = ReceiverCode.lookalikes(text.uppercased()).filter(codeAlphabet.contains).prefix(codeLength)
         return ReceiverCode.grouped(String(kept))
     }
 

@@ -93,10 +93,31 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertEqual(y, 0.25, accuracy: 0.06)
     }
 
+    /// The states beyond the mock-ups (D-B4): a title, a text and one action each.
+    func testIdleNoAccessAndUnavailableHaveOneActionEach() throws {
+        let cases: [(state: String, title: String, text: String, action: String)] = [
+            ("idle", "Screen closed", "Two minutes without any action. Open it again if you still need it.", "Open again"),
+            ("noaccess", "No access", "This screen is open for another person in the family.", "Close"),
+            ("unavailable", "Browser isn’t answering",
+             "Try again in a minute. If that doesn’t help, tell your administrator.", "Try again"),
+        ]
+        for c in cases {
+            let (app, _) = launch(c.state)
+            XCTAssertTrue(app.staticTexts[c.title].waitForExistence(timeout: 10), c.state)
+            XCTAssertTrue(app.staticTexts[c.text].exists, c.state)
+            XCTAssertTrue(app.buttons[c.action].exists, c.state)
+            // Besides the bar's ✕ (Close), the card has its one action only.
+            let closes = app.buttons.matching(NSPredicate(format: "label == %@", "Close")).count
+            XCTAssertEqual(closes, c.action == "Close" ? 2 : 1, c.state)
+            app.terminate()
+        }
+    }
+
     func testOpenedOnAnotherDeviceOffersOpenHere() throws {
         let (app, _) = launch("replaced")
         XCTAssertTrue(app.staticTexts["Opened on another device"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Close"].exists)
+        // L04 has one action, the filled «Open here»: the only Close is the bar's ✕ (D-B3).
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Close")).count, 1)
         XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
         try UITestLaunch.tapButton(app, "Open here")
         // The card goes while the screen opens again, and the new line is replaced again a moment later.
