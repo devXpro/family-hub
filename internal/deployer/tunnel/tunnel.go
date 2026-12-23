@@ -86,8 +86,12 @@ const (
 	// RuleProtocol marks the daemon's ip rules (FRA_PROTOCOL), so that it only ever touches its own.
 	RuleProtocol = 70
 	// Chain is the netfilter chain of the tunnels, in the filter table (jumped to from FAMILY-HUB by fh-firewall
-	// --tun), the mangle table (from PREROUTING) and the nat table (from POSTROUTING).
+	// --tun), the mangle table (from PREROUTING), the nat table (from POSTROUTING) and the raw table (from OUTPUT).
 	Chain = "FAMILY-HUB-TUN"
+	// FamilyMark is the firewall mark of a family's WireGuard device: every UDP packet its socket sends carries it,
+	// and the raw table's chain drops those to an address no family's peer may have (EgressGuard), wherever the
+	// peer roamed. Bits no common host software sets or matches (Docker, kube-proxy's 0xc000, Tailscale's 0xff0000).
+	FamilyMark = 0xfa000000
 )
 
 // The blackhole: a pseudo-tunnel of the deployer's own, number BlackholeN, that holds the kill-switch routes whose

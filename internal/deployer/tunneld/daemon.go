@@ -641,15 +641,16 @@ func refuse(cfg tunnel.Config, nets []netip.Prefix, own []netip.Addr) []tunnel.L
 	return out
 }
 
-// fixedChains puts the mangle and nat chains in place, with their jumps: replies only from a tunnel and only to its
-// own address, and every connection out of one masqueraded to that address.
+// fixedChains puts the mangle, nat and raw chains in place, with their jumps: replies only from a tunnel and only to
+// its own address, every connection out of one masqueraded to that address, and nothing of a family's device's own to
+// an address its peer may not have (tunnel.EgressGuard).
 func (d *Daemon) fixedChains(cfg tunnel.Config, ch *changes) error {
-	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{})
+	plan := tunnel.BuildPlan(cfg, tunnel.PlanInput{HostAddrs: d.hostAddrs})
 	var errs []error
 	for _, x := range []struct {
 		table, hook string
 		rules       []string
-	}{{"mangle", "PREROUTING", plan.Mangle}, {"nat", "POSTROUTING", plan.Nat}} {
+	}{{"mangle", "PREROUTING", plan.Mangle}, {"nat", "POSTROUTING", plan.Nat}, {"raw", "OUTPUT", plan.Raw}} {
 		if err := d.syncChain(x.table, x.rules, ch); err != nil {
 			errs = append(errs, err)
 			continue
@@ -726,6 +727,15 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		s.PrivateKey = &keys.priv
 		rebuilt = true
 	}
+	// A family's device marks what its socket sends, so the raw chain holds it to addresses its peer may have
+	// (tunnel.EgressGuard); the hub's has no mark.
+	mark := 0
+	if tunnel.IsFamily(t.ID) {
+		mark = tunnel.FamilyMark
+	}
+	if dev.FirewallMark != mark {
+		s.FirewallMark = &mark
+	}
 	keepalive := time.Duration(t.Keepalive) * time.Second
 	var peer *Peer
 	if len(dev.Peers) == 1 && dev.Peers[0].PublicKey == pub {
@@ -750,7 +760,9 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 	// roaming otherwise, unless a family's peer roamed to an address it may not have (tunnel.EndpointProblem): then
 	// the endpoint goes back to the deployer's, or without one the peer is made anew, with none. Either is a repair
 	// that puts back what the config says, not a new peer: applied_at and down_since stay, so a peer that keeps
-	// reaching the server only from such an address is down once the grace has passed, and its family is told.
+	// reaching the server only from such an address is down once the grace has passed, and its family is told. The
+	// repair only cleans up what the device shows: a peer can roam it again with its next packet, and what the device
+	// sends meanwhile is held by the egress guard (the mark above), not by this.
 	roamed := peer != nil && peer.Endpoint.IsValid() && tunnel.EndpointProblem(t.ID, peer.Endpoint.Addr()) != ""
 	if roamed && t.Endpoint == "" {
 		s.Peer, s.Replace, s.FullTunnel = true, true, true
@@ -763,7 +775,7 @@ func (d *Daemon) ensureTunnel(t tunnel.LinkConfig, links map[string]Link, ts *tu
 		}
 		s.Peer, s.Endpoint = true, &ap
 	}
-	if s.PrivateKey != nil || s.Peer {
+	if s.PrivateKey != nil || s.FirewallMark != nil || s.Peer {
 		if err := d.k.Configure(name, s); err != nil {
 			return fmt.Errorf("configure the WireGuard device %s: %w", name, err)
 		}
@@ -930,7 +942,8 @@ func (d *Daemon) cleanup(ch *changes) error {
 		}
 		ch.add("deleted the link %s", l.Name)
 	}
-	for _, x := range []struct{ table, hook string }{{"mangle", "PREROUTING"}, {"nat", "POSTROUTING"}, {"filter", ""}} {
+	for _, x := range []struct{ table, hook string }{{"mangle", "PREROUTING"}, {"nat", "POSTROUTING"}, {"raw", "OUTPUT"},
+		{"filter", ""}} {
 		if x.hook != "" {
 			if err := d.k.Jump(x.table, x.hook, false); err != nil {
 				errs = append(errs, fmt.Errorf("remove the jump from %s %s: %w", x.table, x.hook, err))

@@ -49,7 +49,7 @@ type Kernel interface {
 	AddRule(r tunnel.RuleSpec) error
 	DeleteRule(r tunnel.RuleSpec) error
 
-	// Chain lists the rules of tunnel.Chain in a table ("filter", "mangle" or "nat") as `iptables -S` does; ok is
+	// Chain lists the rules of tunnel.Chain in a table ("filter", "mangle", "nat" or "raw") as `iptables -S` does; ok is
 	// false when the chain does not exist.
 	Chain(table string) (rules []string, ok bool, err error)
 	// RestoreChain replaces the chain's rules in one transaction, its fingerprint rule first, making the chain.
@@ -80,7 +80,9 @@ type Link struct {
 // Device is a WireGuard link as the kernel has it.
 type Device struct {
 	PrivateKey wgtypes.Key
-	Peers      []Peer
+	// FirewallMark is the mark of every packet the device's own socket sends; 0: none.
+	FirewallMark int
+	Peers        []Peer
 }
 
 // Peer is one peer of a Device.
@@ -97,7 +99,8 @@ type Peer struct {
 
 // Setup is a change of a Device: only what is set is changed.
 type Setup struct {
-	PrivateKey *wgtypes.Key
+	PrivateKey   *wgtypes.Key
+	FirewallMark *int // 0: none
 	// Peer says whether the peer below is touched at all. With Replace every other peer goes and the peer is
 	// made whole; without, it is updated in place (its session stays).
 	Peer         bool

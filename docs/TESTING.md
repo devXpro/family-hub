@@ -253,7 +253,11 @@ Packages worth knowing:
   `TestRefusedTunnels`), a host network that comes to hold a tunnel's address, the host's networks unreadable, a
   family's peer never roaming to a private address (put back as a repair, not a new peer, so one that reaches the
   server only from such an address is down after the grace: `TestFamilyPeerStaysPublic`,
-  `TestRoamingPeerReachesDown`), the drop of the peer's address following its roaming, the
+  `TestRoamingPeerReachesDown`), the egress guard (`TestFamilyEgressGuard`: a family's device marked and the hub's
+  not, the raw chain in place before any interface, following the host's addresses, a mark or jump taken away put
+  back without a new grace, nothing left without tunnels; `TestEgressGuard` in `internal/deployer/tunnel`: every
+  address a family's peer may not have and the host's own, never a public peer), the drop of the peer's address
+  following its roaming, the
   connections of a route that moved, changed tunnel or owner, or went forgotten, all of a round in one pass
   (`TestRouteChangeForgetsTheConnections`, `TestConntrackFlushedOncePerRound`), also of a route that moved while no
   daemon ran (`TestRestoreKeepsTheRoutesTunnelAndOwner`), the rules it could not delete reported as leftovers
@@ -412,7 +416,11 @@ whose home is away (blocked, and never direct) and off (direct, and back after a
 tunnel's private key is not clamped, as a profile's may be, and its device is never configured again), tunnels the host
 may not take each in error while the others work (an address in a network of the VM's, another tunnel's address, a
 family's peer whose name gives a private address, a public address), one home's reply into the other tunnel's
-connection dropped (and let in with the chain's last rule removed while the daemon is paused), the endpoint
+connection dropped (and let in with the chain's last rule removed while the daemon is paused), the egress guard (the
+second home's packets SNAT'd to 10.77.0.9, which the VM routes to it: after the daemon's repair one authenticated
+packet roams the family's device there again, and with the daemon paused a capture in the VM, the probe's `sniff`,
+sees nothing leave for that address while a module sends through the tunnel; with the guard's jump removed it sees
+the device's UDP go there: the positive control), the endpoint
 resolved again after the home's address changed (180 s until the tunnel counts as down), a restart after a wiped
 host (a kill-switch module does not start without its rules), and no trace once the tunnels are gone. The harness
 builds `cmd/fh-tunnel` next to the probe (`FH_T42_TUNNEL` for the run as root). CI skips this one test

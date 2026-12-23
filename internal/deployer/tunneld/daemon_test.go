@@ -164,6 +164,10 @@ func (f *fakeKernel) Configure(name string, s Setup) error {
 		d.PrivateKey = kernelClamp(*s.PrivateKey)
 		what = append(what, "key")
 	}
+	if s.FirewallMark != nil {
+		d.FirewallMark = *s.FirewallMark
+		what = append(what, fmt.Sprintf("mark %#x", *s.FirewallMark))
+	}
 	if s.Peer {
 		if s.Replace {
 			d.Peers = []Peer{{PublicKey: s.PublicKey}}
@@ -1395,4 +1399,75 @@ func TestAppliedAtMovesOnlyOnARealApply(t *testing.T) {
 	}
 	assert.Len(t, e.logs.FilterMessage("applied the config").All(), 2, "the build and the new key")
 	assert.Empty(t, e.logs.FilterMessage("put back what was removed or changed on the host").All())
+}
+
+// TestFamilyEgressGuard (SR3 L1): a family's device marks what its socket sends, the hub's does not, and the raw
+// table's chain, jumped to from OUTPUT and in place before any interface exists, drops what is marked towards every
+// address a family's peer may not have and the host's own: a peer that roams the device to such an address with a
+// spoofed packet, again right after each repair, gets nothing sent there. The chain follows the host's addresses, a
+// mark taken off the device is put back (no new grace, the session stays), and an empty config takes it all away.
+func TestFamilyEgressGuard(t *testing.T) {
+	e := newDenv(t)
+	own := []netip.Addr{netip.MustParseAddr("10.0.0.5"), netip.MustParseAddr("203.0.113.40")}
+	e.k.mu.Lock()
+	e.k.addrs = own
+	e.k.mu.Unlock()
+	family := e.family(2, "10.5.6.2/32", "198.51.100.20:51820")
+	st := e.apply(e.config(func(c *tunnel.Config) { c.Tunnels = append(c.Tunnels, family) }))
+	require.Equal(t, tunnel.StateApplying, linkReport(st, family.ID).State)
+	assert.Equal(t, tunnel.FamilyMark, e.k.devs["fhwg-2"].FirewallMark, "the family's device is marked")
+	assert.Zero(t, e.k.devs["fhwg-1"].FirewallMark, "the hub's is not: it may have a private peer")
+	assert.Equal(t, tunnel.EgressGuard(own), e.k.chains["raw"][1:])
+	assert.Contains(t, e.k.chains["raw"][1:], "-A FAMILY-HUB-TUN -d 203.0.113.40/32 -m mark --mark 0xfa000000 -j DROP")
+	assert.True(t, e.k.jumps["raw OUTPUT"])
+	calls := e.k.Calls()
+	require.Contains(t, calls, "restore raw 10")
+	assert.Less(t, slices.Index(calls, "restore raw 10"), slices.Index(calls, "add link fhwg-1 mtu 1420"),
+		"the guard is in place before any interface")
+	assert.Contains(t, calls, "configure fhwg-2 key,mark 0xfa000000,replace,psk,keepalive,endpoint 198.51.100.20:51820,full",
+		"marked in the configuration that makes it")
+
+	// The repair after a roam only cleans up the endpoint shown; the guard is there all the while, unchanged.
+	e.k.mu.Lock()
+	e.k.devs["fhwg-2"].Peers[0].Endpoint = netip.MustParseAddrPort("10.77.0.9:51821")
+	e.k.mu.Unlock()
+	e.k.resetCalls()
+	e.now = t0.Add(15 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.Calls(), "configure fhwg-2 endpoint 198.51.100.20:51820")
+	assert.False(t, slices.ContainsFunc(e.k.Calls(), func(c string) bool { return strings.HasPrefix(c, "restore raw") }))
+
+	// The host gets another address: the guard follows.
+	e.k.mu.Lock()
+	e.k.addrs = append(slices.Clone(own), netip.MustParseAddr("198.51.100.1"))
+	e.k.mu.Unlock()
+	e.now = t0.Add(30 * time.Second)
+	e.round()
+	assert.Contains(t, e.k.chains["raw"], "-A FAMILY-HUB-TUN -d 198.51.100.1/32 -m mark --mark 0xfa000000 -j DROP")
+
+	// The mark taken off the device is put back, as a repair: the peer and its session stay, and the grace too.
+	e.k.mu.Lock()
+	e.k.devs["fhwg-2"].FirewallMark = 0
+	e.k.mu.Unlock()
+	e.k.resetCalls()
+	e.now = t0.Add(45 * time.Second)
+	st = e.round()
+	assert.Equal(t, []string{"configure fhwg-2 mark 0xfa000000"}, e.k.deviceCalls())
+	assert.Equal(t, t0, linkReport(st, family.ID).AppliedAt)
+	warns := e.logs.FilterMessage("put back what was removed or changed on the host").All()
+	require.NotEmpty(t, warns)
+	assert.Equal(t, []any{"the WireGuard device fhwg-2"}, warns[len(warns)-1].ContextMap()["changes"])
+
+	// The jump from OUTPUT removed: put back.
+	e.k.mu.Lock()
+	e.k.jumps["raw OUTPUT"] = false
+	e.k.mu.Unlock()
+	e.now = t0.Add(time.Minute)
+	e.round()
+	assert.True(t, e.k.jumps["raw OUTPUT"])
+
+	// No tunnels: no guard either.
+	e.apply(tunnel.Config{Version: tunnel.FileVersion, Seq: 99, Generation: 43})
+	assert.False(t, e.k.jumps["raw OUTPUT"])
+	assert.NotContains(t, e.k.chains, "raw")
 }

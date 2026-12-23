@@ -367,6 +367,42 @@ func TestBuildPlan(t *testing.T) {
 	assert.Empty(t, p.Rules)
 	assert.Equal(t, []string{filterMSS}, p.Filter)
 	assert.Len(t, p.Routes, 3)
+	assert.Equal(t, EgressGuard(nil), p.Raw, "the raw chain is the egress guard")
+}
+
+// TestEgressGuard: what a family's device sends (FamilyMark) is dropped towards every address EndpointProblem refuses
+// for a family's peer and the host's own public addresses; a public address of no one's is let through.
+func TestEgressGuard(t *testing.T) {
+	own := []netip.Addr{netip.MustParseAddr("203.0.113.40"), netip.MustParseAddr("10.0.0.5"),
+		netip.MustParseAddr("203.0.113.40"), netip.MustParseAddr("198.51.100.1"), netip.MustParseAddr("2001:db8::5")}
+	rules := EgressGuard(own)
+	rule := func(p string) string { return "-A FAMILY-HUB-TUN -d " + p + " -m mark --mark 0xfa000000 -j DROP" }
+	assert.Equal(t, []string{
+		rule("10.0.0.0/8"), rule("172.16.0.0/12"), rule("192.168.0.0/16"), rule("169.254.0.0/16"),
+		rule("168.63.129.16/32"), rule("100.64.0.0/10"), rule("0.0.0.0/8"), rule("127.0.0.0/8"), rule("224.0.0.0/3"),
+		rule("198.51.100.1/32"), rule("203.0.113.40/32"),
+	}, rules, "a private own address is in its range already; each public one once; IPv4 only")
+	dropped := func(a netip.Addr) bool {
+		for _, r := range rules {
+			p := netip.MustParsePrefix(strings.Fields(r)[3])
+			if p.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, a := range []string{"10.0.0.1", "172.16.5.5", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+		"100.100.100.200", "168.63.129.16", "127.0.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255"} {
+		addr := netip.MustParseAddr(a)
+		require.NotEmpty(t, EndpointProblem("f-0123456789abcdef", addr), a)
+		assert.True(t, dropped(addr), "every address a family's peer may not have: %s", a)
+	}
+	for _, a := range []string{"203.0.113.40", "198.51.100.1"} {
+		assert.True(t, dropped(netip.MustParseAddr(a)), "the host's own: %s", a)
+	}
+	for _, a := range []string{"198.51.100.7", "203.0.113.9", "8.8.8.8", "172.32.0.1", "100.128.0.1"} {
+		assert.False(t, dropped(netip.MustParseAddr(a)), "a public peer: %s", a)
+	}
 }
 
 func TestChainInPlace(t *testing.T) {

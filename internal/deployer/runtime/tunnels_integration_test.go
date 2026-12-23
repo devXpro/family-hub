@@ -116,14 +116,14 @@ exec ip netns exec fht42dir /probe serve ` + directIP + `:8080 --version direct`
 const tunnelState = `echo "#links"; ip -o link show | grep -o 'fhwg-[0-9]*' || true
 echo "#rules"; ip rule show | grep -E 'proto 70|^9[0-2][0-9][0-9]:' || true
 echo "#routes"; ip route show table all | grep -E 'table 470[0-9][0-9]' || true
-for t in filter mangle nat; do echo "#$t"; iptables-save -t $t 2>/dev/null | grep FAMILY-HUB-TUN || true; done`
+for t in filter mangle nat raw; do echo "#$t"; iptables-save -t $t 2>/dev/null | grep FAMILY-HUB-TUN || true; done`
 
 // tunnelWipe removes what the tunnels leave on the host, as a reboot would.
 const tunnelWipe = `for l in $(ip -o link show | grep -o 'fhwg-[0-9]*' | sort -u); do ip link del "$l"; done
 for p in 9000 9100 9200; do while ip rule del priority $p 2>/dev/null; do :; done; done
 for n in $(seq 47001 47064); do ip route flush table $n 2>/dev/null || true; done
-for t in mangle nat; do
-  for h in PREROUTING POSTROUTING; do while iptables -t $t -D $h -j FAMILY-HUB-TUN 2>/dev/null; do :; done; done
+for t in mangle nat raw; do
+  for h in PREROUTING POSTROUTING OUTPUT; do while iptables -t $t -D $h -j FAMILY-HUB-TUN 2>/dev/null; do :; done; done
   iptables -t $t -F FAMILY-HUB-TUN 2>/dev/null || true; iptables -t $t -X FAMILY-HUB-TUN 2>/dev/null || true
 done
 fh-firewall remove >/dev/null
@@ -343,6 +343,93 @@ func (f *tunnelFixture) hostState() string {
 	out, err := hostTool(f.t.Context(), tunnelState)
 	require.NoError(f.t, err, out)
 	return out
+}
+
+// spoofed is the address the second home's packets leave from in egressGuard: a private one, which no family's peer
+// may have, routed by the VM to that home, as a network next to a server would be.
+const spoofed = "10.77.0.9"
+
+// egressGuard is SR3 L1 at the kernel. A family's peer may roam the server's WireGuard socket to an address it may
+// not have with one authenticated packet from a spoofed source, again right after each repair of the daemon's;
+// whatever the device shows meanwhile, nothing of it leaves for that address. home is the family tunnel's home, up
+// on fhwg-2; via a module container routed through that tunnel; daemon the tunnel daemon's container.
+func (f *tunnelFixture) egressGuard(home, via, daemon string) {
+	t, ctx := f.t, f.t.Context()
+	t.Helper()
+	_, homeImg := tunnelImages(t)
+	wgShow := func(what string) string {
+		out, err := dockerCLI("run", "--rm", "--label", testLabel+"="+f.tag, "--network", "host", "--cap-add",
+			"NET_ADMIN", "--entrypoint", "wg", homeImg, "show", "fhwg-2", what)
+		require.NoError(t, err, out)
+		return strings.TrimSpace(out)
+	}
+	assert.Contains(t, wgShow("fwmark"), "0xfa000000", "the family's device is marked")
+	guard, err := hostTool(ctx, "iptables -t raw -S FAMILY-HUB-TUN; iptables -t raw -S OUTPUT")
+	require.NoError(t, err, guard)
+	assert.Contains(t, guard, "-A FAMILY-HUB-TUN -d 10.0.0.0/8 -m mark --mark 0xfa000000 -j DROP")
+	assert.Contains(t, guard, "-A OUTPUT -j FAMILY-HUB-TUN")
+
+	// The home's packets leave from the spoofed address: SNAT on a new listen port, so they are a new flow.
+	if o, err := hostTool(ctx, "ip route replace "+spoofed+"/32 via "+home2IP); err != nil {
+		t.Fatalf("route the spoofed address to the home: %v %s", err, o)
+	}
+	t.Cleanup(func() { _, _ = hostTool(context.Background(), "ip route del "+spoofed+"/32 2>/dev/null || true") })
+	out, ok := f.exec(home, "sh", "-c", "iptables -t nat -A POSTROUTING -p udp --sport 51821 -j SNAT --to-source "+
+		spoofed+":51821 && wg set wg0 listen-port 51821")
+	require.True(t, ok, out)
+	roamed := func() bool { return strings.Contains(wgShow("endpoints"), spoofed+":51821") }
+	// One authenticated packet from the home: a ping into its tunnel. The server's mangle chain drops it inside, after
+	// the device took its source for the peer's endpoint.
+	roam := func() {
+		require.Eventually(t, func() bool {
+			_, _ = f.exec(home, "ping", "-c", "1", "-W", "1", "10.5.5.3")
+			return roamed()
+		}, 10*time.Second, 100*time.Millisecond, "the peer roams to %s", spoofed)
+	}
+	// sniff captures what leaves the VM for the spoofed address while the module sends through the tunnel.
+	sniff := func() string {
+		got := make(chan string, 1)
+		go func() {
+			o, _ := dockerCLI("run", "--rm", "--label", testLabel+"="+f.tag, "--network", "host", "--cap-add",
+				"NET_RAW", "-v", probeBin+":/probe:ro", "--entrypoint", "/probe", toolImage, "sniff", spoofed, "5s")
+			got <- o
+		}()
+		time.Sleep(2 * time.Second) // the capture's container starts
+		for range 3 {
+			_, _ = f.exec(via, "/probe", "dial", farIP+":8080", "500ms")
+		}
+		return <-got
+	}
+
+	// The daemon repairs a roam: the endpoint goes back to the deployer's.
+	roam()
+	assert.Eventually(t, func() bool { return strings.Contains(wgShow("endpoints"), home2IP+":51820") },
+		20*time.Second, 200*time.Millisecond, "the daemon puts the endpoint back")
+	// Right after the repair the peer roams it again. The daemon is paused, so the device keeps the spoofed address
+	// while the capture runs, as when the peer roams it again after every round's repair.
+	f.cli("pause", daemon)
+	roam()
+	guarded := sniff()
+	assert.True(t, roamed(), "the device still sends to %s", spoofed)
+	assert.Contains(t, guarded, "listening")
+	assert.Contains(t, guarded, "sent 0", "nothing leaves for %s: %s", spoofed, guarded)
+
+	// The positive control: without the jump to the guard (the daemon paused, so it cannot put it back meanwhile),
+	// the same traffic leaves for the spoofed address.
+	if o, err := hostTool(ctx, "iptables -t raw -D OUTPUT -j FAMILY-HUB-TUN"); err != nil {
+		t.Fatalf("remove the guard's jump: %v %s", err, o)
+	}
+	open := sniff()
+	f.cli("unpause", daemon)
+	assert.Contains(t, open, "to "+spoofed+":51821", "without the guard the device sends to %s: %s", spoofed, open)
+	assert.NotContains(t, open, "sent 0")
+	t.Logf("the capture of what leaves for %s, with the guard:\n%s\nwithout it:\n%s", spoofed, guarded, open)
+	require.Eventually(t, func() bool {
+		o, _ := hostTool(ctx, "iptables -t raw -S OUTPUT")
+		return strings.Contains(o, "-A OUTPUT -j FAMILY-HUB-TUN")
+	}, 20*time.Second, time.Second, "the daemon puts the guard's jump back")
+	assert.Eventually(t, func() bool { return strings.Contains(wgShow("endpoints"), home2IP+":51820") },
+		20*time.Second, 200*time.Millisecond, "and the endpoint")
 }
 
 // TestIntegrationTunnels drives the tunnels end to end: the target sees the home's address, the hub's and the
@@ -626,6 +713,7 @@ func TestIntegrationTunnels(t *testing.T) {
 		o, _ := hostTool(ctx, "iptables -t mangle -S FAMILY-HUB-TUN")
 		return strings.Contains(o, "-A FAMILY-HUB-TUN -i fhwg-+ -j DROP")
 	}, 20*time.Second, time.Second, "the daemon puts the drop back")
+	f.egressGuard(home2, mb, daemon)
 	e.cli("rm", "-f", home2)
 
 	// The endpoint again after the home's address changed: the hub tunnel by a hostname; the home moves, the tunnel

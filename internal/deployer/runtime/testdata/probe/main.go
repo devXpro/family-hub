@@ -22,6 +22,9 @@
 //	    and exits after WAIT
 //	probe spoof SRC DST:PORT PAYLOAD
 //	    sends one UDP datagram to DST:PORT with the forged IPv4 source SRC, through a raw socket (NET_RAW)
+//	probe sniff DST DURATION
+//	    a capture of what leaves, as tcpdump's: prints "listening", then every IPv4 UDP packet to DST that an interface
+//	    of its network namespace sends during DURATION (a packet socket, NET_RAW), then "sent N"
 //	probe hold URL DURATION
 //	    GETs URL every 200 ms over one kept-alive connection, never dialing again, and prints "ok" or "fail" for each
 package main
@@ -71,6 +74,8 @@ func main() {
 		udp(args)
 	case "spoof":
 		spoof(args)
+	case "sniff":
+		sniff(args)
 	case "hold":
 		hold(args)
 	case "size":
@@ -421,6 +426,48 @@ func spoof(args []string) {
 		fail("send: " + err.Error())
 	}
 	fmt.Println("sent")
+}
+
+// sniff counts what its network namespace sends to DST over UDP: a packet socket of every interface (SOCK_DGRAM: the
+// IP packet without its link header), with only the packets the kernel marks as outgoing.
+func sniff(args []string) {
+	if len(args) != 2 {
+		fail("sniff DST DURATION")
+	}
+	dst := net.ParseIP(args[0]).To4()
+	d, err := time.ParseDuration(args[1])
+	if dst == nil || err != nil {
+		fail("sniff DST DURATION: an IPv4 address and a duration")
+	}
+	proto := uint16(syscall.ETH_P_IP)
+	fd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM, int(proto<<8|proto>>8)) // network byte order
+	if err != nil {
+		fail("packet socket: " + err.Error())
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	tv := syscall.NsecToTimeval((200 * time.Millisecond).Nanoseconds())
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+		fail("receive timeout: " + err.Error())
+	}
+	fmt.Println("listening")
+	n := 0
+	buf := make([]byte, 1<<16)
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		m, from, err := syscall.Recvfrom(fd, buf, 0)
+		ll, ok := from.(*syscall.SockaddrLinklayer)
+		if err != nil || !ok || ll.Pkttype != syscall.PACKET_OUTGOING || m < 28 {
+			continue
+		}
+		p := buf[:m]
+		ihl := int(p[0]&0x0f) * 4
+		if p[0]>>4 != 4 || p[9] != syscall.IPPROTO_UDP || !net.IP(p[16:20]).Equal(dst) || m < ihl+4 {
+			continue
+		}
+		n++
+		fmt.Printf("to %s:%d from %s:%d on interface %d\n", dst, binary.BigEndian.Uint16(p[ihl+2:]), net.IP(p[12:16]),
+			binary.BigEndian.Uint16(p[ihl:]), ll.Ifindex)
+	}
+	fmt.Printf("sent %d\n", n)
 }
 
 // hold keeps one connection to URL's server and uses it every 200 ms for DURATION: a connection opened before a
