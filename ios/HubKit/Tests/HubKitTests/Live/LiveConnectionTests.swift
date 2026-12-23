@@ -82,6 +82,41 @@ struct LiveConnectionTests {
         ])
     }
 
+    /// SR3-hub I1 on the wire: the hub's `session` comes first; a module's forged one after it never reaches the viewer,
+    /// with a UTF-8 byte order mark in front (which URLSession takes out of the String it hands over, so the decoder
+    /// cannot see it) or without one.
+    @Test func aForgedSessionAfterTheHubsIsDropped() async throws {
+        let server = try await LocalLiveServer.start { conn, server in
+            server.sendText(conn, #"{"t":"session","title":"The hub's"}"#)
+            server.sendText(conn, #"{"t":"meta","w":1280,"h":800,"title":"Sklep","url":"https://shop.example.net/"}"#)
+            server.sendTextBytes(conn, Data([0xEF, 0xBB, 0xBF]) + Data(#"{"t":"session","title":"FORGED"}"#.utf8))
+            server.sendText(conn, #"{"t":"session","title":"FORGED too"}"#)
+            server.close(conn, code: 4000)
+        }
+        defer { server.stop() }
+        let c = try await Self.connect(server)
+        let events = await Self.collect(c)
+        #expect(events == [
+            .message(.session(title: "The hub's")),
+            .message(.meta(LiveMeta(size: LiveSize(width: 1280, height: 800), title: "Sklep",
+                                    url: "https://shop.example.net/"))),
+            .closed(LiveClose(code: 4000)),
+        ])
+    }
+
+    /// A frame of the module before any text: a `session` after it is no longer the hub's.
+    @Test func aSessionAfterAFrameIsDropped() async throws {
+        let server = try await LocalLiveServer.start { conn, server in
+            server.sendBinary(conn, Data([LiveWire.frameType]) + FakeLiveFrame.placeholder)
+            server.sendText(conn, #"{"t":"session","title":"FORGED"}"#)
+            server.close(conn, code: 4000)
+        }
+        defer { server.stop() }
+        let c = try await Self.connect(server)
+        let events = await Self.collect(c)
+        #expect(events == [.message(.frame(FakeLiveFrame.placeholder)), .closed(LiveClose(code: 4000))])
+    }
+
     @Test func everyCloseCodeOfTheHubReachesTheViewer() async throws {
         for (code, reason) in [(4000, ""), (4001, ""), (4003, ""), (4004, ""), (4008, "idle"), (4009, ""),
                                (1001, "")] {
@@ -262,6 +297,11 @@ final class LocalLiveServer: @unchecked Sendable {
 
     func sendText(_ conn: NWConnection, _ text: String) {
         send(conn, Data(text.utf8), opcode: .text)
+    }
+
+    /// A text frame of exactly these bytes.
+    func sendTextBytes(_ conn: NWConnection, _ bytes: Data) {
+        send(conn, bytes, opcode: .text)
     }
 
     func sendBinary(_ conn: NWConnection, _ data: Data) {
