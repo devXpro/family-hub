@@ -41,6 +41,7 @@ next.
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
 | `UI/ModuleTabs/` | The module tabs: `ModuleTabItem` (the bar's entries from `GET /api/account`), `TabScreen` (the document mapped to what is drawn), `ModuleTabModel` (reads and actions), `ModuleTabRoot` (the screen); its words are the `ModuleTabs` table |
 | `UI/Hubs/` | S1 «Хаб» (the hub's info and the switcher) and S3 (remove a hub) |
+| `UI/Live/` | The screen viewer of a module's live session ([The screen viewer](#the-screen-viewer)): `LiveViewer`, `LiveViewerModel`, the zoomable frame, `AppModel.openLive`; its words are the `Live` table |
 | `UI/Demo/` | The demo's screens: `AppRoot`, the «Demo» badge, its words (table `Demo`); see [The demo](#the-demo) |
 
 ### Module tabs
@@ -562,9 +563,10 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   it showed in the last 24 h (the same hub and id, list `alerts`) goes to the list quietly (passive, no sound): hiding
   it altogether needs Apple's filtering entitlement. In front they show as banners, but a quiet one only goes to the
   list (`ForegroundPresentation`, in `Shared/`: both `willPresent` handlers answer `[.list]` for a passive one).
-- **A tap** opens `r`/`s` again and uses only the opened `url`, `module`, `hub` and `kind`; no other `userInfo` key is
-  trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`) just
-  opens the app. A link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
+- **A tap** opens `r`/`s` again and uses only the opened `live`, `url`, `module`, `hub` and `kind`; no other `userInfo`
+  key is trusted, and a push that does not open, a test alert or a tap already acted on in the last 24 h (list `taps`)
+  just opens the app. An alert with `live` opens the module's screen viewer ([The screen viewer](#the-screen-viewer));
+  else a link on the hub's own origin opens at once; any other asks first and shows its host in ASCII
   (HubKit's `LinkHost`: punycode, as tab links); else the module opens (`AppModel.openModule`), switching to its hub
   first. The lists are small, bounded Keychain items in the shared group (`com.devxpro.familyhub.push.seen`).
 - **Checking on a simulator.** Pushes from Apple never reach a simulator. `-fakeHub default -fakePush demo` registers
@@ -572,6 +574,29 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   `Documents/fake-alert.apns` for `xcrun simctl push <udid> com.devxpro.familyhub <file>`. A simulator build without a
   development profile has no `aps-environment`, so the system shows the fallback words without running the extension:
   the extension's opening is covered by the unit tests (`AlertContentTests`), and the rest waits for a device.
+
+## The screen viewer
+
+A module's live session (docs/CONTRACT.md "Live sessions"), e.g. the browser a person takes over to solve a captcha,
+opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Live` table).
+
+- **One entry:** `AppModel.openLive(module:session:moduleName:)`. A push with `live`, a tab's `live` action and
+  `TabActionResult.live` call it. It waits until the hub is in use (a push may launch the app), then opens the viewer
+  on a hub whose discovery says `live`; on an older hub, and for an id that is not `l-` and 16 hex digits, the module's
+  tab opens instead. `RootView` presents it over the app (`model.live`).
+- **The line:** HubKit's `HubClient.openLive`, a WebSocket to `/api/account/modules/{id}/live/{session}` with the app's
+  session (no `Origin`, no cookies, no redirects); `no_session` signs in again through the call helper. The hub's
+  first message, `session`, is the words card (plain text, the module's own attribution); `meta` gives the page's
+  title and address, drawn strictly as text.
+- **The frame:** JPEGs only, at most 4096 px a side, decoded off the main thread; the newest wins (`LiveFrameQueue`).
+  Pinch and double-tap zoom are local; a tap is a click at that point of the page through the zoom; one finger at rest
+  zoom scrolls the page (`wheel`), zoomed it pans the picture.
+- **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
+  ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
+  снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
+- **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|`
+  `unavailable|reconnecting|old-hub` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
+  `-fakeLiveApns <path>`); see `UI/Live/LiveDebug.swift`.
 
 ## Confirmations
 

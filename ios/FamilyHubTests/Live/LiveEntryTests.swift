@@ -34,11 +34,10 @@ struct LiveEntryTests {
     @Test func aHubWithTheViewerOpensIt() async throws {
         let hub = await Self.hub()
         let app = await TestApp.make([hub])
-        await app.model.openLive(module: "browser", session: Self.session,
-                                 note: LiveNote(text: "Решите капчу", byline: "Просьба ассистента · с 12:18"))
+        await app.model.openLive(module: "browser", session: Self.session, moduleName: "Браузер")
         let target = try #require(app.model.live)
         #expect(target.origin == hub.origin && target.module == "browser" && target.session == Self.session)
-        #expect(target.note == LiveNote(text: "Решите капчу", byline: "Просьба ассистента · с 12:18"))
+        #expect(target.moduleName == "Браузер")
     }
 
     @Test func aHubWithoutTheViewerOpensTheModulesTab() async throws {
@@ -72,6 +71,8 @@ struct LiveEntryTests {
         model.start()
         #expect(await eventually { model.phase == .live })
         #expect(model.meta?.url == "https://shop.example.net/login?next=/cart")
+        // The words card: the hub's session title, as the module wrote it.
+        #expect(model.words == "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»")
         #expect(await eventually { model.frame != nil })
         model.tap(x: 0.5, y: 0.25)
         model.text = "4821 09"
@@ -85,14 +86,12 @@ struct LiveEntryTests {
 
     // MARK: The push
 
-    @Test func aTappedLivePushOpensTheViewerWithTheModulesWords() async throws {
+    @Test func aTappedLivePushOpensTheViewer() async throws {
         let hub = await Self.hub()
         let app = await PushFlowTests.make([hub], decision: .allowed)
         await app.model.push.openNotification(try Self.liveAlert(app, on: hub))
         let target = try #require(app.model.live)
         #expect(target.session == Self.session && target.module == "browser" && target.origin == hub.origin)
-        #expect(target.note?.text == "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»")
-        #expect(target.note?.byline == nil)
         #expect(target.moduleName == "Браузер")
         #expect(app.opened.urls.isEmpty)
     }

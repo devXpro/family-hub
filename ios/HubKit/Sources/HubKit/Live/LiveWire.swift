@@ -81,15 +81,18 @@ public struct LiveModuleState: Sendable, Hashable {
     }
 }
 
-/// A message from the module, as the viewer reads it.
+/// A message to the viewer, as it reads it: the hub's `session`, then the module's `meta`, `state` and frames.
 public enum LiveMessage: Sendable, Equatable {
+    /// The hub's own first message on connect (UI0 §7.7): the session's title as `live.create` stored it, the words
+    /// the module wrote for the person, attribution included. The hub drops a module's `session`.
+    case session(title: String)
     case meta(LiveMeta)
     case state(LiveModuleState)
     /// One JPEG frame: the bytes after the type byte, not decoded yet.
     case frame(Data)
 
-    /// A text message: `meta` or `state`; nil for anything else (another type, bad JSON, too long), which the viewer
-    /// skips as the contract says.
+    /// A text message: `session`, `meta` or `state`; nil for anything else (another type, bad JSON, too long), which
+    /// the viewer skips as the contract says.
     public static func decode(text: String) -> LiveMessage? {
         let data = Data(text.utf8)
         guard data.count <= LiveWire.maxText,
@@ -97,6 +100,9 @@ public enum LiveMessage: Sendable, Equatable {
               let t = obj["t"] as? String
         else { return nil }
         switch t {
+        case "session":
+            guard let title = obj["title"] as? String else { return nil }
+            return .session(title: LiveText.clean(title))
         case "meta":
             let w = (obj["w"] as? NSNumber)?.intValue ?? 0
             let h = (obj["h"] as? NSNumber)?.intValue ?? 0

@@ -4,10 +4,10 @@ import UIKit
 
 // The native screen viewer (FORKS Part L, LA1; iD2): a full-screen cover with a top bar (✕, the module's tile, the
 // page's title over the state pill, «Готово», the address in mono), the frame in one box in every state, and a bottom
-// bar kept right above the keyboard (the words that asked for the screen, the hint, the field and «Ввести»). Once over,
+// bar kept right above the keyboard (the session's words from the hub, the hint, the field and «Ввести»). Once over,
 // the pill and the controls go but keep their place, drawn as the page; the frame dims uniformly and its card sits on a
-// solid surface inside the box. Nothing the module sends is markup or a link: the title, the address and the note are
-// plain text.
+// solid surface inside the box. Nothing the hub or the module sends is markup or a link: the words, the page's title
+// and its address are plain text.
 
 struct LiveViewer: View {
     let hub: ActiveHub
@@ -202,7 +202,7 @@ struct LiveAddress: View {
     }
 }
 
-/// The words that asked for the screen and the hint, then the field and «Ввести».
+/// The session's words and the hint, then the field and «Ввести».
 private struct LiveBottomBar: View {
     @Bindable var model: LiveViewerModel
     var typing: FocusState<Bool>.Binding
@@ -211,7 +211,7 @@ private struct LiveBottomBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LiveNoteView(note: model.target.note)
+            LiveWordsView(words: model.words)
             HStack(spacing: 10) {
                 TextField(text: $model.text, prompt: Text(L.Live.field)) { Text(L.Live.field) }
                     .focused(typing)
@@ -239,29 +239,24 @@ private struct LiveBottomBar: View {
     }
 }
 
-/// The note (module text, with its own byline when the entry has one) and the phone's hint about zoom and «Готово».
-private struct LiveNoteView: View {
-    let note: LiveNote?
+/// The words card: the session's title from the hub, as plain text with no prefix of the app's own (the module's words
+/// carry their own attribution), then the phone's hint about zoom and «Готово».
+private struct LiveWordsView: View {
+    let words: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if note != nil {
+            if words != nil {
                 Image(systemName: "quote.bubble.fill")
                     .font(.body)
                     .foregroundStyle(Color(.systemOrange))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                if let note {
-                    Text(verbatim: note.text)
+                if let words {
+                    Text(verbatim: words)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let byline = note.byline, !byline.isEmpty {
-                        Text(verbatim: byline)
-                            .font(.footnote)
-                            .foregroundStyle(Color.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 Text(L.Live.hint)
                     .font(.footnote)

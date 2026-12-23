@@ -73,6 +73,40 @@ struct LiveViewerModelTests {
         #expect(line.closed)
     }
 
+    /// The words card is the hub's first `session` message, as it came; later ones change nothing (UI0 §7.7).
+    @Test func theWordsAreTheFirstSessionTitle() async throws {
+        let opener = ManualLiveOpener()
+        let model = LiveTests.model(opener)
+        model.start()
+        #expect(await eventually { opener.last != nil })
+        let first = try #require(opener.last)
+        #expect(model.words == nil)
+        first.emit(.message(.session(title: "Ваш ассистент говорит: «Решите капчу»")))
+        first.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        #expect(model.words == "Ваш ассистент говорит: «Решите капчу»")
+        first.emit(.message(.session(title: "Something else")))
+        // A reconnect gets the hub's session again: the words stay.
+        first.close(code: LiveClose.abnormal)
+        #expect(await eventually { opener.attempts == 2 })
+        opener.last?.emit(.message(.session(title: "Another title")))
+        opener.last?.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        #expect(model.words == "Ваш ассистент говорит: «Решите капчу»")
+    }
+
+    @Test func anEmptySessionTitleShowsNoWords() async throws {
+        let opener = ManualLiveOpener()
+        let model = LiveTests.model(opener)
+        model.start()
+        #expect(await eventually { opener.last != nil })
+        opener.last?.emit(.message(.session(title: "")))
+        opener.last?.emit(.message(.session(title: "late")))
+        opener.last?.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        #expect(model.words == nil)
+    }
+
     @Test func endsByCloseCode() async throws {
         let cases: [(Int, String, LiveEnd)] = [(4000, "", .ended), (4001, "", .expired), (4002, "", .replaced),
                                                (4003, "", .noAccess), (4008, "idle", .idle), (4009, "", .unavailable),

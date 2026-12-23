@@ -41,8 +41,10 @@ struct FakeHubLiveTests {
                 try await c.send(.done)
             }
         }
-        guard case .message(.meta(let meta)) = seen.first else {
-            Issue.record("no meta first")
+        // The hub's session title first, then the module's meta.
+        #expect(seen.first == .message(.session(title: "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»")))
+        guard seen.count > 1, case .message(.meta(let meta)) = seen[1] else {
+            Issue.record("no meta second")
             return
         }
         #expect(meta.title == "Sklep Przykład — logowanie")

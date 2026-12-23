@@ -3,8 +3,8 @@ import Foundation
 import ImageIO
 
 // The fake hub's live sessions (docs/CONTRACT.md, "Live sessions"): a viewer opens any well-formed session of a module
-// the viewer sees, and the fake module behind it follows a script: `meta` and `state`, a frame every so often, then
-// the end the script names. What the viewer sends is recorded. For the app's debug launches (`-fakeLive`), its tests
+// the viewer sees and gets the hub's `session` (the session's title) first; then the fake module behind it follows a
+// script: `meta` and `state`, a frame every so often, then the end the script names. What the viewer sends is recorded. For the app's debug launches (`-fakeLive`), its tests
 // and the screenshots; the mock data is the mock-ups' (a made-up shop on example.net).
 
 /// How the fake module behaves when a viewer opens a live session.
@@ -26,6 +26,8 @@ public enum FakeLiveScript: Sendable, Hashable {
 /// The fake hub's live state.
 struct LiveState: Sendable {
     var script = FakeLiveScript.live
+    /// The session's title as `live.create` stored it: the hub's `session` message on every connect.
+    var title = "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»"
     var meta = LiveMeta(size: LiveWire.defaultSize, title: "Sklep Przykład — logowanie",
                         url: "https://shop.example.net/login?next=/cart")
     /// The JPEG every frame carries; nil for the drawn placeholder page.
@@ -47,6 +49,9 @@ extension FakeHub {
 
     /// The JPEG every frame carries (the mock-ups' `live-frame.jpg` for the screenshots).
     public func setLiveFrame(_ jpeg: Data?) { db.live.frame = jpeg }
+
+    /// The session's title the hub sends first on every connect (the module's words for the person).
+    public func setLiveTitle(_ title: String) { db.live.title = title }
 
     /// What viewers sent, in order.
     public func liveInputs() -> [LiveInput] { db.live.inputs }
@@ -87,7 +92,7 @@ extension FakeHub {
         let frame = db.live.frame ?? FakeLiveFrame.placeholder
         return FakeLiveConnection(script: sees ? script : .ends(state: nil, code: LiveClose.access, reason: "",
                                                                   after: .zero),
-                                  meta: db.live.meta, frame: frame,
+                                  title: db.live.title, meta: db.live.meta, frame: frame,
                                   record: { [weak self] input in await self?.recordLive(input) })
     }
 
@@ -110,17 +115,20 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
     private var finished = false
     private var player: Task<Void, Never>?
 
-    init(script: FakeLiveScript, meta: LiveMeta, frame: Data, record: @escaping @Sendable (LiveInput) async -> Void) {
+    init(script: FakeLiveScript, title: String, meta: LiveMeta, frame: Data,
+         record: @escaping @Sendable (LiveInput) async -> Void) {
         (events, continuation) = AsyncStream.makeStream(of: LiveEvent.self, bufferingPolicy: .unbounded)
         self.record = record
-        player = Task { [weak self] in await self?.play(script, meta: meta, frame: frame) }
+        player = Task { [weak self] in await self?.play(script, title: title, meta: meta, frame: frame) }
     }
 
-    private func play(_ script: FakeLiveScript, meta: LiveMeta, frame: Data) async {
+    private func play(_ script: FakeLiveScript, title: String, meta: LiveMeta, frame: Data) async {
         if case .ends(_, let code, _, let after) = script, code == LiveClose.access, after == .zero {
             end(LiveClose(code: code))
             return
         }
+        // The hub's own first message, before anything of the module's (UI0 §7.7).
+        yield(.message(.session(title: title)))
         if case .silent = script { return }
         yield(.message(.meta(meta)))
         yield(.message(.state(LiveModuleState(state: "live"))))

@@ -14,19 +14,10 @@ struct LiveTarget: Identifiable, Hashable {
     let origin: HubOrigin
     let module: String
     let session: String
-    /// The words that asked for the screen, as the module wrote them, when the entry has them.
-    var note: LiveNote?
     /// The module's name when the entry knows it (a push's `module_name`); else the hub's list of modules says it.
     var moduleName: String?
 
     var id: String { "\(origin.string)|\(module)|\(session)" }
-}
-
-/// The words that asked for the screen: a push's text («Ваш ассистент говорит: «…»»), or an attention card's title with
-/// its byline («Просьба ассистента · с 12:18»). Module text: drawn as it is, never as the hub's voice.
-struct LiveNote: Hashable {
-    var text: String
-    var byline: String?
 }
 
 /// How a screen ended (FORKS Part L): each has its card.
@@ -161,6 +152,9 @@ final class LiveViewerModel {
     private(set) var phase: LivePhase = .connecting
     /// The module's last `meta`: the frame's size, the page's title and address.
     private(set) var meta: LiveMeta?
+    /// The words card: the session's title from the hub's first `session` message (UI0 §7.7), the module's words with
+    /// their own attribution («Ваш ассистент говорит: «…»»). Plain text; nil until it came, or when it was empty.
+    private(set) var words: String?
     /// The newest decoded frame.
     private(set) var frame: CGImage?
     /// The text field.
@@ -177,6 +171,8 @@ final class LiveViewerModel {
     @ObservationIgnored private var outbox: AsyncStream<LiveInput>.Continuation?
     @ObservationIgnored private var frames: LiveFrameQueue!
     @ObservationIgnored private var wasLive = false
+    /// The hub's `session` came: any later one is ignored.
+    @ObservationIgnored private var sawSession = false
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var background = false
     /// What the viewer tells the module about its size (`hello`), sent on every connect.
@@ -284,6 +280,11 @@ final class LiveViewerModel {
 
     private func handle(_ event: LiveEvent) {
         switch event {
+        case .message(.session(let title)):
+            // The first one only: the title is the session's, the same on every connect.
+            guard !sawSession else { return }
+            sawSession = true
+            if !title.isEmpty { words = title }
         case .message(.meta(let m)):
             meta = m
             becomeLive()

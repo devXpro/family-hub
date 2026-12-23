@@ -61,6 +61,7 @@ struct LiveConnectionTests {
     @Test func messagesComeInOrderAndTheCloseCodeEndsThem() async throws {
         let jpeg = FakeLiveFrame.placeholder
         let server = try await LocalLiveServer.start { conn, server in
+            server.sendText(conn, #"{"t":"session","title":"Your assistant says: “Solve the captcha”"}"#)
             server.sendText(conn, #"{"t":"meta","w":1280,"h":800,"title":"Sklep","url":"https://shop.example.net/"}"#)
             server.sendText(conn, #"{"t":"state","state":"live"}"#)
             server.sendBinary(conn, Data([LiveWire.frameType]) + jpeg)
@@ -72,6 +73,7 @@ struct LiveConnectionTests {
         let c = try await Self.connect(server)
         let events = await Self.collect(c)
         #expect(events == [
+            .message(.session(title: "Your assistant says: “Solve the captcha”")),
             .message(.meta(LiveMeta(size: LiveSize(width: 1280, height: 800), title: "Sklep",
                                     url: "https://shop.example.net/"))),
             .message(.state(LiveModuleState(state: "live"))),

@@ -87,7 +87,7 @@ extension L.Live {
 
     static var expiredText: LocalizedStringResource {
         .init("ios.live.expired.text",
-              defaultValue: "The screen was open for 15 minutes. If you still need it, ask your assistant again.",
+              defaultValue: "The screen’s time is up. If you still need it, ask your assistant again.",
               table: "Live", comment: "The screen viewer: under the title «Time's up».")
     }
 

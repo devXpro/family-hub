@@ -728,85 +728,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ظلّت الشاشة مفتوحة 15 دقيقة. إن كنت لا تزال بحاجة إليها، فاطلب من مساعدك مرة أخرى."
+            "value" : "انتهى وقت الشاشة. إن كنت لا تزال بحاجة إليها، فاطلب من مساعدك مرة أخرى."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Bildschirm war 15 Minuten offen. Wenn Sie ihn noch brauchen, bitten Sie Ihren Assistenten erneut."
+            "value" : "Die Zeit für den Bildschirm ist abgelaufen. Wenn Sie ihn noch brauchen, bitten Sie Ihren Assistenten erneut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "The screen was open for 15 minutes. If you still need it, ask your assistant again."
+            "value" : "The screen’s time is up. If you still need it, ask your assistant again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La pantalla estuvo abierta 15 minutos. Si aún la necesitas, pídeselo de nuevo a tu asistente."
+            "value" : "Se acabó el tiempo de la pantalla. Si aún la necesitas, pídeselo de nuevo a tu asistente."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’écran est resté ouvert 15 minutes. S’il vous le faut encore, redemandez à votre assistant."
+            "value" : "Le temps de l’écran est écoulé. S’il vous le faut encore, redemandez à votre assistant."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo schermo è rimasto aperto 15 minuti. Se ti serve ancora, chiedilo di nuovo al tuo assistente."
+            "value" : "Il tempo dello schermo è scaduto. Se ti serve ancora, chiedilo di nuovo al tuo assistente."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het scherm was 15 minuten open. Heb je het nog nodig, vraag het je assistent dan opnieuw."
+            "value" : "De tijd van het scherm is om. Heb je het nog nodig, vraag het je assistent dan opnieuw."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran był otwarty przez 15 minut. Jeśli nadal go potrzebujesz, poproś asystenta jeszcze raz."
+            "value" : "Czas ekranu minął. Jeśli nadal go potrzebujesz, poproś asystenta jeszcze raz."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A tela ficou aberta por 15 minutos. Se ainda precisar, peça de novo ao seu assistente."
+            "value" : "O tempo da tela acabou. Se ainda precisar, peça de novo ao seu assistente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Экран был открыт 15 минут. Если ещё нужно, попросите ассистента ещё раз."
+            "value" : "Время экрана вышло. Если ещё нужно, попросите ассистента ещё раз."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran 15 dakika açık kaldı. Hâlâ gerekiyorsa asistanınızdan yeniden isteyin."
+            "value" : "Ekranın süresi doldu. Hâlâ gerekiyorsa asistanınızdan yeniden isteyin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Екран був відкритий 15 хвилин. Якщо ще потрібно, попросіть асистента ще раз."
+            "value" : "Час екрана вийшов. Якщо ще потрібно, попросіть асистента ще раз."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "屏幕已打开 15 分钟。如果还需要，请再请求你的助手一次。"
+            "value" : "屏幕时间已到。如果还需要，请再请求你的助手一次。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "畫面已開啟 15 分鐘。如果還需要，請再請你的助理一次。"
+            "value" : "畫面時間已到。如果還需要，請再請你的助理一次。"
           }
         }
       }

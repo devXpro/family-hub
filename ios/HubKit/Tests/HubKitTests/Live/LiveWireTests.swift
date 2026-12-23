@@ -29,6 +29,15 @@ struct LiveWireTests {
         #expect(state == .state(LiveModuleState(state: "done")))
     }
 
+    /// The hub's own first message (UI0 §7.7): the session's title, as plain text.
+    @Test func theHubsSessionMessageDecodes() throws {
+        #expect(LiveMessage.decode(text: #"{"t":"session","title":"Ваш ассистент говорит: «Решите капчу»"}"#)
+            == .session(title: "Ваш ассистент говорит: «Решите капчу»"))
+        #expect(LiveMessage.decode(text: #"{"t":"session","title":"a‮b\nc"}"#) == .session(title: "ab c"))
+        #expect(LiveMessage.decode(text: #"{"t":"session"}"#) == nil)
+        #expect(LiveMessage.decode(text: #"{"t":"session","title":42}"#) == nil)
+    }
+
     @Test func aMetaWithoutASaneSizeKeepsTheDefault() throws {
         for json in [#"{"t":"meta"}"#, #"{"t":"meta","w":0,"h":800}"#, #"{"t":"meta","w":99999,"h":800}"#,
                      #"{"t":"meta","w":"1280","h":800}"#] {
@@ -103,6 +112,33 @@ struct LiveWireTests {
         let doc = try DiscoveryTests.doc(on)
         let again = try HubJSON.decoder().decode(DiscoveryDocument.self, from: HubJSON.encoder().encode(doc))
         #expect(again.live && again == doc)
+    }
+
+    /// The hub's push vector (UI0 §2.3, hub v1.18.0): a case with `live` opens to that session.
+    @Test func theVectorsLiveSessionOpens() throws {
+        struct Vectors: Decodable {
+            struct Case: Decodable {
+                let name: String
+                let key: String
+                let bundle: String
+                let device: String
+                let s: String
+                let plain: [String: JSONValue]
+            }
+            let cases: [Case]
+        }
+        let vectors = try JSONDecoder().decode(Vectors.self,
+                                               from: Data(contentsOf: Repo.url("docs/snippets/push-vector.json")))
+        for c in vectors.cases {
+            guard let live = c.plain["live"]?.stringValue else { continue }
+            let key = try #require(Data(base64Encoded: c.key))
+            let entry = try #require(PushDeviceEntry(deviceID: c.device, origin: HubOrigin("https://hub.example.com")!,
+                                                     personID: "per_alice", platform: .ios, sealKey: key))
+            let opened = try PushOpener(store: InMemoryPushKeyStore([entry]), bundle: c.bundle)
+                .open(["r": c.device, "s": c.s])
+            #expect(opened.payload.live == live, "\(c.name)")
+            #expect(opened.payload.kind == .alert && opened.payload.url == nil, "\(c.name)")
+        }
     }
 
     @Test func aPushKeepsOnlyAWellFormedLiveSession() throws {

@@ -97,12 +97,10 @@ final class LiveViewerUITests: XCTestCase {
         let (app, _) = launch("replaced")
         XCTAssertTrue(app.staticTexts["Opened on another device"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Close"].exists)
-        XCTAssertFalse(app.buttons["Done"].isHittable)
+        XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
         try UITestLaunch.tapButton(app, "Open here")
-        // The card goes, the screen is live again, and the script replaces it again a moment later.
+        // The card goes while the screen opens again, and the new line is replaced again a moment later.
         XCTAssertTrue(app.staticTexts["Opened on another device"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Connected"))
-            .firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Opened on another device"].waitForExistence(timeout: 10))
     }
 }

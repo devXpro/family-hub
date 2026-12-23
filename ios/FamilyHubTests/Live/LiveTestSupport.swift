@@ -63,7 +63,7 @@ final class ManualLiveOpener: LiveOpener {
 enum LiveTests {
     static let session = "l-0123456789abcdef"
     static let target = LiveTarget(origin: TestOrigins.main, module: "browser", session: session,
-                                   note: LiveNote(text: "Your assistant says: “Solve the captcha”"), moduleName: "Browser")
+                                   moduleName: "Browser")
 
     @MainActor
     static func model(_ opener: ManualLiveOpener) -> LiveViewerModel {

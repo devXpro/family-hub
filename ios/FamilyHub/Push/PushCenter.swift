@@ -296,9 +296,7 @@ final class PushCenter {
         if let live = opened.payload.live, let module = opened.payload.module, opened.payload.kind == .alert,
            let model, let saved = model.hubs.first(where: { $0.origin == opened.origin }) {
             if model.active?.origin != opened.origin { await model.activate(saved) }
-            await model.openLive(module: module, session: live,
-                                 note: opened.payload.body.map { LiveNote(text: $0) },
-                                 moduleName: opened.payload.moduleName)
+            await model.openLive(module: module, session: live, moduleName: opened.payload.moduleName)
             return
         }
         if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",

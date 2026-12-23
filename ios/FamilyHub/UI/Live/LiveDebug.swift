@@ -10,7 +10,8 @@ import HubKit
 ///   after the first frame; `reconnecting` drops the line and refuses every new upgrade; `old-hub` is a hub without
 ///   `live` in discovery (the module's tab opens instead).
 /// - `-fakeLiveFrame <path>`: the JPEG every frame carries (the mock-ups' `live-frame.jpg`); else a drawn page.
-/// - `-fakeLiveNote none`: the screen the person opened themself (no words that asked for it).
+/// - `-fakeLiveWords person`: the session's title of a screen the person opened themself; else a hand-off's (the
+///   hub sends it as its first `session` message: fixtures of the module's words, in the app's language).
 /// - `-fakeLiveLog <path>`: what the viewer sends the fake module, one JSON message a line.
 /// - `-fakeLiveApns <path>`: also writes an `xcrun simctl push` payload of «Браузер ждёт вас» (its words in the clear,
 ///   as the extension would show them, and the sealed payload with `live`) to that file; needs `-fakePush demo`.
@@ -25,12 +26,15 @@ enum LiveDebug {
     /// The text field's text for `typing` (L03).
     static var typingText: String? { state == "typing" ? "4821 09" : nil }
 
-    /// The assistant's words as the module writes them in a push, in the app's language (the mock-ups' words).
-    static var note: LiveNote? {
-        guard arg("fakeLiveNote") != "none" else { return nil }
+    /// The session's title as the module writes it, in the app's language (the mock-ups' words; UI0 §7.7).
+    static var words: String {
         let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-        return LiveNote(text: ru ? "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»"
-                                 : "Your assistant says: “Solve the captcha on shop.example.net and tap Done”")
+        if arg("fakeLiveWords") == "person" {
+            return ru ? "Экран открыли вы: ассистент ждёт, пока вы его не закроете."
+                      : "You opened the screen: your assistant waits until you close it."
+        }
+        return ru ? "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»"
+                  : "Your assistant says: “Solve the captcha on shop.example.net and tap Done”"
     }
 
     static func script(for state: String) -> FakeLiveScript {
@@ -56,6 +60,7 @@ enum LiveDebug {
         if let path = arg("fakeLiveFrame"), let jpeg = FileManager.default.contents(atPath: path) {
             await hub.setLiveFrame(jpeg)
         }
+        await hub.setLiveTitle(words)
         await hub.setLiveScript(script(for: state))
         if state == "old-hub" { await hub.update { $0.live = false } }
         if let path = arg("fakeLiveLog") { logInputs(hub, to: URL(fileURLWithPath: path)) }
@@ -82,7 +87,7 @@ enum LiveDebug {
     @MainActor static func open(_ model: AppModel, hub: FakeHub) async {
         guard state != nil else { return }
         if let path = arg("fakeLiveApns") { await writePush(model, hub: hub, to: path) }
-        await model.openLive(module: module, session: session, note: note, moduleName: moduleName)
+        await model.openLive(module: module, session: session, moduleName: moduleName)
     }
 
     /// The module's name as a push's `module_name` says it.
@@ -96,7 +101,7 @@ enum LiveDebug {
         else { return }
         let ru = Locale.preferredLanguages.first?.hasPrefix("ru") == true
         let title = ru ? "Браузер ждёт вас" : "The browser needs you"
-        let body = note?.text ?? ""
+        let body = words
         let payload = PushPayload(hub: hub.origin.string, kind: .alert, id: "ntf_live0000000000001", module: module,
                                   moduleName: ru ? "Браузер" : "Browser", title: title, body: body, live: session,
                                   urgent: true, t0: Int64(Date().timeIntervalSince1970 * 1000))
