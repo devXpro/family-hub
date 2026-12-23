@@ -404,7 +404,7 @@
   "workers.starting": "başlıyor…",
   "workers.stop": "Oturumu durdur",
   "workers.stop.aria": "{{name}} adlı kişinin oturumunu durdur",
-  "workers.stop.text": "Oturum duracak. Modül, onu bir yöneticinin durdurduğunu öğrenecek.",
+  "workers.stop.text": "Asistanınız, oturumu bir yöneticinin durdurduğunu öğrenecek.",
   "workers.stop.title": "{{name}} adlı kişinin oturumu durdurulsun mu?",
   "workers.stopped": "Oturum 30 saniye içinde durur",
   "workers.stopping": "duruyor…"

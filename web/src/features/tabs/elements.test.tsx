@@ -1,6 +1,6 @@
 import { configure, i18n, Toaster, type Me } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -362,5 +362,36 @@ describe('a page’s new blocks', () => {
     expect(screen.queryByText('Copy the code.')).toBeNull()
     expect(screen.getByText('K7QXM2PAR9TDW4HE', { selector: 'code' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'K7QXM2PAR9TDW4HE' })).toBeInTheDocument()
+  })
+})
+
+describe('rows of 4 lines and more', () => {
+  it('pin the lead and «…» to the title line only while 4 lines tall, never latching a moment’s layout', async () => {
+    // jsdom lays nothing out: the row's text block reports the height the test gives, and the observer fires on demand.
+    let height = 100
+    const observers: (() => void)[] = []
+    const was = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(cb: () => void) {
+        observers.push(cb)
+      }
+      observe = () => undefined
+      disconnect = () => undefined
+      unobserve = () => undefined
+    } as unknown as typeof ResizeObserver
+    const spy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height)
+    try {
+      view({ version: 1, sections: [{ id: 's', rows: [{ id: 'r', title: 'Running', subtitle: 'since 12:10', lead: { symbol: 'play' }, actions: [{ id: 'a', title: 'End' }, { id: 'b', title: 'Open' }] }] }] })
+      const row = screen.getByText('Running').closest('.fh-row') as HTMLElement
+      expect(row.className).toContain('items-start')
+      // The page settles: two lines. The row centres its lead and «…» again.
+      height = 52
+      await act(async () => observers.forEach((fire) => fire()))
+      expect(row.className).toContain('items-center')
+      expect(row.className).not.toContain('items-start')
+    } finally {
+      spy.mockRestore()
+      globalThis.ResizeObserver = was
+    }
   })
 })

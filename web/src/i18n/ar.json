@@ -430,7 +430,7 @@
   "workers.starting": "قيد البدء…",
   "workers.stop": "إيقاف الجلسة",
   "workers.stop.aria": "إيقاف جلسة {{name}}",
-  "workers.stop.text": "ستتوقف الجلسة. ستعرف الوحدة أن المسؤول أوقفها.",
+  "workers.stop.text": "سيعرف مساعدك أن المسؤول أوقفها.",
   "workers.stop.title": "إيقاف جلسة {{name}}؟",
   "workers.stopped": "تتوقف الجلسة خلال 30 ثانية",
   "workers.stopping": "قيد الإيقاف…"
