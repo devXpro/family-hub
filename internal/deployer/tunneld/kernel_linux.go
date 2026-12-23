@@ -169,7 +169,7 @@ func (k *linuxKernel) Device(name string) (Device, error) {
 	if err != nil {
 		return Device{}, err
 	}
-	out := Device{PrivateKey: d.PrivateKey}
+	out := Device{PrivateKey: d.PrivateKey, FirewallMark: d.FirewallMark}
 	for _, p := range d.Peers {
 		peer := Peer{PublicKey: p.PublicKey, PresharedKey: p.PresharedKey, Keepalive: p.PersistentKeepaliveInterval,
 			LastHandshake: p.LastHandshakeTime, RxBytes: p.ReceiveBytes, TxBytes: p.TransmitBytes}
@@ -187,7 +187,7 @@ func (k *linuxKernel) Device(name string) (Device, error) {
 }
 
 func (k *linuxKernel) Configure(name string, s Setup) error {
-	cfg := wgtypes.Config{PrivateKey: s.PrivateKey}
+	cfg := wgtypes.Config{PrivateKey: s.PrivateKey, FirewallMark: s.FirewallMark}
 	if s.Peer {
 		pc := wgtypes.PeerConfig{
 			PublicKey: s.PublicKey, UpdateOnly: !s.Replace, PresharedKey: s.PresharedKey,

@@ -77,14 +77,16 @@ type PlanInput struct {
 	// Endpoints are the peers' addresses as the kernel sends to them now, by tunnel id: after the peer roamed, not
 	// the config's.
 	Endpoints map[string]netip.Addr
+	// HostAddrs are the host's own addresses (the raw chain's guard drops a family's packets to them).
+	HostAddrs []netip.Addr
 }
 
 // Plan is everything the daemon keeps in place for a config.
 type Plan struct {
 	Rules  []RuleSpec
 	Routes []RouteSpec
-	// Filter, Mangle and Nat are the rules of Chain in each table, without the fingerprint (ChainRules adds it).
-	Filter, Mangle, Nat []string
+	// Filter, Mangle, Nat and Raw are the rules of Chain in each table, without the fingerprint (ChainRules adds it).
+	Filter, Mangle, Nat, Raw []string
 }
 
 // The fixed rules of the mangle and nat chains.
@@ -143,7 +145,31 @@ func BuildPlan(c Config, in PlanInput) Plan {
 	}
 	p.Mangle = mangleRules(c.Tunnels)
 	p.Nat = []string{natMasq}
+	p.Raw = EgressGuard(in.HostAddrs)
 	return p
+}
+
+// EgressGuard is the raw table's chain, jumped to from OUTPUT: what a family's WireGuard device sends (FamilyMark) to
+// an address no family's peer may have is dropped before it leaves: Private4 (the server's own networks, Docker's,
+// link-local and metadata services, the shared space), the unspecified, loopback, multicast and reserved space, and
+// the host's own addresses. A peer may roam the device to any source address it sends one authenticated packet from,
+// a spoofed one too, again right after each repair; this holds whatever address the device sends to meanwhile. The
+// hub's tunnel is the superadmin's and has no mark: it may have a private peer.
+func EgressGuard(own []netip.Addr) []string {
+	var dsts []netip.Prefix
+	dsts = append(append(dsts, Private4...), noEndpoint...)
+	addrs := slices.Clone(own)
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	for _, a := range slices.Compact(addrs) {
+		if a = a.Unmap(); a.Is4() && !slices.ContainsFunc(dsts, func(p netip.Prefix) bool { return p.Contains(a) }) {
+			dsts = append(dsts, netip.PrefixFrom(a, 32))
+		}
+	}
+	out := make([]string, 0, len(dsts))
+	for _, d := range dsts {
+		out = append(out, fmt.Sprintf("-A %s -d %s -m mark --mark %#x -j DROP", Chain, d, FamilyMark))
+	}
+	return out
 }
 
 // mangleRules bind every tunnel's replies to its own interface. Conntrack matches a reply by its addresses and ports
