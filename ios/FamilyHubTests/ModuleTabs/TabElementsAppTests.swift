@@ -42,11 +42,18 @@ struct TabElementsAppTests {
         #expect(partial.isStatusLine, "a status lead")
     }
 
-    @Test func aPhoneTakesThePhonesFooter() async throws {
+    @Test func aPhoneTakesThePhonesFooter() throws {
+        let doc = TabDocument(sections: [TabSection(id: "vault", footer: "Scan it", rows: [TabRow(id: "r", title: "T")],
+                                                    phone: TabSectionPhone(footer: "Copy it"))])
+        #expect(TabScreen(doc, label: "L").sections[0].footer == "Copy it")
+    }
+
+    @Test func aFreshTabHasTheEmptyStateDocument() async throws {
         let (_, model, _) = try await ready(.empty)
         let vault = try #require(model.screen?.sections.first { $0.id == "vault" })
-        #expect(vault.footer == "Откройте код, скопируйте его и вставьте в Сейфе: «Новое подключение».")
+        #expect(vault.footer == "Ассистенты смогут входить на сайты с вашими логинами из Сейфа, не видя паролей.")
         #expect(model.screen?.attention == nil)
+        #expect(model.screen?.sections.contains { $0.id == "reset" } == false, "a fresh profile has nothing to reset")
     }
 
     @Test func metaLinesSplitAtTheirDots() {
@@ -114,6 +121,14 @@ struct TabElementsAppTests {
                                  defaults: defaults) == nil, "an empty label is not kept")
         #expect(FormLabels.label("site", origin: "https://other.example.net", module: "vault", form: "add",
                                  defaults: defaults) == nil, "per hub")
+    }
+
+    @Test func sessionTimesAreTheHubsClock() throws {
+        // 11:10 UTC on 22 December is 12:10 in Warsaw (CET), whatever the iPhone's zone or 12-hour setting.
+        let date = try #require(ISO8601DateFormatter().date(from: "2026-12-22T11:10:00Z"))
+        #expect(WorkerRow.clock(date) == "12:10")
+        let night = try #require(ISO8601DateFormatter().date(from: "2026-12-22T01:49:00Z"))
+        #expect(WorkerRow.clock(night) == "02:49")
     }
 
     @Test func aQuestionOpensOverItsRowNearTheTabBar() {

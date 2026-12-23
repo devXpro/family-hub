@@ -1211,9 +1211,9 @@ extension L.Admin {
 
     static var sessionStopText: LocalizedStringResource {
         .init("session.stop.text",
-              defaultValue: "The session will stop. The module will know an administrator stopped it.",
+              defaultValue: "Your assistant will know an administrator stopped it.",
               table: "Admin",
-              comment: "Under the question «Stop Alice's session?»: what stopping does. The module is the service the session belongs to.")
+              comment: "Under the question «Stop Alice's session?»: who learns of the stop. \"It\" is the session.")
     }
 
     static var sessionStopButton: LocalizedStringResource {

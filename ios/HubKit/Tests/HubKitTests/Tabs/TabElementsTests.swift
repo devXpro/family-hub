@@ -201,6 +201,14 @@ struct TabElementsTests {
         #expect(none?["lang"] == nil)
     }
 
+    @Test func aTypedZeroOrOneIsTheLetterItLooksLike() {
+        // Vault reads a typed 0 as O and 1 as I (R6 #27): base32 has neither digit, so the phone's own check agrees.
+        #expect(ReceiverCode.normalized("k7qx-m2pa r9td w4he") == "K7QXM2PAR9TDW4HE")
+        #expect(ReceiverCode.normalized("Y0KM 1TLR") == "YOKMITLR")
+        #expect(ReceiverCode.normalized("YOKM ITLR") == ReceiverCode.normalized("Y0KM 1TLR"))
+        #expect(ReceiverCode.normalized("2345 67AB") == "234567AB", "the base32 digits stay")
+    }
+
     @Test func discoverySaysLive() throws {
         let base = #"{"name":"Family Hub","version":"1.18.0","api_level":1,"gatekeeper":{"version":"0.12.0","native_level":1,"public_url":"https://hub.example.net","rp_id":"hub.example.net","csrf_header":"X-CSRF","session_scheme":"Bearer"}"#
         let on = try Self.decode(DiscoveryDocument.self, base + #","live":true}"#)
