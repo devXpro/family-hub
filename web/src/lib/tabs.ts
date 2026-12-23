@@ -74,7 +74,7 @@ import {
   LayoutList,
   type LucideIcon,
 } from 'lucide-react'
-import type { AccountModule } from './types'
+import type { AccountModule, AdminModule } from './types'
 
 // ---------------------------------------------------------------- wire types (pkg/contract/tab.go)
 
@@ -392,6 +392,11 @@ export const tabLabelKey = (id: string) => `moduletab.${id}`
 export function tabLabel(tab: ModuleTab, lang: string): string {
   const t = tab.title
   return t[lang] || t.en || Object.values(t).find(Boolean) || ''
+}
+
+/** adminName is an admin module's name as its tab shows it (the tab title in language lang), else the manifest's name. */
+export function adminName(m: Pick<AdminModule, 'name' | 'title'>, lang: string): string {
+  return (m.title && tabLabel({ title: m.title, icon: '' }, lang)) || m.name
 }
 
 /** hasTab: a module that is on for the family and declares a tab gets one in the shell. */

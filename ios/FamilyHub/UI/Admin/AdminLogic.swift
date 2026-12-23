@@ -206,6 +206,14 @@ enum JobKind: String, Equatable {
     }
 }
 
+// MARK: Module name
+
+extension AdminModule {
+    /// The name the admin pages show: the module's tab title in the app's language, as the tab shows it, else the
+    /// manifest's name.
+    var shownName: String { displayName(AppLanguage.tag) }
+}
+
 // MARK: Module state
 
 extension ModuleState {

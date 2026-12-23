@@ -1,4 +1,4 @@
-import { api, DEFAULT_TABS, GatekeeperApp, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, i18n, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useCallback, useMemo, type ComponentType } from 'react'
@@ -161,7 +161,7 @@ export function App() {
       tabs={tabs}
       routes={routes}
       publicRoutes={publicRoutes}
-      resources={(a) => serviceCards(a as FHAccount)}
+      resources={(a) => serviceCards(a as FHAccount, i18n.language)}
       ResourceTile={ModuleTile}
       useBadges={useBadges}
       useTabs={useModuleTabs}

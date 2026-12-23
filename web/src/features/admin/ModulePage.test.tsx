@@ -1,15 +1,15 @@
-import { configure, i18n } from '@devxpro/mcp-gatekeeper-ui'
+import { configure, i18n, StepUpProvider } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
 import type { AdminModule, ModuleRelease } from '@/lib/types'
-import { UpdateRows } from './ModulePage'
+import { ModulePage, UpdateRows } from './ModulePage'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -105,5 +105,38 @@ describe('UpdateRows', () => {
     vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
     rows()
     expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+  })
+})
+
+describe('ModulePage', () => {
+  it("names the module as its tab does, in the person's language, and by the manifest's name without a tab", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(json([])))
+    const show = (m: AdminModule) => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+      qc.setQueryData(qk.adminModules, [m])
+      return render(
+        <QueryClientProvider client={qc}>
+          <StepUpProvider>
+            <MemoryRouter initialEntries={[`/admin/modules/${m.id}`]}>
+              <Routes>
+                <Route path="/admin/modules/:id" element={<ModulePage />} />
+              </Routes>
+            </MemoryRouter>
+          </StepUpProvider>
+        </QueryClientProvider>,
+      )
+    }
+    await i18n.changeLanguage('ru')
+    try {
+      const titled = { ...tasks, title: { en: 'Tasks', ru: 'Задачи' } }
+      const { unmount } = show(titled)
+      expect(screen.getByRole('heading', { level: 1, name: 'Задачи' })).toBeInTheDocument()
+      unmount()
+      show(tasks)
+      expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+      vi.restoreAllMocks()
+    }
   })
 })

@@ -46,7 +46,7 @@ final class DeleteModel {
             await onDeleted?()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .upstream {
-            let module = modules.first { $0.id == error.module }?.name ?? error.module ?? ""
+            let module = modules.first { $0.id == error.module }?.displayName(AppLanguage.tag) ?? error.module ?? ""
             failure = error.reason == "not_deployed" ? L.Family.deleteNotDeployed(module) : L.Family.deleteUpstream(module)
         } catch {
             self.error = error
@@ -112,7 +112,7 @@ struct DeleteView: View {
                         AdaptiveHStack(spacing: 12) {
                             ModuleTileView(id: module.id, size: .row)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: module.name)
+                                Text(verbatim: module.displayName(AppLanguage.tag))
                                 Text(L.Family.deleteModuleData).font(.footnote).foregroundStyle(.secondary)
                             }
                         }

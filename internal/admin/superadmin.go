@@ -34,6 +34,9 @@ type adminModuleJSON struct {
 	Visibility visibilityJSON   `json:"visibility"`
 	EnabledIn  int              `json:"enabled_in"` // how many accounts have it on
 	Secrets    []string         `json:"secrets"`    // the names the manifest declares, never the values
+	// Title is the manifest's tab title per language: the module's name as the person reads it in the tab, which the
+	// admin pages show instead of Name. Absent for a module without a tab.
+	Title map[string]string `json:"title,omitempty"`
 }
 
 func adminModuleOf(m core.Module, enabledIn int) adminModuleJSON {
@@ -46,9 +49,14 @@ func adminModuleOf(m core.Module, enabledIn int) adminModuleJSON {
 	if secrets == nil {
 		secrets = []string{}
 	}
+	var title map[string]string
+	if man.Tab != nil {
+		title = man.Tab.Title
+	}
 	return adminModuleJSON{ID: m.ID, Name: m.Name, Version: m.Version, Repo: m.Repo, Path: m.Path, Commit: m.Commit,
 		Tag: m.Tag, State: m.State, DeployedAt: rfc3339(m.DeployedAt),
-		Visibility: visibilityJSON{All: m.Visibility.All, Accounts: accounts}, EnabledIn: enabledIn, Secrets: secrets}
+		Visibility: visibilityJSON{All: m.Visibility.All, Accounts: accounts}, EnabledIn: enabledIn, Secrets: secrets,
+		Title: title}
 }
 
 // listModules is GET /api/admin/modules: the registry. A module whose first deploy failed is not in it (the
