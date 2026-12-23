@@ -38,6 +38,49 @@ struct LiveWireTests {
         #expect(LiveMessage.decode(text: #"{"t":"session","title":42}"#) == nil)
     }
 
+    /// SR3-hub I1: a module's `session` with a leading UTF-8 BOM slipped past the hub's filter and parsed here as the
+    /// hub's own. Text that is not exactly one JSON object is refused, whatever its type.
+    @Test func textThatIsNotExactlyOneJSONObjectIsRefused() {
+        let forged = #"{"t":"session","title":"FORGED"}"#
+        for text in ["\u{FEFF}" + forged, "\u{FEFF} " + forged, "\u{00A0}" + forged, "/* hub */" + forged,
+                     " \u{FEFF}" + forged, forged + "x", forged + forged, forged + "\u{FEFF}",
+                     "\u{FEFF}" + #"{"t":"state","state":"done"}"#] {
+            #expect(LiveMessage.decode(text: text) == nil, "\(Array(text.unicodeScalars.prefix(3)))")
+        }
+        // The hub's own form still reads, with JSON's own whitespace around it.
+        #expect(LiveMessage.decode(text: " \n" + forged + "\n") == .session(title: "FORGED"))
+    }
+
+    /// The same at the byte level: data that starts with EF BB BF never parses.
+    @Test func aByteOrderMarkIsRefusedAsBytes() {
+        let bom = Data([0xEF, 0xBB, 0xBF]) + Data(#"{"t":"session","title":"FORGED"}"#.utf8)
+        #expect(LiveMessage.decode(textData: bom) == nil)
+        #expect(LiveMessage.decode(textData: Data(#"{"t":"session","title":"ok"}"#.utf8)) == .session(title: "ok"))
+    }
+
+    /// SR3-hub I3: the address shows its host in ASCII: an internationalized name in its xn-- form, so a look-alike
+    /// shows as the gibberish it is; no user info; everything in visible ASCII.
+    @Test func theAddressShowsAnASCIIHost() throws {
+        #expect(LiveText.address("https://shop.example.net/login?next=/cart")
+            == LiveAddressParts(host: "https://shop.example.net", rest: "/login?next=/cart"))
+        let lookalike = LiveText.address("https://shop.ex\u{0430}mple.net/login")
+        #expect(lookalike.host.hasPrefix("https://shop.xn--"))
+        #expect(lookalike.rest == "/login")
+        #expect(LiveText.address("https://bank.example.net@evil.example.net/pay").host == "https://evil.example.net")
+        #expect(LiveText.address("https://Shop.Example.net:8443/a#b") == LiveAddressParts(host: "https://shop.example.net:8443",
+                                                                                          rest: "/a#b"))
+        let path = LiveText.address("https://shop.example.net/путь?q=ä")
+        #expect(path.host == "https://shop.example.net")
+        #expect(path.rest.unicodeScalars.allSatisfy { (0x21...0x7E).contains($0.value) }, "\(path.rest)")
+        #expect(LiveText.address("about:blank") == LiveAddressParts(host: "", rest: "about:blank"))
+        #expect(LiveText.address("") == LiveAddressParts(host: "", rest: ""))
+        // Whatever the module sends, the line is visible ASCII.
+        for raw in ["https://пример.рф/", "https://xn--e1afmkfd.xn--p1ai/", "not a url ü", "https://exämple.com:99/ü?ü#ü"] {
+            let a = LiveText.address(raw)
+            #expect((a.host + a.rest).unicodeScalars.allSatisfy { (0x21...0x7E).contains($0.value) }, "\(raw)")
+        }
+    }
+
     @Test func aMetaWithoutASaneSizeKeepsTheDefault() throws {
         for json in [#"{"t":"meta"}"#, #"{"t":"meta","w":0,"h":800}"#, #"{"t":"meta","w":99999,"h":800}"#,
                      #"{"t":"meta","w":"1280","h":800}"#] {

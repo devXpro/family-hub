@@ -93,12 +93,24 @@ struct LiveGeometryTests {
     // MARK: The address
 
     @Test func theAddressSplitsIntoHostAndRest() {
-        #expect(LiveAddress.split("https://shop.example.net/login?next=/cart")
-            == ("https://shop.example.net", "/login?next=/cart"))
-        #expect(LiveAddress.split("https://shop.example.net:8443/a") == ("https://shop.example.net:8443", "/a"))
-        #expect(LiveAddress.split("https://shop.example.net") == ("https://shop.example.net", ""))
-        #expect(LiveAddress.split("about:blank") == ("", "about:blank"))
-        #expect(LiveAddress.split("") == ("", ""))
+        func split(_ url: String) -> (String, String) {
+            let parts = LiveText.address(url)
+            return (parts.host, parts.rest)
+        }
+        #expect(split("https://shop.example.net/login?next=/cart") == ("https://shop.example.net", "/login?next=/cart"))
+        #expect(split("https://shop.example.net:8443/a") == ("https://shop.example.net:8443", "/a"))
+        #expect(split("https://shop.example.net") == ("https://shop.example.net", ""))
+        #expect(split("about:blank") == ("", "about:blank"))
+        #expect(split("") == ("", ""))
+    }
+
+    /// SR3-hub I3: the bar draws a look-alike host in its xn-- form, never the letters it imitates.
+    @Test func theBarDrawsTheASCIIHost() {
+        let parts = LiveText.address("https://shop.ex\u{0430}mple.net/login")
+        let drawn = String(LiveAddress.styled(parts).characters)
+        #expect(drawn.hasPrefix("https://shop.xn--"))
+        #expect(!drawn.unicodeScalars.contains("\u{0430}"))
+        #expect(drawn.hasSuffix("/login"))
     }
 }
 
