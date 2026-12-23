@@ -257,6 +257,18 @@ struct ModelDecodingTests {
         #expect(mods[1].title.isEmpty && mods[1].displayName("ru") == "Hello")
     }
 
+    @Test func anAccountModuleIsNamedAsItsTab() {
+        let tab = ModuleTab(title: ["en": "Browser", "ru": "Браузер"], icon: "globe")
+        let browser = AccountModule(id: "browser", name: "Browser", description: "", enabled: true, configured: true,
+                                    healthy: true, mcpURL: "", tab: tab)
+        #expect(browser.displayName("ru") == "Браузер")
+        #expect(browser.displayName("pl") == "Browser")
+        var bare = browser
+        bare.tab = nil
+        bare.name = "Plain"
+        #expect(bare.displayName("ru") == "Plain")
+    }
+
     @Test func theDeployersAnswers() throws {
         let mods = try decode([AdminModule].self, """
         [{"id":"school","name":"Школьный дневник","version":"1.4.0","repo":"github.com/example/school-module","path":"app",

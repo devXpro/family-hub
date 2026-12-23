@@ -57,6 +57,8 @@ const conn = (resource: string, at: string): Connection => ({
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 interface Hub {
+  /** GET /api/account; default `account` */
+  account?: FHAccount
   bundle?: AccountBundle | 404
   connections?: Connection[]
   /** the answer to a PUT, with the ids it carried; default: the card with exactly those ticked */
@@ -73,7 +75,7 @@ function hub(h: Hub) {
     const method = init?.method ?? 'GET'
     calls.push(`${method} ${url}`)
     if (url === '/api/me') return json(me)
-    if (url === '/api/account') return json(account)
+    if (url === '/api/account') return json(h.account ?? account)
     if (url === '/api/account/connections') return json(h.connections ?? [])
     if (url === '/api/account/icons') return json({})
     if (url === '/api/account/bundle' && method === 'GET') return bundle === 404 || !bundle ? json({ error: 'not_found', message: 'not found' }, 404) : json(bundle)
@@ -96,7 +98,7 @@ function page() {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={['/connect']}>
         <StepUpProvider>
-          <AppProvider resources={(a) => serviceCards(a as FHAccount)} ResourceTile={ModuleTile} connect={connect}>
+          <AppProvider resources={(a) => serviceCards(a as FHAccount, 'en')} ResourceTile={ModuleTile} connect={connect}>
             <ConnectPage />
           </AppProvider>
         </StepUpProvider>
@@ -153,6 +155,16 @@ describe('the card «Family Hub»', () => {
     expect(within(c).getByRole('switch', { name: 'Photos' })).toBeChecked()
     expect(within(c).getByText('Needs setup')).toBeInTheDocument()
     expect(within(c).getByText('After changes, refresh the tool list in Claude or ChatGPT.')).toBeInTheDocument()
+  })
+
+  it('names a service with a tab as its tab does, on its card and among the ticks', async () => {
+    const tabbed = modules.map((m) => (m.id === 'photos' ? { ...m, tab: { title: { en: 'Pictures', ru: 'Фото' }, icon: 'image' } } : m))
+    hub({ account: { ...account, modules: tabbed }, bundle: threeServices })
+    page()
+    expect(await screen.findByRole('region', { name: 'Pictures' })).toBeInTheDocument()
+    const c = await opened()
+    expect(within(c).getByRole('switch', { name: 'Pictures' })).toBeChecked()
+    expect(within(c).queryByRole('switch', { name: 'Photos' })).toBeNull()
   })
 
   it('names the connector «Family Hub» in the connect block, with the address', async () => {
@@ -333,7 +345,7 @@ describe('the consent of the bundle (consent.Description)', () => {
     return render(
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={['/consent?txn=txn_1']}>
-          <AppProvider resources={(a) => serviceCards(a as FHAccount)} ResourceTile={ModuleTile} connect={connect} consent={consent}>
+          <AppProvider resources={(a) => serviceCards(a as FHAccount, 'en')} ResourceTile={ModuleTile} connect={connect} consent={consent}>
             <ConsentPage />
           </AppProvider>
         </MemoryRouter>
