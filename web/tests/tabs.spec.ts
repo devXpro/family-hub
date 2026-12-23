@@ -295,13 +295,13 @@ test('the switches: only the kinds a service declared, optimistic, and they stay
   await expect(page).toHaveURL(/\/account\/notifications$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Notifications and calls' })).toBeVisible()
 
-  const chores = page.getByRole('region', { name: 'Home chores' })
+  const chores = page.getByRole('region', { name: 'Chores' })
   const photos = page.getByRole('region', { name: 'Photo album' })
   await expect(chores.getByRole('switch', { name: /Notifications/ })).toBeChecked()
   await expect(chores.getByRole('switch', { name: /Calls/ })).toBeChecked()
   await expect(photos.getByRole('switch', { name: /Notifications/ })).toBeChecked()
   await expect(photos.getByRole('switch', { name: /Calls/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'School diary' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Diary' })).toHaveCount(0)
 
   await chores.getByRole('switch', { name: /Calls/ }).click()
   await expect(chores.getByRole('switch', { name: /Calls/ })).not.toBeChecked()
