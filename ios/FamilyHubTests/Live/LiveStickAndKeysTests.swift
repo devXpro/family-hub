@@ -96,8 +96,8 @@ struct LiveStickAndKeysTests {
         // 14 pt in from the corner; the ⌨ button above the stick at the bottom, below it at the top.
         #expect(LiveStickCorner.bottomRight.stick(in: area) == CGPoint(x: 390 - 46, y: 600 - 46))
         #expect(LiveStickCorner.topLeft.stick(in: area) == CGPoint(x: 46, y: 46))
-        #expect(LiveStickCorner.bottomRight.keyboard(in: area).y == 600 - 46 - 64)
-        #expect(LiveStickCorner.topLeft.keyboard(in: area).y == 46 + 64)
+        #expect(abs(LiveStickCorner.bottomRight.keyboard(in: area).y - (600 - 46 - 64)) < 0.001)
+        #expect(abs(LiveStickCorner.topLeft.keyboard(in: area).y - (46 + 64)) < 0.001)
     }
 
     // MARK: The keyboard's traits

@@ -225,7 +225,7 @@ final class LiveViewerUITests: XCTestCase {
         waitForExpectations(timeout: 5)
         // No «Done», no stick, no keyboard while watching.
         XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
-        XCTAssertFalse(app.textFields["Text for the page…"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertFalse(element(app, "live.stick").exists)
         XCTAssertFalse(app.buttons["live.keyboard"].exists)
 

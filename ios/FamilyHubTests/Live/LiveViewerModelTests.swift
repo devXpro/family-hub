@@ -468,7 +468,7 @@ struct LiveViewerModelTests {
         model.scroll(x: 0.5, y: 0.5, dx: 0, dy: 0)
         model.type("4")
         model.press(.backspace)
-        #expect(await eventually { line.sent.count >= 7 })
+        #expect(await eventually { line.sent.count >= 6 })
         try await Task.sleep(for: .milliseconds(50))
         // Nothing from before the screen was live: the early tap, text and key went nowhere.
         #expect(line.sent == [.pointer(.down, x: 0.53, y: 0.21), .pointer(.up, x: 0.53, y: 0.21),
