@@ -1,0 +1,4 @@
+Yeni: Asistanınızın tarayıcıda ne yaptığını izleyin. Yardım etmek için «Kontrolü al» düğmesine, işiniz bitince «Bitti» düğmesine dokunun.
+Captcha, kod veya ödeme için size ihtiyaç duyarsa müdahale etmenizi ister. Yakınlaştırabilir, iPhone’unuzu yan çevirebilir veya «Karanlık ekran» seçeneğini açabilirsiniz.
+Yeni: «Aile İnterneti» — seçtiğiniz hizmetler ev yönlendiricinizden internete çıkar; hangilerinin ev ağınıza erişebileceğine siz karar verirsiniz.
+İyileştirmeler ve düzeltmeler.

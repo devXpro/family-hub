@@ -1,0 +1,4 @@
+Nieuw: kijk wat je assistent in de browser doet. Tik op “Overnemen” om te helpen en op “Klaar” als je klaar bent.
+Heeft hij je nodig voor een captcha, een code of een betaling, dan vraagt hij je om in te grijpen. Je kunt het scherm inzoomen, je iPhone op zijn kant draaien of “Donker scherm” aanzetten.
+Nieuw: “Internet van het gezin”: de diensten die je kiest gaan online via je thuisrouter, en jij bepaalt welke van hen bij je thuisnetwerk mogen.
+Verbeteringen en fixes.

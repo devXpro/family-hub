@@ -1,0 +1,4 @@
+Nouveau : suivez ce que fait votre assistant dans le navigateur. Touchez « Prendre la main » pour l’aider, puis « Terminé » quand vous avez fini.
+S’il a besoin de vous pour un captcha, un code ou un paiement, il vous demande d’intervenir. Zoomez, tournez votre iPhone sur le côté ou activez « Écran sombre ».
+Nouveau : « Internet de la famille » : les services choisis se connectent à internet via le routeur de la maison, et vous décidez lesquels peuvent accéder au réseau domestique.
+Améliorations et corrections.
