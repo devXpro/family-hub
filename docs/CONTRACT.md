@@ -309,8 +309,9 @@ tunnel:
 - It is a default only: the tunnel's own setting for the module wins over it, and a module that declares nothing takes
   the tunnel's general switch (off unless the admin turned it on). It is your workers' default too, in the hub's
   tunnel and in a family's.
-- Requests to the home network behind a tunnel (private addresses) are dropped unless the admin allows them for the
-  module; a module never reaches the server's own private networks either way.
+- Requests to the home network behind a tunnel (private addresses) are dropped unless the tunnel's owner allows them
+  for your module alone; there is no default and no switch for all modules. A module never reaches the server's own
+  private networks either way.
 
 ## Endpoints
 
@@ -2041,7 +2042,8 @@ error code and body of the call of the workers API it mirrors.
 Serve it with `workers`. The hub sends it when someone else needs a worker gone: the superadmin stopped it, your
 module is about to be updated, rolled back, stopped or removed, the person may no longer use your module, or the
 worker's way out would change (its family's tunnel is removed or replaced, the family no longer puts your module
-there, or its kill switch or LAN is another now: a worker's route is fixed for its life).
+there, or its kill switch is another now: a worker's way out is fixed for its life). Whether the worker may reach the
+home network behind its tunnel changes no way out: the hub applies it to the running worker, with no release.
 
 - Identity: `clt hub`, `scp workers`, `acc` and `sub` the worker's account and person, no `name` or `role`; `htm
   POST`, `htu` the path. Body: `{"reason": "admin" | "module" | "access" | "route"}`. For `route`, end the session

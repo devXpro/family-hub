@@ -95,6 +95,16 @@ func (m *memStore) DeleteWorker(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memStore) SetWorkerLAN(_ context.Context, id string, lan bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.recs[id]; ok {
+		r.Route.LAN = lan
+		m.recs[id] = r
+	}
+	return nil
+}
+
 func (m *memStore) SetWorkerHold(_ context.Context, id string, mod core.ModuleID, until *time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

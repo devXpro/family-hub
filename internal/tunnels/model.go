@@ -25,17 +25,19 @@ func WireID(key string) string {
 	return "f-" + hex.EncodeToString(sum[:8])
 }
 
-// ModuleRow is a tunnel's setting for one module: whether the module goes through it and the overrides of the
-// tunnel's general switches (nil: the default).
+// ModuleRow is a tunnel's setting for one module: whether the module goes through it, the override of the tunnel's
+// general kill switch (nil: the default) and the module's own home-network switch.
 type ModuleRow struct {
 	ID         core.ModuleID
 	On         bool
 	KillSwitch *bool // nil: the module's default, else the tunnel's switch
-	LAN        *bool // nil: the tunnel's switch
+	// LAN lets the module's route reach the home network behind the tunnel. There is no general switch and no
+	// default: only a module whose own LAN is true reaches it, one module at a time.
+	LAN bool
 }
 
 // empty reports whether the row says nothing the defaults do not.
-func (r ModuleRow) empty() bool { return !r.On && r.KillSwitch == nil && r.LAN == nil }
+func (r ModuleRow) empty() bool { return !r.On && r.KillSwitch == nil && !r.LAN }
 
 // Kinds of an Event.
 const (
@@ -88,8 +90,7 @@ type Record struct {
 	// Unreadable: a sealed profile is stored but does not open with this hub's settings key; it must be uploaded again.
 	Unreadable bool
 	ProfileAt  time.Time // when the profile was uploaded
-	KillSwitch bool      // the general switches
-	LAN        bool
+	KillSwitch bool      // the general switch; the home network has none, only each module's own (ModuleRow.LAN)
 	Modules    map[core.ModuleID]ModuleRow
 	Events     []Event // the oldest first, at most MaxEvents
 	Incident   *Incident
@@ -134,8 +135,8 @@ type Store interface {
 	// SetProfile stores p sealed, with its facts f, clears the incident and the last check and adds an EventProfile;
 	// it makes the tunnel of key (of account a) when there is none. It keeps no p that fails Profile.Check.
 	SetProfile(ctx context.Context, key string, a core.AccountID, p Profile, f Facts, ch Change) error
-	// SetSwitches sets the general switches, making the tunnel when there is none.
-	SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool, ch Change) error
+	// SetSwitches sets the general switches (the kill switch), making the tunnel when there is none.
+	SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch bool, ch Change) error
 	// SetModule puts row, or removes it when it says nothing (ModuleRow.empty), making the tunnel when there is none.
 	SetModule(ctx context.Context, key string, a core.AccountID, row ModuleRow, ch Change) error
 	// SetIncident sets the incident of an existing tunnel (nil clears it), and its alert count and ev when they are set;

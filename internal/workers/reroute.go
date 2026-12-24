@@ -1,15 +1,18 @@
 package workers
 
-// A worker's route is fixed for its life: the tunnels resolve it once, when the worker starts (Create), the record
-// keeps it, and the desired tunnel state carries it (TunnelRoutes) until the record goes. A change of the tunnels that
-// would move a worker's traffic another way releases the worker instead (contract.ReleaseRoute): the module saves what
-// it must and ends the session with that reason, and its next worker takes the new way.
+// A worker's way out is fixed for its life: the tunnels resolve its route once, when the worker starts (Create), the
+// record keeps it, and the desired tunnel state carries it (TunnelRoutes) until the record goes. A change of the
+// tunnels that would move a worker's traffic another way (its tunnel or its kill switch) releases the worker instead
+// (contract.ReleaseRoute): the module saves what it must and ends the session with that reason, and its next worker
+// takes the new way. Its LAN switch alone moves nothing, it only says which private destinations the deployer's
+// firewall lets through, so it follows a change live: the record takes it and the desired state goes again.
 //   - DrainTunnel: before a tunnel's profile goes or is replaced, the workers through it are released and the change
 //     waits until they are gone, so none of their packets takes another way meanwhile, and no worker starts through
 //     the tunnel until the change is stored and sent;
-//   - Reroute: after any other change (a family's tick, a switch, a row of the hub's tunnel), the workers whose route
-//     the tunnels resolve otherwise now are released; their route stays in the desired state until they go. The
-//     reconcile does the same every ReconcileEvery, for a change that came another way.
+//   - Reroute: after any other change (a family's tick, a switch, a row of the hub's tunnel), the workers whose way
+//     the tunnels resolve otherwise now are released; their route stays in the desired state until they go. A worker
+//     whose route differs only in LAN keeps running with the new LAN. The reconcile does the same every
+//     ReconcileEvery, for a change that came another way.
 
 import (
 	"context"
@@ -109,38 +112,66 @@ func (s *Service) waitIDsGone(ctx context.Context, ids map[string]bool, deadline
 	}
 }
 
-// Reroute releases, for reason route, every worker whose route the tunnels resolve otherwise now than at its start.
-// A create that resolved its route before the change either recorded its worker before the list (it is listed here)
-// or resolves the route again once its record is in, and sees the change (reserve).
+// Reroute releases, for reason route, every worker whose way out the tunnels resolve otherwise now than at its start,
+// and gives every worker, a released one too, its LAN switch as it is now (rerouteOne). A create that resolved its
+// route before the change either recorded its worker before the list (it is listed here) or resolves the route again
+// once its record is in, and sees the change (reserve).
 func (s *Service) Reroute(ctx context.Context) {
 	recs, err := s.d.Store.ListWorkers(ctx)
 	if err != nil {
 		s.log.Warn("workers: list the workers to check their routes; the reconcile does it again", zap.Error(err))
 		return
 	}
+	lan := false
 	for _, r := range recs {
-		if r.State != contract.WorkerStopping {
-			s.rerouteOne(ctx, r)
-		}
+		lan = s.rerouteOne(ctx, r) || lan
+	}
+	if lan {
+		s.syncLAN(ctx)
 	}
 }
 
-// rerouteOne releases worker r, for reason route, when its route is another now.
-func (s *Service) rerouteOne(ctx context.Context, r Record) {
+// rerouteOne compares worker r's route with the one the tunnels resolve now. Another tunnel or kill switch releases
+// it, for reason route (a worker that is stopping already is left to go); another LAN switch alone is stored in its
+// record, and true says so: the caller sends the desired state again (syncLAN).
+func (s *Service) rerouteOne(ctx context.Context, r Record) (lan bool) {
 	router, _ := s.routes()
 	route, err := router.RouteForWorker(ctx, r.Account, r.Module)
 	switch {
 	case errors.Is(err, core.ErrNotFound):
-		return // the module went: its drain or the reconcile removes the worker
+		return false // the module went: its drain or the reconcile removes the worker
 	case err != nil:
 		s.log.Warn("workers: resolve a worker's route again", zap.String("id", r.ID), zap.Error(err))
-		return
+		return false
 	case route == r.Route:
-		return
+		return false
+	case route.Tunnel == r.Route.Tunnel && route.KillSwitch == r.Route.KillSwitch:
+		// Only the home network opens or closes: the same way out, so the worker goes on.
+		if err := s.d.Store.SetWorkerLAN(ctx, r.ID, route.LAN); err != nil {
+			s.log.Warn("workers: store a worker's LAN switch; the reconcile tries again", zap.String("id", r.ID),
+				zap.Error(err))
+			return false
+		}
+		s.log.Info("workers: a worker's LAN switch changed; it goes on", zap.String("module", string(r.Module)),
+			zap.String("id", r.ID), zap.Bool("lan", route.LAN))
+		return true
+	case r.State == contract.WorkerStopping:
+		return false
 	}
 	s.log.Info("workers: a worker's route changed; it is released", zap.String("module", string(r.Module)),
 		zap.String("id", r.ID), zap.String("from", r.Route.Tunnel), zap.String("to", route.Tunnel))
 	if err := s.Release(ctx, r.ID, contract.ReleaseRoute); err != nil && !errors.Is(err, core.ErrNotFound) {
 		s.log.Warn("workers: release a worker whose route changed", zap.String("id", r.ID), zap.Error(err))
+	}
+	return false
+}
+
+// syncLAN sends the desired tunnel state with the workers' new LAN switches to the deployer, whose firewall applies
+// them to the running workers; one that does not go now goes with the tunnels' next round.
+func (s *Service) syncLAN(ctx context.Context) {
+	if _, sync := s.routes(); sync != nil {
+		if err := sync.Sync(ctx); err != nil {
+			s.log.Warn("workers: send the workers' new LAN switches to the deployer", zap.Error(err))
+		}
 	}
 }
