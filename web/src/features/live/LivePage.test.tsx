@@ -1,6 +1,6 @@
 import { configure, i18n, type Me } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -855,5 +855,55 @@ describe('the frames', () => {
     expect([canvas?.width, canvas?.height]).toEqual([1280, 800])
     // The first frame makes the screen live.
     expect(state()).toBe('live')
+  })
+})
+
+describe('the dark screen', () => {
+  const KEY = 'fh.live.dark'
+  const darkSwitch = () => screen.getByRole('switch', { name: 'Dark screen' })
+  /** inverted says whether the picture shows through the dark screen's filter. */
+  const inverted = () => document.querySelector('canvas')?.classList.contains('[filter:invert(0.9)_hue-rotate(180deg)]')
+  const theme = (t: 'dark' | 'light') => document.documentElement.setAttribute('data-theme', t)
+  beforeEach(() => localStorage.removeItem(KEY))
+  afterEach(() => {
+    localStorage.removeItem(KEY)
+    document.documentElement.removeAttribute('data-theme')
+  })
+
+  it('follows the app’s theme until a tap: on in dark, off in light, along when the theme changes', async () => {
+    theme('dark')
+    const s = await live()
+    await goLive(s)
+    expect(darkSwitch()).toBeChecked()
+    expect(inverted()).toBe(true)
+    // Only the picture: the frame's box (its rim, the card over it) keeps its colours.
+    expect(frameBox().className).not.toContain('invert')
+    await act(async () => theme('light'))
+    expect(darkSwitch()).not.toBeChecked()
+    expect(inverted()).toBe(false)
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('stores a tap on this device: the next viewer opens with it, and the theme no longer moves it', async () => {
+    const user = userEvent.setup()
+    theme('dark')
+    const s = await live()
+    await goLive(s)
+    await user.click(darkSwitch())
+    expect(darkSwitch()).not.toBeChecked()
+    expect(inverted()).toBe(false)
+    expect(localStorage.getItem(KEY)).toBe('off')
+    // The switch is the viewer's own: the page gets nothing.
+    expect(s.input).toEqual([])
+
+    cleanup()
+    await goLive(await live())
+    expect(darkSwitch()).not.toBeChecked()
+    expect(inverted()).toBe(false)
+    await user.click(darkSwitch())
+    expect(localStorage.getItem(KEY)).toBe('on')
+    await act(async () => theme('light'))
+    expect(darkSwitch()).toBeChecked()
+    expect(inverted()).toBe(true)
   })
 })

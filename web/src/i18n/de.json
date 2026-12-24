@@ -200,6 +200,7 @@
   "live.back": "Zurück zu „{{module}}“",
   "live.close": "Schließen",
   "live.connecting": "Verbinden…",
+  "live.dark": "Dunkler Bildschirm",
   "live.done": "Fertig",
   "live.done.hint": "Klicke direkt auf die Seite. Wenn du fertig bist, tippe auf „Fertig“.",
   "live.done.hint.touch": "Tippe direkt auf die Seite, mit zwei Fingern vergrößern. Wenn du fertig bist, tippe auf „Fertig“.",

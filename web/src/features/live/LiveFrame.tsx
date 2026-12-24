@@ -65,6 +65,7 @@ export function LiveFrame({
   interactive,
   zoomable,
   dim,
+  dark,
   placeholder,
   label,
   live,
@@ -79,6 +80,8 @@ export function LiveFrame({
   zoomable: boolean
   /** over: the picture stays, dimmed, under the state's card */
   dim: boolean
+  /** «Тёмный экран»: the picture shows inverted, a light page dark; colours only, so the input maps as ever */
+  dark: boolean
   /**
    * `connecting`: no frame yet in this connection, the box filled with a spinner and «Подключение…» inside (L01);
    * `empty`: over before any picture, the box filled and dimmed under the card (it keeps its place)
@@ -379,7 +382,7 @@ export function LiveFrame({
             ref={canvas}
             aria-hidden
             style={{ width: box.width, height: box.height, transform }}
-            className={cn('block max-w-none origin-top-left', placeholder && 'invisible')}
+            className={cn('block max-w-none origin-top-left', dark && '[filter:invert(0.9)_hue-rotate(180deg)]', placeholder && 'invisible')}
           />
           {placeholder && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-fill text-label-2">

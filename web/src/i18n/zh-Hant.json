@@ -196,6 +196,7 @@
   "live.back": "返回「{{module}}」",
   "live.close": "關閉",
   "live.connecting": "正在連線…",
+  "live.dark": "深色螢幕",
   "live.done": "完成",
   "live.done.hint": "直接在頁面上點按。完成後，請點一下「完成」。",
   "live.done.hint.touch": "直接在頁面上點一下，雙指捏合可縮放。完成後，請點一下「完成」。",

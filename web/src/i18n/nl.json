@@ -200,6 +200,7 @@
   "live.back": "Terug naar ‘{{module}}’",
   "live.close": "Sluiten",
   "live.connecting": "Verbinden…",
+  "live.dark": "Donker scherm",
   "live.done": "Klaar",
   "live.done.hint": "Klik direct op de pagina. Ben je klaar, tik dan op Klaar.",
   "live.done.hint.touch": "Tik direct op de pagina, knijp om te zoomen. Ben je klaar, tik dan op Klaar.",

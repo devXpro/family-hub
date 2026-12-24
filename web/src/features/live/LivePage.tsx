@@ -1,5 +1,5 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
-import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, SendHorizontal, TriangleAlert, X } from 'lucide-react'
+import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, SendHorizontal, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -9,13 +9,14 @@ import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
+import { useDarkScreen } from './useDarkScreen'
 import { useLiveSession } from './useLiveSession'
 import { HubLines } from './WatchStrip'
 
 // The screen viewer of a module's live session, /live/:module/:session (FORKS.md Part L, LA1): outside the tab shell, a
-// focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state), the
-// session's words (the title the hub sends first, attributed by the module itself), the frame, and the field with the
-// hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
+// focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state, the moon of
+// «Тёмный экран»), the session's words (the title the hub sends first, attributed by the module itself), the frame, and
+// the field with the hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
 // and the field and «Готово» hide: nothing of the person's goes to the page. In control reached from watch it holds the
 // hub's line instead (the hand-off's, or «Вы управляете: …»). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
 // sits centred on the frame.
@@ -55,6 +56,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
   })
   const { send, move, wheel } = live
   const input = useMemo(() => ({ send, move, wheel }), [send, move, wheel])
+  const [dark, toggleDark] = useDarkScreen()
 
   if (isApiError(me.error, 'no_session')) {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
@@ -106,6 +108,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
               {t('live.done')}
             </Button>
           </span>
+          {/* Last in the bar, so in watch the hidden «Готово» leaves no gap after it. */}
+          <DarkSwitch on={dark} onToggle={toggleDark} />
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
@@ -126,6 +130,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           frame={frame}
           interactive={on}
           dim={over}
+          dark={dark}
           placeholder={phase === 'connecting' && !model.framed ? 'connecting' : !model.frame ? 'empty' : undefined}
           label={t('live.frame', { module: name })}
           zoomable={phase === 'live' || phase === 'watching'}
@@ -155,6 +160,21 @@ function Viewer({ module, session }: { module: string; session: string }) {
         </div>
       </footer>
     </div>
+  )
+}
+
+/**
+ * DarkSwitch is «Тёмный экран», the moon in the bar: a switch that says whether it is on. The ✕'s 36 pt circle in a
+ * 44 pt target; on, the circle is tinted and the moon filled.
+ */
+function DarkSwitch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={t('live.dark')} onClick={onToggle} className="grid size-11 shrink-0 place-items-center rounded-full">
+      <span className={cn('grid size-9 place-items-center rounded-full hover:opacity-80', on ? 'bg-accent-tint text-accent-text' : 'bg-fill text-label')}>
+        <Moon aria-hidden className="size-[18px]" strokeWidth={2.2} fill={on ? 'currentColor' : 'none'} />
+      </span>
+    </button>
   )
 }
 

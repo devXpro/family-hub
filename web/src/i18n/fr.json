@@ -200,6 +200,7 @@
   "live.back": "Retour à «\u00a0{{module}}\u00a0»",
   "live.close": "Fermer",
   "live.connecting": "Connexion…",
+  "live.dark": "Écran sombre",
   "live.done": "Terminé",
   "live.done.hint": "Cliquez directement sur la page. Quand c’est fini, touchez Terminé.",
   "live.done.hint.touch": "Touchez directement la page, pincez pour zoomer. Quand c’est fini, touchez Terminé.",
