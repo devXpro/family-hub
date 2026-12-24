@@ -171,8 +171,11 @@ test('the assistant’s hand-off while watching gives the person control with th
   await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
 })
 
-// A phone, upright and on its side: the zoom fills the whole free area in watch and in control; in watch nothing
-// reaches the page, in control each tap lands exactly where the zoomed picture shows it. The remote page keeps its size.
+// A phone, upright and on its side: each mode uses all its space. In watch the field's bar is out of the layout; in
+// control the line is as tall as its text. Take, «Готово» and a hand-off re-fit the picture once: the whole frame fits
+// the new area, a zoom keeps its scale and the point under the centre. The zoom fills the whole free area; upright a
+// double tap fills its height. In watch nothing reaches the page, in control each tap lands exactly where the picture
+// shows it. The remote page keeps its size.
 for (const [name, viewport] of [
   ['portrait', { width: 390, height: 844 }],
   ['landscape', { width: 844, height: 390 }],
@@ -180,7 +183,8 @@ for (const [name, viewport] of [
   test.describe(`a phone in ${name}`, () => {
     test.use({ viewport, hasTouch: true })
 
-    const frame = (page: Page) => page.getByRole('application', { name: 'Browser screen' })
+    /** frame is the screen's box, whatever the language names it. */
+    const frame = (page: Page) => page.getByRole('application')
     /** area is the free area the frame sits in: the zoomed window fills it. */
     const area = (page: Page) => frame(page).locator('xpath=../..')
     const rect = async (l: ReturnType<Page['locator']>) => {
@@ -208,6 +212,46 @@ for (const [name, viewport] of [
       expect(Math.abs(w.height - a.height)).toBeLessThan(1)
       expect(Math.abs(w.width - a.width)).toBeLessThan(1)
     }
+    /** misfit is how far the whole frame is from fitting the free area, centred and as wide or as tall as it: 0 fits. */
+    const misfit = async (page: Page) => {
+      const a = await rect(area(page))
+      const b = await rect(frame(page))
+      return Math.max(
+        Math.abs(b.x + b.width / 2 - (a.x + a.width / 2)),
+        Math.abs(b.y + b.height / 2 - (a.y + a.height / 2)),
+        Math.min(Math.abs(b.width - a.width), Math.abs(b.height - a.height)),
+      )
+    }
+    /** expectTapZoom checks a double tap's zoom from the whole frame: upright the picture fills the area's height, on its side 2.5×. */
+    const expectTapZoom = async (page: Page) => {
+      if (name === 'landscape') {
+        await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+        return
+      }
+      await expect(frame(page)).not.toHaveAttribute('data-zoom', '1')
+      // The picture from the area's top to its bottom: the old 2.5× left bands above and below it.
+      const a = await rect(area(page))
+      const c = await rect(page.locator('canvas'))
+      expect(Math.abs(c.y - a.y)).toBeLessThan(1)
+      expect(Math.abs(c.height - a.height)).toBeLessThan(1)
+    }
+    /** expectTapAt taps a place of the screen in control and checks the click went to the page's point `want`. */
+    const expectTapAt = async (page: Page, at: { x: number; y: number }, want: { x: number; y: number }) => {
+      const n = (await sent(page)).length
+      await page.touchscreen.tap(at.x, at.y)
+      await expect.poll(async () => (await sent(page)).length).toBe(n + 2)
+      const up = (await sent(page))[n + 1] as unknown as { phase: string; x: number; y: number }
+      expect(up.phase).toBe('up')
+      expect(up.x).toBeCloseTo(want.x, 2)
+      expect(up.y).toBeCloseTo(want.y, 2)
+    }
+    /** expectControlLine checks the control line is the only line, as tall as its text: none is kept to hold a slot. */
+    const expectControlLine = async (page: Page) => {
+      await expect(page.locator('main [inert]')).toHaveCount(0)
+      const line = page.locator('main > [role=status]')
+      const pad = name === 'landscape' ? 12 : 24
+      expect((await rect(line)).height - (await rect(line.locator('p'))).height).toBeLessThanOrEqual(pad + 1)
+    }
     const compact = async (page: Page) => {
       // On its side the hint goes and the bar is slimmer; upright both stay as built.
       const bar = await rect(page.locator('header'))
@@ -219,11 +263,19 @@ for (const [name, viewport] of [
       }
     }
 
-    test('watch: the zoom (double tap, ctrl + wheel) fills the area, and nothing reaches the page', async ({ page }) => {
+    test('watch: the area runs to the bottom, the zoom (double tap, ctrl + wheel) fills it, and nothing reaches the page', async ({ page }) => {
       await open(page, VIEWER, 'live', '&live=watch')
       await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
       await expect.poll(() => painted(page)).toBe(true)
       await compact(page)
+      // The field's bar is out of the layout: the free area goes down to the page's own margin.
+      await expect(page.locator('footer')).toBeHidden()
+      const a0 = await rect(area(page))
+      expect(a0.y + a0.height).toBeGreaterThan(viewport.height - 13)
+      // The strip alone: no control line kept under it to hold a slot.
+      await expect(page.locator('main [inert]')).toHaveCount(0)
+      await expect(page.locator('main > [role=status]')).toHaveCount(0)
+      await expect.poll(() => misfit(page)).toBeLessThan(1.5)
       const b0 = await rect(frame(page))
       // A tap is no click.
       await page.touchscreen.tap(b0.x + b0.width / 2, b0.y + b0.height / 2)
@@ -238,7 +290,7 @@ for (const [name, viewport] of [
       await expect(frame(page)).toHaveAttribute('data-zoom', '1')
       await page.waitForTimeout(400)
       await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
-      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expectTapZoom(page)
       await expectFills(page)
       // One finger pans the zoomed frame.
       const c0 = await rect(page.locator('canvas'))
@@ -258,19 +310,23 @@ for (const [name, viewport] of [
       expect(await sent(page)).toEqual([])
     })
 
-    test('control: no jump on take, the zoom fills the area, and a tap lands exactly where the picture shows it', async ({ page }) => {
+    test('control: the picture re-fits once on take, the zoom fills the area, and a tap lands exactly where the picture shows it', async ({ page }) => {
       await open(page, VIEWER, 'live', '&live=watch')
       await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
-      const before = await rect(frame(page))
+      const watchArea = await rect(area(page))
       await page.getByRole('button', { name: 'Take control' }).tap()
       await expect(page.locator('[data-live-state="live"]')).toBeVisible()
       await compact(page)
+      await expectControlLine(page)
+      // The line and the field take their room: a lower area, and the whole frame fits it again, centred.
+      await expect.poll(async () => (await rect(area(page))).height).toBeLessThan(watchArea.height - 20)
+      await expect.poll(() => misfit(page)).toBeLessThan(1.5)
       const b0 = await rect(frame(page))
-      expect(Math.abs(b0.y - before.y)).toBeLessThan(1)
-      expect(Math.abs(b0.height - before.height)).toBeLessThan(1)
+      await expectTapAt(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 4 }, { x: 0.5, y: 0.25 })
+      await page.waitForTimeout(400)
 
       await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
-      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expectTapZoom(page)
       await expectFills(page)
       await page.waitForTimeout(400)
       // One finger pans the zoomed frame: the picture moves, nothing reaches the page.
@@ -278,17 +334,55 @@ for (const [name, viewport] of [
       await drag(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 2 }, -60, -40)
       const c1 = await rect(page.locator('canvas'))
       expect(Math.abs(c1.x - c0.x) + Math.abs(c1.y - c0.y)).toBeGreaterThan(20)
-      expect(await sent(page)).toEqual([{ t: 'take' }])
+      expect(await sent(page)).toHaveLength(3)
       // A point of the area outside the old box: where the zoomed picture (the canvas, transform and all) shows it.
       const a = await rect(area(page))
       const c = await rect(page.locator('canvas'))
       const p = { x: a.x + a.width * 0.3, y: a.y + a.height - 8 }
       await page.touchscreen.tap(p.x, p.y)
-      await expect.poll(async () => (await sent(page)).length).toBe(3)
-      const up = (await sent(page))[2] as unknown as { phase: string; x: number; y: number }
+      await expect.poll(async () => (await sent(page)).length).toBe(5)
+      const up = (await sent(page))[4] as unknown as { phase: string; x: number; y: number }
       expect(up.phase).toBe('up')
       expect(up.x).toBeCloseTo((p.x - c.x) / c.width, 3)
       expect(up.y).toBeCloseTo((p.y - c.y) / c.height, 3)
+    })
+
+    test('take and «Done» re-fit a zoomed picture once: its zoom and the point under the centre stay, and a tap lands on it', async ({ page }) => {
+      await open(page, VIEWER, 'live', '&live=watch')
+      await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+      await expect.poll(() => painted(page)).toBe(true)
+      const b0 = await rect(frame(page))
+      await doubleTap(page, b0.x + b0.width / 2 - 30, b0.y + b0.height / 2)
+      await expectTapZoom(page)
+      const zoom = String(await frame(page).getAttribute('data-zoom'))
+      /** centre is the page's point under the free area's centre, read off the picture as it is drawn. */
+      const centre = async () => {
+        const a = await rect(area(page))
+        const c = await rect(page.locator('canvas'))
+        return { x: (a.x + a.width / 2 - c.x) / c.width, y: (a.y + a.height / 2 - c.y) / c.height }
+      }
+      const p0 = await centre()
+      const watchArea = await rect(area(page))
+
+      await page.getByRole('button', { name: 'Take control' }).tap()
+      await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      await expect.poll(async () => (await rect(area(page))).height).toBeLessThan(watchArea.height - 20)
+      await expect.poll(async () => (await centre()).y).toBeCloseTo(p0.y, 2)
+      expect((await centre()).x).toBeCloseTo(p0.x, 2)
+      await expect(frame(page)).toHaveAttribute('data-zoom', zoom)
+      await expectFills(page)
+      // A tap at the centre is that point of the page.
+      const a1 = await rect(area(page))
+      await expectTapAt(page, { x: a1.x + a1.width / 2, y: a1.y + a1.height / 2 }, p0)
+
+      // «Done»: back to watch, the area grows back; the same zoom, the same point under the centre.
+      await page.getByRole('button', { name: 'Done', exact: true }).tap()
+      await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+      await expect.poll(async () => (await rect(area(page))).height).toBeGreaterThan(a1.height + 20)
+      await expect.poll(async () => (await centre()).y).toBeCloseTo(p0.y, 2)
+      expect((await centre()).x).toBeCloseTo(p0.x, 2)
+      await expect(frame(page)).toHaveAttribute('data-zoom', zoom)
+      await expectFills(page)
     })
 
     test('the dark screen: off in a light app, on with a tap, the picture alone inverted, and a tap lands where it did', async ({ page }) => {
@@ -301,9 +395,11 @@ for (const [name, viewport] of [
       expect(await filter(page.locator('canvas'))).toBe('none')
       await page.getByRole('button', { name: 'Take control' }).tap()
       await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      await expect.poll(() => misfit(page)).toBeLessThan(1.5)
       const b0 = await rect(frame(page))
       await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
-      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expectTapZoom(page)
+      const zoom = String(await frame(page).getAttribute('data-zoom'))
       await page.waitForTimeout(400)
       const a = await rect(area(page))
       const p = { x: a.x + a.width * 0.3, y: a.y + a.height * 0.6 }
@@ -314,7 +410,7 @@ for (const [name, viewport] of [
       await expect(dark).toHaveAttribute('aria-checked', 'true')
       expect(await filter(page.locator('canvas'))).toBe('invert(0.9) hue-rotate(180deg)')
       expect(await filter(frame(page))).toBe('none')
-      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expect(frame(page)).toHaveAttribute('data-zoom', zoom)
       await page.waitForTimeout(400)
       await page.touchscreen.tap(p.x, p.y)
       await expect.poll(async () => (await sent(page)).length).toBe(5)
@@ -324,15 +420,17 @@ for (const [name, viewport] of [
 
     test.describe('in Portuguese, whose control line wraps longer than its strip', () => {
       test.use({ locale: 'pt-BR' })
-      test('no jump on take', async ({ page }) => {
+      test('the line keeps all its text, and the picture re-fits under it on take', async ({ page }) => {
         await open(page, VIEWER, 'live', '&live=watch')
         await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
-        const before = await rect(page.getByRole('application'))
         await page.getByRole('button', { name: 'Assumir o controle' }).tap()
         await expect(page.locator('[data-live-state="live"]')).toBeVisible()
-        const after = await rect(page.getByRole('application'))
-        expect(Math.abs(after.y - before.y)).toBeLessThan(1)
-        expect(Math.abs(after.height - before.height)).toBeLessThan(1)
+        await expectControlLine(page)
+        await expect.poll(() => misfit(page)).toBeLessThan(1.5)
+        const line = await rect(page.locator('main > [role=status]'))
+        const b = await rect(frame(page))
+        expect(b.y).toBeGreaterThan(line.y + line.height)
+        await expectTapAt(page, { x: b.x + b.width / 2, y: b.y + b.height / 4 }, { x: 0.5, y: 0.25 })
       })
     })
   })

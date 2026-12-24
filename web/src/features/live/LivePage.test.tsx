@@ -568,7 +568,7 @@ describe('the input on the frame', () => {
     expect(box).toHaveAttribute('data-zoom', '1')
   })
 
-  it('lets a zoomed frame fill the whole free area, mapping each tap exactly (a phone: 366 × 600 around a 366 × 228 box)', async () => {
+  it('double-taps a phone upright until the picture fills the area’s height, mapping each tap exactly (366 × 600 around a 366 × 228 box)', async () => {
     // The free area is 366 × 600; the box fits the page into it (fitBox), centred 186 px down.
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(366)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
@@ -588,16 +588,23 @@ describe('the input on the frame', () => {
     touch('pointerUp', 2, 183, 300)
     touch('pointerDown', 3, 183, 300)
     touch('pointerUp', 3, 183, 300)
-    // Zoomed: the window is the whole area, and the picture is 915 × 570, 15 px down.
-    expect(box).toHaveAttribute('data-zoom', '2.5')
+    // Upright the zoom fills the height: the window is the whole area, and the picture is 963 × 600 from its very top
+    // (2.5× left 15 px bands above and below).
+    expect(Number(box.getAttribute('data-zoom'))).toBeCloseTo(600 / 228, 6)
     expect(box.style.height).toBe('100%')
     await new Promise((r) => setTimeout(r, 350))
-    // 100 px below the zoom's centre, outside the old box's height, is a point of the page.
+    // The area's last and first rows, outside the old box's height and the old bands, are the page's bottom and top.
     touch('pointerDown', 4, 183, 580)
     touch('pointerUp', 4, 183, 580)
     await waitFor(() => expect(s.input).toHaveLength(2))
     expect(s.input[1].x).toBeCloseTo(0.5, 3)
-    expect(s.input[1].y).toBeCloseTo((580 - 15) / 570, 3)
+    expect(s.input[1].y).toBeCloseTo(580 / 600, 3)
+    await new Promise((r) => setTimeout(r, 350))
+    s.sent.length = 1
+    touch('pointerDown', 5, 183, 10)
+    touch('pointerUp', 5, 183, 10)
+    await waitFor(() => expect(s.input).toHaveLength(2))
+    expect(s.input[1].y).toBeCloseTo(10 / 600, 3)
   })
 
   it('takes no input on a card', async () => {
@@ -637,9 +644,9 @@ describe('the watch mode', () => {
     await goWatch(s)
     expect(screen.getByText(STRIP)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
-    // «Done» and the field are of the control screen only.
+    // «Done» and the field are of the control screen only; the field's bar is out of the layout, not just invisible.
     expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
-    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('hidden')
     const box = screen.getByRole('application', { hidden: true })
     // Not focusable at all: a click takes no focus, so no ring and no keys.
     expect(box).not.toHaveAttribute('tabindex')
@@ -669,16 +676,16 @@ describe('the watch mode', () => {
     expect(screen.getByRole('button', { name: 'Take control' })).toBeDisabled()
     s.text({ t: 'state', state: 'live' })
     expect(state()).toBe('live')
-    // The strip and the other line stay only to keep the slot's height (no jump): hidden, inert, out of reach.
-    expect(screen.getByText(STRIP)).not.toBeVisible()
-    expect(screen.getByText(HANDOFF)).not.toBeVisible()
-    expect(screen.getByText(STRIP).closest('[inert]')).toHaveAttribute('aria-hidden', 'true')
+    // Only the mode's own line, at its own height: the strip and the hand-off line are gone, none kept to hold a slot.
+    expect(screen.queryByText(STRIP)).toBeNull()
+    expect(screen.queryByText(HANDOFF)).toBeNull()
+    expect(document.querySelector('main [inert]')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull()
-    expect(screen.getAllByRole('status').filter((el) => el.textContent === HANDOFF)).toEqual([])
     // The words card would be empty: the hub's own line says who has the page, with the info glyph.
     expect(screen.getByText(TAKEN)).toBeVisible()
     expect(glyph(TAKEN)).toContain('lucide-info')
     expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
+    expect(screen.getByRole('textbox').closest('footer')?.className).not.toMatch(/\b(hidden|invisible)\b/)
     // The focus ring stays in control.
     expect(frameBox()).toHaveAttribute('tabindex', '0')
     expect(frameBox().className).toContain('focus-visible:outline-accent')
@@ -691,8 +698,9 @@ describe('the watch mode', () => {
     s.text({ t: 'state', state: 'watching' })
     expect(state()).toBe('watching')
     expect(screen.getByText(STRIP)).toBeVisible()
-    expect(screen.getByText(TAKEN)).not.toBeVisible()
+    expect(screen.queryByText(TAKEN)).toBeNull()
     expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('hidden')
     await new Promise((r) => setTimeout(r, 1700))
     expect(s.closedWith).toBeUndefined()
   })
@@ -705,15 +713,87 @@ describe('the watch mode', () => {
     expect(screen.getByText(HANDOFF)).toBeVisible()
     // The assistant asked: its speech glyph, and no second line.
     expect(glyph(HANDOFF)).toContain('lucide-message-square-text')
-    expect(screen.getByText(TAKEN)).not.toBeVisible()
-    expect(screen.getByText(STRIP)).not.toBeVisible()
+    expect(screen.queryByText(TAKEN)).toBeNull()
+    expect(screen.queryByText(STRIP)).toBeNull()
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
     s.text({ t: 'state', state: 'watching' })
-    expect(screen.getByText(HANDOFF)).not.toBeVisible()
+    expect(screen.queryByText(HANDOFF)).toBeNull()
     s.text({ t: 'state', state: 'live', reason: 'Solve the captcha now' })
     expect(state()).toBe('live')
-    expect(screen.getByText(HANDOFF)).not.toBeVisible()
+    expect(screen.queryByText(HANDOFF)).toBeNull()
     expect(screen.queryByText(/Solve the captcha now/)).toBeNull()
+  })
+
+  it('re-fits the picture on take, «Done» and a hand-off, keeping a zoom and the point under the centre; taps land right', async () => {
+    // A phone upright: in watch the free area is 366 × 640; in control the line and the field leave 366 × 520.
+    let height = 640
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(366)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height)
+    const observers: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb)
+        }
+        observe = () => undefined
+        disconnect = () => undefined
+      },
+    )
+    /** resize is the layout after a change of mode: the area's new height, as the ResizeObserver reports it. */
+    const resize = (h: number) => {
+      height = h
+      act(() => observers.forEach((cb) => cb()))
+    }
+    const user = userEvent.setup()
+    const s = await live()
+    await goWatch(s)
+    const touch = (type: 'pointerDown' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](frameBox(), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    const take = async () => {
+      await user.click(screen.getByRole('button', { name: 'Take control' }))
+      s.text({ t: 'state', state: 'live' })
+      resize(520)
+    }
+    const done = async () => {
+      await user.click(screen.getByRole('button', { name: 'Done' }))
+      s.text({ t: 'state', state: 'watching' })
+      resize(640)
+    }
+    /** tap taps a place of the control area and returns the page's point the click went to. */
+    const tap = async (x: number, y: number) => {
+      await new Promise((r) => setTimeout(r, 350))
+      s.sent.length = 1
+      touch('pointerDown', 1, x, y)
+      touch('pointerUp', 1, x, y)
+      await waitFor(() => expect(s.input).toHaveLength(2))
+      return { x: s.input[1].x, y: s.input[1].y }
+    }
+
+    // Not zoomed: the whole frame fits the new area, centred 146 px down, and its centre is the page's.
+    await take()
+    expect(frameBox().style.height).toBe('228px')
+    expect(await tap(183, 260)).toEqual({ x: 0.5, y: 0.5 })
+    await done()
+    // Zoomed in watch: a double tap at the centre fills the height, the page's centre under the area's centre.
+    touch('pointerDown', 2, 183, 320)
+    touch('pointerUp', 2, 183, 320)
+    touch('pointerDown', 3, 183, 320)
+    touch('pointerUp', 3, 183, 320)
+    const zoom = frameBox().getAttribute('data-zoom')
+    expect(Number(zoom)).toBeCloseTo(640 / 228, 6)
+    // Taken: the same zoom; the picture, taller than the new area, keeps the page's centre under the area's centre (its
+    // top 60 px above the area), and a tap near the bottom is the point the picture shows there.
+    await take()
+    expect(frameBox()).toHaveAttribute('data-zoom', zoom)
+    expect(await tap(183, 260)).toEqual({ x: 0.5, y: 0.5 })
+    expect((await tap(183, 500)).y).toBeCloseTo((500 + 60) / 640, 3)
+    // «Done» and a hand-off re-fit the same way.
+    await done()
+    expect(frameBox()).toHaveAttribute('data-zoom', zoom)
+    s.text({ t: 'state', state: 'live', reason: 'handoff' })
+    resize(520)
+    expect(frameBox()).toHaveAttribute('data-zoom', zoom)
+    expect(await tap(183, 260)).toEqual({ x: 0.5, y: 0.5 })
   })
 
   it('zooms and pans locally while watching, and sends the page nothing: no click, no scroll, no keys', async () => {

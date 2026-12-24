@@ -11,6 +11,7 @@ import {
   pagePixels,
   panBy,
   pointerMsg,
+  refitView,
   textFits,
   toPage,
   wheelPixels,
@@ -52,8 +53,8 @@ const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
  * through the whole free area, not just the box (a phone gets its full height).
  * - A mouse clicks, drags, hovers and scrolls the page; ctrl + wheel (a trackpad's pinch) zooms the frame. In watch a
  *   mouse drag and the wheel pan a zoomed frame instead.
- * - A touch taps (a click), drags on the page, pinches and double-taps to zoom the frame, pans it when zoomed, and
- *   scrolls the page with two fingers at no zoom.
+ * - A touch taps (a click), drags on the page, pinches and double-taps to zoom the frame (upright, to the area's full
+ *   height), pans it when zoomed, and scrolls the page with two fingers at no zoom.
  * - Keys go to the page while the frame has the focus; a paste types the pasted text.
  * In watch (`zoomable`, not `interactive`) the zoom and its pan work alike and nothing goes to the page: a tap is no
  * click, two fingers at no zoom scroll nothing, the frame takes no focus. The page in the module's browser never
@@ -125,9 +126,14 @@ export function LiveFrame({
     return () => ro.disconnect()
   }, [])
 
-  // A new box or area (a phone turned) keeps the zoom inside it; a card drops it.
-  useEffect(() => {
-    const v = zoomable ? clampView(viewRef.current, boxRef.current, areaRef.current) : baseView(boxRef.current, areaRef.current)
+  /** placed is the box and the area the view was last placed in. */
+  const placed = useRef({ box, area: areaSize })
+  // A new box or area (control taken or handed back, a phone turned) re-fits the picture once, before it is painted:
+  // the whole frame fits the new area, a zoomed one keeps its zoom and the point under the centre; a card drops the zoom.
+  useLayoutEffect(() => {
+    const to = { box: boxRef.current, area: areaRef.current }
+    const v = zoomable ? refitView(viewRef.current, placed.current, to) : baseView(to.box, to.area)
+    placed.current = to
     viewRef.current = v
     setViewState(v)
   }, [box.width, box.height, areaSize.width, areaSize.height, zoomable])
