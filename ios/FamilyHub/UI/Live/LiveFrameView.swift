@@ -1,3 +1,4 @@
+import CoreImage
 import HubKit
 import SwiftUI
 import UIKit
@@ -30,7 +31,7 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
     var sendsInput = true
     /// The picture's corner radius on screen, at any zoom.
     static let cornerRadius: CGFloat = 8
-    /// The zoom a double tap goes to.
+    /// The zoom a double tap goes to on its side (upright: `doubleTapScale`).
     static let doubleTapZoom: CGFloat = 2.5
 
     private let singleTap = UITapGestureRecognizer()
@@ -80,16 +81,31 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // A new area (rotation, the keyboard, the bars): back to zoom 1, the picture fitted at the new size.
         guard bounds.size != laidOutSize, bounds.width > 0, bounds.height > 0 else { return }
+        // A new width (a rotation, a new page size) starts again at zoom 1. A new height only (take, «Готово», a
+        // hand-off, the keyboard) re-fits once: zoomed, the scale and the page's point under the centre stay.
+        let keep = isZoomed && laidOutSize.width == bounds.width
+        let scale = zoomScale
+        // The old area's centre: the bounds already have the new size, from the same origin.
+        let oldCentre = CGPoint(x: bounds.minX + laidOutSize.width / 2, y: bounds.minY + laidOutSize.height / 2)
+        let centrePoint = keep ? pagePoint(at: oldCentre) : nil
         laidOutSize = bounds.size
         zoomScale = 1
         let fitted = Self.fit(pageSize, in: bounds.size, margin: fitMargin)
         imageView.frame = CGRect(origin: .zero, size: fitted)
         contentSize = fitted
         centre()
-        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
-        panGestureRecognizer.isEnabled = false
+        guard let centrePoint else {
+            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+            panGestureRecognizer.isEnabled = false
+            return
+        }
+        zoomScale = scale
+        let x = centrePoint.x * contentSize.width - bounds.width / 2
+        let y = centrePoint.y * contentSize.height - bounds.height / 2
+        let maxX = max(contentSize.width + contentInset.right - bounds.width, -contentInset.left)
+        let maxY = max(contentSize.height + contentInset.bottom - bounds.height, -contentInset.top)
+        contentOffset = CGPoint(x: min(max(x, -contentInset.left), maxX), y: min(max(y, -contentInset.top), maxY))
     }
 
     private func relayout() {
@@ -161,15 +177,29 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
     /// One finger scrolls the page: in control, at rest zoom.
     var scrollsPage: Bool { sendsInput && !isZoomed && onScroll != nil }
 
+    /// The zoom a double tap goes to: upright, the picture fills the area's height (no bands above and below); on its
+    /// side, or when the picture fills the height already, `doubleTapZoom`.
+    var doubleTapScale: CGFloat {
+        let fitted = imageView.bounds.height
+        guard bounds.height > bounds.width, fitted > 0 else { return Self.doubleTapZoom }
+        let fill = bounds.height / fitted
+        return fill > 1.01 ? min(fill, maximumZoomScale) : Self.doubleTapZoom
+    }
+
     @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        doubleTap(at: g.location(in: imageView), animated: true)
+    }
+
+    /// A double tap at a point of the picture (its own coordinates): zoomed, back to zoom 1; else zoom in around it.
+    func doubleTap(at point: CGPoint, animated: Bool) {
         if isZoomed {
-            setZoomScale(minimumZoomScale, animated: true)
+            setZoomScale(minimumZoomScale, animated: animated)
             return
         }
-        let at = g.location(in: imageView)
-        let size = CGSize(width: bounds.width / Self.doubleTapZoom, height: bounds.height / Self.doubleTapZoom)
-        zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height),
-             animated: true)
+        let scale = doubleTapScale
+        let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+        zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width,
+                        height: size.height), animated: animated)
     }
 
     @objc private func panned(_ g: UIPanGestureRecognizer) {
@@ -207,6 +237,64 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g === scrollPan && other === pinchGestureRecognizer
     }
+
+    /// The module's picture shown now, and whether it shows as a dark screen.
+    private var source: CGImage?
+    private var sourceDark = false
+
+    /// Shows the newest picture, inverted when `dark` («Тёмный экран»). Only the pixels change: the image view's
+    /// frame, the zoom and the tap mapping stay as they are.
+    func show(_ image: CGImage, dark: Bool) {
+        guard image !== source || dark != sourceDark else { return }
+        source = image
+        sourceDark = dark
+        imageView.image = UIImage(cgImage: dark ? (LiveDarkScreen.invert(image) ?? image) : image)
+    }
+}
+
+/// «Тёмный экран» (DV): the page's picture inverted, so a light site looks dark. The setting lives on this iPhone; until
+/// the person taps the switch it follows the app's colour scheme (dark app, dark screen).
+enum LiveDarkScreen {
+    /// The `UserDefaults` key (`@AppStorage`): "" follows the colour scheme, "on" or "off" is the person's tap.
+    static let key = "fh.live.darkScreen"
+
+    /// Whether the picture shows inverted: the stored tap, else the colour scheme.
+    static func isOn(stored: String, scheme: ColorScheme) -> Bool {
+        switch stored {
+        case "on": true
+        case "off": false
+        default: scheme == .dark
+        }
+    }
+
+    /// What a tap stores.
+    static func stored(_ on: Bool) -> String { on ? "on" : "off" }
+
+    /// The web viewer's `invert(0.9) hue-rotate(180deg)` as one colour matrix over the sRGB values: −0.8 × the CSS
+    /// hue-rotate(180°) matrix, plus 0.9 (its rows sum to 1). White becomes 0.1 grey, black 0.9; hues keep their
+    /// colour roughly (blue links stay blue), photos look like negatives.
+    private static let matrix: [CIVector] = [
+        CIVector(x: 0.4592, y: -1.144, z: -0.1152, w: 0),
+        CIVector(x: -0.3408, y: -0.344, z: -0.1152, w: 0),
+        CIVector(x: -0.3408, y: -1.144, z: 0.6848, w: 0),
+    ]
+
+    /// Off the colour management: the matrix works on the values as sent, as the browser's filter does.
+    private static let context = CIContext(options: [.workingColorSpace: NSNull()])
+
+    /// The picture inverted, the same size; nil when Core Image fails (the viewer shows it as sent).
+    static func invert(_ image: CGImage) -> CGImage? {
+        let filter = CIFilter(name: "CIColorMatrix")
+        filter?.setValue(CIImage(cgImage: image), forKey: kCIInputImageKey)
+        filter?.setValue(matrix[0], forKey: "inputRVector")
+        filter?.setValue(matrix[1], forKey: "inputGVector")
+        filter?.setValue(matrix[2], forKey: "inputBVector")
+        filter?.setValue(CIVector(x: 0.9, y: 0.9, z: 0.9, w: 0), forKey: "inputBiasVector")
+        guard let output = filter?.outputImage?.cropped(to: CGRect(x: 0, y: 0, width: image.width,
+                                                                    height: image.height)) else { return nil }
+        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        return context.createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: space)
+    }
 }
 
 /// The frame in SwiftUI: the scroll view, fed the newest picture.
@@ -217,6 +305,8 @@ struct LiveFrameView: UIViewRepresentable {
     let zoomable: Bool
     /// Taps and scrolls go to the page (control).
     let sendsInput: Bool
+    /// «Тёмный экран»: the picture shows inverted.
+    let darkScreen: Bool
     let fitMargin: CGFloat
     let title: String
     let onTap: (CGPoint) -> Void
@@ -228,9 +318,7 @@ struct LiveFrameView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: LiveFrameScrollView, context: Context) {
-        if let image, view.imageView.image?.cgImage !== image {
-            view.imageView.image = UIImage(cgImage: image)
-        }
+        if let image { view.show(image, dark: darkScreen) }
         view.pageSize = CGSize(width: pageSize.width, height: pageSize.height)
         view.fitMargin = fitMargin
         view.isUserInteractionEnabled = zoomable

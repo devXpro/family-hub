@@ -625,12 +625,16 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
   title and address, drawn strictly as text.
 - **The frame:** JPEGs only, at most 4096 px a side, decoded off the main thread; the newest wins (`LiveFrameQueue`).
   The zoomable picture spans the whole free area between the bars: at zoom 1 aspect-fit and centred (content insets),
-  zoomed it fills the area. Pinch and double-tap zoom are local; in control a tap is a click at that point of the page
-  through the zoom, and one finger at rest zoom scrolls the page (`wheel`); zoomed it pans the picture. In watch the
-  zoom and pan work the same and nothing goes to the page.
+  zoomed it fills the area. Pinch and double-tap zoom are local (upright, a double tap fills the area's height; on its
+  side 2.5×); in control a tap is a click at that point of the page through the zoom, and one finger at rest zoom
+  scrolls the page (`wheel`); zoomed it pans the picture. In watch the zoom and pan work the same and nothing goes to
+  the page. «Тёмный экран» (the moon after «Готово», `@AppStorage`, by default the colour scheme's) shows the picture
+  inverted like the web's `invert(0.9) hue-rotate(180deg)`; only its pixels change.
 - **Landscape:** only the viewer turns (`OrientationLock` + the app delegate's mask; Info.plist lists landscape); the
   app is portrait again when it closes. The chrome compacts to one row a bar; a rotation resets the zoom to 1 at the
-  new size; the remote page's viewport never changes. The bottom bar keeps one height in watch and in control.
+  new size; the remote page's viewport never changes. Each mode's bottom bar is as tall as its own content (watch has
+  no field); when it changes (take, «Готово», a hand-off) the picture re-fits once, a zoomed one keeping its scale and
+  the page's point under the centre.
 - **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
   ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
   снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.

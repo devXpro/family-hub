@@ -160,6 +160,11 @@ extension L.Live {
               comment: "The screen viewer: the line above the hint after the person took control of a screen they were watching (an info glyph before it). The assistant pauses until the person taps «Done» (ios.live.done): use the same word.")
     }
 
+    static var darkScreen: LocalizedStringResource {
+        .init("ios.live.darkScreen", defaultValue: "Dark screen", table: "Live",
+              comment: "The screen viewer: the moon switch in the top bar that shows the web page's picture inverted, so a light page looks dark (for weak eyes). VoiceOver reads it with its on/off state. Short.")
+    }
+
     static var page: LocalizedStringResource {
         .init("ios.live.page", defaultValue: "Page screen", table: "Live",
               comment: "The screen viewer: the accessibility label of the picture of the web page (VoiceOver reads it before the page's title).")
