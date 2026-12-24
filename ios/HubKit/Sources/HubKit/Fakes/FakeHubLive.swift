@@ -21,6 +21,11 @@ public enum FakeLiveScript: Sendable, Hashable {
     case drops(after: Duration)
     /// Every upgrade is refused with this error.
     case refuses(HubError)
+    /// A watch screen: `meta`, `state` watching and a frame every so often. The viewer's «take» is answered with
+    /// `state` live, its «done» with `state` watching again (the line stays open), as the browser module does. With
+    /// `handoffAfter`, the assistant asks for the person once that long after the first frame: `state` live with the
+    /// reason `handoff`.
+    case watch(handoffAfter: Duration?)
 }
 
 /// The fake hub's live state.
@@ -111,6 +116,8 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
     let events: AsyncStream<LiveEvent>
     private let continuation: AsyncStream<LiveEvent>.Continuation
     private let record: @Sendable (LiveInput) async -> Void
+    /// A watch screen: «take» and «done» switch the mode and keep the line.
+    private let watches: Bool
     private let lock = NSLock()
     private var finished = false
     private var player: Task<Void, Never>?
@@ -119,6 +126,7 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
          record: @escaping @Sendable (LiveInput) async -> Void) {
         (events, continuation) = AsyncStream.makeStream(of: LiveEvent.self, bufferingPolicy: .unbounded)
         self.record = record
+        if case .watch = script { watches = true } else { watches = false }
         player = Task { [weak self] in await self?.play(script, title: title, meta: meta, frame: frame) }
     }
 
@@ -131,10 +139,11 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
         yield(.message(.session(title: title)))
         if case .silent = script { return }
         yield(.message(.meta(meta)))
-        yield(.message(.state(LiveModuleState(state: "live"))))
+        yield(.message(.state(LiveModuleState(state: watches ? "watching" : "live"))))
         yield(.message(.frame(frame)))
         let clock = ContinuousClock()
         let start = clock.now
+        var handoffSent = false
         while !Task.isCancelled, !isFinished {
             try? await Task.sleep(for: FakeHub.liveFrameEvery)
             if Task.isCancelled || isFinished { return }
@@ -146,6 +155,10 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
             case .drops(let after) where clock.now - start >= after:
                 end(LiveClose(code: LiveClose.abnormal))
                 return
+            case .watch(let after?) where !handoffSent && clock.now - start >= after:
+                handoffSent = true
+                yield(.message(.state(LiveModuleState(state: "live", reason: "handoff"))))
+                yield(.message(.frame(frame)))
             default:
                 yield(.message(.frame(frame)))
             }
@@ -157,6 +170,15 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
     func send(_ input: LiveInput) async throws {
         guard !isFinished else { throw HubError.unreachable("the live view is closed") }
         await record(input)
+        if watches {
+            // The module pauses its own work for the person on «take», and takes the page back on «done».
+            switch input {
+            case .take: yield(.message(.state(LiveModuleState(state: "live"))))
+            case .done: yield(.message(.state(LiveModuleState(state: "watching"))))
+            default: break
+            }
+            return
+        }
         if input == .done {
             // The module has what it needed: it says so and ends the session.
             try? await Task.sleep(for: .milliseconds(150))

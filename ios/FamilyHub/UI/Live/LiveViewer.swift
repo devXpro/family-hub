@@ -7,7 +7,9 @@ import UIKit
 // bar kept right above the keyboard (the session's words from the hub, the hint, the field and «Ввести»). Once over,
 // the pill and the controls go but keep their place, drawn as the page; the frame dims uniformly and its card sits on a
 // solid surface inside the box. Nothing the hub or the module sends is markup or a link: the words, the page's title
-// and its address are plain text.
+// and its address are plain text. In watch mode (the module's `watching`) the bottom bar is the hub's strip «Ассистент
+// работает — вы смотрите» with «Взять управление» in the words card's place; «Готово», the field and taps on the page
+// are off.
 
 struct LiveViewer: View {
     let hub: ActiveHub
@@ -58,6 +60,9 @@ struct LiveViewer: View {
         .onChange(of: model.phase.isOver) { _, over in
             if over { typing = false }
         }
+        .onChange(of: model.watching) { _, watching in
+            if watching { typing = false }
+        }
         .onChange(of: model.closes) { _, closes in
             if closes { dismiss() }
         }
@@ -101,6 +106,8 @@ private struct LiveTopBar: View {
     let close: () -> Void
 
     private var over: Bool { model.phase.isOver }
+    /// No «Готово»: the screen is over, or view-only.
+    private var noDone: Bool { over || model.watching }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -127,9 +134,9 @@ private struct LiveTopBar: View {
                 Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
                     .buttonStyle(HubFilledButtonStyle())
                     .disabled(!model.acceptsInput)
-                    // Once over, the control goes but keeps its place.
-                    .opacity(over ? 0 : 1)
-                    .accessibilityHidden(over)
+                    // Once over or while watching, the control goes but keeps its place.
+                    .opacity(noDone ? 0 : 1)
+                    .accessibilityHidden(noDone)
             }
             LiveAddress(url: model.meta?.url ?? "")
                 .opacity(model.meta == nil ? 0 : 1)
@@ -198,21 +205,11 @@ private struct LiveBottomBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LiveWordsView(words: model.words)
-            HStack(spacing: 10) {
-                TextField(text: $model.text, prompt: Text(L.Live.field)) { Text(L.Live.field) }
-                    .focused(typing)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .onSubmit { model.sendText() }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
-                    .disabled(!model.acceptsInput)
-                Button { model.sendText() } label: { Text(L.Live.type).font(.body.weight(.semibold)).lineLimit(1) }
-                    .buttonStyle(HubTintedButtonStyle())
-                    .disabled(!model.canSendText)
+            if model.watching {
+                LiveWatchStrip(model: model)
+            } else {
+                LiveWordsView(words: model.words, line: model.controlLine)
+                field
             }
         }
         .opacity(over ? 0 : 1)
@@ -224,22 +221,90 @@ private struct LiveBottomBar: View {
         .background(over ? AnyShapeStyle(Color(.systemGroupedBackground)) : AnyShapeStyle(.bar))
         .overlay(alignment: .top) { if !over { Divider() } }
     }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            TextField(text: $model.text, prompt: Text(L.Live.field)) { Text(L.Live.field) }
+                .focused(typing)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.send)
+                .onSubmit { model.sendText() }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+                .disabled(!model.acceptsInput)
+            Button { model.sendText() } label: { Text(L.Live.type).font(.body.weight(.semibold)).lineLimit(1) }
+                .buttonStyle(HubTintedButtonStyle())
+                .disabled(!model.canSendText)
+        }
+    }
+}
+
+/// The watch strip (W0, the default variant) in the words card's place: the hub's own words «Ассистент работает — вы
+/// смотрите» with an eye, and on a phone the primary «Взять управление» on its own line under them. While the request
+/// is on its way (or the line reconnects), the button waits.
+private struct LiveWatchStrip: View {
+    let model: LiveViewerModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "eye.fill")
+                    .font(.body)
+                    .foregroundStyle(Color.accentTinted)
+                    .accessibilityHidden(true)
+                Text(L.Live.watching)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button { model.take() } label: {
+                HStack(spacing: 8) {
+                    if model.taking { ProgressView().tint(.white) }
+                    Text(L.Live.take).font(.headline).lineLimit(1)
+                }
+            }
+            .buttonStyle(HubFilledButtonStyle(fill: true))
+            .disabled(!model.canTake)
+        }
+    }
 }
 
 /// The words card: the session's title from the hub, as plain text with no prefix of the app's own (the module's words
-/// carry their own attribution), then the phone's hint about zoom and «Готово».
+/// carry their own attribution), or on a screen reached from watch the hub's own line: «Ассистент просит вас
+/// вмешаться» after a hand-off (the assistant's speech glyph), «Вы управляете: …» after «Взять управление» (an «i»);
+/// then the phone's hint about zoom and «Готово».
 private struct LiveWordsView: View {
     let words: String?
+    let line: LiveControlLine?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if words != nil {
+            if line == .youControl {
+                Image(systemName: "info.circle")
+                    .font(.body)
+                    .foregroundStyle(Color.accentTinted)
+                    .accessibilityHidden(true)
+            } else if line == .handoff || words != nil {
                 Image(systemName: "quote.bubble.fill")
                     .font(.body)
                     .foregroundStyle(Color(.systemOrange))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
+                switch line {
+                case .handoff:
+                    Text(L.Live.handoff)
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                case .youControl:
+                    Text(L.Live.youControl)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                case nil:
+                    EmptyView()
+                }
                 if let words {
                     Text(verbatim: words)
                         .font(.subheadline)

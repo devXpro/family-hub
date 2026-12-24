@@ -629,8 +629,15 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
 - **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
   ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
   снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
+- **Watch mode** (`LiveMode`): the module's `state` `watching` makes the screen view-only. The words card's place
+  holds the hub's strip «Ассистент работает — вы смотрите» and the filled «Взять управление»; «Готово», the field and
+  taps on the page are off, and nothing of the person's is sent. «Взять управление» sends `take` and the screen is the
+  person's when `live` comes, with the hub's line «Вы управляете: …» (an «i»). On a screen that started in watch,
+  «Готово» stops input and the viewer stays until the module's `watching`; a screen that started as control ends as
+  before. `live` with the reason `handoff` is control with «Ассистент просит вас вмешаться»; other reasons and
+  unknown states keep the mode.
 - **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|`
-  `unavailable|reconnecting|old-hub` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
+  `unavailable|reconnecting|old-hub|watch|handoff` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
   `-fakeLiveApns <path>`); see `UI/Live/LiveDebug.swift`.
 
 ## Confirmations

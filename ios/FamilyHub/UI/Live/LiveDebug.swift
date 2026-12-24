@@ -5,10 +5,12 @@ import HubKit
 /// DEBUG launch arguments of the screen viewer, with `-fakeHub` (DebugLaunch): the fake hub gets the mock-ups' browser
 /// module and its live session, and the viewer opens on it as a push would.
 ///
-/// - `-fakeLive connecting|live|typing|replaced|done|expired|ended|idle|noaccess|unavailable|reconnecting|old-hub`:
-///   the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states come about a second
-///   after the first frame; `reconnecting` drops the line and refuses every new upgrade; `old-hub` is a hub without
-///   `live` in discovery (the module's tab opens instead).
+/// - `-fakeLive connecting|live|typing|replaced|done|expired|ended|idle|noaccess|unavailable|reconnecting|old-hub|`
+///   `watch|handoff`: the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states come
+///   about a second after the first frame; `reconnecting` drops the line and refuses every new upgrade; `old-hub` is a
+///   hub without `live` in discovery (the module's tab opens instead); `watch` is a watch screen (empty title,
+///   `watching`; «Взять управление» → `live`, «Готово» → `watching` again), and `handoff` the same whose assistant
+///   asks for the person about 2.5 s after the first frame.
 /// - `-fakeLiveFrame <path>`: the JPEG every frame carries (the mock-ups' `live-frame.jpg`); else a drawn page.
 /// - `-fakeLiveWords person`: the session's title of a screen the person opened themself; else a hand-off's (the
 ///   hub sends it as its first `session` message: fixtures of the module's words, in the app's language).
@@ -22,6 +24,9 @@ enum LiveDebug {
     private static func arg(_ key: String) -> String? { UserDefaults.standard.string(forKey: key) }
 
     static var state: String? { arg("fakeLive") }
+
+    /// A watch screen: its title is empty (the hub's strip says what happens).
+    static var watches: Bool { state == "watch" || state == "handoff" }
 
     /// The text field's text for `typing` (L03).
     static var typingText: String? { state == "typing" ? "4821 09" : nil }
@@ -49,6 +54,8 @@ enum LiveDebug {
         case "noaccess": return .ends(state: nil, code: LiveClose.access, reason: "", after: after)
         case "unavailable": return .ends(state: nil, code: LiveClose.unavailable, reason: "", after: after)
         case "reconnecting": return .drops(after: after)
+        case "watch": return .watch(handoffAfter: nil)
+        case "handoff": return .watch(handoffAfter: .milliseconds(2500))
         default: return .live
         }
     }
@@ -60,7 +67,7 @@ enum LiveDebug {
         if let path = arg("fakeLiveFrame"), let jpeg = FileManager.default.contents(atPath: path) {
             await hub.setLiveFrame(jpeg)
         }
-        await hub.setLiveTitle(words)
+        await hub.setLiveTitle(watches ? "" : words)
         await hub.setLiveScript(script(for: state))
         if state == "old-hub" { await hub.update { $0.live = false } }
         if let path = arg("fakeLiveLog") { logInputs(hub, to: URL(fileURLWithPath: path)) }

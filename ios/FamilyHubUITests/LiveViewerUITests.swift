@@ -70,6 +70,69 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertFalse(app.images["Page screen"].waitForExistence(timeout: 2))
     }
 
+    private static let watchStrip = "Your assistant is working — you’re watching"
+
+    /// The watch mode (W0): a view-only screen sends nothing; «Take control» sends `take` and the screen becomes the
+    /// person's on the module's `live`; «Done» hands it back, and the viewer stays open in watch.
+    func testWatchTakeControlAndDoneReturnsToWatch() throws {
+        let (app, log) = launch("watch")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the picture shows")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5), "the strip shows")
+        let take = app.buttons["Take control"]
+        XCTAssertTrue(take.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: take)
+        waitForExpectations(timeout: 5)
+        // No «Done», no field while watching.
+        XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
+        XCTAssertFalse(app.textFields["Text for the page…"].exists)
+
+        // A tap on the picture goes nowhere.
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        UITestLaunch.pause(1.5)
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"], "nothing but hello while watching")
+
+        try UITestLaunch.tapButton(app, "Take control")
+        var got = waitFor(log, count: 2)
+        XCTAssertEqual(got.last?["t"] as? String, "take")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForNonExistence(timeout: 5), "the strip goes")
+        XCTAssertTrue(app.staticTexts["You’re in control: your assistant waits until you tap Done."]
+            .waitForExistence(timeout: 5))
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
+        waitForExpectations(timeout: 5)
+
+        // Now a tap clicks the page.
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        got = waitFor(log, count: 4)
+        XCTAssertEqual(got.filter { $0["t"] as? String == "pointer" }.map { $0["phase"] as? String }, ["down", "up"])
+
+        done.tap()
+        got = waitFor(log, count: 5)
+        XCTAssertEqual(got.last?["t"] as? String, "done")
+        // Back in watch, on the same screen: no done card.
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5), "the strip is back")
+        XCTAssertTrue(app.buttons["Take control"].exists)
+        XCTAssertFalse(app.staticTexts["Your assistant carries on."].exists)
+        XCTAssertTrue(page.exists)
+    }
+
+    /// A hand-off while watching: control with the hub's line, and «Done» returns to watch.
+    func testAHandOffWhileWatchingAsksThePersonToStepIn() throws {
+        let (app, log) = launch("handoff")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your assistant asks you to step in"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts[Self.watchStrip].exists)
+        let done = app.buttons["Done"]
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
+        waitForExpectations(timeout: 5)
+        done.tap()
+        XCTAssertEqual(waitFor(log, count: 2).last?["t"] as? String, "done")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Your assistant asks you to step in"].exists)
+    }
+
     /// Two fingers zoom the picture: a tap then lands on the zoomed point, not on the box's.
     func testATapUnderZoomClicksTheZoomedPoint() throws {
         let (app, log) = launch("live")
