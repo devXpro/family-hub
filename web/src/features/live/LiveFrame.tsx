@@ -109,8 +109,9 @@ export function LiveFrame({
     return () => ro.disconnect()
   }, [])
 
-  // A new box keeps the zoom inside it; the end of the controls drops it.
+  // A new box keeps the zoom inside it; the end of the controls drops it, and the focus (no keys, no ring).
   useEffect(() => {
+    if (!interactive && document.activeElement === boxEl.current) boxEl.current?.blur()
     const v = interactive ? clampView(viewRef.current, boxRef.current) : NO_ZOOM
     viewRef.current = v
     setViewState(v)
@@ -304,8 +305,8 @@ export function LiveFrame({
           style={{ width: box.width, height: box.height }}
           className={cn(
             'relative shrink-0 touch-none overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10 outline-solid select-none dark:outline-white/15',
-            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-            interactive && 'cursor-default',
+            // The focus ring only on a screen that takes input: none in watch, none under a card.
+            interactive && 'cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
             // Over: the picture and its rim stay, dimmed, under the card (about 85 % in dark).
             dim && 'opacity-25 blur-[1px] dark:opacity-15',
           )}

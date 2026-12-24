@@ -4,6 +4,9 @@
 // `connecting` (nothing comes), `noframe` (meta and state, no frame), `replaced` (4002), `ended` (4000), `expired` (4001), `idle` (4008 "idle"),
 // `noaccess` (4004), `down` (4009); anything else is a working screen. A later connection («Открыть здесь», «Открыть
 // снова») works. «Готово» is answered as the module does: `state` done, then a normal close.
+// The watch mode (W0): `watch` opens the screen view-only (`watching`, an empty title); «Взять управление» (`take`) gets
+// `live` a moment later, and «Готово» gets `watching` again, so it plays watch → take → done → watch. `handoff` is a
+// watch screen the assistant hands to the person after a moment (`live` with the reason `handoff`).
 
 import { ws } from 'msw'
 import type { TabActionResult, TabDocument } from '@/lib/tabs'
@@ -59,9 +62,10 @@ export const liveHandlers = [
       setTimeout(() => client.close(...closeWith[mode]), 150)
       return
     }
-    // The hub's own first message: the session's title, also while the module has not answered yet.
-    // (`noframe`: the module greets but sends no frame; the screen stays in L01.)
-    client.send(JSON.stringify({ t: 'session', title: TITLE[lang()] ?? TITLE.en }))
+    // The hub's own first message: the session's title, also while the module has not answered yet; a watch session
+    // has none. (`noframe`: the module greets but sends no frame; the screen stays in L01.)
+    const watch = mode === 'watch' || mode === 'handoff'
+    client.send(JSON.stringify({ t: 'session', title: watch ? '' : (TITLE[lang()] ?? TITLE.en) }))
     if (mode === 'connecting') return
     let timer: ReturnType<typeof setInterval> | undefined
     let closed = false
@@ -71,12 +75,13 @@ export const liveHandlers = [
     }
     setTimeout(() => {
       client.send(JSON.stringify(META))
-      client.send(JSON.stringify({ t: 'state', state: 'live', reason: '' }))
+      client.send(JSON.stringify({ t: 'state', state: watch ? 'watching' : 'live', reason: '' }))
       if (mode === 'noframe') return
       void sendFrame()
       timer = setInterval(() => void sendFrame(), 1000)
     }, 120)
     const ends: Record<string, [number, string]> = { replaced: [4002, 'replaced'], ended: [4000, 'ended'], expired: [4001, 'expired'] }
+    if (mode === 'handoff') setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'handoff' })), 1200)
     if (ends[mode]) {
       setTimeout(() => {
         clearInterval(timer)
@@ -93,6 +98,12 @@ export const liveHandlers = [
         return
       }
       state.sent.push(msg)
+      // A screen that started in watch: control a moment after `take`, and back to watch after «Готово».
+      if (watch && (msg.t === 'take' || msg.t === 'done')) {
+        const next = msg.t === 'take' ? 'live' : 'watching'
+        setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: next, reason: '' })), 300)
+        return
+      }
       if (msg.t === 'done') {
         clearInterval(timer)
         closed = true

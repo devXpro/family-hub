@@ -11,6 +11,7 @@ import {
   jpegSize,
   MODULE_ID,
   initialLive,
+  isOver,
   isLiveSession,
   keyMsg,
   liveReducer,
@@ -253,6 +254,68 @@ describe('the state machine', () => {
     expect(viewOf('live', 'abc')).toBe('typing')
     expect(viewOf('live', '')).toBe('live')
     expect(viewOf('replaced', 'abc')).toBe('replaced')
+  })
+
+  it('watches when the module says `watching`: view-only once a frame is drawn, across frames and reconnects', () => {
+    expect(parseLiveText('{"t":"state","state":"watching"}')).toEqual({ t: 'state', state: 'watching', reason: '' })
+    expect(isOver('watching')).toBe(false)
+    const greeted = run([{ type: 'connect' }, { type: 'session', title: '' }, { type: 'meta', meta }, { type: 'state', state: 'watching', reason: '' }])
+    expect(greeted).toMatchObject({ phase: 'connecting', watch: true })
+    let m = run([{ type: 'frame', w: 1280, h: 800 }, { type: 'frame', w: 800, h: 1280 }], greeted)
+    expect(m).toMatchObject({ phase: 'watching', framed: true, frame: { w: 800, h: 1280 } })
+    // A frame before the state: control, as today, until `watching` comes.
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'state', state: 'watching', reason: '' }]).phase).toBe('watching')
+    m = run([{ type: 'close', code: 1006, reason: '' }, { type: 'connect' }, { type: 'frame', w: 1280, h: 800 }], m)
+    expect(m.phase).toBe('watching')
+    // «Готово» does nothing while watching; the person's text is never typing.
+    expect(liveReducer(m, { type: 'done' }).phase).toBe('watching')
+    expect(viewOf('watching', 'abc')).toBe('watching')
+  })
+
+  it('takes control: `take` waits for the module’s `live`, and only then the screen is the person’s', () => {
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    const asked = liveReducer(watching, { type: 'take' })
+    expect(asked).toMatchObject({ phase: 'watching', pending: 'take' })
+    expect(liveReducer(asked, { type: 'take' })).toBe(asked)
+    const control = liveReducer(asked, { type: 'state', state: 'live', reason: '' })
+    expect(control).toMatchObject({ phase: 'live', watch: false, handoff: false })
+    expect(control.pending).toBeUndefined()
+    // `take` means nothing on a screen in control or on a card.
+    expect(liveReducer(control, { type: 'take' })).toBe(control)
+    expect(liveReducer({ ...initialLive, phase: 'ended' }, { type: 'take' }).pending).toBeUndefined()
+  })
+
+  it('goes back to watch after «Готово» on a screen that started in watch; a hand-off screen still ends done', () => {
+    const control = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'take' }, { type: 'state', state: 'live', reason: '' }])
+    const back = liveReducer(control, { type: 'done' })
+    expect(back).toMatchObject({ phase: 'live', pending: 'done' })
+    expect(liveReducer(back, { type: 'done' })).toBe(back)
+    const watching = liveReducer(back, { type: 'state', state: 'watching', reason: '' })
+    expect(watching).toMatchObject({ phase: 'watching', watch: true })
+    expect(watching.pending).toBeUndefined()
+    // The module may still close it as done.
+    expect(liveReducer(back, { type: 'state', state: 'done', reason: '' }).phase).toBe('done')
+    expect(run([{ type: 'state', state: 'live', reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'done' }]).phase).toBe('done')
+  })
+
+  it('shows the hub’s hand-off line for `live` with reason handoff, until the screen goes back to watch', () => {
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    const handed = liveReducer(watching, { type: 'state', state: 'live', reason: 'handoff' })
+    expect(handed).toMatchObject({ phase: 'live', watch: false, handoff: true })
+    // A reconnect's `live` keeps the line; the way back to watch drops it.
+    expect(liveReducer(handed, { type: 'state', state: 'live', reason: '' }).handoff).toBe(true)
+    expect(run([{ type: 'done' }, { type: 'state', state: 'watching', reason: '' }], handed).handoff).toBe(false)
+    expect(initialLive.handoff).toBe(false)
+  })
+
+  it('maps only the tokens it knows: other states are dropped, other reasons show no line', () => {
+    for (const junk of ['{"t":"state","state":"Watching"}', '{"t":"state","state":"watch"}', '{"t":"state","state":"take"}']) expect(parseLiveText(junk)).toBeNull()
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    for (const reason of ['Handoff', 'handoff ', 'Please solve the captcha', 'idle']) {
+      const m = liveReducer(watching, { type: 'state', state: 'live', reason })
+      expect([reason, m.phase, m.handoff]).toEqual([reason, 'live', false])
+    }
+    expect(liveReducer(watching, { type: 'state', state: 'watching', reason: 'handoff' }).handoff).toBe(false)
   })
 
   it('waits 1, 2, 4 s before the quiet reconnects', () => {

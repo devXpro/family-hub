@@ -579,6 +579,132 @@ describe('the input on the frame', () => {
   })
 })
 
+describe('the watch mode', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+
+  /** goWatch is a watch session's greeting: an empty title, the meta, `watching`, then a frame. */
+  async function goWatch(s: FakeSocket) {
+    s.text({ t: 'session', title: '' })
+    s.text(META)
+    s.text({ t: 'state', state: 'watching' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('watching'))
+  }
+
+  const STRIP = 'Your assistant is working — you’re watching'
+  const HANDOFF = 'Your assistant asks you to step in'
+  const TAKEN = 'You’re in control: your assistant waits until you tap Done.'
+  /** glyph is the class of the lucide icon that leads a hub line. */
+  const glyph = (text: string) => screen.getByText(text).closest('div')?.querySelector('svg')?.getAttribute('class') ?? ''
+
+  it('shows the strip with «Take control», sends no input, and draws no focus ring on the frame', async () => {
+    const s = await live()
+    await goWatch(s)
+    expect(screen.getByText(STRIP)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    // «Done» and the field are of the control screen only.
+    expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
+    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+    const box = screen.getByRole('application', { hidden: true })
+    expect(box).toHaveAttribute('tabindex', '-1')
+    expect(box.className).not.toContain('focus-visible:outline-accent')
+    // The picture is live, not dimmed under a card.
+    expect(box.className).not.toContain('opacity-25')
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.pointerMove(box, { pointerType: 'mouse', clientX: 20, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 20, clientY: 20, pointerId: 1 })
+    fireEvent.keyDown(box, { key: 'a', code: 'KeyA' })
+    fireEvent.paste(box, { clipboardData: { getData: () => 'pasted' } })
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+    })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(s.input).toEqual([])
+  })
+
+  it('takes control with «Take control» once the module says live, and goes back to watch with «Done»', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goWatch(s)
+    await user.click(screen.getByRole('button', { name: 'Take control' }))
+    expect(s.input).toEqual([{ t: 'take' }])
+    // Still watching until the module hands the page over; a second press sends nothing.
+    expect(state()).toBe('watching')
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeDisabled()
+    s.text({ t: 'state', state: 'live' })
+    expect(state()).toBe('live')
+    expect(screen.queryByText(STRIP)).toBeNull()
+    expect(screen.queryByText(HANDOFF)).toBeNull()
+    // The words card would be empty: the hub's own line says who has the page, with the info glyph.
+    expect(glyph(TAKEN)).toContain('lucide-info')
+    expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
+    // The focus ring stays in control.
+    expect(frameBox()).toHaveAttribute('tabindex', '0')
+    expect(frameBox().className).toContain('focus-visible:outline-accent')
+    fireEvent.keyDown(frameBox(), { key: 'a', code: 'KeyA' })
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(s.input).toEqual([{ t: 'take' }, { t: 'key', phase: 'down', key: 'a', code: 'KeyA', mods: [] }, { t: 'done' }])
+    // No done card: the screen waits for the module to give the page back to the assistant.
+    expect(state()).toBe('live')
+    expect(screen.queryByRole('heading', { name: 'Done' })).toBeNull()
+    s.text({ t: 'state', state: 'watching' })
+    expect(state()).toBe('watching')
+    expect(screen.getByText(STRIP)).toBeInTheDocument()
+    expect(screen.queryByText(TAKEN)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    await new Promise((r) => setTimeout(r, 1700))
+    expect(s.closedWith).toBeUndefined()
+  })
+
+  it('switches to control with the hub’s line on the module’s hand-off, never with the module’s own reason', async () => {
+    const s = await live()
+    await goWatch(s)
+    s.text({ t: 'state', state: 'live', reason: 'handoff' })
+    expect(state()).toBe('live')
+    expect(screen.getByText(HANDOFF)).toBeInTheDocument()
+    // The assistant asked: its speech glyph, and no second line.
+    expect(glyph(HANDOFF)).toContain('lucide-message-square-text')
+    expect(screen.queryByText(TAKEN)).toBeNull()
+    expect(screen.queryByText(STRIP)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+    s.text({ t: 'state', state: 'watching' })
+    expect(screen.queryByText(HANDOFF)).toBeNull()
+    s.text({ t: 'state', state: 'live', reason: 'Solve the captcha now' })
+    expect(state()).toBe('live')
+    expect(screen.queryByText(HANDOFF)).toBeNull()
+    expect(screen.queryByText(/Solve the captcha now/)).toBeNull()
+  })
+
+  it('keeps watching through a state it does not know', async () => {
+    const s = await live()
+    await goWatch(s)
+    s.text({ t: 'state', state: 'paused', reason: 'handoff' })
+    expect(state()).toBe('watching')
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+  })
+
+  it('says it in Russian exactly as decided', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      const s = await live()
+      await goWatch(s)
+      expect(screen.getByText('Ассистент работает — вы смотрите')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Взять управление' })).toBeInTheDocument()
+      s.text({ t: 'state', state: 'live', reason: 'handoff' })
+      expect(screen.getByText('Ассистент просит вас вмешаться')).toBeInTheDocument()
+      s.text({ t: 'state', state: 'watching' })
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Взять управление' }))
+      s.text({ t: 'state', state: 'live' })
+      expect(screen.getByText('Вы управляете: ассистент ждёт, пока вы не нажмёте „Готово“.')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+})
+
 describe('the frames', () => {
   it.each([
     ['wider than 4096 px', frame(8192, 600)],
