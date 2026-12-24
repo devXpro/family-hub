@@ -18,6 +18,7 @@ import {
 import { Bell, History, ListChecks, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
+import { HubTunnelRow } from '@/features/tunnel/entry'
 import { alertsOf } from '@/lib/alerts'
 import { useAdminModules, useAlerts, useAllowlist } from '@/lib/queries'
 import { moduleTone } from '@/lib/status'
@@ -121,6 +122,7 @@ export function AdminPage() {
           trailing={<RowValue className="tabular-nums">{allowlist.data?.patterns?.length}</RowValue>}
           chevron
         />
+        <HubTunnelRow />
         <Row to="/admin/audit" iconInset leading={<IconTile icon={History} color="teal" />} title={t('audit.admin.title')} chevron />
       </Section>
     </Page>

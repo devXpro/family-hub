@@ -199,16 +199,10 @@ func TestRoute(t *testing.T) {
 	routes, err := e.s.TunnelRoutes(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []deployapi.WorkerRoute{want}, routes)
-	through, err := e.s.TunnelWorkers(t.Context(), "f-0011223344556677")
+	listed, err := e.s.RouteWorkers(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, []tunnels.TunnelWorker{{ID: c.ID, Module: "browser", Person: "per_owner"}}, through,
-		"the family card's session")
-	through, err = e.s.TunnelWorkers(t.Context(), "hub")
-	require.NoError(t, err)
-	assert.Empty(t, through)
-	through, err = e.s.TunnelWorkers(t.Context(), "")
-	require.NoError(t, err)
-	assert.Empty(t, through, "direct is no tunnel")
+	assert.Equal(t, []tunnels.RouteWorker{{ID: c.ID, Module: "browser", Account: rec.Account, Person: "per_owner",
+		Tunnel: "f-0011223344556677"}}, listed, "the tunnel cards' session, with its route's tunnel")
 
 	assert.Equal(t, http.StatusNoContent, e.s.Delete(t.Context(), "browser", contract.WorkerDelete{ID: c.ID}).Status)
 	require.Eventually(t, func() bool { return len(sync.all()) == 2 }, 5*time.Second, 5*time.Millisecond)
@@ -226,9 +220,14 @@ func TestRoute(t *testing.T) {
 	direct := newTenv(t)
 	dsync := &fakeSync{s: direct.s, dep: direct.dep}
 	direct.s.SetRouting(nil, dsync)
-	direct.mustCreate("per_owner")
+	dc := direct.mustCreate("per_owner")
 	assert.Nil(t, direct.dep.requests[0].Route)
 	assert.Empty(t, dsync.all())
+	listed, err = direct.s.RouteWorkers(t.Context())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, dc.ID, listed[0].ID)
+	assert.Empty(t, listed[0].Tunnel, "a direct worker is listed too, through no tunnel")
 
 	failing := newTenv(t, func(d *Deps) { d.Router = fakeRouter{err: errors.New("no tunnel record")} })
 	r = failing.create("per_owner")

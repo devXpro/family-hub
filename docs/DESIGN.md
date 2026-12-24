@@ -814,16 +814,19 @@ there is none):
   "kill_switch": false,
   "modules": [
     {
-      "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": false,
+      "id": "portal", "name": "Portal", "title": {"en": "Portal", "ru": "Портал"}, "eligible": true, "on": true,
+      "kill_switch": null, "lan": false,
       "effective": {"kill_switch": {"value": true, "source": "module"}},
       "defaults": {"kill_switch": {"value": true, "source": "module"}},
-      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""}
+      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""},
+      "sessions": []
     },
     {
       "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
       "effective": {"kill_switch": {"value": false, "source": "tunnel"}},
       "defaults": {"kill_switch": {"value": false, "source": "tunnel"}},
-      "route": null
+      "route": null,
+      "sessions": []
     }
   ],
   "check": {"ok": true, "exit_ip": "198.51.100.24", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"},
@@ -869,14 +872,20 @@ there is none):
   worker's traffic (a new or removed profile, a tick, the kill switch) ends that worker's session (the module is told
   `route`). A module's `lan` moves no traffic and ends no session: the running workers get it at once, only the private
   destinations they may reach change. `defaults` is the kill switch as it would be without the row's override, what "by
-  default" stands for: the value and `module` or `tunnel`, never `override`.
-- **`sessions`** (a family's rows only; `[]` when none, absent for the hub tunnel): the family's workers of that module
-  whose route goes through the family's tunnel, the oldest first, as
-  `{"person": "per_…", "name": "Alice", "color": 1, "route": {…}}`. `color` is the person's
-  `contract.PeoplePalette` index in the family order (as `people_colors`), `null` with `name` `""` for a person who
-  is gone; `route` is that worker's route in the family's words, `null` before the deployer reported it.
+  default" stands for: the value and `module` or `tunnel`, never `override`. `name` is the manifest's name and
+  `title` (absent for a module without a tab) its tab's title per language, as in the superadmin's module list: the
+  apps name the module by `title` in the person's language, else English, else `name`, as every other screen does.
+- **`sessions`** (every row, both tunnels; `[]` when none): the workers of that module that the row's tick would move,
+  and so end, the oldest first: of an `on` row, the ones whose route goes through the tunnel; of a row that is off, the
+  ones the tunnel would take, which go another way now (a family's tunnel: the family's workers not through it; the
+  hub's: the direct ones, every family's, since a worker through a family's tunnel is that family's). The apps ask
+  before a tick, a kill switch or a removal ends any («End 2 sessions?»), and draw a family's `on` rows' sessions. Each
+  is `{"person": "per_…", "name": "Alice", "color": 1, "route": {…}}`. `color` is the person's
+  `contract.PeoplePalette` index in their family's order (as `people_colors`), `null` with `name` `""` for a person who
+  is gone; `route` is that worker's route through the tunnel in the scope's words, `null` before the deployer
+  reported it and for a worker that goes another way.
 - **`route_counts`**: the routes the answer shows, by state, all five keys always: the `on` rows' routes of the hub
-  tunnel, the sessions' of a family's; a shown route that is `null` counts as `pending`. The hub card's down line
+  tunnel, the sessions' of a family's `on` rows; a shown route that is `null` counts as `pending`. The hub card's down line
   ("2 modules wait, 1 goes direct") and its warning line ("1 module not connected", with `broken`'s length) read them.
 - **`check`**: the last exit check, as `POST …/check` answered it, with `at`; `null` before any, and after a new
   profile or a removal. One that ran across an upload is not kept.

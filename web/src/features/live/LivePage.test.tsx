@@ -568,6 +568,38 @@ describe('the input on the frame', () => {
     expect(box).toHaveAttribute('data-zoom', '1')
   })
 
+  it('lets a zoomed frame fill the whole free area, mapping each tap exactly (a phone: 366 × 600 around a 366 × 228 box)', async () => {
+    // The free area is 366 × 600; the box fits the page into it (fitBox), centred 186 px down.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(366)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const s = await live()
+    await goLive(s)
+    const box = frameBox()
+    expect(box.style.height).toBe('228px')
+    const touch = (type: 'pointerDown' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    // A tap at the box's centre (in the area's coordinates) is the page's centre.
+    touch('pointerDown', 1, 183, 300)
+    touch('pointerUp', 1, 183, 300)
+    await waitFor(() => expect(s.input).toHaveLength(2))
+    expect(s.input[1]).toMatchObject({ phase: 'up', x: 0.5, y: 0.5 })
+    s.sent.length = 1
+    await new Promise((r) => setTimeout(r, 350))
+    touch('pointerDown', 2, 183, 300)
+    touch('pointerUp', 2, 183, 300)
+    touch('pointerDown', 3, 183, 300)
+    touch('pointerUp', 3, 183, 300)
+    // Zoomed: the window is the whole area, and the picture is 915 × 570, 15 px down.
+    expect(box).toHaveAttribute('data-zoom', '2.5')
+    expect(box.style.height).toBe('100%')
+    await new Promise((r) => setTimeout(r, 350))
+    // 100 px below the zoom's centre, outside the old box's height, is a point of the page.
+    touch('pointerDown', 4, 183, 580)
+    touch('pointerUp', 4, 183, 580)
+    await waitFor(() => expect(s.input).toHaveLength(2))
+    expect(s.input[1].x).toBeCloseTo(0.5, 3)
+    expect(s.input[1].y).toBeCloseTo((580 - 15) / 570, 3)
+  })
+
   it('takes no input on a card', async () => {
     const s = await live()
     await goLive(s)
@@ -576,6 +608,209 @@ describe('the input on the frame', () => {
     fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10, pointerId: 1 })
     fireEvent.keyDown(box, { key: 'a', code: 'KeyA' })
     expect(s.input).toEqual([])
+  })
+})
+
+describe('the watch mode', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+
+  /** goWatch is a watch session's greeting: an empty title, the meta, `watching`, then a frame. */
+  async function goWatch(s: FakeSocket) {
+    s.text({ t: 'session', title: '' })
+    s.text(META)
+    s.text({ t: 'state', state: 'watching' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('watching'))
+  }
+
+  const STRIP = 'Your assistant is working — you’re watching'
+  const HANDOFF = 'Your assistant asks you to step in'
+  const TAKEN = 'You’re in control: your assistant waits until you tap Done.'
+  /** glyph is the class of the lucide icon that leads a hub line. */
+  const glyph = (text: string) => screen.getByText(text).closest('div')?.querySelector('svg')?.getAttribute('class') ?? ''
+
+  it('shows the strip with «Take control», sends no input, and draws no focus ring on the frame', async () => {
+    const s = await live()
+    await goWatch(s)
+    expect(screen.getByText(STRIP)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    // «Done» and the field are of the control screen only.
+    expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
+    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+    const box = screen.getByRole('application', { hidden: true })
+    // Not focusable at all: a click takes no focus, so no ring and no keys.
+    expect(box).not.toHaveAttribute('tabindex')
+    expect(box.className).not.toContain('focus-visible:outline-accent')
+    // The picture is live, not dimmed under a card.
+    expect(box.className).not.toContain('opacity-25')
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.pointerMove(box, { pointerType: 'mouse', clientX: 20, clientY: 20, pointerId: 1 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 20, clientY: 20, pointerId: 1 })
+    fireEvent.keyDown(box, { key: 'a', code: 'KeyA' })
+    fireEvent.paste(box, { clipboardData: { getData: () => 'pasted' } })
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+    })
+    await new Promise((r) => setTimeout(r, 60))
+    expect(s.input).toEqual([])
+  })
+
+  it('takes control with «Take control» once the module says live, and goes back to watch with «Done»', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goWatch(s)
+    await user.click(screen.getByRole('button', { name: 'Take control' }))
+    expect(s.input).toEqual([{ t: 'take' }])
+    // Still watching until the module hands the page over; a second press sends nothing.
+    expect(state()).toBe('watching')
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeDisabled()
+    s.text({ t: 'state', state: 'live' })
+    expect(state()).toBe('live')
+    // The strip and the other line stay only to keep the slot's height (no jump): hidden, inert, out of reach.
+    expect(screen.getByText(STRIP)).not.toBeVisible()
+    expect(screen.getByText(HANDOFF)).not.toBeVisible()
+    expect(screen.getByText(STRIP).closest('[inert]')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull()
+    expect(screen.getAllByRole('status').filter((el) => el.textContent === HANDOFF)).toEqual([])
+    // The words card would be empty: the hub's own line says who has the page, with the info glyph.
+    expect(screen.getByText(TAKEN)).toBeVisible()
+    expect(glyph(TAKEN)).toContain('lucide-info')
+    expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
+    // The focus ring stays in control.
+    expect(frameBox()).toHaveAttribute('tabindex', '0')
+    expect(frameBox().className).toContain('focus-visible:outline-accent')
+    fireEvent.keyDown(frameBox(), { key: 'a', code: 'KeyA' })
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(s.input).toEqual([{ t: 'take' }, { t: 'key', phase: 'down', key: 'a', code: 'KeyA', mods: [] }, { t: 'done' }])
+    // No done card: the screen waits for the module to give the page back to the assistant.
+    expect(state()).toBe('live')
+    expect(screen.queryByRole('heading', { name: 'Done' })).toBeNull()
+    s.text({ t: 'state', state: 'watching' })
+    expect(state()).toBe('watching')
+    expect(screen.getByText(STRIP)).toBeVisible()
+    expect(screen.getByText(TAKEN)).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    await new Promise((r) => setTimeout(r, 1700))
+    expect(s.closedWith).toBeUndefined()
+  })
+
+  it('switches to control with the hub’s line on the module’s hand-off, never with the module’s own reason', async () => {
+    const s = await live()
+    await goWatch(s)
+    s.text({ t: 'state', state: 'live', reason: 'handoff' })
+    expect(state()).toBe('live')
+    expect(screen.getByText(HANDOFF)).toBeVisible()
+    // The assistant asked: its speech glyph, and no second line.
+    expect(glyph(HANDOFF)).toContain('lucide-message-square-text')
+    expect(screen.getByText(TAKEN)).not.toBeVisible()
+    expect(screen.getByText(STRIP)).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+    s.text({ t: 'state', state: 'watching' })
+    expect(screen.getByText(HANDOFF)).not.toBeVisible()
+    s.text({ t: 'state', state: 'live', reason: 'Solve the captcha now' })
+    expect(state()).toBe('live')
+    expect(screen.getByText(HANDOFF)).not.toBeVisible()
+    expect(screen.queryByText(/Solve the captcha now/)).toBeNull()
+  })
+
+  it('zooms and pans locally while watching, and sends the page nothing: no click, no scroll, no keys', async () => {
+    const s = await live()
+    await goWatch(s)
+    const box = frameBox()
+    const touch = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', id: number, x: number, y: number) => fireEvent[type](box, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    // A tap is no click; one finger at no zoom moves nothing; two fingers at no zoom scroll nothing.
+    touch('pointerDown', 1, 640, 400)
+    touch('pointerUp', 1, 640, 400)
+    await new Promise((r) => setTimeout(r, 350))
+    touch('pointerDown', 2, 128, 400)
+    touch('pointerMove', 2, 256, 400)
+    touch('pointerUp', 2, 256, 400)
+    touch('pointerDown', 3, 600, 400)
+    touch('pointerDown', 4, 700, 400)
+    touch('pointerMove', 3, 600, 300)
+    touch('pointerMove', 4, 700, 300)
+    touch('pointerUp', 3, 600, 300)
+    touch('pointerUp', 4, 700, 300)
+    expect(box).toHaveAttribute('data-zoom', '1')
+    // A double tap zooms in, one finger then pans, a double tap zooms out.
+    touch('pointerDown', 5, 320, 200)
+    touch('pointerUp', 5, 320, 200)
+    touch('pointerDown', 6, 322, 201)
+    touch('pointerUp', 6, 322, 201)
+    expect(box).toHaveAttribute('data-zoom', '2.5')
+    const canvas = document.querySelector('canvas')
+    const before = canvas?.style.transform
+    touch('pointerDown', 7, 400, 400)
+    touch('pointerMove', 7, 300, 350)
+    touch('pointerUp', 7, 300, 350)
+    expect(canvas?.style.transform).not.toBe(before)
+    await new Promise((r) => setTimeout(r, 350))
+    touch('pointerDown', 8, 100, 100)
+    touch('pointerUp', 8, 100, 100)
+    touch('pointerDown', 9, 100, 100)
+    touch('pointerUp', 9, 100, 100)
+    expect(box).toHaveAttribute('data-zoom', '1')
+    // A pinch, and ctrl + wheel (a trackpad's pinch), zoom too.
+    touch('pointerDown', 10, 600, 400)
+    touch('pointerDown', 11, 700, 400)
+    touch('pointerMove', 10, 550, 400)
+    touch('pointerMove', 11, 750, 400)
+    touch('pointerUp', 10, 550, 400)
+    touch('pointerUp', 11, 750, 400)
+    expect(Number(box.getAttribute('data-zoom'))).toBe(2)
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -50, ctrlKey: true, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+    })
+    expect(Number(box.getAttribute('data-zoom'))).toBeGreaterThan(2)
+    // On a computer the plain wheel and a mouse drag pan the zoomed frame instead of reaching the page.
+    const t0 = canvas?.style.transform
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 80, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))
+    })
+    const t1 = canvas?.style.transform
+    expect(t1).not.toBe(t0)
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 300, clientY: 300, pointerId: 20 })
+    fireEvent.pointerMove(box, { pointerType: 'mouse', clientX: 350, clientY: 320, pointerId: 20 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 350, clientY: 320, pointerId: 20 })
+    expect(canvas?.style.transform).not.toBe(t1)
+    fireEvent.keyDown(box, { key: 'a', code: 'KeyA' })
+    await new Promise((r) => setTimeout(r, 350))
+    expect(s.input).toEqual([])
+    expect(box).not.toHaveAttribute('tabindex')
+    // Taking control keeps the zoom.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Take control' }))
+    s.text({ t: 'state', state: 'live' })
+    expect(Number(frameBox().getAttribute('data-zoom'))).toBeGreaterThan(2)
+  })
+
+  it('keeps watching through a state it does not know', async () => {
+    const s = await live()
+    await goWatch(s)
+    s.text({ t: 'state', state: 'paused', reason: 'handoff' })
+    expect(state()).toBe('watching')
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+  })
+
+  it('says it in Russian exactly as decided', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      const s = await live()
+      await goWatch(s)
+      expect(screen.getByText('Ассистент работает — вы смотрите')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Взять управление' })).toBeInTheDocument()
+      s.text({ t: 'state', state: 'live', reason: 'handoff' })
+      expect(screen.getByText('Ассистент просит вас вмешаться')).toBeInTheDocument()
+      s.text({ t: 'state', state: 'watching' })
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Взять управление' }))
+      s.text({ t: 'state', state: 'live' })
+      expect(screen.getByText('Вы управляете: ассистент ждёт, пока вы не нажмёте „Готово“.')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 })
 

@@ -390,18 +390,17 @@ func (s *Service) Hold(ctx context.Context, m core.ModuleID, args contract.Worke
 	return reply(http.StatusNoContent, "", nil)
 }
 
-// TunnelWorkers lists the workers whose route goes through tunnel (a WireID), the oldest first (the tunnels'
-// WorkerRoutes): the sessions of a family's card, starting, running or released, until their record goes.
-func (s *Service) TunnelWorkers(ctx context.Context, tunnel string) ([]tunnels.TunnelWorker, error) {
+// RouteWorkers lists every worker with the tunnel its route goes through, the oldest first (the tunnels'
+// WorkerRoutes): the sessions of the tunnel cards, starting, running or released, until their record goes.
+func (s *Service) RouteWorkers(ctx context.Context) ([]tunnels.RouteWorker, error) {
 	recs, err := s.d.Store.ListWorkers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []tunnels.TunnelWorker
+	out := make([]tunnels.RouteWorker, 0, len(recs))
 	for _, r := range recs {
-		if tunnel != "" && r.Route.Tunnel == tunnel {
-			out = append(out, tunnels.TunnelWorker{ID: r.ID, Module: r.Module, Person: r.Person})
-		}
+		out = append(out, tunnels.RouteWorker{ID: r.ID, Module: r.Module, Account: r.Account, Person: r.Person,
+			Tunnel: r.Route.Tunnel})
 	}
 	return out, nil
 }

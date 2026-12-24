@@ -56,6 +56,9 @@ const routes: RouteObject[] = [
   lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   lazyPage('account/confirmations', { page: 'account/confirmations', tab: 'account', depth: 1 }, async () => (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage),
+  // The tunnel card (FORKS.md Part T): a family owner's «Family internet» and the superadmin's «Hub tunnel».
+  lazyPage('account/internet', { page: 'account/internet', tab: 'account', depth: 1 }, async () => (await import('@/features/tunnel/pages')).FamilyTunnelPage),
+  lazyPage('admin/tunnel', { page: 'admin/tunnel', tab: 'admin', depth: 1 }, async () => (await import('@/features/tunnel/pages')).HubTunnelPage),
   admin('admin', 'AdminHome', { page: 'admin', tab: 'admin', depth: 0 }),
   admin('admin/deploy', 'AdminDeploy', { page: 'admin/deploy', tab: 'admin', depth: 1 }),
   admin('admin/modules/:id', 'AdminModule', { page: 'admin/module', tab: 'admin', depth: 1 }),

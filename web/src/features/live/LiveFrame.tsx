@@ -2,6 +2,7 @@ import { cn, Spinner } from '@devxpro/mcp-gatekeeper-ui'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  baseView,
   clampView,
   doubleTap,
   fitBox,
@@ -47,17 +48,22 @@ const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
 /**
  * LiveFrame is the module's screen: the frames on a canvas in a box that keeps the page's ratio, centred in the free
- * area, with the person's input mapped to the page's coordinates through the local zoom.
- * - A mouse clicks, drags, hovers and scrolls the page; ctrl + wheel (a trackpad's pinch) zooms the frame.
+ * area, with the person's input mapped to the page's coordinates through the local zoom. Zoomed, the picture shows
+ * through the whole free area, not just the box (a phone gets its full height).
+ * - A mouse clicks, drags, hovers and scrolls the page; ctrl + wheel (a trackpad's pinch) zooms the frame. In watch a
+ *   mouse drag and the wheel pan a zoomed frame instead.
  * - A touch taps (a click), drags on the page, pinches and double-taps to zoom the frame, pans it when zoomed, and
  *   scrolls the page with two fingers at no zoom.
  * - Keys go to the page while the frame has the focus; a paste types the pasted text.
- * The page in the module's browser never changes size (FORKS.md Part L).
+ * In watch (`zoomable`, not `interactive`) the zoom and its pan work alike and nothing goes to the page: a tap is no
+ * click, two fingers at no zoom scroll nothing, the frame takes no focus. The page in the module's browser never
+ * changes size (FORKS.md Part L).
  */
 export function LiveFrame({
   canvas,
   frame,
   interactive,
+  zoomable,
   dim,
   placeholder,
   label,
@@ -67,7 +73,10 @@ export function LiveFrame({
   canvas: RefObject<HTMLCanvasElement | null>
   /** the page's size in pixels: the box keeps its ratio */
   frame: { w: number; h: number }
+  /** the person's input goes to the page (control) */
   interactive: boolean
+  /** the local zoom and its pan work (control and watch) */
+  zoomable: boolean
   /** over: the picture stays, dimmed, under the state's card */
   dim: boolean
   /**
@@ -92,11 +101,15 @@ export function LiveFrame({
     setViewState(v)
   }
   const boxRef = useRef(box)
+  const areaRef = useRef(areaSize)
   const frameRef = useRef(frame)
   useLayoutEffect(() => {
     boxRef.current = box
+    areaRef.current = areaSize
     frameRef.current = frame
   })
+  /** cur is the view placed in the area as it is now: at zoom 1, the box centred. */
+  const cur = () => clampView(viewRef.current, boxRef.current, areaRef.current)
 
   useLayoutEffect(() => {
     const el = area.current
@@ -109,56 +122,80 @@ export function LiveFrame({
     return () => ro.disconnect()
   }, [])
 
-  // A new box keeps the zoom inside it; the end of the controls drops it.
+  // A new box or area (a phone turned) keeps the zoom inside it; a card drops it.
   useEffect(() => {
-    const v = interactive ? clampView(viewRef.current, boxRef.current) : NO_ZOOM
+    const v = zoomable ? clampView(viewRef.current, boxRef.current, areaRef.current) : baseView(boxRef.current, areaRef.current)
     viewRef.current = v
     setViewState(v)
-  }, [box.width, box.height, interactive])
+  }, [box.width, box.height, areaSize.width, areaSize.height, zoomable])
+  // The end of the controls drops the focus: no keys, no ring.
+  useEffect(() => {
+    if (!interactive && document.activeElement === boxEl.current) boxEl.current?.blur()
+  }, [interactive])
 
   const gesture = useRef<Gesture>({ mode: 'idle' })
   const touches = useRef(new Map<number, Point>())
   const mouse = useRef<LiveButton | null>(null)
+  /** the last place of a mouse that pans the zoomed frame in watch */
+  const mousePan = useRef<Point | null>(null)
   const lastTap = useRef<{ at: number; p: Point } | null>(null)
   const tapTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(tapTimer.current), [])
 
-  /** local is a pointer's place in the box, in CSS px from its top left (the box itself is never transformed). */
+  /** local is a pointer's place in the free area, in CSS px from its top left (the area is never transformed). */
   const local = (e: { clientX: number; clientY: number }): Point => {
-    const r = boxEl.current?.getBoundingClientRect()
+    const r = area.current?.getBoundingClientRect()
     return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 }
   }
-  const page = (p: Point) => toPage(p, boxRef.current, viewRef.current)
+  const page = (p: Point) => toPage(p, boxRef.current, cur())
 
   // The wheel needs a listener that may prevent the page's own scroll and zoom: React's is passive.
   const interactiveRef = useRef(interactive)
+  const zoomableRef = useRef(zoomable)
   useLayoutEffect(() => {
     interactiveRef.current = interactive
+    zoomableRef.current = zoomable
   })
   useEffect(() => {
     const el = boxEl.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
-      if (!interactiveRef.current) return
-      e.preventDefault()
-      const r = el.getBoundingClientRect()
-      const p = { x: e.clientX - r.left, y: e.clientY - r.top }
+      if (!zoomableRef.current) return
+      const r = area.current?.getBoundingClientRect()
+      const p = r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 }
       if (e.ctrlKey) {
         // A trackpad's pinch (and ctrl + wheel) zooms the frame, not the page.
-        setView(zoomAt(viewRef.current, Math.exp(-e.deltaY * 0.01), p, boxRef.current))
+        e.preventDefault()
+        setView(zoomAt(cur(), Math.exp(-e.deltaY * 0.01), p, boxRef.current, areaRef.current))
         return
       }
       const d = wheelPixels(e, frameRef.current.h)
-      live.wheel(toPage(p, boxRef.current, viewRef.current), d.x, d.y)
+      if (!interactiveRef.current) {
+        // Watch: the wheel (a trackpad's two fingers) pans a zoomed frame; at no zoom it does nothing.
+        if (viewRef.current.scale === 1) return
+        e.preventDefault()
+        setView(panBy(cur(), -d.x, -d.y, boxRef.current, areaRef.current))
+        return
+      }
+      e.preventDefault()
+      live.wheel(toPage(p, boxRef.current, cur()), d.x, d.y)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [live])
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!interactive) return
+    if (!zoomable) return
     const p = local(e)
     if (e.pointerType !== 'touch') {
+      if (!interactive) {
+        // Watch: a mouse drag pans a zoomed frame, and nothing else.
+        if (e.button === 0 && viewRef.current.scale > 1) {
+          e.currentTarget.setPointerCapture?.(e.pointerId)
+          mousePan.current = p
+        }
+        return
+      }
       if (e.button !== 0 && e.button !== 2) return
       e.preventDefault()
       boxEl.current?.focus({ preventScroll: true })
@@ -179,14 +216,22 @@ export function LiveFrame({
       clearTimeout(tapTimer.current)
       lastTap.current = null
       const [a, b] = [...touches.current.values()]
-      gesture.current = { mode: 'two', dist0: dist(a, b), c0: mid(a, b), view0: viewRef.current, last: mid(a, b) }
+      gesture.current = { mode: 'two', dist0: dist(a, b), c0: mid(a, b), view0: cur(), last: mid(a, b) }
     }
   }
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!interactive) return
+    if (!zoomable) return
     const p = local(e)
     if (e.pointerType !== 'touch') {
+      if (!interactive) {
+        const last = mousePan.current
+        if (last) {
+          setView(panBy(cur(), p.x - last.x, p.y - last.y, boxRef.current, areaRef.current))
+          mousePan.current = p
+        }
+        return
+      }
       // Hover moves go too (menus open on hover); a drag keeps its button.
       live.move(pointerMsg('move', page(p), mouse.current ?? 'left'))
       return
@@ -199,9 +244,13 @@ export function LiveFrame({
         if (dist(p, g.start) <= TAP_SLOP) return
         if (viewRef.current.scale > 1) {
           gesture.current = { mode: 'pan', last: g.start }
-        } else {
+        } else if (interactive) {
           live.send(pointerMsg('down', page(g.start)))
           gesture.current = { mode: 'drag', last: g.start }
+        } else {
+          // Watch at no zoom: one finger moves nothing.
+          gesture.current = { mode: 'rest' }
+          return
         }
         onPointerMove(e)
         return
@@ -210,7 +259,7 @@ export function LiveFrame({
         g.last = p
         return
       case 'pan':
-        setView(panBy(viewRef.current, p.x - g.last.x, p.y - g.last.y, boxRef.current))
+        setView(panBy(cur(), p.x - g.last.x, p.y - g.last.y, boxRef.current, areaRef.current))
         g.last = p
         return
       case 'two': {
@@ -224,10 +273,10 @@ export function LiveFrame({
           else return
         }
         if (g.kind === 'zoom') {
-          const z = zoomAt(g.view0, g.dist0 > 0 ? d / g.dist0 : 1, g.c0, boxRef.current)
-          setView(panBy(z, c.x - g.c0.x, c.y - g.c0.y, boxRef.current))
-        } else {
-          // The page moves with the fingers: scrolling down drags the content up.
+          const z = zoomAt(g.view0, g.dist0 > 0 ? d / g.dist0 : 1, g.c0, boxRef.current, areaRef.current)
+          setView(panBy(z, c.x - g.c0.x, c.y - g.c0.y, boxRef.current, areaRef.current))
+        } else if (interactive) {
+          // The page moves with the fingers: scrolling down drags the content up. (In watch it scrolls nothing.)
           const px = pagePixels({ x: g.last.x - c.x, y: g.last.y - c.y }, boxRef.current, frameRef.current, viewRef.current)
           live.wheel(page(c), px.x, px.y)
         }
@@ -242,6 +291,7 @@ export function LiveFrame({
     if (e.pointerType !== 'touch') {
       if (mouse.current && interactive) live.send(pointerMsg('up', page(p), mouse.current))
       mouse.current = null
+      mousePan.current = null
       return
     }
     if (!touches.current.delete(e.pointerId)) return
@@ -251,11 +301,11 @@ export function LiveFrame({
       return
     }
     gesture.current = { mode: 'idle' }
-    if (!interactive) return
     if (g.mode === 'drag') {
-      live.send(pointerMsg('up', page(cancelled ? g.last : p)))
+      if (interactive) live.send(pointerMsg('up', page(cancelled ? g.last : p)))
       return
     }
+    if (!zoomable) return
     if (g.mode !== 'pending' || cancelled) return
     // A tap: a click, unless a second one makes it a double tap (the zoom).
     const now = Date.now()
@@ -263,10 +313,12 @@ export function LiveFrame({
     if (prev && now - prev.at <= DOUBLE_TAP_MS && dist(prev.p, p) <= DOUBLE_TAP_SLOP) {
       clearTimeout(tapTimer.current)
       lastTap.current = null
-      setView(doubleTap(viewRef.current, p, boxRef.current))
+      setView(doubleTap(cur(), p, boxRef.current, areaRef.current))
       return
     }
     lastTap.current = { at: now, p }
+    // In watch a tap is no click: it only counts towards a double tap.
+    if (!interactive) return
     const at = page(p)
     tapTimer.current = setTimeout(() => {
       lastTap.current = null
@@ -290,7 +342,9 @@ export function LiveFrame({
     if (textFits(text)) live.send({ t: 'text', text })
   }
 
-  const transform = view.scale === 1 ? undefined : `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`
+  // At zoom 1 the window is the box, centred; zoomed it is the whole area, and the picture sits at the view's place in it.
+  const zoomed = view.scale > 1
+  const transform = zoomed ? `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})` : undefined
   return (
     <div ref={area} className="relative min-h-0 flex-1">
       <div className="absolute inset-0 flex items-center justify-center">
@@ -299,13 +353,16 @@ export function LiveFrame({
           role="application"
           aria-label={label}
           aria-disabled={!interactive || undefined}
-          tabIndex={interactive ? 0 : -1}
+          // Focusable only in control: in watch or under a card a click takes no focus (no ring, no keys).
+          tabIndex={interactive ? 0 : undefined}
           data-zoom={view.scale}
-          style={{ width: box.width, height: box.height }}
+          style={zoomed ? { width: '100%', height: '100%' } : { width: box.width, height: box.height }}
           className={cn(
             'relative shrink-0 touch-none overflow-hidden rounded-lg outline-1 -outline-offset-1 outline-black/10 outline-solid select-none dark:outline-white/15',
-            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-            interactive && 'cursor-default',
+            // The focus ring only on a screen that takes input: none in watch, none under a card.
+            interactive && 'cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+            // Watch, zoomed: the mouse grabs the picture to pan it.
+            !interactive && zoomable && zoomed && 'cursor-grab active:cursor-grabbing',
             // Over: the picture and its rim stay, dimmed, under the card (about 85 % in dark).
             dim && 'opacity-25 blur-[1px] dark:opacity-15',
           )}
@@ -321,8 +378,8 @@ export function LiveFrame({
           <canvas
             ref={canvas}
             aria-hidden
-            style={transform ? { transform } : undefined}
-            className={cn('block size-full origin-top-left', placeholder && 'invisible')}
+            style={{ width: box.width, height: box.height, transform }}
+            className={cn('block max-w-none origin-top-left', placeholder && 'invisible')}
           />
           {placeholder && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-fill text-label-2">
