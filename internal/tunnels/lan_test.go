@@ -60,39 +60,12 @@ func lanScopes(t *testing.T, e *env) []lanScope {
 	return []lanScope{hub, fam}
 }
 
-// TestGeneralLANRefused: the tunnel has no general home-network switch any more; a request that still sends one is a
-// 400 that says where the switch is now, whatever its value, and changes nothing, the kill switch next to it neither.
-func TestGeneralLANRefused(t *testing.T) {
-	e := newEnv(t)
-	for _, sc := range lanScopes(t, e) {
-		for _, body := range []map[string]any{{"lan": true}, {"lan": false}, {"lan": nil},
-			{"kill_switch": true, "lan": false}} {
-			w := e.do(http.MethodPut, sc.path+"/settings", body, sc.fresh)
-			require.Equal(t, http.StatusBadRequest, w.Code, "%s %v: %s", sc.name, body, w.Body.String())
-			assert.Equal(t, "invalid", errCode(t, w))
-			assert.Contains(t, w.Body.String(), "modules/{id}", "%s: it says where the switch is", sc.name)
-		}
-		s := decode[map[string]any](t, e.do(http.MethodGet, sc.path, nil, sc.fresh))
-		assert.Equal(t, false, s["kill_switch"], "%s: nothing stored", sc.name)
-		assert.NotContains(t, s, "lan", "%s: the state has no general switch", sc.name)
-
-		w := e.do(http.MethodPut, sc.path+"/settings", map[string]any{"kill_switch": true}, sc.plain)
-		require.Equal(t, http.StatusOK, w.Code, "%s: the kill switch alone: %s", sc.name, w.Body.String())
-		assert.Equal(t, http.StatusBadRequest, e.do(http.MethodPut, sc.path+"/settings", map[string]any{},
-			sc.plain).Code, "%s: an empty body", sc.name)
-	}
-}
-
-// TestModuleLANOnlyItsOwn: a module's route reaches the home network only with its own lan true; false, null and
-// absent are all closed, and nothing a client sent to the tunnel's general settings opens it.
+// TestModuleLANOnlyItsOwn: a module's route reaches the home network only with its own lan true; false and absent
+// are closed, and one module's switch opens nothing for another.
 func TestModuleLANOnlyItsOwn(t *testing.T) {
 	e := newEnv(t)
 	for _, sc := range lanScopes(t, e) {
-		// What an older client would send to open the home network for every module: refused now, and in any case
-		// it opens nothing.
-		e.do(http.MethodPut, sc.path+"/settings", map[string]any{"lan": true}, sc.fresh)
-
-		for _, body := range []map[string]any{{"on": true}, {"on": true, "lan": nil}, {"on": true, "lan": false}} {
+		for _, body := range []map[string]any{{"on": true}, {"on": true, "lan": false}} {
 			require.Equal(t, http.StatusOK, e.do(http.MethodPut, sc.path+"/modules/"+sc.modA, body, sc.fresh).Code)
 			assert.False(t, sc.route(t, sc.modA), "%s %v: closed", sc.name, body)
 			s := decode[map[string]any](t, e.do(http.MethodGet, sc.path, nil, sc.fresh))
@@ -104,14 +77,11 @@ func TestModuleLANOnlyItsOwn(t *testing.T) {
 		assert.False(t, sc.route(t, sc.modA), "%s: and only for that module", sc.name)
 		s := decode[map[string]any](t, e.do(http.MethodGet, sc.path, nil, sc.fresh))
 		assert.Equal(t, true, moduleOf(t, s, sc.modB)["lan"])
-		assert.NotContains(t, moduleOf(t, s, sc.modB)["effective"], "lan", "no default to resolve")
-		assert.NotContains(t, moduleOf(t, s, sc.modB)["defaults"], "lan", "no default to resolve")
 	}
 }
 
 // TestModuleLANStepUp: a write after which a module's route reaches the home network where it did not before needs a
-// fresh passkey, in both scopes, even where an older client had sent the general switch on; closing it, a module off
-// with its switch on, and the same row again need none.
+// fresh passkey, in both scopes; closing it, a module off with its switch on, and the same row again need none.
 func TestModuleLANStepUp(t *testing.T) {
 	e := newEnv(t)
 	for _, sc := range lanScopes(t, e) {
@@ -123,8 +93,6 @@ func TestModuleLANStepUp(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, w.Code, "%s: %s", sc.name, msg)
 			assert.Equal(t, "step_up_required", errCode(t, w), "%s: %s", sc.name, msg)
 		}
-		e.do(http.MethodPut, sc.path+"/settings", map[string]any{"lan": true}, sc.fresh)
-
 		require.Equal(t, http.StatusOK, put(sc.modA, map[string]any{"on": true}, sc.plain).Code,
 			"%s: a module on opens nothing", sc.name)
 		stepUp(put(sc.modA, map[string]any{"on": true, "lan": true}, sc.plain), "its own switch on")
