@@ -4,7 +4,8 @@ import ImageIO
 
 // The fake hub's live sessions (docs/CONTRACT.md, "Live sessions"): a viewer opens any well-formed session of a module
 // the viewer sees and gets the hub's `session` (the session's title) first; then the fake module behind it follows a
-// script: `meta` and `state`, a frame every so often, then the end the script names. What the viewer sends is recorded. For the app's debug launches (`-fakeLive`), its tests
+// script: `meta` and `state`, a frame every so often, then the end the script names; a click into a field of its page
+// sends `focus`. What the viewer sends is recorded. For the app's debug launches (`-fakeLive`), its tests
 // and the screenshots; the mock data is the mock-ups' (a made-up shop on example.net).
 
 /// How the fake module behaves when a viewer opens a live session.
@@ -60,6 +61,9 @@ extension FakeHub {
 
     /// What viewers sent, in order.
     public func liveInputs() -> [LiveInput] { db.live.inputs }
+
+    /// The fields of the fake module's drawn page, as its `focus` reports them: an e-mail, a password, a one-time code.
+    public static var liveFields: [LiveFocus] { FakeLiveConnection.fields }
 
     /// The upgrades that happened.
     public func liveOpens() -> Int { db.live.opens }
@@ -165,11 +169,48 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
         }
     }
 
+    /// The fields of the drawn page's form card, as the browser module would report them: an e-mail, a password and a
+    /// one-time code, top to bottom (`FakeLiveFrame.draw`'s three grey rows).
+    static let fields: [LiveFocus] = [
+        LiveFocus(editable: true, kind: .email, mode: "email", enter: "next", rect: field(row: 0)),
+        LiveFocus(editable: true, kind: .password, enter: "go", rect: field(row: 1)),
+        LiveFocus(editable: true, kind: .text, mode: "numeric", otp: true, rect: field(row: 2)),
+    ]
+
+    /// A grey row of the drawn page, 0…1 over its 1280 × 800.
+    private static func field(row: Int) -> CGRect {
+        CGRect(x: 240.0 / 1280, y: Double(170 + row * 70) / 800, width: 310.0 / 1280, height: 36.0 / 800)
+    }
+
+    /// The field focused now, by its index in `fields`.
+    private var focused: Int?
+
+    /// The module's focus watch: a click into a field focuses it, a click elsewhere blurs it, Tab moves to the next
+    /// field; `focus` goes on change only.
+    private func follow(_ input: LiveInput) {
+        let next: Int?
+        switch input {
+        case .pointer(.up, let x, let y):
+            let p = CGPoint(x: x, y: y)
+            next = Self.fields.firstIndex { $0.rect?.contains(p) == true }
+        case .key(.down, .tab):
+            next = lock.withLock { focused }.map { ($0 + 1) % Self.fields.count }
+        default:
+            return
+        }
+        let changed = lock.withLock { () -> Bool in
+            defer { focused = next }
+            return focused != next
+        }
+        if changed { yield(.message(.focus(next.map { Self.fields[$0] } ?? .blur))) }
+    }
+
     private var isFinished: Bool { lock.withLock { finished } }
 
     func send(_ input: LiveInput) async throws {
         guard !isFinished else { throw HubError.unreachable("the live view is closed") }
         await record(input)
+        follow(input)
         if watches {
             // The module pauses its own work for the person on «take», and takes the page back on «done».
             switch input {

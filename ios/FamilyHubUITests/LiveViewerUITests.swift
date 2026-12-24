@@ -59,6 +59,8 @@ final class LiveViewerUITests: XCTestCase {
         let enabled = NSPredicate(format: "isEnabled == true")
         expectation(for: enabled, evaluatedWith: done)
         waitForExpectations(timeout: 5)
+        // T1: no text bar.
+        XCTAssertFalse(app.buttons["Type"].exists)
 
         // A quarter across, three quarters down.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
@@ -71,24 +73,141 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertEqual(x, 0.25, accuracy: 0.02)
         XCTAssertEqual(y, 0.75, accuracy: 0.02)
         XCTAssertEqual(got.first?["t"] as? String, "hello")
-
-        let field = app.textFields["Text for the page…"]
-        field.tap()
-        field.typeText("4821 09")
-        // The field stays right above the keyboard.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
-        app.buttons["Type"].tap()
-        got = waitFor(log, count: 4)
-        XCTAssertEqual(got.last?["t"] as? String, "text")
-        XCTAssertEqual(got.last?["text"] as? String, "4821 09")
+        // Not a field: no keyboard.
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 1))
 
         done.tap()
         XCTAssertTrue(app.staticTexts["Your assistant carries on."].waitForExistence(timeout: 5))
-        got = waitFor(log, count: 5)
+        got = waitFor(log, count: 4)
         XCTAssertEqual(got.last?["t"] as? String, "done")
         try UITestLaunch.tapButton(app, "Close")
         XCTAssertFalse(app.images["Page screen"].waitForExistence(timeout: 2))
+    }
+
+    /// The fake page's fields (FakeHub's drawn page, 1280 × 800): the e-mail's and the password's centres.
+    private static let emailField = CGVector(dx: 395.0 / 1280, dy: 188.0 / 800)
+    private static let passwordField = CGVector(dx: 395.0 / 1280, dy: 258.0 / 800)
+
+    /// The element by its identifier, whatever its kind.
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// The keys and texts the module received after the first `skip` messages, as `text:…` and `down:Key`/`up:Key`.
+    private func typed(_ log: URL, after skip: Int) -> [String] {
+        received(log).dropFirst(skip).compactMap { m in
+            switch m["t"] as? String {
+            case "text": "text:\(m["text"] as? String ?? "")"
+            case "key": "\(m["phase"] as? String ?? ""):\(m["key"] as? String ?? "")"
+            default: nil
+            }
+        }
+    }
+
+    /// JOY part 2: a tap into the page's e-mail field raises the e-mail keyboard (the module's `focus`), the picture
+    /// zooms the field above it, and each character goes live; Backspace, return and «Tab» go as keys, a password
+    /// field gets secure entry, and «Hide» lowers it with the stick back.
+    func testATapIntoAFieldRaisesTheKeyboardAndTypesLive() throws {
+        let (app, log) = launch("live")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        let stick = element(app, "live.stick")
+        XCTAssertTrue(stick.waitForExistence(timeout: 5), "the stick shows in control")
+        UITestLaunch.pause(1)
+        let rest = page.frame
+
+        page.coordinate(withNormalizedOffset: Self.emailField).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard rises for the field")
+        XCTAssertTrue(app.textFields["live.keys"].waitForExistence(timeout: 2))
+        XCTAssertTrue(keyboard.keys["@"].waitForExistence(timeout: 2), "the e-mail keyboard")
+        XCTAssertTrue(stick.waitForNonExistence(timeout: 3), "the stick hides with the keyboard")
+        // The picture zoomed in, the field above the keyboard and inside the area.
+        let box = app.scrollViews["live.frame"]
+        XCTAssertTrue(until { page.frame.width > rest.width * 1.5 }, "zoomed: \(page.frame) vs \(rest)")
+        UITestLaunch.pause(0.5)
+        let fieldY = page.frame.minY + Self.emailField.dy * page.frame.height
+        XCTAssertLessThan(fieldY, keyboard.frame.minY - 10, "the field above the keyboard")
+        XCTAssertGreaterThan(fieldY, box.frame.minY, "the field inside the area")
+        XCTAssertLessThanOrEqual(box.frame.maxY, keyboard.frame.minY + 1, "the area ends at the keyboard")
+        let before = received(log).count
+
+        app.typeText("ab")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        app.typeText("\n")
+        XCTAssertTrue(until { self.typed(log, after: before).count >= 5 })
+        let got = typed(log, after: before)
+        XCTAssertEqual(got.filter { $0.hasPrefix("text:") }.map { $0.dropFirst(5) }.joined(), "ab")
+        XCTAssertEqual(got.filter { !$0.hasPrefix("text:") }, ["down:Backspace", "up:Backspace", "down:Enter", "up:Enter"])
+
+        // «Tab»: the module moves to the password field, and the keyboard turns secure.
+        app.buttons["live.keys.tab"].tap()
+        XCTAssertTrue(app.secureTextFields["live.keys"].waitForExistence(timeout: 5), "secure entry for a password")
+        XCTAssertEqual(Array(typed(log, after: before).suffix(2)), ["down:Tab", "up:Tab"])
+
+        app.buttons["live.keys.hide"].tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "«Hide» lowers it")
+        XCTAssertTrue(stick.waitForExistence(timeout: 5), "the stick is back")
+        // A tap on the focused field raises it again.
+        page.coordinate(withNormalizedOffset: Self.passwordField).tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "a tap on the field raises it again")
+    }
+
+    /// JOY part 1: pulling the stick down scrolls the page down in single notches at one anchor; a long press moves it
+    /// to another corner (and sends nothing); ⌨ raises the keyboard by hand.
+    func testTheStickScrollsInNotchesMovesToAnotherCornerAndRaisesTheKeyboard() throws {
+        let (app, log) = launch("live")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        let stick = element(app, "live.stick")
+        XCTAssertTrue(stick.waitForExistence(timeout: 5))
+        XCTAssertEqual(stick.label, "Scroll the page")
+        let box = app.scrollViews["live.frame"]
+        // Bottom right of the area by default.
+        XCTAssertGreaterThan(stick.frame.midX, box.frame.midX)
+        XCTAssertGreaterThan(stick.frame.midY, box.frame.midY)
+        UITestLaunch.pause(0.5)
+
+        let centre = stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 40)), withVelocity: .slow,
+                     thenHoldForDuration: 1.5)
+        UITestLaunch.pause(0.5)
+        let wheels = received(log).filter { $0["t"] as? String == "wheel" }
+        XCTAssertGreaterThanOrEqual(wheels.count, 8, "\(wheels.count) notches")
+        XCTAssertLessThanOrEqual(wheels.count, 60)
+        for w in wheels {
+            XCTAssertEqual(w["dy"] as? Double, 100, "one notch down each")
+            XCTAssertEqual(w["dx"] as? Double, 0)
+            // The wheel's place: the centre of what shows (zoom 1: the page's centre), the same for the whole drag.
+            XCTAssertEqual(w["x"] as? Double ?? 0, 0.5, accuracy: 0.01)
+            XCTAssertEqual(w["y"] as? Double ?? 0, 0.5, accuracy: 0.01)
+        }
+        // Released: the page stops.
+        let sent = received(log).count
+        UITestLaunch.pause(1)
+        XCTAssertEqual(received(log).count, sent, "nothing after the release")
+
+        // A long press, then a drag to the top left: the stick moves there, and nothing goes to the page.
+        stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 1.0, thenDragTo: box.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)))
+        XCTAssertTrue(until { stick.frame.midX < box.frame.midX && stick.frame.midY < box.frame.midY },
+                      "moved: \(stick.frame) in \(box.frame)")
+        XCTAssertEqual(received(log).count, sent, "a move sends nothing")
+        // ⌨ (below the stick in a top corner) raises the keyboard by hand.
+        let keys = app.buttons["live.keyboard"]
+        XCTAssertTrue(keys.exists)
+        XCTAssertGreaterThan(keys.frame.midY, stick.frame.midY)
+        keys.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["live.keys.hide"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+
+        // Back to the bottom right, as it began (the corner is kept on the device).
+        XCTAssertTrue(stick.waitForExistence(timeout: 5))
+        stick.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 1.0, thenDragTo: box.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.85)))
+        XCTAssertTrue(until { stick.frame.midX > box.frame.midX && stick.frame.midY > box.frame.midY })
     }
 
     private static let watchStrip = "Your assistant is working — you’re watching"
@@ -104,9 +223,11 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(take.waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: take)
         waitForExpectations(timeout: 5)
-        // No «Done», no field while watching.
+        // No «Done», no stick, no keyboard while watching.
         XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
-        XCTAssertFalse(app.textFields["Text for the page…"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(element(app, "live.stick").exists)
+        XCTAssertFalse(app.buttons["live.keyboard"].exists)
 
         // A tap on the picture goes nowhere; the zoom works, in and out.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
@@ -121,7 +242,7 @@ final class LiveViewerUITests: XCTestCase {
         UITestLaunch.pause(1.5)
         XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"], "nothing but hello while watching")
 
-        // Watch has no field: its area is taller than control's (option B).
+        // Since T1 control has no field: its line alone is shorter than the watch strip, so its area is taller.
         let watchArea = box.frame
         try UITestLaunch.tapButton(app, "Take control")
         var got = waitFor(log, count: 2)
@@ -133,8 +254,8 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
         waitForExpectations(timeout: 5)
-        // The picture re-fitted to control's shorter area.
-        XCTAssertTrue(until { box.frame.height < watchArea.height - 20 }, "\(box.frame) vs \(watchArea)")
+        // The picture re-fitted to control's taller area.
+        XCTAssertTrue(until { box.frame.height > watchArea.height + 20 }, "\(box.frame) vs \(watchArea)")
         UITestLaunch.pause(0.5)
 
         // Now a tap clicks the page, at the right point.

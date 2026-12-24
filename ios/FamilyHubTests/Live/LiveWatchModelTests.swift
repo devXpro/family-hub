@@ -45,12 +45,16 @@ struct LiveWatchModelTests {
         #expect(model.controlLine == nil)
         model.tap(x: 0.5, y: 0.5)
         model.scroll(x: 0.5, y: 0.5, dx: 0, dy: 120)
-        model.text = "4821 09"
-        #expect(!model.canSendText)
-        model.sendText()
+        model.type("4821 09")
+        model.press(.enter)
+        // Never the keyboard in watch: not by the module's focus, not by hand.
+        line.emit(.message(.focus(LiveFocus(editable: true, kind: .email, rect: CGRect(x: 0.2, y: 0.2, width: 0.3,
+                                                                                         height: 0.05)))))
+        model.showKeyboard()
         model.done()
         try await Task.sleep(for: .milliseconds(150))
         #expect(line.sent.isEmpty)
+        #expect(!model.keyboard && model.focus == nil && !model.showsStick)
         #expect(model.phase == .live)
         #expect(!line.closed)
     }

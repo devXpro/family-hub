@@ -5,11 +5,12 @@ import Observation
 
 // The native screen viewer's state (mockups FORKS.md, Part L; docs/CONTRACT.md, "Live sessions"): one viewer WebSocket
 // of a module's live session at a time, its frames decoded off the main thread (the newest wins), the person's taps,
-// scrolls, text and «Готово» sent in order, the module's `meta` drawn strictly as text, and the end states by the hub's
+// scrolls, keys, text and «Готово» sent in order, the module's `meta` drawn strictly as text, and the end states by the hub's
 // close codes. A lost line, the hub stopping or the app going to the background is a calm reconnect that keeps the last
 // picture; the end states never reconnect on their own. A screen the module sends as `watching` is view-only (the watch
 // mode): no input goes until the person takes control («Взять управление», `take`), and on a screen that started so,
-// «Готово» hands the page back and the viewer stays open in watch.
+// «Готово» hands the page back and the viewer stays open in watch. In control, the module's `focus` raises the phone's
+// keyboard (JOY part 2): each character goes live as `text`, Backspace, Enter and Tab as `key`.
 
 /// What the viewer opens: a module's live session on a hub.
 struct LiveTarget: Identifiable, Hashable {
@@ -139,6 +140,20 @@ enum LiveRules {
         let steps = [1, 2, 4, 8, 15]
         return .seconds(steps[min(max(attempt, 1), steps.count) - 1])
     }
+
+    /// Text cut into pieces of at most `LiveWire.maxTextInput` UTF-8 bytes, never inside a character.
+    static func pieces(of text: String) -> [String] {
+        var out: [String] = [], piece = ""
+        for c in text {
+            if piece.utf8.count + c.utf8.count > LiveWire.maxTextInput {
+                out.append(piece)
+                piece = ""
+            }
+            piece.append(c)
+        }
+        if !piece.isEmpty { out.append(piece) }
+        return out
+    }
 }
 
 /// Opens a viewer's connection: the app's is the active hub's (`ActiveHubLiveOpener`); tests may script one.
@@ -189,8 +204,12 @@ final class LiveViewerModel {
     private(set) var words: String?
     /// The newest decoded frame.
     private(set) var frame: CGImage?
-    /// The text field.
-    var text = ""
+    /// The page's focused field as the module last reported it (`focus`), while it takes typing; nil otherwise.
+    private(set) var focus: LiveFocus?
+    /// Counts the module's reports of a field: each one pans the picture to it again.
+    private(set) var focusCount = 0
+    /// The phone's keyboard is up for the page (JOY part 2): the hidden field has it, with the focus's traits.
+    private(set) var keyboard = false
     /// The viewer should close (signing in again did not happen).
     private(set) var closes = false
     /// The person tapped «Готово».
@@ -228,6 +247,10 @@ final class LiveViewerModel {
     @ObservationIgnored var delayScale = 1.0
     /// How long the viewer keeps the line after «Готово» for the module's own close.
     @ObservationIgnored var doneGrace: Duration = .seconds(3)
+    /// How long the keyboard stays up after a tap outside the field, for the module's next `focus` (a tap into another
+    /// field does not flicker).
+    @ObservationIgnored var keyboardGrace: Duration = .milliseconds(400)
+    @ObservationIgnored private var keyboardDrop: Task<Void, Never>?
 
     init(target: LiveTarget, opener: any LiveOpener) {
         self.target = target
@@ -260,8 +283,8 @@ final class LiveViewerModel {
     /// «Взять управление» can go now.
     var canTake: Bool { phase == .live && mode == .watching && !taking }
 
-    /// The text field's text can be sent: something, within the contract's 4 KiB.
-    var canSendText: Bool { acceptsInput && !text.isEmpty && text.utf8.count <= LiveWire.maxTextInput }
+    /// The scroll stick and the keyboard button show: the person drives a live picture and the keyboard is down.
+    var showsStick: Bool { acceptsInput && frame != nil && !keyboard }
 
     // MARK: The line
 
@@ -360,6 +383,8 @@ final class LiveViewerModel {
             } else if let mode = LiveRules.mode(forState: s) {
                 enter(mode, handoff: s.controlReason == .handoff)
             }
+        case .message(.focus(let f)):
+            follow(f)
         case .message(.frame(let jpeg)):
             let queue = frames!
             Task { await queue.submit(jpeg) }
@@ -386,6 +411,7 @@ final class LiveViewerModel {
             watchScreen = true
             doneSent = false
             self.handoff = false
+            forgetFocus()
         } else if handoff {
             self.handoff = true
         }
@@ -401,6 +427,7 @@ final class LiveViewerModel {
         guard !phase.isOver else { return }
         phase = .over(end)
         restart = nil
+        forgetFocus()
     }
 
     private func attach(_ line: any LiveConnection) {
@@ -428,6 +455,8 @@ final class LiveViewerModel {
         sender = nil
         connection?.close()
         connection = nil
+        // The module says the focus again on the next line, after the person's next tap.
+        forgetFocus()
     }
 
     /// A loop is done with its line: closed, and forgotten unless a newer loop has its own already.
@@ -450,11 +479,20 @@ final class LiveViewerModel {
         outbox?.yield(input)
     }
 
-    /// A tap at x and y (0…1 over the frame): a click, down and up.
+    /// A tap at x and y (0…1 over the frame): a click, down and up. With the keyboard up, a tap outside the field lowers
+    /// it unless the module reports another field within `keyboardGrace`; with it down, a tap on the focused field (after
+    /// «Скрыть») raises it again.
     func tap(x: Double, y: Double) {
         guard acceptsInput else { return }
         send(.pointer(.down, x: x, y: y))
         send(.pointer(.up, x: x, y: y))
+        let onField = focus?.rect?.contains(CGPoint(x: x, y: y)) == true
+        if keyboard {
+            if !onField { dropKeyboardSoon() }
+        } else if onField {
+            keyboard = true
+            focusCount += 1
+        }
     }
 
     /// A scroll by dx and dy page pixels at x and y.
@@ -463,11 +501,61 @@ final class LiveViewerModel {
         send(.wheel(x: x, y: y, dx: dx, dy: dy))
     }
 
-    /// «Ввести»: the field's text goes to the page, and the field empties.
-    func sendText() {
-        guard canSendText else { return }
-        send(.text(text))
-        text = ""
+    /// The module's `focus`: a field raises the keyboard with its traits (in control only), a blur lowers it.
+    private func follow(_ f: LiveFocus) {
+        guard f.editable, acceptsInput else {
+            forgetFocus()
+            return
+        }
+        keyboardDrop?.cancel()
+        focus = f
+        focusCount += 1
+        keyboard = true
+    }
+
+    /// ⌨: the keyboard up by hand (a module that reports no focus, a field it does not see as one); the traits are the
+    /// focused field's when there is one.
+    func showKeyboard() {
+        guard acceptsInput else { return }
+        keyboardDrop?.cancel()
+        keyboard = true
+    }
+
+    /// «Скрыть», a tap beside the picture, or the keyboard going by itself: down at once. The page's field keeps its
+    /// focus, and a tap on it raises the keyboard again.
+    func hideKeyboard() {
+        keyboardDrop?.cancel()
+        keyboard = false
+    }
+
+    private func dropKeyboardSoon() {
+        keyboardDrop?.cancel()
+        let grace = keyboardGrace
+        keyboardDrop = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled else { return }
+            self?.keyboard = false
+        }
+    }
+
+    private func forgetFocus() {
+        keyboardDrop?.cancel()
+        focus = nil
+        keyboard = false
+    }
+
+    /// Characters the keyboard inserted (one, or a paste or an SMS code at once): typed live, in pieces within the
+    /// contract's 4 KiB.
+    func type(_ text: String) {
+        guard acceptsInput else { return }
+        for piece in LiveRules.pieces(of: text) { send(.text(piece)) }
+    }
+
+    /// Backspace, Enter or Tab: the key goes down and up.
+    func press(_ key: LiveKey) {
+        guard acceptsInput else { return }
+        send(.key(.down, key))
+        send(.key(.up, key))
     }
 
     /// «Взять управление»: the module is asked for control; the screen switches when its `live` comes.
@@ -486,6 +574,7 @@ final class LiveViewerModel {
         doneSent = true
         restart = nil
         send(.done)
+        forgetFocus()
         if watchScreen {
             handingBack = true
             return

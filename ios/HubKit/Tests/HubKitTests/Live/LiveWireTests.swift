@@ -131,6 +131,56 @@ struct LiveWireTests {
         #expect(LiveInput.hello(width: 402, height: 874, scale: 3).json == #"{"h":874,"scale":3,"t":"hello","w":402}"#)
     }
 
+    /// A phone's Backspace, Enter and Tab: the contract's `key`, its name as `key` and `code`, no modifiers.
+    @Test func keysAreTheContractsJSON() {
+        #expect(LiveInput.key(.down, .backspace).json == #"{"code":"Backspace","key":"Backspace","phase":"down","t":"key"}"#)
+        #expect(LiveInput.key(.up, .enter).json == #"{"code":"Enter","key":"Enter","phase":"up","t":"key"}"#)
+        #expect(LiveInput.key(.down, .tab).json == #"{"code":"Tab","key":"Tab","phase":"down","t":"key"}"#)
+    }
+
+    /// The module's `focus` (JOY part 2): a field with its kind, keyboard hints and rect; anything but a true
+    /// `editable` is a blur.
+    @Test func focusDecodes() throws {
+        let json = #"{"t":"focus","editable":true,"kind":"email","mode":"email","enter":"next","otp":false,"x":0.19,"y":0.27,"w":0.28,"h":0.05}"#
+        #expect(LiveMessage.decode(text: json) == .focus(LiveFocus(editable: true, kind: .email, mode: "email",
+                                                                   enter: "next", otp: false,
+                                                                   rect: CGRect(x: 0.19, y: 0.27, width: 0.28,
+                                                                                height: 0.05))))
+        #expect(LiveMessage.decode(text: #"{"t":"focus","editable":false}"#) == .focus(.blur))
+        for blur in [#"{"t":"focus"}"#, #"{"t":"focus","editable":"true","kind":"email"}"#,
+                     #"{"t":"focus","editable":1,"kind":"email"}"#] {
+            #expect(LiveMessage.decode(text: blur) == .focus(.blur), "\(blur)")
+        }
+        let otp = try #require(LiveMessage.decode(text: #"{"t":"focus","editable":true,"kind":"text","mode":"numeric","otp":true}"#))
+        #expect(otp == .focus(LiveFocus(editable: true, kind: .text, mode: "numeric", otp: true)))
+    }
+
+    /// The module's words are only tokens here: an unknown kind is `other`, no kind is `text`, a hint that is no short
+    /// lowercase word is none, and a rect is clamped to the frame or dropped.
+    @Test func focusTakesOnlyWhatItKnows() throws {
+        func focus(_ fields: String) -> LiveFocus? {
+            guard case .focus(let f)? = LiveMessage.decode(text: #"{"t":"focus","editable":true"# + fields + "}") else {
+                return nil
+            }
+            return f
+        }
+        #expect(focus(#","kind":"datetime-local""#)?.kind == .other)
+        #expect(focus(#","kind":"contenteditable""#)?.kind == .other)
+        #expect(focus("")?.kind == .text)
+        for kind in ["text", "email", "password", "number", "tel", "url", "search", "textarea", "other"] {
+            #expect(focus(#","kind":"\#(kind)""#)?.kind.rawValue == kind)
+        }
+        #expect(focus(#","mode":"Numeric","enter":"GO""#).map { [$0.mode, $0.enter] } == ["numeric", "go"])
+        for bad in [#""<b>""#, #""a b""#, #""numeric1""#, "42", #""""#, #""abcdefghijklmnopq""#] {
+            #expect(focus(#","mode":\#(bad),"enter":\#(bad)"#).map { $0.mode + $0.enter } == "", "\(bad)")
+        }
+        #expect(focus(#","x":0.75,"y":-0.5,"w":0.5,"h":0.7"#)?.rect == CGRect(x: 0.75, y: 0, width: 0.25, height: 0.7))
+        for bad in [#","x":0.1,"y":0.1,"w":0.2"#, #","x":0.1,"y":0.1,"w":0,"h":0.1"#, #","x":"0.1","y":0.1,"w":0.2,"h":0.1"#,
+                    #","x":1,"y":0.1,"w":0.2,"h":0.1"#] {
+            #expect(focus(bad)?.rect == nil, "\(bad)")
+        }
+    }
+
     @Test func coordinatesStayInsideTheFrame() throws {
         #expect(LiveInput.pointer(.up, x: -0.2, y: 1.7).json == #"{"button":"left","phase":"up","t":"pointer","x":0,"y":1}"#)
         #expect(LiveInput.pointer(.up, x: .nan, y: .infinity).json

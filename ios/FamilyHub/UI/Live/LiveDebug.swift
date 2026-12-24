@@ -29,8 +29,8 @@ enum LiveDebug {
     /// A watch screen: its title is empty (the hub's strip says what happens).
     static var watches: Bool { state == "watch" || state == "handoff" }
 
-    /// The text field's text for `typing` (L03).
-    static var typingText: String? { state == "typing" ? "4821 09" : nil }
+    /// `typing` (L03): the keyboard up by hand once the screen is live.
+    static var typing: Bool { state == "typing" }
 
     /// The session's title as the module writes it, in the app's language (the mock-ups' words; UI0 §7.7).
     static var words: String {

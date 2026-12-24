@@ -459,36 +459,40 @@ struct LiveViewerModelTests {
         #expect(await eventually { opener.last != nil })
         let line = try #require(opener.last)
         model.tap(x: 0.1, y: 0.1)
-        model.text = "early"
-        model.sendText()
+        model.type("early")
+        model.press(.enter)
         line.emitMeta()
         #expect(await eventually { model.acceptsInput })
         model.tap(x: 0.53, y: 0.21)
         model.scroll(x: 0.5, y: 0.5, dx: 0, dy: 120)
         model.scroll(x: 0.5, y: 0.5, dx: 0, dy: 0)
-        model.text = "4821 09"
-        model.sendText()
-        #expect(model.text.isEmpty)
-        #expect(await eventually { line.sent.count >= 4 })
+        model.type("4")
+        model.press(.backspace)
+        #expect(await eventually { line.sent.count >= 6 })
         try await Task.sleep(for: .milliseconds(50))
-        // Nothing from before the screen was live: the early tap and text went nowhere.
+        // Nothing from before the screen was live: the early tap, text and key went nowhere.
         #expect(line.sent == [.pointer(.down, x: 0.53, y: 0.21), .pointer(.up, x: 0.53, y: 0.21),
-                              .wheel(x: 0.5, y: 0.5, dx: 0, dy: 120), .text("4821 09")])
+                              .wheel(x: 0.5, y: 0.5, dx: 0, dy: 120), .text("4"),
+                              .key(.down, .backspace), .key(.up, .backspace)])
     }
 
-    @Test func textOverTheLimitCannotBeSent() async throws {
+    /// A paste over the contract's 4 KiB goes in pieces within it, never cut inside a character.
+    @Test func aLongPasteGoesInPiecesWithinTheLimit() async throws {
         let opener = ManualLiveOpener()
         let model = LiveTests.model(opener)
         model.start()
         #expect(await eventually { opener.last != nil })
-        opener.last?.emitMeta()
+        let line = try #require(opener.last)
+        line.emitMeta()
         #expect(await eventually { model.acceptsInput })
-        model.text = String(repeating: "ж", count: LiveWire.maxTextInput)
-        #expect(!model.canSendText)
-        model.sendText()
-        #expect(!model.text.isEmpty)
-        model.text = ""
-        #expect(!model.canSendText)
+        let paste = String(repeating: "ж", count: LiveWire.maxTextInput) + "😀"
+        model.type(paste)
+        #expect(await eventually { line.sent.count == 3 })
+        let pieces = line.sent.compactMap { if case .text(let s) = $0 { s } else { nil } }
+        #expect(pieces.joined() == paste)
+        #expect(pieces.allSatisfy { LiveInput.text($0).json != nil })
+        #expect(LiveRules.pieces(of: "").isEmpty)
+        #expect(LiveRules.pieces(of: "4821") == ["4821"])
     }
 }
 

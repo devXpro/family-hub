@@ -630,16 +630,32 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
   scrolls the page (`wheel`); zoomed it pans the picture. In watch the zoom and pan work the same and nothing goes to
   the page. «Тёмный экран» (the moon after «Готово», `@AppStorage`, by default the colour scheme's) shows the picture
   inverted like the web's `invert(0.9) hue-rotate(180deg)`; only its pixels change.
+- **The scroll stick** (JOY, option A; `LiveStick.swift`): in control only, a 64 pt ball 14 pt in from a corner of the
+  free area (bottom right by default), over the picture at any zoom. The knob's pull scrolls the page that way: dead
+  zone 6 pt, then 2 + 22 u² notches a second (u = (d − 6) / 26), split by the pull's direction (an axis under 35 % of
+  it stays still); each notch is one `wheel` of 100 at the centre of what shows, fixed for the drag, its interval
+  jittered ±15 %. A selection tick on the grab, a light tap at top speed. A long press (0.5 s) moves it to the
+  nearest corner (`@AppStorage` `fh.live.stickCorner`); untouched for 2 s it fades to 60 %; it hides while the keyboard
+  is up. VoiceOver: one element «Прокрутка страницы» with the actions up, down, left, right (three notches), and the
+  three-finger swipe on the picture scrolls the page the same way.
+- **The keyboard** (JOY part 2, T1; `LiveKeys.swift`): no text bar. The module's `focus` raises the phone's keyboard
+  on a hidden, always empty text field with the field's traits (`LiveKeyTraits`: `inputmode` first, then the kind;
+  `enterkeyhint` as the return key; secure entry for a password; `oneTimeCode` for `otp`; no autocorrect, capitals or
+  spellcheck). Each character goes as `text` (a paste in pieces within 4 KiB), Backspace, return and the row's «⇥ Tab»
+  as `key` down and up; «Скрыть» lowers it. A tap outside the field lowers it 400 ms later unless another field is
+  reported, a tap on the focused field raises it again, a blur, watch, «Готово» or a drop lower it. The picture zooms
+  (up to 2.6×) and pans so the field sits at 40 % of the area above the keyboard. ⌨ above the stick raises it by hand.
+  Never in watch. The fake module reports its drawn page's three fields (e-mail, password, one-time code) on a click.
 - **Landscape:** only the viewer turns (`OrientationLock` + the app delegate's mask; Info.plist lists landscape); the
   app is portrait again when it closes. The chrome compacts to one row a bar; a rotation resets the zoom to 1 at the
-  new size; the remote page's viewport never changes. Each mode's bottom bar is as tall as its own content (watch has
-  no field); when it changes (take, «Готово», a hand-off) the picture re-fits once, a zoomed one keeping its scale and
-  the page's point under the centre.
+  new size; the remote page's viewport never changes. Each mode's bottom bar is as tall as its own content, and none
+  shows while the keyboard is up (T1: no field); when it changes (take, «Готово», a hand-off, the keyboard) the picture
+  re-fits once, a zoomed one keeping its scale and the page's point under the centre.
 - **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
   ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
   снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
 - **Watch mode** (`LiveMode`): the module's `state` `watching` makes the screen view-only. The words card's place
-  holds the hub's strip «Ассистент работает — вы смотрите» and the filled «Взять управление»; «Готово», the field and
+  holds the hub's strip «Ассистент работает — вы смотрите» and the filled «Взять управление»; «Готово», the stick, the keyboard and
   taps on the page are off, and nothing of the person's is sent. «Взять управление» sends `take` and the screen is the
   person's when `live` comes, with the hub's line «Вы управляете: …» (an «i»). On a screen that started in watch,
   «Готово» stops input and the viewer stays until the module's `watching`; a screen that started as control ends as

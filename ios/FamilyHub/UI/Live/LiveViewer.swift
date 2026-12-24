@@ -4,12 +4,12 @@ import UIKit
 
 // The native screen viewer (FORKS Part L, LA1; iD2): a full-screen cover with a top bar (✕, the module's tile, the
 // page's title over the state pill, «Готово», the address in mono), the frame in one box in every state, and a bottom
-// bar kept right above the keyboard (the session's words from the hub, the hint, the field and «Ввести»). Once over,
-// the pill and the controls go but keep their place, drawn as the page; the frame dims uniformly and its card sits on a
-// solid surface inside the box. Nothing the hub or the module sends is markup or a link: the words, the page's title
-// and its address are plain text. In watch mode (the module's `watching`) the bottom bar is the hub's strip «Ассистент
-// работает — вы смотрите» with «Взять управление» in the words card's place; «Готово», the field and taps on the page
-// are off.
+// bar with the session's words from the hub (JOY T1: no text field; a tap into the page's own field raises the phone's
+// keyboard, and the scroll stick with ⌨ above it floats in a corner in control). Once over, the pill and the controls
+// go but keep their place, drawn as the page; the frame dims uniformly and its card sits on a solid surface inside the
+// box. Nothing the hub or the module sends is markup or a link: the words, the page's title and its address are plain
+// text. In watch mode (the module's `watching`) the bottom bar is the hub's strip «Ассистент работает — вы смотрите»
+// with «Взять управление» in the words card's place; «Готово», the stick, the keyboard and taps on the page are off.
 
 struct LiveViewer: View {
     let hub: ActiveHub
@@ -19,7 +19,8 @@ struct LiveViewer: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorScheme) private var colorScheme
-    @FocusState private var typing: Bool
+    /// The frame's scroll view, for the stick's wheel place.
+    @State private var frameHandle = LiveFrameHandle()
     /// «Тёмный экран»: the person's tap, kept on this iPhone ("" until they tap: the colour scheme decides).
     @AppStorage(LiveDarkScreen.key) private var darkStored = ""
 
@@ -33,7 +34,10 @@ struct LiveViewer: View {
             VStack(spacing: 0) {
                 LiveTopBar(model: model, moduleName: moduleName, compact: compact, dark: darkScreen) { close() }
                 frameArea
-                LiveBottomBar(model: model, typing: $typing)
+                // T1: no text bar; what is left (the words, the hub's lines, the watch strip) goes while typing.
+                if LiveBottomBar.shows(model) {
+                    LiveBottomBar(model: model)
+                }
             }
             .background(Color(.systemGroupedBackground))
             .onAppear {
@@ -42,11 +46,9 @@ struct LiveViewer: View {
                 model.start()
             }
             #if DEBUG
-            // `-fakeLive typing` (L03): text in the field and the keyboard up, once the screen is live.
+            // `-fakeLive typing` (L03): the keyboard up by hand, once the screen is live.
             .onChange(of: model.phase == .live) { _, live in
-                guard live, let text = LiveDebug.typingText, model.text.isEmpty else { return }
-                model.text = text
-                typing = true
+                if live, LiveDebug.typing { model.showKeyboard() }
             }
             #endif
         }
@@ -65,12 +67,6 @@ struct LiveViewer: View {
             case .active: model.enterForeground()
             default: break
             }
-        }
-        .onChange(of: model.phase.isOver) { _, over in
-            if over { typing = false }
-        }
-        .onChange(of: model.watching) { _, watching in
-            if watching { typing = false }
         }
         .onChange(of: model.closes) { _, closes in
             if closes { dismiss() }
@@ -102,8 +98,9 @@ struct LiveViewer: View {
 
     // MARK: The frame
 
-    /// The whole free area between the bars: the zoomable picture over all of it, and at zoom 1 the box of its aspect
-    /// (the connecting state, and once over the dim and the card) at the same place.
+    /// The whole free area between the bars (or the keyboard): the zoomable picture over all of it, and at zoom 1 the
+    /// box of its aspect (the connecting state, and once over the dim and the card) at the same place; in control the
+    /// scroll stick and ⌨ float in a corner, and the hidden field holds the keyboard for the page.
     private var frameArea: some View {
         ZStack {
             Color(.systemGroupedBackground)
@@ -112,16 +109,37 @@ struct LiveViewer: View {
                               sendsInput: model.acceptsInput, darkScreen: darkScreen.wrappedValue,
                               fitMargin: LiveFrameBox.margin,
                               title: model.meta?.title ?? "",
+                              field: model.keyboard ? model.focus?.rect : nil,
+                              fieldCount: model.focusCount,
+                              handle: frameHandle,
                               onTap: { p in model.tap(x: p.x, y: p.y) },
                               onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
-                              onMiss: { typing = false })
+                              onMiss: { model.hideKeyboard() })
             }
             LiveFrameBox(model: model, moduleName: moduleName, close: close)
                 .padding(LiveFrameBox.margin)
         }
+        // A tap beside the picture lowers the keyboard (the picture's `onMiss`); a tap on it is the page's, and the
+        // model decides (no tap gesture here that could race the page's tap).
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture { typing = false }
+        .overlay(alignment: .topLeading) {
+            LiveKeyField(active: model.keyboard, focus: model.focus,
+                         onText: { model.type($0) }, onKey: { model.press($0) }, onHide: { model.hideKeyboard() })
+                .frame(width: 1, height: 1)
+        }
+        .overlay {
+            ZStack {
+                if model.showsStick {
+                    GeometryReader { g in
+                        LiveScrollStick(area: g.size, anchor: { frameHandle.centre },
+                                        scroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
+                                        showKeyboard: { model.showKeyboard() })
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: model.showsStick)
+        }
     }
 }
 
@@ -244,16 +262,21 @@ struct LiveAddress: View {
     }
 }
 
-/// The session's words and the hint, then the field and «Ввести»; while watching, only the watch strip in their place
-/// (FB, option B: each mode uses all its space; the picture re-fits once when the bar changes). In landscape each is
-/// one row.
+/// What is left of the bottom bar after T1 (JOY: the text bar went; the page's own fields raise the keyboard): the
+/// session's words or the hub's control line, and while watching only the watch strip in their place (FB, option B:
+/// each mode uses all its space; the picture re-fits once when the bar changes). In landscape each is one row.
 struct LiveBottomBar: View {
-    @Bindable var model: LiveViewerModel
-    var typing: FocusState<Bool>.Binding
+    let model: LiveViewerModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var over: Bool { model.phase.isOver }
     private var compact: Bool { verticalSizeClass == .compact }
+
+    /// The bar shows when it has something to say, and never while the keyboard is up (the picture gets the height).
+    static func shows(_ model: LiveViewerModel) -> Bool {
+        guard !model.keyboard else { return false }
+        return model.restart != nil || model.watching || model.words != nil || model.controlLine != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 12) {
@@ -263,8 +286,8 @@ struct LiveBottomBar: View {
             }
             if model.watching {
                 LiveWatchStrip(model: model, compact: compact)
-            } else {
-                controls
+            } else if model.words != nil || model.controlLine != nil {
+                LiveWordsView(words: model.words, line: model.controlLine, compact: compact)
             }
         }
         .opacity(over ? 0 : 1)
@@ -275,41 +298,6 @@ struct LiveBottomBar: View {
         // Once over, the space stays but reads as the page: no bar, no hairline.
         .background(over ? AnyShapeStyle(Color(.systemGroupedBackground)) : AnyShapeStyle(.bar))
         .overlay(alignment: .top) { if !over { Divider() } }
-    }
-
-    /// The words card and the field.
-    @ViewBuilder private var controls: some View {
-        let line = model.controlLine
-        if compact {
-            HStack(spacing: 12) {
-                LiveWordsView(words: model.words, line: line, compact: true)
-                    .frame(maxWidth: 300)
-                field
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                LiveWordsView(words: model.words, line: line, compact: false)
-                field
-            }
-        }
-    }
-
-    private var field: some View {
-        HStack(spacing: 10) {
-            TextField(text: $model.text, prompt: Text(L.Live.field)) { Text(L.Live.field) }
-                .focused(typing)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.send)
-                .onSubmit { model.sendText() }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(Color(.tertiarySystemFill), in: Capsule())
-                .disabled(!model.acceptsInput)
-            Button { model.sendText() } label: { Text(L.Live.type).font(.body.weight(.semibold)).lineLimit(1) }
-                .buttonStyle(HubTintedButtonStyle())
-                .disabled(!model.canSendText)
-        }
     }
 }
 
@@ -363,9 +351,8 @@ private struct LiveWatchStrip: View {
 
 /// The words card: the session's title from the hub, as plain text with no prefix of the app's own (the module's words
 /// carry their own attribution), or on a screen reached from watch the hub's own line: «Ассистент просит вас
-/// вмешаться» after a hand-off (the assistant's speech glyph), «Вы управляете: …» after «Взять управление» (an «i»);
-/// then the phone's hint about zoom and «Готово». Each line is as tall as its own text. In landscape the hint goes and
-/// the text keeps to two lines.
+/// вмешаться» after a hand-off (the assistant's speech glyph), «Вы управляете: …» after «Взять управление» (an «i»).
+/// Each line is as tall as its own text; in landscape it keeps to two lines.
 private struct LiveWordsView: View {
     let words: String?
     let line: LiveControlLine?
@@ -401,12 +388,6 @@ private struct LiveWordsView: View {
                     Text(verbatim: words)
                         .font(.subheadline)
                         .wraps(compact)
-                }
-                if !compact {
-                    Text(L.Live.hint)
-                        .font(.footnote)
-                        .foregroundStyle(Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

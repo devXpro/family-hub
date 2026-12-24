@@ -7,7 +7,8 @@ import UIKit
 // a scroll view over the whole free area between the bars, whose content is the frame fitted into it. Pinch and
 // double-tap zoom it, one finger pans it while zoomed, and a zoomed page uses the area's full height and width. In
 // control a tap is a click at that point of the page, mapped through the zoom, and one finger at rest zoom scrolls the
-// page (the contract's wheel); in watch the zoom and the pan work the same, and nothing goes to the page.
+// page (the contract's wheel); in watch the zoom and the pan work the same, and nothing goes to the page. While the
+// phone's keyboard types into a page's field, the picture zooms and pans to keep that field above the keyboard.
 
 /// The scroll view with the frame. Its bounds are the free area; at zoom 1 the picture is aspect-fit inside them less
 /// `fitMargin` and centred with content insets, and any point maps to the page by the image view's own coordinates.
@@ -98,14 +99,79 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
         guard let centrePoint else {
             contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
             panGestureRecognizer.isEnabled = false
+            if let field { show(field: field, animated: false) }
             return
         }
         zoomScale = scale
         let x = centrePoint.x * contentSize.width - bounds.width / 2
         let y = centrePoint.y * contentSize.height - bounds.height / 2
+        contentOffset = clampedOffset(x: x, y: y)
+        // The keyboard came or went with a field focused: the field goes above it again.
+        if let field { show(field: field, animated: false) }
+    }
+
+    /// An offset kept within the content and its insets.
+    private func clampedOffset(x: CGFloat, y: CGFloat) -> CGPoint {
         let maxX = max(contentSize.width + contentInset.right - bounds.width, -contentInset.left)
         let maxY = max(contentSize.height + contentInset.bottom - bounds.height, -contentInset.top)
-        contentOffset = CGPoint(x: min(max(x, -contentInset.left), maxX), y: min(max(y, -contentInset.top), maxY))
+        return CGPoint(x: min(max(x, -contentInset.left), maxX), y: min(max(y, -contentInset.top), maxY))
+    }
+
+    /// The page's field the keyboard types into (0…1 over the frame): kept in view above the keyboard, as `show(field:)`
+    /// puts it, each time the area changes. Nil when the keyboard is down.
+    var field: CGRect?
+    /// The module's reports of a field seen so far (`LiveViewerModel.focusCount`).
+    var fieldCount = 0
+    /// The zoom at most that a field is shown at: the page's text reads (×2.6 upright on the mock-ups).
+    static let fieldZoom: CGFloat = 2.6
+    /// Where the field's centre sits, as a share of the area's height from its top.
+    static let fieldHeight: CGFloat = 0.4
+
+    /// Zooms and pans so the field fills about 90 % of the area's width (up to `fieldZoom`, never less than the zoom
+    /// now) and sits at 40 % of its height.
+    func show(field r: CGRect, animated: Bool) {
+        let fitted = imageView.bounds.size
+        guard bounds.width > 0, bounds.height > 0, fitted.width > 0, fitted.height > 0 else { return }
+        let fill = bounds.width * 0.9 / max(r.width * fitted.width, 1)
+        let scale = min(max(zoomScale, min(fill, Self.fieldZoom), minimumZoomScale), maximumZoomScale)
+        let place = {
+            self.zoomScale = scale
+            let size = self.contentSize
+            // A field wider than the area keeps its start in view.
+            let x = r.width * size.width > self.bounds.width * 0.9 ? r.minX * size.width - self.bounds.width * 0.05
+                                                                    : r.midX * size.width - self.bounds.width / 2
+            let y = r.midY * size.height - self.bounds.height * Self.fieldHeight
+            self.contentOffset = self.clampedOffset(x: x, y: y)
+        }
+        if animated {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState], animations: place)
+        } else {
+            place()
+        }
+    }
+
+    /// The page's point (0…1) at the centre of what shows: the stick's wheel goes there.
+    var visibleCentre: CGPoint {
+        pagePoint(at: CGPoint(x: bounds.midX, y: bounds.midY)) ?? CGPoint(x: 0.5, y: 0.5)
+    }
+
+    /// VoiceOver's three-finger swipe scrolls the remote page in control (three notches); in watch, the zoomed
+    /// picture as any scroll view does.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard sendsInput, let onScroll else { return super.accessibilityScroll(direction) }
+        let n = LiveStick.notch * LiveStick.accessibilityNotches
+        let v: CGVector
+        switch direction {
+        // Three fingers up show what is further down the page, as in any scroll view.
+        case .up: v = CGVector(dx: 0, dy: n)
+        case .down: v = CGVector(dx: 0, dy: -n)
+        case .left: v = CGVector(dx: n, dy: 0)
+        case .right: v = CGVector(dx: -n, dy: 0)
+        default: return false
+        }
+        onScroll(visibleCentre, v)
+        UIAccessibility.post(notification: .pageScrolled, argument: nil)
+        return true
     }
 
     private func relayout() {
@@ -297,6 +363,14 @@ enum LiveDarkScreen {
     }
 }
 
+/// The frame's scroll view, for the stick beside it: the page's point at the centre of what shows.
+@MainActor
+final class LiveFrameHandle {
+    weak var view: LiveFrameScrollView?
+
+    var centre: CGPoint { view?.visibleCentre ?? CGPoint(x: 0.5, y: 0.5) }
+}
+
 /// The frame in SwiftUI: the scroll view, fed the newest picture.
 struct LiveFrameView: UIViewRepresentable {
     let image: CGImage?
@@ -309,6 +383,11 @@ struct LiveFrameView: UIViewRepresentable {
     let darkScreen: Bool
     let fitMargin: CGFloat
     let title: String
+    /// The page's field the keyboard types into, while it is up; `fieldCount` counts the module's reports of one (each
+    /// pans to it again).
+    let field: CGRect?
+    let fieldCount: Int
+    let handle: LiveFrameHandle
     let onTap: (CGPoint) -> Void
     let onScroll: (CGPoint, CGVector) -> Void
     let onMiss: () -> Void
@@ -318,6 +397,7 @@ struct LiveFrameView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: LiveFrameScrollView, context: Context) {
+        handle.view = view
         if let image { view.show(image, dark: darkScreen) }
         view.pageSize = CGSize(width: pageSize.width, height: pageSize.height)
         view.fitMargin = fitMargin
@@ -327,6 +407,12 @@ struct LiveFrameView: UIViewRepresentable {
         view.onTap = onTap
         view.onScroll = onScroll
         view.onMiss = onMiss
+        if field != view.field || fieldCount != view.fieldCount {
+            view.field = field
+            view.fieldCount = fieldCount
+            // After SwiftUI's update; the keyboard's own layout change places it again once the area is its size.
+            if let field { DispatchQueue.main.async { view.show(field: field, animated: true) } }
+        }
         let traits = UITraitCollection(userInterfaceStyle: context.environment.colorScheme == .dark ? .dark : .light)
         view.imageView.layer.borderColor = UIColor.separator.resolvedColor(with: traits).cgColor
         view.imageView.accessibilityLabel = String(localized: L.Live.page)
