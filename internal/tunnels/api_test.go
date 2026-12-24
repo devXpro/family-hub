@@ -221,33 +221,24 @@ type state struct {
 	} `json:"profile"`
 	ProfileError string `json:"profile_error"`
 	KillSwitch   bool   `json:"kill_switch"`
-	LAN          bool   `json:"lan"`
 	Modules      []struct {
 		ID         string `json:"id"`
 		Name       string `json:"name"`
 		Eligible   bool   `json:"eligible"`
 		On         bool   `json:"on"`
 		KillSwitch *bool  `json:"kill_switch"`
-		LAN        *bool  `json:"lan"`
+		LAN        bool   `json:"lan"`
 		Effective  struct {
 			KillSwitch struct {
 				Value  bool   `json:"value"`
 				Source string `json:"source"`
 			} `json:"kill_switch"`
-			LAN struct {
-				Value  bool   `json:"value"`
-				Source string `json:"source"`
-			} `json:"lan"`
 		} `json:"effective"`
 		Defaults struct {
 			KillSwitch struct {
 				Value  bool   `json:"value"`
 				Source string `json:"source"`
 			} `json:"kill_switch"`
-			LAN struct {
-				Value  bool   `json:"value"`
-				Source string `json:"source"`
-			} `json:"lan"`
 		} `json:"defaults"`
 		Route *struct {
 			State string `json:"state"`
@@ -329,69 +320,9 @@ func TestGuards(t *testing.T) {
 		w = e.do(http.MethodPut, path+"/settings", map[string]bool{"kill_switch": true}, tok, noCSRF)
 		assert.Equal(t, http.StatusForbidden, w.Code, "a write without the CSRF header")
 		assert.Equal(t, http.StatusOK, e.do(http.MethodPut, path+"/settings", map[string]bool{"kill_switch": true},
-			tok).Code, "a switch but LAN needs no passkey")
+			tok).Code, "the kill switch needs no passkey")
 	}
 	assert.Empty(t, e.dep.Checks())
-}
-
-// TestLANNeedsStepUp: a write that lets a route reach the home network where it could not before needs a fresh
-// passkey (the general switch on, a module's override on, a module turned on under the general switch); one that
-// closes it, or changes nothing of it, does not.
-func TestLANNeedsStepUp(t *testing.T) {
-	e := newEnv(t)
-	e.module("portal", nil)
-	e.module("school", nil)
-	_, super := e.account("Admins", true)
-	plain, fresh := e.session(super, false), e.session(super, true)
-	put := func(path string, body any, tok string) *httptest.ResponseRecorder {
-		return e.do(http.MethodPut, "/api/admin/tunnel"+path, body, tok)
-	}
-	stepUp := func(w *httptest.ResponseRecorder, msg string) {
-		t.Helper()
-		assert.Equal(t, http.StatusForbidden, w.Code, msg)
-		assert.Equal(t, "step_up_required", errCode(t, w), msg)
-	}
-	lanOf := func() bool {
-		rec, err := e.tst.Tunnel(t.Context(), tunnels.HubKey)
-		if err != nil {
-			return false
-		}
-		return rec.LAN
-	}
-	require.Equal(t, http.StatusOK, put("/profile", map[string]string{"conf": conf("vpn.example.net:51820")}, fresh).Code)
-
-	stepUp(put("/settings", map[string]bool{"lan": true}, plain), "the general switch on")
-	assert.False(t, lanOf(), "nothing stored")
-	require.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": true}, fresh).Code)
-	assert.True(t, lanOf())
-	assert.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": true, "kill_switch": true}, plain).Code,
-		"already on: nothing opens")
-
-	// Under the general switch on, a module turned on reaches the home network: a passkey.
-	stepUp(put("/modules/portal", map[string]any{"on": true}, plain), "a module on under the general switch")
-	assert.Equal(t, http.StatusOK, put("/modules/portal", map[string]any{"on": true, "lan": false}, plain).Code,
-		"its override off: nothing opens")
-	stepUp(put("/modules/portal", map[string]any{"on": true, "lan": nil}, plain), "back to the general switch")
-	require.Equal(t, http.StatusOK, put("/modules/portal", map[string]any{"on": true}, fresh).Code)
-	assert.Equal(t, http.StatusOK, put("/settings", map[string]bool{"lan": false}, plain).Code, "closing needs none")
-
-	// With the general switch off, an override on opens it for a module that is on, not for one that is off.
-	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": false, "lan": true}, plain).Code,
-		"a module off reaches nothing")
-	stepUp(put("/modules/school", map[string]any{"on": true, "lan": true}, plain), "now it would")
-	require.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": true}, fresh).Code)
-	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": true}, plain).Code,
-		"the same row again opens nothing new")
-	assert.Equal(t, http.StatusOK, put("/modules/school", map[string]any{"on": true, "lan": nil}, plain).Code,
-		"closing needs none")
-	assert.Equal(t, http.StatusNotFound, put("/modules/nothing", map[string]any{"on": true, "lan": true}, plain).Code,
-		"no module: 404 before any passkey")
-
-	last := e.dep.Last()
-	require.Len(t, last.Routes, 2)
-	for _, r := range last.Routes {
-		assert.False(t, r.LAN, "%s: everything closed again", r.Source.Module)
-	}
 }
 
 func TestHubTunnelFlow(t *testing.T) {
@@ -413,7 +344,7 @@ func TestHubTunnelFlow(t *testing.T) {
 	assert.Equal(t, "module", s.Modules[0].Effective.KillSwitch.Source)
 	assert.True(t, s.Modules[0].Effective.KillSwitch.Value)
 	assert.Equal(t, "tunnel", s.Modules[1].Effective.KillSwitch.Source)
-	assert.Equal(t, "tunnel", s.Modules[1].Effective.LAN.Source)
+	assert.False(t, s.Modules[1].LAN, "the home network closed")
 
 	// A refused profile: every problem with its line, nothing stored, nothing sent.
 	bad := strings.Replace(conf("vpn.example.net:51820"), "PersistentKeepalive = 25", "PostUp = iptables -F", 1)
@@ -462,7 +393,6 @@ func TestHubTunnelFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	s = decode[state](t, w)
 	assert.True(t, s.KillSwitch)
-	assert.False(t, s.LAN)
 	w = e.do(http.MethodPut, "/api/admin/tunnel/settings", map[string]string{}, tok)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 
@@ -472,7 +402,7 @@ func TestHubTunnelFlow(t *testing.T) {
 	assert.True(t, s.Modules[1].On)
 	assert.Nil(t, s.Modules[1].KillSwitch)
 	assert.True(t, s.Modules[1].Effective.KillSwitch.Value, "the tunnel's general switch")
-	assert.Equal(t, "override", s.Modules[1].Effective.LAN.Source)
+	assert.True(t, s.Modules[1].LAN)
 	w = e.do(http.MethodPut, "/api/admin/tunnel/modules/portal", map[string]any{"on": true, "kill_switch": nil}, tok)
 	require.Equal(t, http.StatusOK, w.Code)
 	last = e.dep.Last()
@@ -504,12 +434,9 @@ func TestHubTunnelFlow(t *testing.T) {
 		"the hub's tunnel counts its module rows that are on")
 	assert.Nil(t, s.Modules[0].Sessions, "the hub's tunnel lists no sessions")
 	assert.Nil(t, s.Check, "no check yet")
-	// What "by default" stands for: the module's own kill switch, the tunnel's LAN under school's override.
+	// What "by default" stands for: the module's own kill switch.
 	assert.Equal(t, "module", s.Modules[0].Defaults.KillSwitch.Source)
 	assert.True(t, s.Modules[0].Defaults.KillSwitch.Value)
-	assert.Equal(t, "override", s.Modules[1].Effective.LAN.Source)
-	assert.Equal(t, "tunnel", s.Modules[1].Defaults.LAN.Source)
-	assert.False(t, s.Modules[1].Defaults.LAN.Value)
 
 	// The exit check, at most six a minute; the last one is kept with the state.
 	e.dep.SetCheck(deployclient.TunnelCheck{OK: true, ExitIP: "203.0.113.7", Country: "PL", Colo: "WAW"}, nil)
@@ -750,7 +677,7 @@ func TestReadsDoNotWaitForASend(t *testing.T) {
 	e.svc.Deployer = slow
 	done := make(chan int, 1)
 	go func() {
-		done <- e.do(http.MethodPut, "/api/admin/tunnel/settings", map[string]bool{"lan": true}, tok).Code
+		done <- e.do(http.MethodPut, "/api/admin/tunnel/settings", map[string]bool{"kill_switch": true}, tok).Code
 	}()
 	select {
 	case <-slow.entered:

@@ -783,8 +783,8 @@ wait for approved mockups. Both call the same routes under their prefix, `/api/a
 | `GET …` | | 200 the state below |
 | `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems`. A new profile in place of another waits until the workers through the tunnel are gone (at most 45 s) |
 | `DELETE …` (step-up) | | 204: the profile, switches, rows and events go, once the workers through the tunnel are gone (at most 45 s) |
-| `PUT …/settings` | `{"kill_switch": true, "lan": false}`, either or both | 200 the state; 403 `step_up_required` when it turns `lan` on without a fresh passkey |
-| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `null` or absent is the default; `on` is required | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before; 409 `too_many_routes` for a new row of the hub's tunnel when the server routes as much as the deployer takes |
+| `PUT …/settings` | `{"kill_switch": true}`: the general settings hold only the kill switch | 200 the state; 400 `invalid` without `kill_switch` |
+| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `on` is required; `kill_switch` `null` or absent is the default; `lan` `true` opens the home network for this module, `false` or absent keep it closed | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before; 409 `too_many_routes` for a new row of the hub's tunnel when the server routes as much as the deployer takes |
 | `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"}`, kept as the state's `check`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
 | `DELETE /api/admin/tunnel/families/{account}` (superadmin only, step-up) | | 204: a family's tunnel listed in `broken` goes, unread; 404 `not_found` for one that works, none, or an id that is no account's |
 
@@ -812,18 +812,17 @@ there is none):
     "uploaded_at": "2026-12-21T20:00:00.000Z"
   },
   "kill_switch": false,
-  "lan": false,
   "modules": [
     {
-      "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": null,
-      "effective": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
-      "defaults": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": false, "source": "tunnel"}},
+      "id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": false,
+      "effective": {"kill_switch": {"value": true, "source": "module"}},
+      "defaults": {"kill_switch": {"value": true, "source": "module"}},
       "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""}
     },
     {
       "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
-      "effective": {"kill_switch": {"value": false, "source": "tunnel"}, "lan": {"value": true, "source": "override"}},
-      "defaults": {"kill_switch": {"value": false, "source": "tunnel"}, "lan": {"value": false, "source": "tunnel"}},
+      "effective": {"kill_switch": {"value": false, "source": "tunnel"}},
+      "defaults": {"kill_switch": {"value": false, "source": "tunnel"}},
       "route": null
     }
   ],
@@ -855,18 +854,22 @@ there is none):
 - **`broken`** (the superadmin's answer only, `[]` when none): the families' tunnels left out that way, by account id
   and `error` as above, nothing else of them. The superadmin may remove one (`DELETE …/families/{account}`, step-up)
   and never read it; the family's own audit and the system audit say so.
-- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route: those the family
-  has on that declare workers (their workers go through the family's tunnel, and win over the hub tunnel's route of
-  the module). `eligible: false` is a row kept from before (the module was removed; for a family, also turned off or
-  without workers now): it can be turned off, not on. Each switch's `effective.*.source` says where the value comes
-  from: `override` (this row), `module` (the module's default) or `tunnel` (the general switch). `route` is the
-  deployer's view of an `on` module of the hub tunnel: `pending` (not running), `tunnel`, `direct` (the tunnel is
-  down, the kill switch off), `blocked` (down, kill switch on) or `error`, with `error_code` `route_refused` (the
-  server cannot use the route) or `route_error`, the deployer's own codes; a family would get a fixed `error`. A
-  family's rows have `route: null`: its tunnel routes the module's workers, each by a route of its own, never the
-  module. A change that would move a running worker's traffic (a new or removed profile, a tick, a switch) ends that
-  worker's session (the module is told `route`). `defaults` are the switches as they would be without the row's
-  overrides, what "by default" stands for: the value and `module` or `tunnel`, never `override`.
+- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route: those the family has
+  on that declare workers (their workers go through the family's tunnel, and win over the hub tunnel's route of the
+  module). `eligible: false` is a row kept from before (the module was removed; for a family, also turned off or without
+  workers now): it can be turned off, not on. `effective.kill_switch.source` says where the kill switch comes from:
+  `override` (this row), `module` (the module's default) or `tunnel` (the general switch). `lan` is the module's own
+  home-network switch and nothing else decides it: `true` lets the module's route (for a family, its workers' routes)
+  reach the home network behind the tunnel, `false` keeps it closed, the default; there is no general home-network
+  switch, so a module put through the tunnel later never gets the home by itself. `route` is the deployer's view of an
+  `on` module of the hub tunnel: `pending` (not running), `tunnel`, `direct` (the tunnel is down, the kill switch off),
+  `blocked` (down, kill switch on) or `error`, with `error_code` `route_refused` (the server cannot use the route) or
+  `route_error`, the deployer's own codes; a family would get a fixed `error`. A family's rows have `route: null`: its
+  tunnel routes the module's workers, each by a route of its own, never the module. A change that would move a running
+  worker's traffic (a new or removed profile, a tick, the kill switch) ends that worker's session (the module is told
+  `route`). A module's `lan` moves no traffic and ends no session: the running workers get it at once, only the private
+  destinations they may reach change. `defaults` is the kill switch as it would be without the row's override, what "by
+  default" stands for: the value and `module` or `tunnel`, never `override`.
 - **`sessions`** (a family's rows only; `[]` when none, absent for the hub tunnel): the family's workers of that module
   whose route goes through the family's tunnel, the oldest first, as
   `{"person": "per_…", "name": "Alice", "color": 1, "route": {…}}`. `color` is the person's
@@ -888,8 +891,9 @@ there is none):
 - **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
   one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
   minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
-- **The step-up of LAN**: a write that would open the home network answers 403 `step_up_required`; ask for the passkey
-  and send the same request again, as for an upload. Closing it never asks.
+- **The step-up of LAN**: a `PUT …/modules/{id}` after which the module's route reaches the home network where it did
+  not before (its `lan` turned on while it is `on`, or a module with `lan` on turned `on`) answers 403
+  `step_up_required`; ask for the passkey and send the same request again, as for an upload. Closing it never asks.
 - **`problems`** of a refused upload, and `profile.warnings`: `{code, line, message, warning}` (`line` 0 or absent: the
   profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
   `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,

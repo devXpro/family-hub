@@ -223,7 +223,6 @@ type stateJSON struct {
 	Profile      *profileJSON      `json:"profile"`
 	ProfileError string            `json:"profile_error,omitempty"`
 	KillSwitch   bool              `json:"kill_switch"`
-	LAN          bool              `json:"lan"`
 	Modules      []moduleJSON      `json:"modules"`
 	Status       *tunnelStatusJSON `json:"status"`    // null without a profile, or before the deployer answered
 	StatusAt     *string           `json:"status_at"` // when the hub last read the deployer
@@ -259,10 +258,10 @@ type moduleJSON struct {
 	Name       string        `json:"name"`
 	Eligible   bool          `json:"eligible"` // false: the row stays from before; it can only be turned off
 	On         bool          `json:"on"`
-	KillSwitch *bool         `json:"kill_switch"` // the overrides; null is the default
-	LAN        *bool         `json:"lan"`
+	KillSwitch *bool         `json:"kill_switch"` // the override; null is the default
+	LAN        bool          `json:"lan"`         // the module's own home-network switch; no default, false is closed
 	Effective  effectiveJSON `json:"effective"`
-	// Defaults are the switches as they would be without the row's overrides: what "by default" stands for, and where
+	// Defaults are the kill switch as it would be without the row's override: what "by default" stands for, and where
 	// it comes from (SourceModule or SourceTunnel, never SourceOverride).
 	Defaults effectiveJSON `json:"defaults"`
 	Route    *routeJSON    `json:"route"` // the deployer's view of the module's route; null without one
@@ -308,9 +307,9 @@ func (c *routeCountsJSON) add(r *routeJSON) {
 	}
 }
 
+// effectiveJSON is the kill switch resolved; the home network has nothing to resolve (moduleJSON.LAN).
 type effectiveJSON struct {
 	KillSwitch valueJSON `json:"kill_switch"`
-	LAN        valueJSON `json:"lan"`
 }
 
 type valueJSON struct {
@@ -459,7 +458,7 @@ func said(sc scope, text, fixed string) string {
 // view is the answer of rec.
 func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, error) {
 	st := s.snapshot()
-	out := stateJSON{Scope: "family", KillSwitch: rec.KillSwitch, LAN: rec.LAN, Modules: []moduleJSON{},
+	out := stateJSON{Scope: "family", KillSwitch: rec.KillSwitch, Modules: []moduleJSON{},
 		Events: []eventJSON{}, UpdatedAt: optTime(rec.UpdatedAt), UpdatedBy: rec.UpdatedBy, StatusAt: optTime(st.at),
 		Applied: s.Deployer != nil && s.applied(), ProfileError: s.brokenReason(rec)}
 	if sc.hub() {
@@ -612,13 +611,10 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 		cand, row := cands[m], rec.Modules[m]
 		mj := moduleJSON{ID: m, Name: cand.name, Eligible: cand.eligible, On: row.On, KillSwitch: row.KillSwitch,
 			LAN: row.LAN}
-		ks, lan := KillSwitch(row, cand.man, rec.KillSwitch), LAN(row, rec.LAN)
-		mj.Effective = effectiveJSON{KillSwitch: valueJSON{Value: ks.On, Source: ks.Source},
-			LAN: valueJSON{Value: lan.On, Source: lan.Source}}
-		bare := ModuleRow{ID: m, On: row.On}
-		dks, dlan := KillSwitch(bare, cand.man, rec.KillSwitch), LAN(bare, rec.LAN)
-		mj.Defaults = effectiveJSON{KillSwitch: valueJSON{Value: dks.On, Source: dks.Source},
-			LAN: valueJSON{Value: dlan.On, Source: dlan.Source}}
+		ks := KillSwitch(row, cand.man, rec.KillSwitch)
+		mj.Effective = effectiveJSON{KillSwitch: valueJSON{Value: ks.On, Source: ks.Source}}
+		dks := KillSwitch(ModuleRow{ID: m, On: row.On}, cand.man, rec.KillSwitch)
+		mj.Defaults = effectiveJSON{KillSwitch: valueJSON{Value: dks.On, Source: dks.Source}}
 		if row.On {
 			mj.Route = routeOf(sc, st, id, deployclient.RouteSource{Module: string(m)})
 		}
@@ -926,64 +922,37 @@ func (s *Service) brokenReason(rec Record) string {
 
 type settingsBody struct {
 	KillSwitch *bool `json:"kill_switch"`
-	LAN        *bool `json:"lan"`
 }
 
-// putSettings is PUT …/tunnel/settings {"kill_switch": bool, "lan": bool}: the general switches; an absent one stays.
+// putSettings is PUT …/tunnel/settings {"kill_switch": bool}: the general switch.
 func (s *Service) putSettings(c *gin.Context, sc scope) error {
 	var body settingsBody
 	if err := decode(c, &body); err != nil {
 		return err
 	}
-	if body.KillSwitch == nil && body.LAN == nil {
-		return invalid("set kill_switch, lan or both")
+	if body.KillSwitch == nil {
+		return invalid("kill_switch is required")
 	}
-	ctx := c.Request.Context()
-	detail, err := s.setSwitches(c, sc, body)
+	ctx, v := c.Request.Context(), viewer(c)
+	err := s.Store.SetSwitches(ctx, sc.key, sc.account, *body.KillSwitch, Change{By: v.Person.ID, At: s.now()})
 	if err != nil {
 		return err
 	}
-	s.audit(c, sc, ActionSettings, detail)
+	s.audit(c, sc, ActionSettings, map[string]string{"kill_switch": onOff(*body.KillSwitch)})
 	s.syncAfterChange(ctx)
 	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
 }
 
-// setSwitches stores the switches of body over the tunnel's, under writeMu, and returns the audit's detail. Turning
-// LAN on needs a fresh step-up.
-func (s *Service) setSwitches(c *gin.Context, sc scope, body settingsBody) (map[string]string, error) {
-	ctx, v := c.Request.Context(), viewer(c)
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	rec, err := s.record(ctx, sc.key)
-	if err != nil {
-		return nil, err
-	}
-	detail := map[string]string{}
-	ks, lan := rec.KillSwitch, rec.LAN
-	if body.KillSwitch != nil {
-		ks, detail["kill_switch"] = *body.KillSwitch, onOff(*body.KillSwitch)
-	}
-	if body.LAN != nil {
-		lan, detail["lan"] = *body.LAN, onOff(*body.LAN)
-	}
-	if lan && !rec.LAN {
-		if err := s.stepUp(c); err != nil { // the home network opens: a fresh passkey first
-			return nil, err
-		}
-	}
-	return detail, s.Store.SetSwitches(ctx, sc.key, sc.account, ks, lan, Change{By: v.Person.ID, At: s.now()})
-}
-
 type moduleBody struct {
 	On         *bool `json:"on"`
 	KillSwitch *bool `json:"kill_switch"` // null or absent: the default
-	LAN        *bool `json:"lan"`
+	LAN        bool  `json:"lan"`         // true opens the home network for the module
 }
 
-// putModule is PUT …/tunnel/modules/{id} {"on": bool, "kill_switch": null|bool, "lan": null|bool}: the module's row,
-// replaced whole. A module the tunnel may not route answers 404, as one that does not exist; a row kept from before
-// (eligible false) can still be changed, but not turned on.
+// putModule is PUT …/tunnel/modules/{id} {"on": bool, "kill_switch": null|bool, "lan": bool}: the module's row,
+// replaced whole; only "lan": true opens the home network for it. A module the tunnel may not route answers 404, as
+// one that does not exist; a row kept from before (eligible false) can still be changed, but not turned on.
 func (s *Service) putModule(c *gin.Context, sc scope) error {
 	id := core.ModuleID(c.Param("id"))
 	if !modules.ValidID(id) {
@@ -997,13 +966,12 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 		return invalid("on is required")
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	err := s.setModule(c, sc, ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN},
-		Change{By: v.Person.ID, At: s.now()})
-	if err != nil {
+	row := ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN}
+	if err := s.setModule(c, sc, row, Change{By: v.Person.ID, At: s.now()}); err != nil {
 		return err
 	}
-	s.audit(c, sc, ActionModule, map[string]string{"module": string(id), "on": onOff(*body.On),
-		"kill_switch": choice(body.KillSwitch), "lan": choice(body.LAN)})
+	s.audit(c, sc, ActionModule, map[string]string{"module": string(id), "on": onOff(row.On),
+		"kill_switch": choice(row.KillSwitch), "lan": onOff(row.LAN)})
 	s.syncAfterChange(ctx)
 	s.rerouteAfterChange(ctx)
 	return s.answer(c, sc)
@@ -1032,7 +1000,7 @@ func (s *Service) setModule(c *gin.Context, sc scope, row ModuleRow, ch Change) 
 			return err
 		}
 	}
-	if lanAllowed(row, rec.LAN) && !lanAllowed(rec.Modules[row.ID], rec.LAN) {
+	if lanAllowed(row) && !lanAllowed(rec.Modules[row.ID]) {
 		if err := s.stepUp(c); err != nil {
 			return err
 		}
@@ -1076,9 +1044,9 @@ func (s *Service) roomForRoute(ctx context.Context) error {
 	return nil
 }
 
-// lanAllowed reports whether row's route reaches the home network: the module goes through the tunnel and its LAN
-// switch, resolved, is on.
-func lanAllowed(row ModuleRow, general bool) bool { return row.On && LAN(row, general).On }
+// lanAllowed reports whether row's route reaches the home network: the module goes through the tunnel and its own LAN
+// switch is on.
+func lanAllowed(row ModuleRow) bool { return row.On && row.LAN }
 
 // errAnswered is a request already answered by the step-up check.
 var errAnswered = errors.New("tunnels: answered by the step-up check")

@@ -156,7 +156,7 @@ func (s *Service) waitGone(ctx context.Context, id core.ModuleID, deadline time.
 // reconcile holds the records against the deployer's containers: a container the hub does not know is removed, a
 // record whose container is gone is dropped (one that is starting gets StartingGrace), a released worker of before a
 // restart gets its deadline back, a person who may no longer use the module gets their workers released, and so does
-// a worker whose route the tunnels resolve otherwise now (Reroute).
+// a worker whose way out the tunnels resolve otherwise now (Reroute); a new LAN switch alone is taken live.
 func (s *Service) reconcile(ctx context.Context) {
 	infos, err := s.d.Deployer.Workers(ctx)
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *Service) reconcile(ctx context.Context) {
 		s.log.Info("workers: removed a worker the hub does not know", zap.String("module", info.Module),
 			zap.String("id", info.ID))
 	}
-	now := s.now()
+	now, lan := s.now(), false
 	for _, r := range recs {
 		switch {
 		case !there[r.ID] && (r.State != contract.WorkerStarting || now.Sub(r.StartedAt) > s.opts.StartingGrace):
@@ -196,6 +196,7 @@ func (s *Service) reconcile(ctx context.Context) {
 			s.gone(r)
 		case r.State == contract.WorkerStopping:
 			s.setDeadline(r)
+			lan = s.rerouteOne(ctx, r) || lan // released already: only its LAN switch follows
 		case r.State == contract.WorkerStarting && there[r.ID] && now.Sub(r.StartedAt) > s.opts.StartingGrace:
 			// Its start answered long ago, but the record was not moved on.
 			if _, err := s.d.Store.MarkWorkerRunning(ctx, r.ID); err != nil {
@@ -214,7 +215,10 @@ func (s *Service) reconcile(ctx context.Context) {
 				}
 				continue
 			}
-			s.rerouteOne(ctx, r) // a change of the tunnels that came another way than their API
+			lan = s.rerouteOne(ctx, r) || lan // a change of the tunnels that came another way than their API
 		}
+	}
+	if lan {
+		s.syncLAN(ctx)
 	}
 }

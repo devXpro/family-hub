@@ -144,9 +144,9 @@ func (m *MemStore) SetCheck(_ context.Context, key string, c Check) error {
 	return nil
 }
 
-func (m *MemStore) SetSwitches(_ context.Context, key string, a core.AccountID, killSwitch, lan bool,
+func (m *MemStore) SetSwitches(_ context.Context, key string, a core.AccountID, killSwitch bool,
 	ch Change) error {
-	return m.edit(key, a, true, ch, func(r *Record) { r.KillSwitch, r.LAN = killSwitch, lan })
+	return m.edit(key, a, true, ch, func(r *Record) { r.KillSwitch = killSwitch })
 }
 
 func (m *MemStore) SetModule(_ context.Context, key string, a core.AccountID, row ModuleRow, ch Change) error {

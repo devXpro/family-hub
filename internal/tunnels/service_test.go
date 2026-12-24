@@ -203,13 +203,6 @@ func TestKillSwitchPrecedence(t *testing.T) {
 	}
 }
 
-func TestLANPrecedence(t *testing.T) {
-	assert.Equal(t, Value{true, SourceOverride}, LAN(ModuleRow{LAN: ptr(true)}, false))
-	assert.Equal(t, Value{false, SourceOverride}, LAN(ModuleRow{LAN: ptr(false)}, true))
-	assert.Equal(t, Value{true, SourceTunnel}, LAN(ModuleRow{}, true))
-	assert.Equal(t, Value{false, SourceTunnel}, LAN(ModuleRow{}, false), "default deny")
-}
-
 func TestWireID(t *testing.T) {
 	assert.Equal(t, "hub", WireID(HubKey))
 	a, b := WireID(AccountKey("acc_aaaaaaaaaaaaaaaa")), WireID(AccountKey("acc_bbbbbbbbbbbbbbbb"))
@@ -241,9 +234,9 @@ func TestDesired(t *testing.T) {
 	e.reg.put(t, "school", nil)
 	e.reg.put(t, "photos", ptr(false))
 	e.setProfile(HubKey, "")
-	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", false, false, Change{At: e.clk.now()}))
+	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", false, Change{At: e.clk.now()}))
 	e.setRow(HubKey, ModuleRow{ID: "portal", On: true})
-	e.setRow(HubKey, ModuleRow{ID: "school", On: true, LAN: ptr(true)})
+	e.setRow(HubKey, ModuleRow{ID: "school", On: true, LAN: true})
 	e.setRow(HubKey, ModuleRow{ID: "photos", KillSwitch: ptr(true)}) // off: no route
 	e.setRow(HubKey, ModuleRow{ID: "gone", On: true})                // not deployed now: kept, the tunnel's switch
 	fam := core.AccountID("acc_famaaaaaaaaaaaaa")
@@ -266,7 +259,7 @@ func TestDesired(t *testing.T) {
 	}, st.Routes)
 
 	// The tunnel's general kill switch reaches the modules that declare nothing, not one that says off.
-	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", true, false, Change{At: e.clk.now()}))
+	require.NoError(t, e.st.SetSwitches(bg, HubKey, "", true, Change{At: e.clk.now()}))
 	e.setRow(HubKey, ModuleRow{ID: "photos", On: true})
 	st, _, err = e.svc.desired(bg)
 	require.NoError(t, err)
@@ -391,7 +384,7 @@ func TestRouteForWorker(t *testing.T) {
 	assert.True(t, r.Direct())
 
 	e.setProfile(HubKey, "")
-	e.setRow(HubKey, ModuleRow{ID: "browser", On: true, LAN: ptr(true)})
+	e.setRow(HubKey, ModuleRow{ID: "browser", On: true, LAN: true})
 	r, err = e.svc.RouteForWorker(bg, fam, "browser")
 	require.NoError(t, err)
 	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true, LAN: true}, r, "the hub's tunnel, the module's default")
@@ -414,10 +407,9 @@ func TestRouteForWorker(t *testing.T) {
 	e.setRow(HubKey, ModuleRow{ID: "browser", On: true})
 	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
 	assert.Equal(t, WorkerRoute{Tunnel: WireID(AccountKey(fam)), KillSwitch: true}, r, "the family's tunnel wins")
-	require.NoError(t, e.st.SetSwitches(bg, AccountKey(fam), fam, false, true, Change{At: e.clk.now()}))
-	e.setRow(AccountKey(fam), ModuleRow{ID: "browser", On: true, KillSwitch: ptr(false)})
+	e.setRow(AccountKey(fam), ModuleRow{ID: "browser", On: true, KillSwitch: ptr(false), LAN: true})
 	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
-	assert.Equal(t, WorkerRoute{Tunnel: WireID(AccountKey(fam)), LAN: true}, r, "its override and its LAN switch")
+	assert.Equal(t, WorkerRoute{Tunnel: WireID(AccountKey(fam)), LAN: true}, r, "its override and its own LAN switch")
 	e.reg.enabled[string(fam)+"|browser"] = false
 	r, _ = e.svc.RouteForWorker(bg, fam, "browser")
 	assert.Equal(t, WorkerRoute{Tunnel: "hub", KillSwitch: true}, r, "the module off for the family: the hub's tunnel")
@@ -483,7 +475,7 @@ func TestSyncGenerations(t *testing.T) {
 	// Without a fresh status the hub may send a generation the deployer refuses: each try takes a new one, and once
 	// the status reads again the next goes above the deployer's.
 	e.dep.Keep(50)
-	e.setRow(HubKey, ModuleRow{ID: "portal", On: true, LAN: ptr(true)})
+	e.setRow(HubKey, ModuleRow{ID: "portal", On: true, LAN: true})
 	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
 	require.ErrorIs(t, e.svc.Sync(bg), core.ErrConflict)
 	e.svc.Round(bg)

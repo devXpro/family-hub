@@ -67,6 +67,9 @@ type Store interface {
 	MarkWorkerReleased(ctx context.Context, id string, at time.Time, reason string) (Record, bool, error)
 	// DeleteWorker removes the record of id; a missing one is no error.
 	DeleteWorker(ctx context.Context, id string) error
+	// SetWorkerLAN sets the LAN switch of worker id's route, the one part of a route that changes while the worker
+	// runs (Reroute); a worker that is gone is no error.
+	SetWorkerLAN(ctx context.Context, id string, lan bool) error
 	// SetWorkerHold sets (nil: clears) the hold of worker id of module m; false when there is no such worker of m.
 	SetWorkerHold(ctx context.Context, id string, m core.ModuleID, until *time.Time) (bool, error)
 	// WorkerLimits returns the limits the superadmin set for module m's kinds of workers.
