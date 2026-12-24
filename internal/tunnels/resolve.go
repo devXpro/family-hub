@@ -67,6 +67,9 @@ const (
 	SourceTunnel   = "tunnel"   // the tunnel's general switch
 )
 
+// The home network behind a tunnel has no Value: a module's route reaches it only with the module's own switch on
+// (ModuleRow.LAN), never by a default or a general switch.
+
 // Value is a resolved switch and where it came from.
 type Value struct {
 	On     bool
@@ -82,15 +85,6 @@ func KillSwitch(row ModuleRow, man *contract.Manifest, general bool) Value {
 	}
 	if man != nil && man.Tunnel != nil && man.Tunnel.KillSwitch != nil {
 		return Value{On: *man.Tunnel.KillSwitch, Source: SourceModule}
-	}
-	return Value{On: general, Source: SourceTunnel}
-}
-
-// LAN resolves whether a module's route may reach the home network behind the tunnel: the tunnel's override for the
-// module, else its general switch.
-func LAN(row ModuleRow, general bool) Value {
-	if row.LAN != nil {
-		return Value{On: *row.LAN, Source: SourceOverride}
 	}
 	return Value{On: general, Source: SourceTunnel}
 }
@@ -130,7 +124,7 @@ func (s *Service) RouteForWorker(ctx context.Context, a core.AccountID, m core.M
 		}
 		if on {
 			return WorkerRoute{Tunnel: WireID(fam.Key), KillSwitch: KillSwitch(row, &man, fam.KillSwitch).On,
-				LAN: LAN(row, fam.LAN).On}, nil
+				LAN: row.LAN}, nil
 		}
 	}
 	hub, err := s.record(ctx, HubKey)
@@ -139,7 +133,7 @@ func (s *Service) RouteForWorker(ctx context.Context, a core.AccountID, m core.M
 	}
 	if row, ok := hub.Modules[m]; ok && row.On && hub.hasProfile() {
 		return WorkerRoute{Tunnel: HubKey, KillSwitch: KillSwitch(row, &man, hub.KillSwitch).On,
-			LAN: LAN(row, hub.LAN).On}, nil
+			LAN: row.LAN}, nil
 	}
 	return WorkerRoute{}, nil
 }
@@ -221,7 +215,7 @@ func (s *Service) desired(ctx context.Context) (deployclient.TunnelState, map[st
 				continue
 			}
 			add(deployclient.TunnelRoute{Source: deployclient.RouteSource{Module: string(m)}, Tunnel: id,
-				KillSwitch: KillSwitch(row, mans[m], rec.KillSwitch).On, LAN: LAN(row, rec.LAN).On})
+				KillSwitch: KillSwitch(row, mans[m], rec.KillSwitch).On, LAN: row.LAN})
 		}
 	}
 	if s.Extra != nil {

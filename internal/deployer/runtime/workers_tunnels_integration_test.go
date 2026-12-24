@@ -185,6 +185,27 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	assert.False(t, e.reach(name1, home2Pub+":"+homePort), "LAN off: nor its home's router itself")
 	assert.Equal(t, far1GW, f.sees(main, farIP), "the family's tunnel beats the hub's for the worker alone")
 
+	// The module's own LAN switch opens and closes the home network while the worker runs: the state's route takes
+	// the new switch, the firewall follows within the daemon's round, and the worker's container is neither restarted
+	// nor made again; its way out stays the family's home.
+	before := e.inspect(name1).Container
+	st.Routes[1].LAN, st.Generation = true, 3
+	f.put(st)
+	require.Eventually(t, func() bool { return e.reach(name1, home2Pub+":"+homePort) }, 30*time.Second, time.Second,
+		"LAN on, live: its home's router")
+	assert.True(t, e.reach(name1, lanIP+":8080"), "LAN on, live: its home's LAN")
+	assert.Equal(t, far2GW, f.sees(name1, farIP), "the same way out")
+	st.Routes[1].LAN, st.Generation = false, 4
+	f.put(st)
+	require.Eventually(t, func() bool { return !e.reach(name1, lanIP+":8080") }, 30*time.Second, time.Second,
+		"LAN off, live: its home's LAN")
+	assert.False(t, e.reach(name1, home2Pub+":"+homePort), "LAN off, live: nor its home's router")
+	assert.Equal(t, far2GW, f.sees(name1, farIP), "the same way out")
+	after := e.inspect(name1).Container
+	assert.Equal(t, before.ID, after.ID, "the same container")
+	assert.Equal(t, before.State.StartedAt, after.State.StartedAt, "never restarted")
+	assert.True(t, after.State.Running)
+
 	// Its own module's main process stays reachable on the bridge, and nothing else of the /24 is.
 	got, ok := e.exec(name1, "/probe", "get", "http://"+main+":8080/")
 	assert.True(t, ok, got)
@@ -201,7 +222,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	// gets through, not even once.
 	early := newWorkerID(t)
 	re := workerRouteVia(early, familyID, true)
-	st.Generation, st.Routes = 3, append(st.Routes, re)
+	st.Generation, st.Routes = 5, append(st.Routes, re)
 	f.put(st)
 	f.worker(m, "early", early, &re)
 	assert.Equal(t, "rule, backstop, no container", pins.fact(early))
@@ -260,7 +281,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	w5 := newWorkerID(t)
 	r5 := workerRouteVia(w5, familyID, false)
 	r5.LAN = true
-	st.Generation, st.Routes = 4, append(st.Routes, r5)
+	st.Generation, st.Routes = 6, append(st.Routes, r5)
 	f.put(st)
 	f.worker(m, "probe", w5, &r5)
 	name5 := WorkerName(m.ID, w5)
@@ -269,7 +290,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	assert.True(t, e.reach(name5, home2Pub+":"+homePort), "LAN on: its home's router itself, through the tunnel")
 	// The family's tunnel left out at the hub (its profile does not open, say): its routes come, to a tunnel the
 	// state does not hold.
-	f.put(f.state(5, home1IP+":51820", st.Routes...))
+	f.put(f.state(7, home1IP+":51820", st.Routes...))
 	require.Eventually(t, func() bool { return f.sees(name5, farIP) == far1GW }, 30*time.Second, time.Second,
 		"without the kill switch: its module's way, the hub's tunnel")
 	heldNowhere := func(why string) {
@@ -289,7 +310,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	}, 30*time.Second, time.Second, "the worker goes into the blackhole")
 	heldNowhere("the tunnel left out")
 	// The tunnel removed: the hub sends neither it nor the worker's route; the worker stays held while it runs.
-	f.put(f.state(6, home1IP+":51820", st.Routes[0]))
+	f.put(f.state(8, home1IP+":51820", st.Routes[0]))
 	time.Sleep(3 * f.opts.Every)
 	heldNowhere("the tunnel removed")
 	assert.Equal(t, far1GW, f.sees(name5, farIP))
@@ -302,7 +323,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 		return err == nil && !strings.Contains(out, " "+ip1+" ") && !strings.Contains(out, ip1+"/32")
 	}, 30*time.Second, time.Second, "the worker's /32 is no longer routed")
 	assert.NotContains(t, e.show(), ip1+"/32", "nor in the workers' chain")
-	st.Generation, st.Routes = 7, []tunnel.Route{st.Routes[0], re}
+	st.Generation, st.Routes = 9, []tunnel.Route{st.Routes[0], re}
 	f.put(st)
 	assert.Equal(t, directGW, f.sees(name2, directIP), "the others are as they were")
 	assert.Equal(t, far1GW, f.sees(WorkerName(m.ID, w3), farIP))
@@ -310,7 +331,7 @@ func TestIntegrationWorkerTunnels(t *testing.T) {
 	for _, s := range []jobs.Spec{m, u} {
 		require.NoError(t, f.rt.Stop(ctx, s))
 	}
-	f.put(tunnel.State{Generation: 8})
+	f.put(tunnel.State{Generation: 10})
 	require.Eventually(t, func() bool {
 		_, err := dockerAPI.ContainerInspect(ctx, daemon, client.ContainerInspectOptions{})
 		return err != nil

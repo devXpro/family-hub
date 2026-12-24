@@ -68,6 +68,73 @@ func TestReroute(t *testing.T) {
 	assert.Equal(t, contract.ReleaseRoute, calls[1].reason)
 }
 
+// A change of only the route's LAN (a module's own home-network switch) moves no traffic another way: no worker is
+// released, its record takes the new switch and the desired state goes to the deployer again at once, so the
+// deployer's firewall opens or closes the home network for the worker while it runs. That holds for a released worker
+// that is still there, and for a change the reconcile finds; the kill switch still releases.
+func TestLANChangeIsLive(t *testing.T) {
+	fam := Route{Tunnel: "f-0011223344556677", KillSwitch: true}
+	e := newTenv(t)
+	router := &swRouter{route: fam}
+	sync := &fakeSync{s: e.s, dep: e.dep}
+	e.s.SetRouting(router, sync)
+	a := e.mustCreate("per_owner")
+	routeOf := func(id string) deployapi.WorkerRoute {
+		t.Helper()
+		routes, err := e.s.TunnelRoutes(t.Context())
+		require.NoError(t, err)
+		for _, r := range routes {
+			if r.Source.Worker == id {
+				return r
+			}
+		}
+		require.Failf(t, "no route", "worker %s", id)
+		return deployapi.WorkerRoute{}
+	}
+	syncs := func() int {
+		sync.mu.Lock()
+		defer sync.mu.Unlock()
+		return len(sync.syncs)
+	}
+
+	before := syncs()
+	router.set(Route{Tunnel: fam.Tunnel, KillSwitch: true, LAN: true}) // the module's home network opens
+	e.s.Reroute(t.Context())
+	rec, _ := e.store.get(a.ID)
+	assert.Equal(t, Route{Tunnel: fam.Tunnel, KillSwitch: true, LAN: true}, rec.Route, "the record takes the switch")
+	assert.True(t, routeOf(a.ID).LAN, "the desired state carries it")
+	assert.Greater(t, syncs(), before, "and goes to the deployer at once")
+	e.s.Reroute(t.Context())
+	before = syncs()
+	e.s.Reroute(t.Context())
+	assert.Equal(t, before, syncs(), "nothing changed: nothing sent")
+
+	router.set(fam) // and closes again, found by the reconcile
+	e.s.reconcile(t.Context())
+	assert.False(t, routeOf(a.ID).LAN)
+	assert.Greater(t, syncs(), before)
+	time.Sleep(50 * time.Millisecond)
+	assert.Empty(t, e.rel.all(), "no session ends for the home network")
+
+	// A released worker keeps its route until it goes: the home network closes for it too.
+	router.set(Route{Tunnel: fam.Tunnel, KillSwitch: true, LAN: true})
+	e.s.Reroute(t.Context())
+	require.NoError(t, e.s.Release(t.Context(), a.ID, contract.ReleaseAdmin))
+	e.waitReleases(1)
+	router.set(fam)
+	e.s.Reroute(t.Context())
+	assert.False(t, routeOf(a.ID).LAN, "closed for a worker on its way out")
+
+	b := e.mustCreate("per_member")
+	router.set(Route{Tunnel: fam.Tunnel, LAN: true}) // the kill switch and LAN together: the way moves
+	e.s.Reroute(t.Context())
+	calls := e.waitReleases(2)
+	assert.Equal(t, b.ID, calls[1].id)
+	assert.Equal(t, contract.ReleaseRoute, calls[1].reason)
+	assert.Equal(t, deployapi.WorkerRoute{Source: deployapi.WorkerRouteSource{Worker: b.ID}, Tunnel: fam.Tunnel,
+		KillSwitch: true}, routeOf(b.ID), "a released worker's way stays as it started")
+}
+
 // gateRouter is a swRouter whose first answer waits for gate, once it said so on entered.
 type gateRouter struct {
 	swRouter
