@@ -388,13 +388,14 @@ func TestEndToEndLive(t *testing.T) {
 	assert.Equal(t, websocket.StatusCode(contract.LiveCloseReplaced), ev.Code)
 	wait(second, livetest.KindFrame)
 
-	// 6. The module ends the session: its viewer is closed with 4000, and the session is gone.
+	// 6. The module ends the session: its viewer is closed with 4000, and the session is gone. Alice's viewer that
+	// comes after is told it ended (4000), never that it is no session of hers.
 	res = fixture.do(t, contract.OpLiveDelete, contract.LiveDelete{Session: session})
 	assert.Equal(t, http.StatusNoContent, res.Status)
 	ev = closed(second)
 	assert.Equal(t, websocket.StatusCode(contract.LiveCloseEnded), ev.Code)
 	gone := view(aliceToken, session)
-	assert.Equal(t, websocket.StatusCode(contract.LiveCloseUnknown), closed(gone).Code)
+	assert.Equal(t, websocket.StatusCode(contract.LiveCloseEnded), closed(gone).Code)
 	res = fixture.do(t, contract.OpLiveDelete, contract.LiveDelete{Session: session})
 	assert.Equal(t, http.StatusNoContent, res.Status, "idempotent")
 
