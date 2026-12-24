@@ -236,6 +236,9 @@ final class LiveViewerModel {
     /// Input goes to the module now: the screen is live, in control, and not being handed back.
     var acceptsInput: Bool { phase == .live && mode == .control && !handingBack }
 
+    /// The picture's local zoom and pan work: the screen is live, in watch and in control alike.
+    var zoomable: Bool { phase == .live }
+
     /// The watch strip shows: the screen is view-only and not over.
     var watching: Bool { mode == .watching && !phase.isOver }
 

@@ -17,6 +17,7 @@ struct LiveViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var typing: Bool
 
     init(target: LiveTarget, hub: ActiveHub, model: LiveViewerModel? = nil) {
@@ -27,7 +28,7 @@ struct LiveViewer: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                LiveTopBar(model: model, moduleName: moduleName) { close() }
+                LiveTopBar(model: model, moduleName: moduleName, compact: compact) { close() }
                 frameArea
                 LiveBottomBar(model: model, typing: $typing)
             }
@@ -49,7 +50,12 @@ struct LiveViewer: View {
         .environment(hub)
         // iD5: no hyphenation anywhere in the viewer (an English typesetting language has no rules for other scripts).
         .typesettingLanguage(Locale.Language(identifier: "en"))
-        .onDisappear { model.stop() }
+        // The viewer alone may turn to landscape; the app is portrait again once it closes.
+        .onAppear { OrientationLock.allowLandscape(true) }
+        .onDisappear {
+            model.stop()
+            OrientationLock.allowLandscape(false)
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.enterBackground()
@@ -77,6 +83,9 @@ struct LiveViewer: View {
             ?? model.target.module
     }
 
+    /// Landscape on a phone: the chrome compacts, so the frame gets the height.
+    private var compact: Bool { verticalSizeClass == .compact }
+
     private func close() {
         model.stop()
         dismiss()
@@ -84,12 +93,21 @@ struct LiveViewer: View {
 
     // MARK: The frame
 
+    /// The whole free area between the bars: the zoomable picture over all of it, and at zoom 1 the box of its aspect
+    /// (the connecting state, and once over the dim and the card) at the same place.
     private var frameArea: some View {
         ZStack {
             Color(.systemGroupedBackground)
+            if let frame = model.frame {
+                LiveFrameView(image: frame, pageSize: model.size, zoomable: model.zoomable,
+                              sendsInput: model.acceptsInput, fitMargin: LiveFrameBox.margin,
+                              title: model.meta?.title ?? "",
+                              onTap: { p in model.tap(x: p.x, y: p.y) },
+                              onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
+                              onMiss: { typing = false })
+            }
             LiveFrameBox(model: model, moduleName: moduleName, close: close)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
+                .padding(LiveFrameBox.margin)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -103,6 +121,8 @@ struct LiveViewer: View {
 private struct LiveTopBar: View {
     let model: LiveViewerModel
     let moduleName: String
+    /// Landscape: one row, no address.
+    let compact: Bool
     let close: () -> Void
 
     private var over: Bool { model.phase.isOver }
@@ -138,12 +158,14 @@ private struct LiveTopBar: View {
                     .opacity(noDone ? 0 : 1)
                     .accessibilityHidden(noDone)
             }
-            LiveAddress(url: model.meta?.url ?? "")
-                .opacity(model.meta == nil ? 0 : 1)
+            if !compact {
+                LiveAddress(url: model.meta?.url ?? "")
+                    .opacity(model.meta == nil ? 0 : 1)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, compact ? 2 : 6)
+        .padding(.bottom, compact ? 4 : 10)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
     }
@@ -196,30 +218,52 @@ struct LiveAddress: View {
     }
 }
 
-/// The session's words and the hint, then the field and «Ввести».
-private struct LiveBottomBar: View {
+/// The session's words and the hint, then the field and «Ввести»; on a screen that watches, the watch strip in the same
+/// place. Both layers are always laid out on a watch screen, the hidden one invisible, so the slot keeps one height in
+/// watch and in control and the frame never jumps when the person takes control or hands it back. In landscape each is
+/// one row.
+struct LiveBottomBar: View {
     @Bindable var model: LiveViewerModel
     var typing: FocusState<Bool>.Binding
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var over: Bool { model.phase.isOver }
+    private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.watching {
-                LiveWatchStrip(model: model)
-            } else {
-                LiveWordsView(words: model.words, line: model.controlLine)
-                field
+        ZStack(alignment: .topLeading) {
+            if model.watchScreen {
+                LiveWatchStrip(model: model, compact: compact)
+                    .liveLayer(model.watching)
             }
+            controls
+                .liveLayer(!model.watching)
         }
         .opacity(over ? 0 : 1)
         .accessibilityHidden(over)
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.top, compact ? 6 : 12)
+        .padding(.bottom, compact ? 4 : 8)
         // Once over, the space stays but reads as the page: no bar, no hairline.
         .background(over ? AnyShapeStyle(Color(.systemGroupedBackground)) : AnyShapeStyle(.bar))
         .overlay(alignment: .top) { if !over { Divider() } }
+    }
+
+    /// The words card and the field. While watching (hidden), it is laid out with the line control will show.
+    @ViewBuilder private var controls: some View {
+        let line = model.watching ? .youControl : model.controlLine
+        if compact {
+            HStack(spacing: 12) {
+                LiveWordsView(words: model.words, line: line, compact: true)
+                    .frame(maxWidth: 300)
+                field
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                LiveWordsView(words: model.words, line: line, compact: false)
+                field
+            }
+        }
     }
 
     private var field: some View {
@@ -246,38 +290,67 @@ private struct LiveBottomBar: View {
 /// is on its way (or the line reconnects), the button waits.
 private struct LiveWatchStrip: View {
     let model: LiveViewerModel
+    /// Landscape: the button at the strip's trailing end.
+    let compact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "eye.fill")
-                    .font(.body)
-                    .foregroundStyle(Color.accentTinted)
-                    .accessibilityHidden(true)
-                Text(L.Live.watching)
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+        if compact {
+            HStack(spacing: 12) {
+                words
+                take
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.take() } label: {
-                HStack(spacing: 8) {
-                    if model.taking { ProgressView() }
-                    Text(L.Live.take).font(.headline).lineLimit(1)
-                }
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                words
+                take.buttonStyle(HubFilledButtonStyle(fill: true))
             }
-            .buttonStyle(HubFilledButtonStyle(fill: true))
-            .disabled(!model.canTake)
         }
+    }
+
+    private var words: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "eye.fill")
+                .font(.body)
+                .foregroundStyle(Color.accentTinted)
+                .accessibilityHidden(true)
+            Text(L.Live.watching)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(compact ? 2 : nil)
+                .fixedSize(horizontal: false, vertical: !compact)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var take: some View {
+        Button { model.take() } label: {
+            HStack(spacing: 8) {
+                if model.taking { ProgressView() }
+                Text(L.Live.take).font(.headline).lineLimit(1)
+            }
+        }
+        .buttonStyle(HubFilledButtonStyle())
+        .disabled(!model.canTake)
+    }
+}
+
+extension View {
+    /// One of the bottom bar's two layers: shown, or kept in the layout invisible, out of VoiceOver and untouchable.
+    func liveLayer(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
+            .allowsHitTesting(visible)
     }
 }
 
 /// The words card: the session's title from the hub, as plain text with no prefix of the app's own (the module's words
 /// carry their own attribution), or on a screen reached from watch the hub's own line: «Ассистент просит вас
 /// вмешаться» after a hand-off (the assistant's speech glyph), «Вы управляете: …» after «Взять управление» (an «i»);
-/// then the phone's hint about zoom and «Готово».
+/// then the phone's hint about zoom and «Готово». The two lines share one place sized for the longer, so a hand-off and
+/// a take leave the same height. In landscape the hint goes and the text keeps to two lines.
 private struct LiveWordsView: View {
     let words: String?
     let line: LiveControlLine?
+    let compact: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -293,51 +366,61 @@ private struct LiveWordsView: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                switch line {
-                case .handoff:
-                    Text(L.Live.handoff)
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                case .youControl:
-                    Text(L.Live.youControl)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                case nil:
-                    EmptyView()
+                if let line {
+                    ZStack(alignment: .topLeading) {
+                        Text(L.Live.handoff)
+                            .font(.subheadline.weight(.semibold))
+                            .wraps(compact)
+                            .liveLayer(line == .handoff)
+                        Text(L.Live.youControl)
+                            .font(.subheadline)
+                            .wraps(compact)
+                            .liveLayer(line == .youControl)
+                    }
                 }
-                if let words {
+                if let words, !(compact && line != nil) {
                     Text(verbatim: words)
                         .font(.subheadline)
+                        .wraps(compact)
+                }
+                if !compact {
+                    Text(L.Live.hint)
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(L.Live.hint)
-                    .font(.footnote)
-                    .foregroundStyle(Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+private extension Text {
+    /// Portrait: as many lines as the text needs; landscape: two at most.
+    func wraps(_ compact: Bool) -> some View {
+        lineLimit(compact ? 2 : nil).fixedSize(horizontal: false, vertical: !compact)
+    }
+}
+
 // MARK: The frame's box
 
-/// The box of the frame's aspect, fitted: the picture (or the connecting state), and once over, the dim and the card.
+/// The box of the frame's aspect, fitted where the picture sits at zoom 1: the connecting state before the first
+/// picture, and once over, the dim and the card. With a picture and the screen live it is empty and lets every touch
+/// through to the zoomable picture under it.
 private struct LiveFrameBox: View {
     let model: LiveViewerModel
     let moduleName: String
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
 
+    /// The space around the box (and the picture at zoom 1).
+    static let margin: CGFloat = 8
+
     var body: some View {
         let size = model.size
         ZStack {
-            if let frame = model.frame {
-                LiveFrameView(image: frame, pageSize: size, interactive: model.acceptsInput,
-                              title: model.meta?.title ?? "",
-                              onTap: { p in model.tap(x: p.x, y: p.y) },
-                              onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) })
-            } else {
+            Color.clear
+            if model.frame == nil {
                 Rectangle().fill(Color(.secondarySystemGroupedBackground))
                 if !model.phase.isOver {
                     VStack(spacing: 12) {
@@ -353,7 +436,10 @@ private struct LiveFrameBox: View {
         }
         .aspectRatio(size.aspect, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(.separator), lineWidth: 0.5) }
+        .overlay {
+            // The picture draws its own hairline (it zooms with it).
+            if model.frame == nil { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(.separator), lineWidth: 0.5) }
+        }
         .overlay {
             if let end = model.phase.end {
                 LiveEndCard(end: end, moduleName: moduleName, reopen: { model.reopen() }, close: close)
@@ -362,6 +448,8 @@ private struct LiveFrameBox: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.phase.isOver)
+        // Live with a picture: every touch goes to the zoomable picture under the box.
+        .allowsHitTesting(model.frame == nil || model.phase.isOver)
     }
 }
 
