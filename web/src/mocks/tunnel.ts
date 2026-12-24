@@ -5,11 +5,10 @@
 // sessions that end when a kill switch in effect or a tick changes (not on a home-network change), 6 checks a minute.
 // All data is invented: example.net hosts and RFC 5737 addresses.
 
-import { i18n } from '@devxpro/mcp-gatekeeper-ui'
 import { delay, http, HttpResponse } from 'msw'
 import type { TunnelModule, TunnelProblem, TunnelSession, TunnelState } from '@/lib/tunnel'
 
-export const TUNNEL_STATES = ['empty', 'connecting', 'up', 'down-blocked', 'down-direct', 'error', 'profile-error', 'unavailable'] as const
+export const TUNNEL_STATES = ['empty', 'connecting', 'up', 'off', 'down-blocked', 'down-direct', 'error', 'profile-error', 'unavailable'] as const
 export const HUB_TUNNEL_STATES = ['up', 'down', 'empty', 'unavailable'] as const
 type FamilyLook = (typeof TUNNEL_STATES)[number]
 type HubLook = (typeof HUB_TUNNEL_STATES)[number]
@@ -31,18 +30,14 @@ function wt(h: number, m: number, days = 0) {
 }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 
-/** The module names as the hub sends them: the mock follows the UI language so the Russian shots read as the mockups. */
-function nameOf(id: string) {
-  const ru = i18n.language === 'ru'
-  const names: Record<string, [string, string]> = {
-    browser: ['Браузер', 'Browser'],
-    school: ['Школьный дневник', 'School diary'],
-    photos: ['Фотоальбом', 'Photo album'],
-    notes: ['Заметки', 'Notes'],
-    reminders: ['Напоминания', 'Reminders'],
-    vault: ['Сейф', 'Vault'],
-  }
-  return (names[id] ?? [id, id])[ru ? 0 : 1]
+/** The modules' tab titles as the hub sends them (`title`); `name` is the manifest's, which the card shows only without a tab. */
+const TITLES: Record<string, { en: string; ru: string }> = {
+  browser: { en: 'Browser', ru: 'Браузер' },
+  school: { en: 'School diary', ru: 'Школьный дневник' },
+  photos: { en: 'Photo album', ru: 'Фотоальбом' },
+  notes: { en: 'Notes', ru: 'Заметки' },
+  reminders: { en: 'Reminders', ru: 'Напоминания' },
+  vault: { en: 'Vault', ru: 'Сейф' },
 }
 
 interface MRow {
@@ -154,6 +149,9 @@ function familySeed(look: FamilyLook): MTunnel {
       return { ...t, status: { ...UP(), state: 'error', latest_handshake: null, error: '', error_code: 'endpoint_unresolved' }, check: null }
     case 'profile-error':
       return { ...t, profile_error: 'refused', status: null, check: null }
+    case 'off':
+      // Working, the service not ticked, Alice and Bob in it the other way: a tick on would end both sessions.
+      return { ...t, rows: [{ ...t.rows[0], on: false, sessions: [alice(null), bob(null)] }] }
     case 'unavailable':
       return { ...t, available: false, reason: 'this server cannot run tunnels', profile: null, status: null, check: null, events: [] }
   }
@@ -234,7 +232,8 @@ function stateOf(t: MTunnel): TunnelState {
     const def = r.moduleKill !== undefined ? { value: r.moduleKill, source: 'module' as const } : { value: t.kill_switch, source: 'tunnel' as const }
     return {
       id: r.id,
-      name: nameOf(r.id),
+      name: TITLES[r.id]?.en ?? r.id,
+      ...(TITLES[r.id] && { title: TITLES[r.id] }),
       eligible: true,
       on: r.on,
       kill_switch: r.kill_switch,
@@ -242,11 +241,12 @@ function stateOf(t: MTunnel): TunnelState {
       effective: { kill_switch: r.kill_switch !== null ? { value: r.kill_switch, source: 'override' } : def },
       defaults: { kill_switch: def },
       route: t.scope === 'hub' && r.on ? (r.route ?? null) : null,
-      ...(t.scope === 'family' && { sessions: r.on ? (r.sessions ?? []) : [] }),
+      // The sessions a tick would end: through the tunnel on a row that is on, the other way on one that is off.
+      sessions: r.sessions ?? [],
     }
   })
   const counts = { tunnel: 0, pending: 0, blocked: 0, direct: 0, error: 0 }
-  const shown = t.scope === 'hub' ? modules.filter((m) => m.on).map((m) => m.route) : modules.flatMap((m) => (m.sessions ?? []).map((x) => x.route))
+  const shown = t.scope === 'hub' ? modules.filter((m) => m.on).map((m) => m.route) : modules.flatMap((m) => (m.on ? (m.sessions ?? []) : []).map((x) => x.route))
   for (const r of shown) counts[r?.state ?? 'pending'] += 1
   return {
     scope: t.scope,
@@ -345,9 +345,9 @@ export function tunnelHandlers({ guard, fail, slow }: Deps) {
         const b = await body<{ kill_switch?: unknown }>(request)
         if (typeof b.kill_switch !== 'boolean') return fail(400, 'invalid', 'kill_switch must be a boolean')
         const t = get()
-        // The sessions of the modules that follow the general switch end when their kill switch in effect changes.
+        // The sessions of the ticked modules that follow the general switch end when their kill switch in effect changes.
         const general = b.kill_switch
-        const rows = t.rows.map((r) => (killOf(r, general) !== killOf(r, t.kill_switch) ? { ...r, sessions: [] } : r))
+        const rows = t.rows.map((r) => (r.on && killOf(r, general) !== killOf(r, t.kill_switch) ? { ...r, sessions: [] } : r))
         put({ ...t, kill_switch: general, rows })
         return HttpResponse.json(stateOf(get()))
       }),
@@ -372,7 +372,7 @@ export function tunnelHandlers({ guard, fail, slow }: Deps) {
           if (s) return s
         }
         // A tick or a kill-switch change moves the workers' traffic: their sessions end. The home network does not.
-        const ends = on !== row.on || killOf({ ...row, kill_switch: kill }, t.kill_switch) !== killOf(row, t.kill_switch)
+        const ends = on !== row.on || (on && killOf({ ...row, kill_switch: kill }, t.kill_switch) !== killOf(row, t.kill_switch))
         const next = { ...row, on, kill_switch: kill, lan, sessions: ends ? [] : row.sessions, route: on && !row.on ? route('pending', null) : row.route }
         put({ ...t, rows: t.rows.map((r) => (r.id === row.id ? next : r)) })
         return HttpResponse.json(stateOf(get()))

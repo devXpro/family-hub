@@ -137,6 +137,33 @@ test('a module’s sheet: the home network opens with step-up and ends no sessio
   await csp.expectClean()
 })
 
+test('ticking a service on asks before it ends the sessions running the other way, and «Cancel» writes nothing', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/account/internet', 'default', '&tunnel=off')
+  const writes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PUT') writes.push(new URL(r.url()).pathname)
+  })
+  const tick = page.getByTestId('tunnel-module-browser').getByRole('switch', { name: 'Browser' })
+  await expect(tick).not.toBeChecked()
+  // The sessions of a service that is off are not the tunnel's: no rows of them under it.
+  await expect(page.getByTestId('tunnel-session-per_alice')).toHaveCount(0)
+  await tick.click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('End 2 sessions?')
+  await expect(ask).toContainText('Alice and Bob')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toBeHidden()
+  await expect(tick).not.toBeChecked()
+  expect(writes).toEqual([])
+
+  await tick.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'End' }).click()
+  await expect(tick).toBeChecked()
+  expect(writes).toEqual(['/api/account/tunnel/modules/browser'])
+  await csp.expectClean()
+})
+
 test('the superadmin’s hub tunnel: routes, the deployer’s words, warnings and a family’s broken tunnel', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/admin', 'default', '&hubtunnel=up')
