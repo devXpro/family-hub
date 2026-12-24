@@ -3,20 +3,33 @@ import SwiftUI
 import UIKit
 
 // The page's picture with the iPhone's own zoom (FORKS Part L: no viewport change mid-session, the zoom is local):
-// a scroll view whose content is the frame at the box's size. Pinch and double-tap zoom it, one finger pans it while
-// zoomed; a tap is a click at that point of the page, mapped through the zoom; one finger at rest zoom scrolls the
-// page (the contract's wheel).
+// a scroll view over the whole free area between the bars, whose content is the frame fitted into it. Pinch and
+// double-tap zoom it, one finger pans it while zoomed, and a zoomed page uses the area's full height and width. In
+// control a tap is a click at that point of the page, mapped through the zoom, and one finger at rest zoom scrolls the
+// page (the contract's wheel); in watch the zoom and the pan work the same, and nothing goes to the page.
 
-/// The scroll view with the frame. Its bounds have the frame's aspect (the SwiftUI box makes sure), so at zoom 1 the
-/// picture fills them, and any point maps to the page by the image view's own coordinates.
+/// The scroll view with the frame. Its bounds are the free area; at zoom 1 the picture is aspect-fit inside them less
+/// `fitMargin` and centred with content insets, and any point maps to the page by the image view's own coordinates.
 final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     let imageView = UIImageView()
     /// A tap at a point of the page, 0…1 over the frame.
     var onTap: ((CGPoint) -> Void)?
     /// A scroll of the page at a point (0…1), by page pixels.
     var onScroll: ((CGPoint, CGVector) -> Void)?
-    /// The frame's size in page pixels (for a scroll's distance).
-    var pageSize = CGSize(width: 1280, height: 800)
+    /// A tap outside the picture (the area around it).
+    var onMiss: (() -> Void)?
+    /// The frame's size in page pixels (its aspect, and a scroll's distance). A new size fits the picture again.
+    var pageSize = CGSize(width: 1280, height: 800) {
+        didSet { if pageSize != oldValue { relayout() } }
+    }
+    /// The space kept around the picture at zoom 1.
+    var fitMargin: CGFloat = 0 {
+        didSet { if fitMargin != oldValue { relayout() } }
+    }
+    /// Taps and scrolls go to the page (control); off in watch, where only the local zoom and pan work.
+    var sendsInput = true
+    /// The picture's corner radius on screen, at any zoom.
+    static let cornerRadius: CGFloat = 8
     /// The zoom a double tap goes to.
     static let doubleTapZoom: CGFloat = 2.5
 
@@ -44,6 +57,9 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
         imageView.contentMode = .scaleToFill
         imageView.isAccessibilityElement = true
         imageView.accessibilityTraits = [.image, .allowsDirectInteraction]
+        imageView.layer.masksToBounds = true
+        imageView.layer.cornerRadius = Self.cornerRadius
+        imageView.layer.borderWidth = 0.5
         addSubview(imageView)
 
         doubleTap.numberOfTapsRequired = 2
@@ -64,21 +80,47 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // A new box (rotation, the keyboard): back to zoom 1 at the new size.
+        // A new area (rotation, the keyboard, the bars): back to zoom 1, the picture fitted at the new size.
         guard bounds.size != laidOutSize, bounds.width > 0, bounds.height > 0 else { return }
         laidOutSize = bounds.size
         zoomScale = 1
-        imageView.frame = CGRect(origin: .zero, size: bounds.size)
-        contentSize = bounds.size
-        contentOffset = .zero
+        let fitted = Self.fit(pageSize, in: bounds.size, margin: fitMargin)
+        imageView.frame = CGRect(origin: .zero, size: fitted)
+        contentSize = fitted
+        centre()
+        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
         panGestureRecognizer.isEnabled = false
+    }
+
+    private func relayout() {
+        laidOutSize = .zero
+        setNeedsLayout()
+    }
+
+    /// The page's size fitted into `box` less `margin` on every side, its aspect kept.
+    static func fit(_ page: CGSize, in box: CGSize, margin: CGFloat) -> CGSize {
+        let w = max(box.width - 2 * margin, 1), h = max(box.height - 2 * margin, 1)
+        guard page.width > 0, page.height > 0 else { return CGSize(width: w, height: h) }
+        let scale = min(w / page.width, h / page.height)
+        return CGSize(width: page.width * scale, height: page.height * scale)
+    }
+
+    /// Content smaller than the area sits in its centre; content larger fills it edge to edge.
+    private func centre() {
+        let x = max((bounds.width - contentSize.width) / 2, 0)
+        let y = max((bounds.height - contentSize.height) / 2, 0)
+        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
-    /// The picture pans only while zoomed; at rest zoom one finger scrolls the page instead.
+    /// The picture pans only while zoomed; at rest zoom one finger scrolls the page instead (in control).
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         panGestureRecognizer.isEnabled = isZoomed
+        centre()
+        // The corners and the hairline stay the same on screen at any zoom.
+        imageView.layer.cornerRadius = Self.cornerRadius / max(zoomScale, 1)
+        imageView.layer.borderWidth = 0.5 / max(zoomScale, 1)
     }
 
     var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
@@ -102,9 +144,22 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
-        guard g.state == .ended, let p = pagePoint(at: g.location(in: self)) else { return }
-        onTap?(p)
+        guard g.state == .ended else { return }
+        tap(at: g.location(in: self))
     }
+
+    /// A tap at a point of this view: a click at the page's point in control, nothing in watch; outside the picture,
+    /// a miss.
+    func tap(at point: CGPoint) {
+        guard let p = pagePoint(at: point) else {
+            onMiss?()
+            return
+        }
+        if sendsInput { onTap?(p) }
+    }
+
+    /// One finger scrolls the page: in control, at rest zoom.
+    var scrollsPage: Bool { sendsInput && !isZoomed && onScroll != nil }
 
     @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
         if isZoomed {
@@ -144,7 +199,7 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
 
     /// One finger scrolls the page only at rest zoom; zoomed, it pans the picture (the scroll view's own pan).
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        if g === scrollPan { return !isZoomed && onScroll != nil }
+        if g === scrollPan { return scrollsPage }
         return super.gestureRecognizerShouldBegin(g)
     }
 
@@ -158,10 +213,15 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
 struct LiveFrameView: UIViewRepresentable {
     let image: CGImage?
     let pageSize: LiveSize
-    let interactive: Bool
+    /// The local zoom and pan work (the screen is live, in watch or in control).
+    let zoomable: Bool
+    /// Taps and scrolls go to the page (control).
+    let sendsInput: Bool
+    let fitMargin: CGFloat
     let title: String
     let onTap: (CGPoint) -> Void
     let onScroll: (CGPoint, CGVector) -> Void
+    let onMiss: () -> Void
 
     func makeUIView(context: Context) -> LiveFrameScrollView {
         LiveFrameScrollView(frame: .zero)
@@ -172,10 +232,15 @@ struct LiveFrameView: UIViewRepresentable {
             view.imageView.image = UIImage(cgImage: image)
         }
         view.pageSize = CGSize(width: pageSize.width, height: pageSize.height)
-        view.isUserInteractionEnabled = interactive
-        if !interactive, view.isZoomed { view.setZoomScale(view.minimumZoomScale, animated: true) }
+        view.fitMargin = fitMargin
+        view.isUserInteractionEnabled = zoomable
+        view.sendsInput = sendsInput
+        if !zoomable, view.isZoomed { view.setZoomScale(view.minimumZoomScale, animated: true) }
         view.onTap = onTap
         view.onScroll = onScroll
+        view.onMiss = onMiss
+        let traits = UITraitCollection(userInterfaceStyle: context.environment.colorScheme == .dark ? .dark : .light)
+        view.imageView.layer.borderColor = UIColor.separator.resolvedColor(with: traits).cgColor
         view.imageView.accessibilityLabel = String(localized: L.Live.page)
         view.imageView.accessibilityValue = title
     }

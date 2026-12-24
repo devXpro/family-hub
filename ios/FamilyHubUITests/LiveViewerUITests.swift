@@ -9,6 +9,27 @@ final class LiveViewerUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    override func tearDown() {
+        // The device's orientation outlives a test (XCTest tears down on the main thread).
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
+    }
+
+    /// Waits until `condition` holds, up to `timeout` seconds.
+    private func until(_ timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if condition() { return true }
+            UITestLaunch.pause(0.2)
+        }
+        return condition()
+    }
+
+    /// The page's point (0…1) under the centre of the frame's area, by the zoomed picture's frame on screen.
+    private func pagePointUnderCentre(_ app: XCUIApplication) -> CGPoint {
+        let p = app.images["Page screen"].frame, b = app.scrollViews["live.frame"].frame
+        return CGPoint(x: (b.midX - p.minX) / p.width, y: (b.midY - p.minY) / p.height)
+    }
+
     private func launch(_ state: String) -> (XCUIApplication, URL) {
         let log = FileManager.default.temporaryDirectory.appending(path: "live-\(UUID().uuidString).log")
         let (app, _) = UITestLaunch.app(["-fakeHub", "default", "-fakeLive", state, "-fakeLiveLog", log.path])
@@ -70,6 +91,78 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertFalse(app.images["Page screen"].waitForExistence(timeout: 2))
     }
 
+    private static let watchStrip = "Your assistant is working — you’re watching"
+
+    /// The watch mode (W0): a view-only screen sends nothing; «Take control» sends `take` and the screen becomes the
+    /// person's on the module's `live`; «Done» hands it back, and the viewer stays open in watch.
+    func testWatchTakeControlAndDoneReturnsToWatch() throws {
+        let (app, log) = launch("watch")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the picture shows")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5), "the strip shows")
+        let take = app.buttons["Take control"]
+        XCTAssertTrue(take.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: take)
+        waitForExpectations(timeout: 5)
+        // No «Done», no field while watching.
+        XCTAssertFalse(app.buttons["Done"].exists && app.buttons["Done"].isHittable)
+        XCTAssertFalse(app.textFields["Text for the page…"].exists)
+
+        // A tap on the picture goes nowhere; the zoom works, in and out.
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        let rest = page.frame
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertTrue(until { page.frame.width > rest.width * 1.5 }, "the zoom works while watching")
+        app.scrollViews["live.frame"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertTrue(until { abs(page.frame.width - rest.width) < 2 }, "and back")
+        UITestLaunch.pause(1.5)
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"], "nothing but hello while watching")
+
+        let watchFrame = page.frame
+        try UITestLaunch.tapButton(app, "Take control")
+        var got = waitFor(log, count: 2)
+        XCTAssertEqual(got.last?["t"] as? String, "take")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForNonExistence(timeout: 5), "the strip goes")
+        XCTAssertTrue(app.staticTexts["You’re in control: your assistant waits until you tap Done."]
+            .waitForExistence(timeout: 5))
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
+        waitForExpectations(timeout: 5)
+        // The words slot kept its height: the picture did not move.
+        XCTAssertEqual(page.frame.minY, watchFrame.minY, accuracy: 1)
+        XCTAssertEqual(page.frame.height, watchFrame.height, accuracy: 1)
+
+        // Now a tap clicks the page.
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        got = waitFor(log, count: 4)
+        XCTAssertEqual(got.filter { $0["t"] as? String == "pointer" }.map { $0["phase"] as? String }, ["down", "up"])
+
+        done.tap()
+        got = waitFor(log, count: 5)
+        XCTAssertEqual(got.last?["t"] as? String, "done")
+        // Back in watch, on the same screen: no done card.
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5), "the strip is back")
+        XCTAssertTrue(app.buttons["Take control"].exists)
+        XCTAssertFalse(app.staticTexts["Your assistant carries on."].exists)
+        XCTAssertTrue(page.exists)
+    }
+
+    /// A hand-off while watching: control with the hub's line, and «Done» returns to watch.
+    func testAHandOffWhileWatchingAsksThePersonToStepIn() throws {
+        let (app, log) = launch("handoff")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Your assistant asks you to step in"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts[Self.watchStrip].exists)
+        let done = app.buttons["Done"]
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
+        waitForExpectations(timeout: 5)
+        done.tap()
+        XCTAssertEqual(waitFor(log, count: 2).last?["t"] as? String, "done")
+        XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Your assistant asks you to step in"].exists)
+    }
+
     /// Two fingers zoom the picture: a tap then lands on the zoomed point, not on the box's.
     func testATapUnderZoomClicksTheZoomedPoint() throws {
         let (app, log) = launch("live")
@@ -81,16 +174,71 @@ final class LiveViewerUITests: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.25)).doubleTap()
         UITestLaunch.pause(1)
         XCTAssertTrue(received(log).filter { $0["t"] as? String == "pointer" }.isEmpty, "a double tap is no click")
-        // The centre of the box is now the point that was double tapped.
+        // A tap at the centre of the area clicks the zoomed picture's point under it, exactly.
         let box = app.scrollViews["live.frame"]
         XCTAssertTrue(box.exists)
+        let expected = pagePointUnderCentre(app)
+        XCTAssertEqual(expected.x, 0.25, accuracy: 0.15, "zoomed around the double tap")
         box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let got = waitFor(log, count: 3).filter { $0["t"] as? String == "pointer" }
         XCTAssertEqual(got.count, 2)
         let x = try XCTUnwrap(got.first?["x"] as? Double)
         let y = try XCTUnwrap(got.first?["y"] as? Double)
-        XCTAssertEqual(x, 0.25, accuracy: 0.06)
-        XCTAssertEqual(y, 0.25, accuracy: 0.06)
+        XCTAssertEqual(x, expected.x, accuracy: 0.02)
+        XCTAssertEqual(y, expected.y, accuracy: 0.02)
+    }
+
+    /// Landscape in control: the picture gets more height, a tap clicks exactly, and zoomed it fills the area.
+    func testLandscapeInControlGivesTheFrameMoreHeightAndTapsStayExact() throws {
+        let (app, log) = launch("live")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        UITestLaunch.pause(1)
+        let portrait = page.frame.height
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(until { page.frame.height > portrait + 4 }, "landscape: \(page.frame.height) vs \(portrait)")
+        UITestLaunch.pause(1)
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        var got = waitFor(log, count: 3).filter { $0["t"] as? String == "pointer" }
+        XCTAssertEqual(got.count, 2)
+        XCTAssertEqual(try XCTUnwrap(got.first?["x"] as? Double), 0.5, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(got.first?["y"] as? Double), 0.5, accuracy: 0.02)
+        // Zoomed, the picture fills the area's whole height, and a tap still lands exactly.
+        let box = app.scrollViews["live.frame"]
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertTrue(until { page.frame.height >= box.frame.height - 1 }, "zoomed fills the height")
+        UITestLaunch.pause(1)
+        let expected = pagePointUnderCentre(app)
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        got = waitFor(log, count: 5).filter { $0["t"] as? String == "pointer" }
+        XCTAssertEqual(got.count, 4)
+        XCTAssertEqual(try XCTUnwrap(got.last?["x"] as? Double), expected.x, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(got.last?["y"] as? Double), expected.y, accuracy: 0.02)
+    }
+
+    /// Landscape in watch: more height, the zoom works, no tap reaches the page; «Take control» still works there.
+    func testLandscapeInWatchZoomsAndSendsNothingUntilTakeControl() throws {
+        let (app, log) = launch("watch")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Take control"].waitForExistence(timeout: 5))
+        UITestLaunch.pause(1)
+        let portrait = page.frame.height
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(until { page.frame.height > portrait + 4 }, "landscape: \(page.frame.height) vs \(portrait)")
+        UITestLaunch.pause(1)
+        let rest = page.frame
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertTrue(until { page.frame.width > rest.width * 1.5 }, "the zoom works while watching")
+        UITestLaunch.pause(1)
+        app.scrollViews["live.frame"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        UITestLaunch.pause(1.5)
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"], "nothing but hello while watching")
+        try UITestLaunch.tapButton(app, "Take control")
+        XCTAssertEqual(waitFor(log, count: 2).last?["t"] as? String, "take")
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
     }
 
     /// The states beyond the mock-ups (D-B4): a title, a text and one action each.

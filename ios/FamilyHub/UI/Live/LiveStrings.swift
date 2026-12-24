@@ -139,6 +139,27 @@ extension L.Live {
               comment: "The screen viewer: the card's one button that tries to open the screen again when the module did not answer.")
     }
 
+    static var watching: LocalizedStringResource {
+        .init("ios.live.watching", defaultValue: "Your assistant is working — you’re watching", table: "Live",
+              comment: "The screen viewer in watch mode: the strip under the page's picture. The assistant keeps working on the page and the person only watches (taps and typing don't reach the page). Short, one line if possible.")
+    }
+
+    static var take: LocalizedStringResource {
+        .init("ios.live.take", defaultValue: "Take control", table: "Live",
+              comment: "The screen viewer in watch mode: the filled button in the strip that lets the person tap and type on the page themself (the assistant pauses). Short.")
+    }
+
+    static var handoff: LocalizedStringResource {
+        .init("ios.live.handoff", defaultValue: "Your assistant asks you to step in", table: "Live",
+              comment: "The screen viewer: the line above the hint when the assistant, working while the person watched, asked the person to act on the page themself (e.g. a captcha). The assistant's own words come in a notification.")
+    }
+
+    static var youControl: LocalizedStringResource {
+        .init("ios.live.youControl", defaultValue: "You’re in control: your assistant waits until you tap Done.",
+              table: "Live",
+              comment: "The screen viewer: the line above the hint after the person took control of a screen they were watching (an info glyph before it). The assistant pauses until the person taps «Done» (ios.live.done): use the same word.")
+    }
+
     static var page: LocalizedStringResource {
         .init("ios.live.page", defaultValue: "Page screen", table: "Live",
               comment: "The screen viewer: the accessibility label of the picture of the web page (VoiceOver reads it before the page's title).")
