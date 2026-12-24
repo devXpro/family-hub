@@ -76,6 +76,8 @@ const GLYPH: Record<string, string> = {
   waiting: 'M8.8 7.2h6.4M8.8 16.8h6.4M9.2 7.2c0 3.2 2.8 3.4 2.8 4.8s-2.8 1.6-2.8 4.8M14.8 7.2c0 3.2-2.8 3.4-2.8 4.8s2.8 1.6 2.8 4.8',
   // Not a contract symbol: the attention card's danger glyph, «!» in a filled circle (exclamationmark.circle.fill).
   alert: 'M12 7.2v5.6M12 16.6v.1',
+  // Not a contract symbol: a document, the tunnel's event «Profile uploaded» (a grey filled circle) and its profile tile.
+  doc: 'M9 6.6h4.2l2.8 2.8v8H9zM13.2 6.6v2.8H16M10.8 12.6h3.4M10.8 15h3.4',
 }
 
 /** StatusGlyph is a status symbol bare: no tile, filled, 23 px centred in the 30 px slot. */
@@ -93,6 +95,31 @@ export function StatusGlyph({ name, className }: { name: string; className?: str
         </g>
       </svg>
     </span>
+  )
+}
+
+/** DocTile is a grey 30 px tile with the white document glyph: the lead of a row about a file (the tunnel's «Profile»). */
+export function DocTile() {
+  return (
+    <span aria-hidden className="inline-grid size-[30px] shrink-0 place-items-center rounded-sm bg-tile-gray text-white">
+      <svg viewBox="0 0 24 24" className="size-[22px]">
+        <path d={GLYPH.doc} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  )
+}
+
+/** WarningMark is the filled warning triangle at a footnote's size, in currentColor, so a warning line does not ride on its hue alone. */
+export function WarningMark({ className }: { className?: string }) {
+  const id = useId()
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className={cn('inline-block size-[14px] shrink-0', className)}>
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="#fff" />
+        <path d={GLYPH.attention} fill="none" stroke="#000" strokeWidth="2.4" strokeLinecap="round" />
+      </mask>
+      <path d={SHAPE.attention} fill="currentColor" mask={`url(#${id})`} />
+    </svg>
   )
 }
 
