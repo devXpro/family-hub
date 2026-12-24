@@ -390,9 +390,11 @@ export function fitBox(area: Size, frame: { w: number; h: number }): Size {
 }
 
 /**
- * The local zoom of the frame: the picture drawn at `scale` (1…MAX_ZOOM) and moved by (tx, ty) CSS px inside its box,
- * with the transform's origin at the box's top left. The page in the module's browser never changes size: a new
- * viewport mid-session would change its fingerprint (FORKS.md Part L).
+ * The local zoom of the frame: the picture (the box, `scale` times: 1…MAX_ZOOM) with its top left at (tx, ty) CSS px
+ * of the window it shows in. At zoom 1 the window is the box itself; zoomed, it is the whole free area (`area`, the
+ * box's own size when none is given), so a zoomed page may use the full height of a phone. Along a side where the
+ * picture is smaller than the window it is centred; where it is larger it always covers the window. The page in the
+ * module's browser never changes size: a new viewport mid-session would change its fingerprint (FORKS.md Part L).
  */
 export interface ZoomView {
   scale: number
@@ -407,33 +409,42 @@ export const DOUBLE_TAP_ZOOM = 2.5
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-/** clampView keeps the zoom within 1…MAX_ZOOM and the picture over the whole box (no empty edge shows). */
-export function clampView(v: ZoomView, box: Size): ZoomView {
+/** fitSide places a picture side `size` long in a window side `room` long: centred when it fits, else covering it. */
+const fitSide = (t: number, size: number, room: number) => (size <= room ? (room - size) / 2 : clamp(t, room - size, 0))
+
+/**
+ * clampView keeps the zoom within 1…MAX_ZOOM and the picture placed in the free area: centred along a side it does not
+ * fill, covering the area along a side it does (no empty edge shows). At zoom 1 that is the box, centred.
+ */
+export function clampView(v: ZoomView, box: Size, area: Size = box): ZoomView {
   const scale = clamp(v.scale, 1, MAX_ZOOM)
-  if (scale === 1) return NO_ZOOM
-  return { scale, tx: clamp(v.tx, box.width - box.width * scale, 0), ty: clamp(v.ty, box.height - box.height * scale, 0) }
+  return { scale, tx: fitSide(v.tx, box.width * scale, area.width), ty: fitSide(v.ty, box.height * scale, area.height) }
 }
 
-/** zoomAt scales the view by factor around p (box-local CSS px): the page's point under p stays under it. */
-export function zoomAt(v: ZoomView, factor: number, p: Point, box: Size): ZoomView {
+/** baseView is the whole frame: zoom 1, the box centred in the free area. */
+export const baseView = (box: Size, area: Size = box): ZoomView => clampView(NO_ZOOM, box, area)
+
+/** zoomAt scales the view by factor around p (CSS px of the free area): the page's point under p stays under it. */
+export function zoomAt(v: ZoomView, factor: number, p: Point, box: Size, area: Size = box): ZoomView {
   const scale = clamp(v.scale * factor, 1, MAX_ZOOM)
   const k = scale / v.scale
-  return clampView({ scale, tx: p.x - (p.x - v.tx) * k, ty: p.y - (p.y - v.ty) * k }, box)
+  return clampView({ scale, tx: p.x - (p.x - v.tx) * k, ty: p.y - (p.y - v.ty) * k }, box, area)
 }
 
 /** panBy moves a zoomed view by (dx, dy) CSS px. */
-export function panBy(v: ZoomView, dx: number, dy: number, box: Size): ZoomView {
-  return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box)
+export function panBy(v: ZoomView, dx: number, dy: number, box: Size, area: Size = box): ZoomView {
+  return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box, area)
 }
 
 /** doubleTap zooms in on p from the whole frame, and back to the whole frame from any zoom. */
-export function doubleTap(v: ZoomView, p: Point, box: Size): ZoomView {
-  return v.scale > 1 ? NO_ZOOM : zoomAt(NO_ZOOM, DOUBLE_TAP_ZOOM, p, box)
+export function doubleTap(v: ZoomView, p: Point, box: Size, area: Size = box): ZoomView {
+  return v.scale > 1 ? baseView(box, area) : zoomAt(baseView(box, area), DOUBLE_TAP_ZOOM, p, box, area)
 }
 
 /**
- * toPage maps a point of the box (CSS px from its top left, as the screen shows it) to the page's coordinates,
- * normalised 0..1 over the frame, through the zoom. Points off the picture clamp to its edge.
+ * toPage maps a point of the free area (CSS px from its top left, as the screen shows it; the box's own when there is
+ * no area) to the page's coordinates, normalised 0..1 over the frame, through the view. Points off the picture clamp
+ * to its edge.
  */
 export function toPage(p: Point, box: Size, v: ZoomView = NO_ZOOM): Point {
   if (box.width <= 0 || box.height <= 0) return { x: 0, y: 0 }

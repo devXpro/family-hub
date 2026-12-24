@@ -10,7 +10,7 @@ import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
 import { useLiveSession } from './useLiveSession'
-import { ControlLine, WatchStrip } from './WatchStrip'
+import { HubLines } from './WatchStrip'
 
 // The screen viewer of a module's live session, /live/:module/:session (FORKS.md Part L, LA1): outside the tab shell, a
 // focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state), the
@@ -84,7 +84,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
   return (
     <div data-live-state={view} className="flex h-dvh flex-col overflow-hidden bg-canvas">
       <header className="z-10 shrink-0 material hairline-b pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4">
+        {/* A phone on its side: a slimmer bar, clear of the notch. */}
+        <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4 short:h-12 short:ps-[max(6px,env(safe-area-inset-left))] short:pe-[max(8px,env(safe-area-inset-right))]">
           {/* 44 pt targets: the ✕ around its 36 pt circle, and «Готово». */}
           <Link to={backTo} aria-label={t('live.close')} className="grid size-11 shrink-0 place-items-center rounded-full">
             <span className="grid size-9 place-items-center rounded-full bg-fill text-label hover:opacity-80">
@@ -107,12 +108,16 @@ function Viewer({ module, session }: { module: string; session: string }) {
           </span>
         </div>
       </header>
-      <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4">
+      <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
         {/* With no words (a refused or unknown session) an empty card keeps their place: the frame box stays where L01 puts it. */}
-        {watch ? (
-          <WatchStrip onTake={live.take} disabled={phase !== 'watching'} busy={model.pending === 'take'} className="shrink-0" />
-        ) : (model.handoff || model.fromWatch) && !over ? (
-          <ControlLine handoff={model.handoff} className="shrink-0" />
+        {watch || ((model.handoff || model.fromWatch) && !over) ? (
+          <HubLines
+            show={watch ? 'watch' : model.handoff ? 'handoff' : 'taken'}
+            onTake={live.take}
+            disabled={phase !== 'watching'}
+            busy={model.pending === 'take'}
+            className="shrink-0"
+          />
         ) : (
           <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible')} />
         )}
@@ -123,13 +128,14 @@ function Viewer({ module, session }: { module: string; session: string }) {
           dim={over}
           placeholder={phase === 'connecting' && !model.framed ? 'connecting' : !model.frame ? 'empty' : undefined}
           label={t('live.frame', { module: name })}
+          zoomable={phase === 'live' || phase === 'watching'}
           live={input}
         >
           {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
-      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))]', (over || watch) && 'invisible')}>
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5">
+      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))] short:pb-[max(6px,env(safe-area-inset-bottom))]', (over || watch) && 'invisible')}>
+        <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:pt-1.5">
           <TypeField
             text={text}
             setText={setText}
@@ -141,7 +147,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
             }}
           />
           {/* On a phone the hint names the zoom (agreed with the iPhone app); a computer keeps the short one. */}
-          <p className="px-1 type-footnote text-label-2">
+          {/* On a phone on its side the hint goes: the frame gets the height. */}
+          <p className="px-1 type-footnote text-label-2 short:hidden">
             <span className="sm:hidden">{t('live.done.hint.touch')}</span>
             <span className="max-sm:hidden">{t('live.done.hint')}</span>
           </p>
@@ -311,7 +318,7 @@ function TypeField({ text, setText, disabled, onSend }: { text: string; setText:
           spellCheck={false}
           enterKeyHint="send"
           className={cn(
-            'h-11 w-full rounded-full bg-fill ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
+            'h-11 w-full rounded-full bg-fill short:h-9 ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
             'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid',
           )}
         />
@@ -322,7 +329,7 @@ function TypeField({ text, setText, disabled, onSend }: { text: string; setText:
         variant="tinted"
         size="md"
         disabled={disabled || !textFits(text)}
-        className="rounded-full px-3.5"
+        className="rounded-full px-3.5 short:h-9"
         icon={<SendHorizontal aria-hidden className="size-5 max-sm:hidden" />}
       >
         {t('live.type')}

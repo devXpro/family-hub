@@ -9,3 +9,6 @@
     text-wrap: pretty;
   }
 }
+
+/* A phone on its side (the live viewer's landscape): the chrome compacts so the frame gets the height. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
