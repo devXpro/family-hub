@@ -121,3 +121,188 @@ test('an address naming no module of the account neither connects nor shows its 
   expect(await page.evaluate(() => (window as unknown as { __fhLive?: { connections: number } }).__fhLive?.connections ?? 0)).toBe(0)
   await csp.expectClean()
 })
+
+test('the watch mode: view-only with «Take control», control once the module hands it over, back to watch after «Done»', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, VIEWER, 'live', '&live=watch')
+  await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+  await expect(page.getByText('Your assistant is working — you’re watching')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeHidden()
+  await expect.poll(() => painted(page)).toBe(true)
+
+  // Nothing of the person's reaches the page, and the frame takes no focus.
+  const frame = page.getByRole('application', { name: 'Browser screen' })
+  const box = await frame.boundingBox()
+  if (!box) throw new Error('no frame')
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 200)
+  await page.keyboard.type('ab')
+  await page.waitForTimeout(300)
+  expect(await sent(page)).toEqual([])
+  expect(await frame.evaluate((el) => el === document.activeElement)).toBe(false)
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+
+  await page.getByRole('button', { name: 'Take control' }).click()
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  expect(await sent(page)).toEqual([{ t: 'take' }])
+  await expect(page.getByText('Your assistant is working — you’re watching')).toBeHidden()
+  await expect(page.getByText('You’re in control: your assistant waits until you tap Done.')).toBeVisible()
+  // The line is lower than the strip: the box grows a little, so it is measured again.
+  const ctl = await frame.boundingBox()
+  if (!ctl) throw new Error('no frame')
+  await page.mouse.click(ctl.x + ctl.width / 2, ctl.y + ctl.height / 4)
+  await expect.poll(() => sent(page)).toContainEqual({ t: 'pointer', phase: 'up', x: 0.5, y: 0.25, button: 'left' })
+
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Take control' })).toBeEnabled()
+  await expect(page.getByRole('heading', { name: 'Done' })).toHaveCount(0)
+  expect(await sent(page)).toContainEqual({ t: 'done' })
+  await csp.expectClean()
+})
+
+test('the assistant’s hand-off while watching gives the person control with the hub’s line', async ({ page }) => {
+  await open(page, VIEWER, 'live', '&live=handoff')
+  await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  await expect(page.getByText('Your assistant asks you to step in')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled()
+  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
+})
+
+// A phone, upright and on its side: the zoom fills the whole free area in watch and in control; in watch nothing
+// reaches the page, in control each tap lands exactly where the zoomed picture shows it. The remote page keeps its size.
+for (const [name, viewport] of [
+  ['portrait', { width: 390, height: 844 }],
+  ['landscape', { width: 844, height: 390 }],
+] as const) {
+  test.describe(`a phone in ${name}`, () => {
+    test.use({ viewport, hasTouch: true })
+
+    const frame = (page: Page) => page.getByRole('application', { name: 'Browser screen' })
+    /** area is the free area the frame sits in: the zoomed window fills it. */
+    const area = (page: Page) => frame(page).locator('xpath=../..')
+    const rect = async (l: ReturnType<Page['locator']>) => {
+      const b = await l.boundingBox()
+      if (!b) throw new Error('no layout')
+      return b
+    }
+    const doubleTap = async (page: Page, x: number, y: number) => {
+      await page.touchscreen.tap(x, y)
+      await page.touchscreen.tap(x, y)
+    }
+    /** drag moves one finger by (dx, dy) in steps (Playwright's touchscreen only taps). */
+    const drag = async (page: Page, from: { x: number; y: number }, dx: number, dy: number) => {
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+      for (let i = 1; i <= 6; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * i) / 6, y: from.y + (dy * i) / 6 }] })
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+    }
+    const expectFills = async (page: Page) => {
+      const a = await rect(area(page))
+      const w = await rect(frame(page))
+      expect(Math.abs(w.height - a.height)).toBeLessThan(1)
+      expect(Math.abs(w.width - a.width)).toBeLessThan(1)
+    }
+    const compact = async (page: Page) => {
+      // On its side the hint goes and the bar is slimmer; upright both stay as built.
+      const bar = await rect(page.locator('header'))
+      if (name === 'landscape') {
+        expect(bar.height).toBeLessThanOrEqual(49)
+        await expect(page.locator('footer p')).toBeHidden()
+      } else {
+        expect(bar.height).toBeGreaterThanOrEqual(60)
+      }
+    }
+
+    test('watch: the zoom (double tap, ctrl + wheel) fills the area, and nothing reaches the page', async ({ page }) => {
+      await open(page, VIEWER, 'live', '&live=watch')
+      await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+      await expect.poll(() => painted(page)).toBe(true)
+      await compact(page)
+      const b0 = await rect(frame(page))
+      // A tap is no click.
+      await page.touchscreen.tap(b0.x + b0.width / 2, b0.y + b0.height / 2)
+      // One finger and two fingers at no zoom move nothing: no drag, no scroll.
+      await drag(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 2 }, 0, -60)
+      const cdp = await page.context().newCDPSession(page)
+      const two = (dy: number) => [{ x: b0.x + b0.width / 2 - 40, y: b0.y + b0.height / 2 + dy, id: 1 }, { x: b0.x + b0.width / 2 + 40, y: b0.y + b0.height / 2 + dy, id: 2 }]
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: two(0) })
+      for (const dy of [-10, -20, -30, -40]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: two(dy) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+      await expect(frame(page)).toHaveAttribute('data-zoom', '1')
+      await page.waitForTimeout(400)
+      await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
+      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expectFills(page)
+      // One finger pans the zoomed frame.
+      const c0 = await rect(page.locator('canvas'))
+      await drag(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 2 }, 60, 40)
+      const c1 = await rect(page.locator('canvas'))
+      expect(Math.abs(c1.x - c0.x) + Math.abs(c1.y - c0.y)).toBeGreaterThan(20)
+      await page.waitForTimeout(400)
+      await doubleTap(page, b0.x + 20, b0.y + 20)
+      await expect(frame(page)).toHaveAttribute('data-zoom', '1')
+      await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2)
+      await page.keyboard.down('Control')
+      await page.mouse.wheel(0, -200)
+      await page.keyboard.up('Control')
+      await expect.poll(async () => Number(await frame(page).getAttribute('data-zoom'))).toBeGreaterThan(2)
+      await expectFills(page)
+      await page.waitForTimeout(400)
+      expect(await sent(page)).toEqual([])
+    })
+
+    test('control: no jump on take, the zoom fills the area, and a tap lands exactly where the picture shows it', async ({ page }) => {
+      await open(page, VIEWER, 'live', '&live=watch')
+      await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+      const before = await rect(frame(page))
+      await page.getByRole('button', { name: 'Take control' }).tap()
+      await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      await compact(page)
+      const b0 = await rect(frame(page))
+      expect(Math.abs(b0.y - before.y)).toBeLessThan(1)
+      expect(Math.abs(b0.height - before.height)).toBeLessThan(1)
+
+      await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
+      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await expectFills(page)
+      await page.waitForTimeout(400)
+      // One finger pans the zoomed frame: the picture moves, nothing reaches the page.
+      const c0 = await rect(page.locator('canvas'))
+      await drag(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 2 }, -60, -40)
+      const c1 = await rect(page.locator('canvas'))
+      expect(Math.abs(c1.x - c0.x) + Math.abs(c1.y - c0.y)).toBeGreaterThan(20)
+      expect(await sent(page)).toEqual([{ t: 'take' }])
+      // A point of the area outside the old box: where the zoomed picture (the canvas, transform and all) shows it.
+      const a = await rect(area(page))
+      const c = await rect(page.locator('canvas'))
+      const p = { x: a.x + a.width * 0.3, y: a.y + a.height - 8 }
+      await page.touchscreen.tap(p.x, p.y)
+      await expect.poll(async () => (await sent(page)).length).toBe(3)
+      const up = (await sent(page))[2] as unknown as { phase: string; x: number; y: number }
+      expect(up.phase).toBe('up')
+      expect(up.x).toBeCloseTo((p.x - c.x) / c.width, 3)
+      expect(up.y).toBeCloseTo((p.y - c.y) / c.height, 3)
+    })
+
+    test.describe('in Portuguese, whose control line wraps longer than its strip', () => {
+      test.use({ locale: 'pt-BR' })
+      test('no jump on take', async ({ page }) => {
+        await open(page, VIEWER, 'live', '&live=watch')
+        await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+        const before = await rect(page.getByRole('application'))
+        await page.getByRole('button', { name: 'Assumir o controle' }).tap()
+        await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+        const after = await rect(page.getByRole('application'))
+        expect(Math.abs(after.y - before.y)).toBeLessThan(1)
+        expect(Math.abs(after.height - before.height)).toBeLessThan(1)
+      })
+    })
+  })
+}

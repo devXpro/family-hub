@@ -10,11 +10,14 @@ import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
 import { useLiveSession } from './useLiveSession'
+import { HubLines } from './WatchStrip'
 
 // The screen viewer of a module's live session, /live/:module/:session (FORKS.md Part L, LA1): outside the tab shell, a
 // focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state), the
 // session's words (the title the hub sends first, attributed by the module itself), the frame, and the field with the
-// hint at the bottom. The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
+// hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
+// and the field and «Готово» hide: nothing of the person's goes to the page. In control reached from watch it holds the
+// hub's line instead (the hand-off's, or «Вы управляете: …»). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
 // sits centred on the frame.
 
 export function LivePage() {
@@ -68,8 +71,11 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const { model } = live
   const phase = model.phase
   const view = viewOf(phase, text)
-  const on = phase === 'live'
+  // In control, unless «Готово» went and the module is giving the page back to the assistant.
+  const on = phase === 'live' && !model.pending
   const over = isOver(phase)
+  // The module's last state is `watching`: the strip shows from the first «Подключение…» on, its button live with a frame.
+  const watch = model.watch && !over
   // Until a first picture, the bar says the module's name and «Подключение…» (L01), whatever `meta` came already; the
   // box takes its ratio from the frames themselves, never from the remote window's size.
   const meta = model.frame ? model.meta : undefined
@@ -78,7 +84,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
   return (
     <div data-live-state={view} className="flex h-dvh flex-col overflow-hidden bg-canvas">
       <header className="z-10 shrink-0 material hairline-b pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4">
+        {/* A phone on its side: a slimmer bar, clear of the notch. */}
+        <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4 short:h-12 short:ps-[max(6px,env(safe-area-inset-left))] short:pe-[max(8px,env(safe-area-inset-right))]">
           {/* 44 pt targets: the ✕ around its 36 pt circle, and «Готово». */}
           <Link to={backTo} aria-label={t('live.close')} className="grid size-11 shrink-0 place-items-center rounded-full">
             <span className="grid size-9 place-items-center rounded-full bg-fill text-label hover:opacity-80">
@@ -94,16 +101,26 @@ function Viewer({ module, session }: { module: string; session: string }) {
             </span>
           )}
           <BarText phase={phase} meta={meta} name={name} />
-          <span className={cn('ms-auto shrink-0', over && 'invisible')}>
+          <span className={cn('ms-auto shrink-0', (over || watch) && 'invisible')}>
             <Button variant="filled" size="sm" disabled={!on} onClick={live.done} className="min-h-11 px-4">
               {t('live.done')}
             </Button>
           </span>
         </div>
       </header>
-      <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4">
+      <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
         {/* With no words (a refused or unknown session) an empty card keeps their place: the frame box stays where L01 puts it. */}
-        <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible')} />
+        {watch || ((model.handoff || model.fromWatch) && !over) ? (
+          <HubLines
+            show={watch ? 'watch' : model.handoff ? 'handoff' : 'taken'}
+            onTake={live.take}
+            disabled={phase !== 'watching'}
+            busy={model.pending === 'take'}
+            className="shrink-0"
+          />
+        ) : (
+          <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible')} />
+        )}
         <LiveFrame
           canvas={canvas}
           frame={frame}
@@ -111,13 +128,14 @@ function Viewer({ module, session }: { module: string; session: string }) {
           dim={over}
           placeholder={phase === 'connecting' && !model.framed ? 'connecting' : !model.frame ? 'empty' : undefined}
           label={t('live.frame', { module: name })}
+          zoomable={phase === 'live' || phase === 'watching'}
           live={input}
         >
           {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
-      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))]', over && 'invisible')}>
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5">
+      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))] short:pb-[max(6px,env(safe-area-inset-bottom))]', (over || watch) && 'invisible')}>
+        <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:pt-1.5">
           <TypeField
             text={text}
             setText={setText}
@@ -129,7 +147,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
             }}
           />
           {/* On a phone the hint names the zoom (agreed with the iPhone app); a computer keeps the short one. */}
-          <p className="px-1 type-footnote text-label-2">
+          {/* On a phone on its side the hint goes: the frame gets the height. */}
+          <p className="px-1 type-footnote text-label-2 short:hidden">
             <span className="sm:hidden">{t('live.done.hint.touch')}</span>
             <span className="max-sm:hidden">{t('live.done.hint')}</span>
           </p>
@@ -139,10 +158,10 @@ function Viewer({ module, session }: { module: string; session: string }) {
   )
 }
 
-/** StatePill: «На связи» with a green dot while the screen is live, «Подключение…» with a spinner before. */
+/** StatePill: «На связи» with a green dot while the screen is live (in control or in watch), «Подключение…» with a spinner before. */
 function StatePill({ phase }: { phase: LivePhase }) {
   const { t } = useTranslation()
-  if (phase !== 'live' && phase !== 'connecting') return null
+  if (isOver(phase)) return null
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fill px-2 py-0.5 text-[12px] leading-4 font-semibold text-label">
       {phase === 'connecting' ? <Spinner size="sm" className="size-3" /> : <span aria-hidden className="size-2 rounded-full bg-success" />}
@@ -183,7 +202,7 @@ function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; nam
       <span className="flex min-w-0 items-center gap-1.5">
         {/* On a phone the state is a dot (or the spinner) before the address: the title keeps the bar's width. */}
         {!isOver(phase) && (
-          <span className="sm:hidden">{phase === 'live' ? <span aria-hidden className="block size-2 rounded-full bg-success" /> : <Spinner size="sm" className="size-3" />}</span>
+          <span className="sm:hidden">{phase !== 'connecting' ? <span aria-hidden className="block size-2 rounded-full bg-success" /> : <Spinner size="sm" className="size-3" />}</span>
         )}
         {meta.url && (
           <span dir="ltr" className="truncate text-start font-mono text-[12px] leading-[17px]">
@@ -299,7 +318,7 @@ function TypeField({ text, setText, disabled, onSend }: { text: string; setText:
           spellCheck={false}
           enterKeyHint="send"
           className={cn(
-            'h-11 w-full rounded-full bg-fill ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
+            'h-11 w-full rounded-full bg-fill short:h-9 ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
             'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid',
           )}
         />
@@ -310,7 +329,7 @@ function TypeField({ text, setText, disabled, onSend }: { text: string; setText:
         variant="tinted"
         size="md"
         disabled={disabled || !textFits(text)}
-        className="rounded-full px-3.5"
+        className="rounded-full px-3.5 short:h-9"
         icon={<SendHorizontal aria-hidden className="size-5 max-sm:hidden" />}
       >
         {t('live.type')}
