@@ -111,14 +111,18 @@ final class LiveViewerUITests: XCTestCase {
         // A tap on the picture goes nowhere; the zoom works, in and out.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
         let rest = page.frame
+        let box = app.scrollViews["live.frame"]
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         XCTAssertTrue(until { page.frame.width > rest.width * 1.5 }, "the zoom works while watching")
-        app.scrollViews["live.frame"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        // Upright, the double tap fills the area's height: no bands above and below.
+        XCTAssertTrue(until { page.frame.height >= box.frame.height - 1 }, "\(page.frame) in \(box.frame)")
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         XCTAssertTrue(until { abs(page.frame.width - rest.width) < 2 }, "and back")
         UITestLaunch.pause(1.5)
         XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"], "nothing but hello while watching")
 
-        let watchFrame = page.frame
+        // Watch has no field: its area is taller than control's (option B).
+        let watchArea = box.frame
         try UITestLaunch.tapButton(app, "Take control")
         var got = waitFor(log, count: 2)
         XCTAssertEqual(got.last?["t"] as? String, "take")
@@ -129,14 +133,17 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
         waitForExpectations(timeout: 5)
-        // The words slot kept its height: the picture did not move.
-        XCTAssertEqual(page.frame.minY, watchFrame.minY, accuracy: 1)
-        XCTAssertEqual(page.frame.height, watchFrame.height, accuracy: 1)
+        // The picture re-fitted to control's shorter area.
+        XCTAssertTrue(until { box.frame.height < watchArea.height - 20 }, "\(box.frame) vs \(watchArea)")
+        UITestLaunch.pause(0.5)
 
-        // Now a tap clicks the page.
+        // Now a tap clicks the page, at the right point.
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
         got = waitFor(log, count: 4)
-        XCTAssertEqual(got.filter { $0["t"] as? String == "pointer" }.map { $0["phase"] as? String }, ["down", "up"])
+        let pointers = got.filter { $0["t"] as? String == "pointer" }
+        XCTAssertEqual(pointers.map { $0["phase"] as? String }, ["down", "up"])
+        XCTAssertEqual(try XCTUnwrap(pointers.first?["x"] as? Double), 0.25, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(pointers.first?["y"] as? Double), 0.75, accuracy: 0.02)
 
         done.tap()
         got = waitFor(log, count: 5)
@@ -157,8 +164,15 @@ final class LiveViewerUITests: XCTestCase {
         let done = app.buttons["Done"]
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
         waitForExpectations(timeout: 5)
+        // The picture re-fitted to control's area: a tap lands at the right page point.
+        UITestLaunch.pause(0.5)
+        app.images["Page screen"].coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        let pointers = waitFor(log, count: 3).filter { $0["t"] as? String == "pointer" }
+        XCTAssertEqual(pointers.count, 2)
+        XCTAssertEqual(try XCTUnwrap(pointers.first?["x"] as? Double), 0.25, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(pointers.first?["y"] as? Double), 0.75, accuracy: 0.02)
         done.tap()
-        XCTAssertEqual(waitFor(log, count: 2).last?["t"] as? String, "done")
+        XCTAssertEqual(waitFor(log, count: 4).last?["t"] as? String, "done")
         XCTAssertTrue(app.staticTexts[Self.watchStrip].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Your assistant asks you to step in"].exists)
     }
@@ -195,7 +209,7 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
         UITestLaunch.pause(1)
-        // A double tap at the top left quarter zooms 2.5 times around it.
+        // A double tap at the top left quarter zooms in around it (upright: the picture fills the height).
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.25)).doubleTap()
         UITestLaunch.pause(1)
         XCTAssertTrue(received(log).filter { $0["t"] as? String == "pointer" }.isEmpty, "a double tap is no click")

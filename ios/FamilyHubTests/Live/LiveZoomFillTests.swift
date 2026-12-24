@@ -127,6 +127,55 @@ struct LiveZoomFillTests {
         #expect(r.misses == 1)
     }
 
+    /// FB: take, «Готово» and a hand-off change only the area's height, and the picture re-fits once. Not zoomed: the
+    /// base fit at the new size. Zoomed: the scale and the page's point under the centre stay, clamped to the new area.
+    /// A tap afterwards clicks the right page point.
+    @Test(arguments: [CGFloat(420), CGFloat(640)])
+    func aNewHeightReFitsOnceAndTapsLandRight(height: CGFloat) throws {
+        let (v, r) = Self.view(Self.portrait, control: true)
+        v.frame.size.height = height
+        v.layoutIfNeeded()
+        #expect(!v.isZoomed)
+        #expect(Self.close(v.imageView.frame.width, 386))
+        #expect(Self.close(v.contentInset.top, (height - 241.25) / 2))
+        let f = v.convert(v.imageView.bounds, from: v.imageView)
+        v.tap(at: CGPoint(x: f.minX + f.width * 0.25, y: f.minY + f.height * 0.75))
+        #expect(Self.close(r.taps.last, CGPoint(x: 0.25, y: 0.75)))
+
+        // Zoomed 2.5×: the picture is 965 × 603.125 pt.
+        let (z, zr) = Self.view(Self.portrait, control: true)
+        z.setZoomScale(2.5, animated: false)
+        z.contentOffset = CGPoint(x: 300, y: 50)
+        let centre = try #require(z.pagePoint(at: CGPoint(x: z.bounds.midX, y: z.bounds.midY)))
+        z.frame.size.height = height
+        z.layoutIfNeeded()
+        #expect(Self.close(z.zoomScale, 2.5))
+        let after = try #require(z.pagePoint(at: CGPoint(x: z.bounds.midX, y: z.bounds.midY)))
+        #expect(Self.close(after.x, centre.x))
+        // Shorter than the picture: the same point; taller: clamped, the picture centred in the height.
+        #expect(Self.close(after.y, height < 603 ? centre.y : 0.5))
+        if height > 603 { #expect(Self.close(z.contentInset.top, (height - 603.125) / 2)) }
+        z.tap(at: CGPoint(x: z.bounds.midX, y: z.bounds.midY))
+        #expect(Self.close(zr.taps.last, after))
+    }
+
+    /// FB: upright, a double tap zooms so the picture fills the area's height; on its side, today's 2.5×. A second
+    /// double tap goes back to zoom 1.
+    @Test(arguments: [LiveZoomFillTests.portrait, LiveZoomFillTests.landscape])
+    func aDoubleTapUprightFillsTheHeight(area: CGSize) {
+        let (v, _) = Self.view(area, control: false)
+        v.doubleTap(at: CGPoint(x: v.imageView.bounds.midX, y: v.imageView.bounds.midY), animated: false)
+        if area.height > area.width {
+            #expect(Self.close(v.zoomScale, area.height / 241.25))
+            #expect(Self.close(v.contentSize.height, area.height))
+            #expect(Self.close(v.contentInset.top, 0))
+        } else {
+            #expect(Self.close(v.zoomScale, LiveFrameScrollView.doubleTapZoom))
+        }
+        v.doubleTap(at: .zero, animated: false)
+        #expect(!v.isZoomed)
+    }
+
     /// A rotation is a new area: back to zoom 1, the picture fitted to it.
     @Test func aRotationFitsThePictureAgainAtZoomOne() {
         let (v, _) = Self.view(Self.portrait, control: false)
@@ -154,10 +203,10 @@ struct LiveZoomFillTests {
     }
 }
 
-/// The bottom bar keeps one height in watch and in control, so the frame does not jump when the person takes control,
-/// hands it back, or the assistant hands off; in portrait and in landscape.
+/// FB, option B: each mode's bottom bar is as tall as its own content. Watch has no field (the picture gets the space);
+/// the hand-off line and the control line each take their own height; in portrait and in landscape.
 @MainActor
-@Suite("Screen viewer: the words slot keeps its height")
+@Suite("Screen viewer: each mode's bar is its own height")
 struct LiveSlotHeightTests {
     private struct Host: View {
         let model: LiveViewerModel
@@ -173,7 +222,7 @@ struct LiveSlotHeightTests {
     }
 
     @Test(arguments: [false, true])
-    func watchTakeHandoffAndBackKeepOneHeight(compact: Bool) async throws {
+    func watchTakeHandoffAndBackEachTakeTheirOwnHeight(compact: Bool) async throws {
         let opener = ManualLiveOpener()
         let model = LiveTests.model(opener)
         model.start()
@@ -189,7 +238,9 @@ struct LiveSlotHeightTests {
         model.take()
         line.emitState("live")
         #expect(await eventually { model.controlLine == .youControl })
-        #expect(abs(height(model, compact: compact) - watching) < 0.5, "take")
+        let control = height(model, compact: compact)
+        // Watch has no field: its bar is shorter upright, and never taller on its side.
+        if compact { #expect(watching <= control + 0.5) } else { #expect(watching < control - 20, "take") }
 
         model.done()
         line.emitState("watching")
@@ -198,7 +249,9 @@ struct LiveSlotHeightTests {
 
         line.emitState("live", reason: "handoff")
         #expect(await eventually { model.controlLine == .handoff })
-        #expect(abs(height(model, compact: compact) - watching) < 0.5, "hand-off")
+        let handoff = height(model, compact: compact)
+        // Upright, the one-line hand-off is shorter than the two-line control line: no shared slot sized to the tallest.
+        if !compact { #expect(handoff < control - 5, "hand-off") }
     }
 
     @Test func theZoomWorksInWatchAndInControl() async throws {

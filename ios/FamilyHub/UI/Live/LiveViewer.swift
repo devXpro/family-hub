@@ -244,9 +244,8 @@ struct LiveAddress: View {
     }
 }
 
-/// The session's words and the hint, then the field and «Ввести»; on a screen that watches, the watch strip in the same
-/// place. Both layers are always laid out on a watch screen, the hidden one invisible, so the slot keeps one height in
-/// watch and in control and the frame never jumps when the person takes control or hands it back. In landscape each is
+/// The session's words and the hint, then the field and «Ввести»; while watching, only the watch strip in their place
+/// (FB, option B: each mode uses all its space; the picture re-fits once when the bar changes). In landscape each is
 /// one row.
 struct LiveBottomBar: View {
     @Bindable var model: LiveViewerModel
@@ -257,13 +256,12 @@ struct LiveBottomBar: View {
     private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            if model.watchScreen {
+        Group {
+            if model.watching {
                 LiveWatchStrip(model: model, compact: compact)
-                    .liveLayer(model.watching)
+            } else {
+                controls
             }
-            controls
-                .liveLayer(!model.watching)
         }
         .opacity(over ? 0 : 1)
         .accessibilityHidden(over)
@@ -275,9 +273,9 @@ struct LiveBottomBar: View {
         .overlay(alignment: .top) { if !over { Divider() } }
     }
 
-    /// The words card and the field. While watching (hidden), it is laid out with the line control will show.
+    /// The words card and the field.
     @ViewBuilder private var controls: some View {
-        let line = model.watching ? .youControl : model.controlLine
+        let line = model.controlLine
         if compact {
             HStack(spacing: 12) {
                 LiveWordsView(words: model.words, line: line, compact: true)
@@ -359,20 +357,11 @@ private struct LiveWatchStrip: View {
     }
 }
 
-extension View {
-    /// One of the bottom bar's two layers: shown, or kept in the layout only. `hidden()`, not opacity 0 with
-    /// `accessibilityHidden`: those left the hidden layer's field and texts in the accessibility tree (VoiceOver and
-    /// UI tests found them).
-    @ViewBuilder func liveLayer(_ visible: Bool) -> some View {
-        if visible { self } else { hidden() }
-    }
-}
-
 /// The words card: the session's title from the hub, as plain text with no prefix of the app's own (the module's words
 /// carry their own attribution), or on a screen reached from watch the hub's own line: «Ассистент просит вас
 /// вмешаться» after a hand-off (the assistant's speech glyph), «Вы управляете: …» after «Взять управление» (an «i»);
-/// then the phone's hint about zoom and «Готово». The two lines share one place sized for the longer, so a hand-off and
-/// a take leave the same height. In landscape the hint goes and the text keeps to two lines.
+/// then the phone's hint about zoom and «Готово». Each line is as tall as its own text. In landscape the hint goes and
+/// the text keeps to two lines.
 private struct LiveWordsView: View {
     let words: String?
     let line: LiveControlLine?
@@ -392,17 +381,17 @@ private struct LiveWordsView: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                if let line {
-                    ZStack(alignment: .topLeading) {
-                        Text(L.Live.handoff)
-                            .font(.subheadline.weight(.semibold))
-                            .wraps(compact)
-                            .liveLayer(line == .handoff)
-                        Text(L.Live.youControl)
-                            .font(.subheadline)
-                            .wraps(compact)
-                            .liveLayer(line == .youControl)
-                    }
+                switch line {
+                case .handoff:
+                    Text(L.Live.handoff)
+                        .font(.subheadline.weight(.semibold))
+                        .wraps(compact)
+                case .youControl:
+                    Text(L.Live.youControl)
+                        .font(.subheadline)
+                        .wraps(compact)
+                case nil:
+                    EmptyView()
                 }
                 if let words, !(compact && line != nil) {
                     Text(verbatim: words)

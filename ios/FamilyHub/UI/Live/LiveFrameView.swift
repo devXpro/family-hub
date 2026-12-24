@@ -31,7 +31,7 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
     var sendsInput = true
     /// The picture's corner radius on screen, at any zoom.
     static let cornerRadius: CGFloat = 8
-    /// The zoom a double tap goes to.
+    /// The zoom a double tap goes to on its side (upright: `doubleTapScale`).
     static let doubleTapZoom: CGFloat = 2.5
 
     private let singleTap = UITapGestureRecognizer()
@@ -81,16 +81,29 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // A new area (rotation, the keyboard, the bars): back to zoom 1, the picture fitted at the new size.
         guard bounds.size != laidOutSize, bounds.width > 0, bounds.height > 0 else { return }
+        // A new width (a rotation, a new page size) starts again at zoom 1. A new height only (take, «Готово», a
+        // hand-off, the keyboard) re-fits once: zoomed, the scale and the page's point under the centre stay.
+        let keep = isZoomed && laidOutSize.width == bounds.width
+        let scale = zoomScale
+        let centrePoint = keep ? pagePoint(at: CGPoint(x: bounds.midX, y: bounds.midY)) : nil
         laidOutSize = bounds.size
         zoomScale = 1
         let fitted = Self.fit(pageSize, in: bounds.size, margin: fitMargin)
         imageView.frame = CGRect(origin: .zero, size: fitted)
         contentSize = fitted
         centre()
-        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
-        panGestureRecognizer.isEnabled = false
+        guard let centrePoint else {
+            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+            panGestureRecognizer.isEnabled = false
+            return
+        }
+        zoomScale = scale
+        let x = centrePoint.x * contentSize.width - bounds.width / 2
+        let y = centrePoint.y * contentSize.height - bounds.height / 2
+        let maxX = max(contentSize.width + contentInset.right - bounds.width, -contentInset.left)
+        let maxY = max(contentSize.height + contentInset.bottom - bounds.height, -contentInset.top)
+        contentOffset = CGPoint(x: min(max(x, -contentInset.left), maxX), y: min(max(y, -contentInset.top), maxY))
     }
 
     private func relayout() {
@@ -162,15 +175,29 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
     /// One finger scrolls the page: in control, at rest zoom.
     var scrollsPage: Bool { sendsInput && !isZoomed && onScroll != nil }
 
+    /// The zoom a double tap goes to: upright, the picture fills the area's height (no bands above and below); on its
+    /// side, or when the picture fills the height already, `doubleTapZoom`.
+    var doubleTapScale: CGFloat {
+        let fitted = imageView.bounds.height
+        guard bounds.height > bounds.width, fitted > 0 else { return Self.doubleTapZoom }
+        let fill = bounds.height / fitted
+        return fill > 1.01 ? min(fill, maximumZoomScale) : Self.doubleTapZoom
+    }
+
     @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        doubleTap(at: g.location(in: imageView), animated: true)
+    }
+
+    /// A double tap at a point of the picture (its own coordinates): zoomed, back to zoom 1; else zoom in around it.
+    func doubleTap(at point: CGPoint, animated: Bool) {
         if isZoomed {
-            setZoomScale(minimumZoomScale, animated: true)
+            setZoomScale(minimumZoomScale, animated: animated)
             return
         }
-        let at = g.location(in: imageView)
-        let size = CGSize(width: bounds.width / Self.doubleTapZoom, height: bounds.height / Self.doubleTapZoom)
-        zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height),
-             animated: true)
+        let scale = doubleTapScale
+        let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+        zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width,
+                        height: size.height), animated: animated)
     }
 
     @objc private func panned(_ g: UIPanGestureRecognizer) {
@@ -251,7 +278,7 @@ enum LiveDarkScreen {
     ]
 
     /// Off the colour management: the matrix works on the values as sent, as the browser's filter does.
-    nonisolated(unsafe) private static let context = CIContext(options: [.workingColorSpace: NSNull()])
+    private static let context = CIContext(options: [.workingColorSpace: NSNull()])
 
     /// The picture inverted, the same size; nil when Core Image fails (the viewer shows it as sent).
     static func invert(_ image: CGImage) -> CGImage? {
