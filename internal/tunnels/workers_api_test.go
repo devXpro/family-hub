@@ -28,13 +28,7 @@ type fakeWorkers struct {
 	dep     *tunnels.FakeDeployer
 	mu      sync.Mutex
 	calls   []string
-	through []throughWorker // TunnelWorkers' answer
-}
-
-// throughWorker is a worker the fake lists through tunnel.
-type throughWorker struct {
-	tunnels.TunnelWorker
-	tunnel string
+	workers []tunnels.RouteWorker // RouteWorkers' answer
 }
 
 func (f *fakeWorkers) DrainTunnel(ctx context.Context, tunnel string) func() {
@@ -75,16 +69,10 @@ func (f *fakeWorkers) Reroute(context.Context) {
 	f.calls = append(f.calls, "reroute")
 }
 
-func (f *fakeWorkers) TunnelWorkers(_ context.Context, tunnel string) ([]tunnels.TunnelWorker, error) {
+func (f *fakeWorkers) RouteWorkers(context.Context) ([]tunnels.RouteWorker, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []tunnels.TunnelWorker
-	for _, w := range f.through {
-		if w.tunnel == tunnel {
-			out = append(out, w.TunnelWorker)
-		}
-	}
-	return out, nil
+	return slices.Clone(f.workers), nil
 }
 
 // take returns the calls so far and forgets them.
@@ -255,10 +243,10 @@ func TestFamilySessionsAndCheck(t *testing.T) {
 	assert.Equal(t, map[string]int{"tunnel": 0, "pending": 0, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts)
 	assert.Equal(t, "module", s.Modules[0].Defaults.KillSwitch.Source)
 
-	fw.through = []throughWorker{
-		{TunnelWorker: tunnels.TunnelWorker{ID: "w-aaaaaaaaaaaaaaaa", Module: "browser", Person: owner.ID}, tunnel: fam},
-		{TunnelWorker: tunnels.TunnelWorker{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Person: member.ID}, tunnel: fam},
-		{TunnelWorker: tunnels.TunnelWorker{ID: "w-cccccccccccccccc", Module: "browser", Person: member.ID}, tunnel: "hub"},
+	fw.workers = []tunnels.RouteWorker{
+		{ID: "w-aaaaaaaaaaaaaaaa", Module: "browser", Account: acc.ID, Person: owner.ID, Tunnel: fam},
+		{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Account: acc.ID, Person: member.ID, Tunnel: fam},
+		{ID: "w-cccccccccccccccc", Module: "browser", Account: acc.ID, Person: member.ID, Tunnel: "hub"},
 	}
 	e.dep.SetStatus(deployclient.TunnelsStatus{Generation: e.dep.Last().Generation, Available: true,
 		Tunnels: []deployclient.TunnelStatus{{ID: fam, State: deployclient.TunnelUp}},
@@ -294,4 +282,127 @@ func TestFamilySessionsAndCheck(t *testing.T) {
 		map[string]string{"conf": conf("other.example.net:51820")}, tok).Code)
 	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
 	assert.Nil(t, s.Check, "a new profile has no check yet")
+}
+
+// sessionNames are the names of the sessions of the answer's one row, nil when it lists none.
+func sessionNames(t *testing.T, s state) []string {
+	t.Helper()
+	require.Len(t, s.Modules, 1)
+	require.NotNil(t, s.Modules[0].Sessions, "a row lists its sessions")
+	var out []string
+	for _, x := range *s.Modules[0].Sessions {
+		out = append(out, x.Name)
+	}
+	return out
+}
+
+// A family's row lists the sessions its tick would end, ticked or not (J3: a tick on ended two sessions unasked): a
+// row that is off lists the family's workers of the module that go another way now (direct, or through the hub's
+// tunnel), which a tick on moves into the family's tunnel; another family's never. They are no route of this
+// tunnel, so the counts leave them out. Once ticked, the row lists the workers through the tunnel.
+func TestSessionsOfAModuleNotTicked(t *testing.T) {
+	e := newEnv(t)
+	fw := &fakeWorkers{st: e.tst, dep: e.dep}
+	e.svc.Workers = fw
+	acc, owner := e.account("Family", false)
+	member := e.person(acc, "Bob", core.RoleMember, false)
+	other, stranger := e.account("Other", false)
+	tok := e.session(owner, true)
+	_, super := e.account("Admins", true)
+	e.module("browser", ptr(true), "browser")
+	_, err := e.mods.SetVisibility(t.Context(), "browser", core.Visibility{All: true}, super.ID, "")
+	require.NoError(t, err)
+	require.NoError(t, e.mods.SetEnabled(t.Context(), acc.ID, "browser", true, owner.ID, ""))
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/profile",
+		map[string]string{"conf": conf("home.example.net:51820")}, tok).Code)
+	fam := tunnels.WireID(tunnels.AccountKey(acc.ID))
+	fw.workers = []tunnels.RouteWorker{
+		{ID: "w-aaaaaaaaaaaaaaaa", Module: "browser", Account: acc.ID, Person: owner.ID},
+		{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Account: acc.ID, Person: member.ID, Tunnel: tunnels.HubKey},
+		{ID: "w-dddddddddddddddd", Module: "browser", Account: other.ID, Person: stranger.ID},
+	}
+	zero := map[string]int{"tunnel": 0, "pending": 0, "blocked": 0, "direct": 0, "error": 0}
+
+	s := decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	require.Len(t, s.Modules, 1)
+	assert.False(t, s.Modules[0].On)
+	require.Equal(t, []string{"Family owner", "Bob"}, sessionNames(t, s),
+		"the family's running sessions, which a tick on would end")
+	ses := *s.Modules[0].Sessions
+	require.NotNil(t, ses[1].Color)
+	assert.Equal(t, contract.FamilyColorIndex(1), *ses[1].Color)
+	assert.Nil(t, ses[0].Route, "no route through this tunnel")
+	assert.Equal(t, zero, s.RouteCounts, "none goes through the tunnel")
+
+	// Ticked on: the row lists the workers through the tunnel; one still on its old way is no longer the row's.
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/account/tunnel/modules/browser",
+		map[string]any{"on": true}, tok).Code)
+	fw.workers = []tunnels.RouteWorker{
+		{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Account: acc.ID, Person: member.ID, Tunnel: tunnels.HubKey},
+		{ID: "w-eeeeeeeeeeeeeeee", Module: "browser", Account: acc.ID, Person: owner.ID, Tunnel: fam},
+	}
+	s = decode[state](t, e.do(http.MethodGet, "/api/account/tunnel", nil, tok))
+	assert.Equal(t, []string{"Family owner"}, sessionNames(t, s))
+	assert.Equal(t, map[string]int{"tunnel": 0, "pending": 1, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts)
+}
+
+// The hub's rows list the sessions their tick would end too: an off row the module's workers that go direct (a tick
+// on takes them into the hub's tunnel), an on row the ones through it. A worker through a family's tunnel is that
+// family's, never the hub's. Each person has their own family's colour.
+func TestHubSessions(t *testing.T) {
+	e := newEnv(t)
+	fw := &fakeWorkers{st: e.tst, dep: e.dep}
+	e.svc.Workers = fw
+	alpha, alice := e.account("Alpha", false)
+	beta, bob := e.account("Beta", false)
+	_, super := e.account("Admins", true)
+	tok := e.session(super, true)
+	e.module("browser", ptr(true), "browser")
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/profile",
+		map[string]string{"conf": conf("vpn.example.net:51820")}, tok).Code)
+	alphaTunnel := tunnels.WireID(tunnels.AccountKey(alpha.ID))
+	fw.workers = []tunnels.RouteWorker{
+		{ID: "w-aaaaaaaaaaaaaaaa", Module: "browser", Account: alpha.ID, Person: alice.ID},
+		{ID: "w-bbbbbbbbbbbbbbbb", Module: "browser", Account: beta.ID, Person: bob.ID},
+		{ID: "w-cccccccccccccccc", Module: "browser", Account: alpha.ID, Person: alice.ID, Tunnel: alphaTunnel},
+	}
+
+	s := decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, tok))
+	require.Len(t, s.Modules, 1)
+	assert.False(t, s.Modules[0].On)
+	assert.Equal(t, []string{"Alpha owner", "Beta owner"}, sessionNames(t, s),
+		"the direct sessions, which a tick on would end")
+	for _, x := range *s.Modules[0].Sessions {
+		require.NotNil(t, x.Color)
+		assert.Equal(t, contract.FamilyColorIndex(0), *x.Color, "each first in their own family")
+	}
+
+	require.Equal(t, http.StatusOK, e.do(http.MethodPut, "/api/admin/tunnel/modules/browser",
+		map[string]any{"on": true}, tok).Code)
+	fw.workers = []tunnels.RouteWorker{
+		{ID: "w-cccccccccccccccc", Module: "browser", Account: alpha.ID, Person: alice.ID, Tunnel: alphaTunnel},
+		{ID: "w-eeeeeeeeeeeeeeee", Module: "browser", Account: beta.ID, Person: bob.ID, Tunnel: tunnels.HubKey},
+		{ID: "w-ffffffffffffffff", Module: "browser", Account: alpha.ID, Person: alice.ID},
+	}
+	s = decode[state](t, e.do(http.MethodGet, "/api/admin/tunnel", nil, tok))
+	assert.Equal(t, []string{"Beta owner"}, sessionNames(t, s), "the sessions through the hub's tunnel")
+}
+
+// A module's row carries its tab's title per language, as the superadmin's module list does: the apps name the
+// service as its tab, in the person's language, like every other screen; a module without a tab has none.
+func TestModuleTitle(t *testing.T) {
+	e := newEnv(t)
+	_, super := e.account("Admins", true)
+	tok := e.session(super, true)
+	e.moduleWithTab("browser", nil, map[string]string{"en": "Browser", "ru": "Браузер"}, "browser")
+	e.module("portal", nil)
+
+	w := e.do(http.MethodGet, "/api/admin/tunnel", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code)
+	s := decode[state](t, w)
+	require.Len(t, s.Modules, 2)
+	assert.Equal(t, "Browser", s.Modules[0].Name, "the manifest's name")
+	assert.Equal(t, map[string]string{"en": "Browser", "ru": "Браузер"}, s.Modules[0].Title)
+	assert.Nil(t, s.Modules[1].Title)
+	assert.NotContains(t, w.Body.String(), `"title":null`)
 }

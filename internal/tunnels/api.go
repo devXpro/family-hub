@@ -232,7 +232,7 @@ type stateJSON struct {
 	// Check is the last exit check (POST …/check), null before any and after a new profile.
 	Check *checkJSON `json:"check"`
 	// RouteCounts are the routes this answer shows by their state: the module rows' that are on (the hub's tunnel),
-	// the sessions' (a family's); one without a status counts as pending.
+	// the sessions' of the rows that are on (a family's); one without a status counts as pending.
 	RouteCounts routeCountsJSON `json:"route_counts"`
 	UpdatedAt   *string         `json:"updated_at"`
 	UpdatedBy   core.PersonID   `json:"updated_by,omitempty"`
@@ -254,28 +254,32 @@ type profileJSON struct {
 }
 
 type moduleJSON struct {
-	ID         core.ModuleID `json:"id"`
-	Name       string        `json:"name"`
-	Eligible   bool          `json:"eligible"` // false: the row stays from before; it can only be turned off
-	On         bool          `json:"on"`
-	KillSwitch *bool         `json:"kill_switch"` // the override; null is the default
-	LAN        bool          `json:"lan"`         // the module's own home-network switch; no default, false is closed
-	Effective  effectiveJSON `json:"effective"`
+	ID   core.ModuleID `json:"id"`
+	Name string        `json:"name"`
+	// Title is the manifest's tab title per language, as the superadmin's module list has it: the apps name the module
+	// by it in the person's language, else by Name. Absent for a module without a tab.
+	Title      map[string]string `json:"title,omitempty"`
+	Eligible   bool              `json:"eligible"` // false: the row stays from before; it can only be turned off
+	On         bool              `json:"on"`
+	KillSwitch *bool             `json:"kill_switch"` // the override; null is the default
+	LAN        bool              `json:"lan"`         // the module's own home-network switch; no default, false is closed
+	Effective  effectiveJSON     `json:"effective"`
 	// Defaults are the kill switch as it would be without the row's override: what "by default" stands for, and where
 	// it comes from (SourceModule or SourceTunnel, never SourceOverride).
 	Defaults effectiveJSON `json:"defaults"`
 	Route    *routeJSON    `json:"route"` // the deployer's view of the module's route; null without one
-	// Sessions are a family's workers of the module whose route goes through the family's tunnel, the oldest first:
-	// [] for a family, left out for the hub's tunnel.
-	Sessions []sessionJSON `json:"sessions,omitzero"`
+	// Sessions are the workers of the module that the row's tick would move, so end, the oldest first ([] for none): of
+	// a row that is on, the ones whose route goes through the tunnel; of one that is off, the ones the tunnel would take,
+	// which go another way now (a family's: the family's workers not through its tunnel; the hub's: the direct ones).
+	Sessions []sessionJSON `json:"sessions"`
 }
 
-// sessionJSON is one worker through a family's tunnel: its person, with the family's colour, and its route.
+// sessionJSON is one worker of a tunnel's row: its person, with their family's colour, and its route.
 type sessionJSON struct {
 	Person core.PersonID `json:"person"`
 	Name   string        `json:"name"`  // "" for a person who is gone
 	Color  *int          `json:"color"` // the person's contract.PeoplePalette index in the family order; null when gone
-	Route  *routeJSON    `json:"route"` // null before the deployer reported it
+	Route  *routeJSON    `json:"route"` // through the tunnel; null before the deployer reported it, or going another way
 }
 
 // routeCountsJSON counts routes by the deployer's state.
@@ -514,7 +518,7 @@ func (s *Service) view(ctx context.Context, sc scope, rec Record) (stateJSON, er
 		switch {
 		case sc.hub() && m.On:
 			out.RouteCounts.add(m.Route)
-		case !sc.hub():
+		case !sc.hub() && m.On:
 			for _, ses := range m.Sessions {
 				out.RouteCounts.add(ses.Route)
 			}
@@ -553,6 +557,7 @@ func (s *Service) brokenFamilies(ctx context.Context) ([]brokenJSON, error) {
 // candidate is a module a tunnel lists.
 type candidate struct {
 	name     string
+	title    map[string]string  // the manifest's tab title per language; nil without a tab
 	man      *contract.Manifest // nil: unknown
 	eligible bool
 }
@@ -585,7 +590,11 @@ func (s *Service) candidates(ctx context.Context, sc scope, rec Record) (map[cor
 		eligible := sc.hub() || man != nil && modules.Visible(m, sc.account) && switches[m.ID].Enabled &&
 			EligibleForFamily(*man)
 		if _, has := rec.Modules[m.ID]; eligible || has {
-			out[m.ID] = candidate{name: m.Name, man: man, eligible: eligible}
+			c := candidate{name: m.Name, man: man, eligible: eligible}
+			if man != nil && man.Tab != nil {
+				c.title = man.Tab.Title
+			}
+			out[m.ID] = c
 		}
 	}
 	for id := range rec.Modules {
@@ -602,15 +611,15 @@ func (s *Service) moduleList(ctx context.Context, sc scope, rec Record, st statu
 		return nil, err
 	}
 	id := WireID(rec.Key)
-	sessions, err := s.sessions(ctx, sc, id, st)
+	sessions, err := s.sessions(ctx, sc, rec, st)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]moduleJSON, 0, len(cands))
 	for _, m := range slices.Sorted(maps.Keys(cands)) {
 		cand, row := cands[m], rec.Modules[m]
-		mj := moduleJSON{ID: m, Name: cand.name, Eligible: cand.eligible, On: row.On, KillSwitch: row.KillSwitch,
-			LAN: row.LAN}
+		mj := moduleJSON{ID: m, Name: cand.name, Title: cand.title, Eligible: cand.eligible, On: row.On,
+			KillSwitch: row.KillSwitch, LAN: row.LAN, Sessions: append([]sessionJSON{}, sessions[m]...)}
 		ks := KillSwitch(row, cand.man, rec.KillSwitch)
 		mj.Effective = effectiveJSON{KillSwitch: valueJSON{Value: ks.On, Source: ks.Source}}
 		dks := KillSwitch(ModuleRow{ID: m, On: row.On}, cand.man, rec.KillSwitch)
@@ -641,36 +650,61 @@ func routeOf(sc scope, st statusView, id string, src deployclient.RouteSource) *
 	return out
 }
 
-// sessions are the workers through a family's tunnel id by module, each with its person's name and colour and its
-// route; none for the hub's tunnel, or without the workers.
-func (s *Service) sessions(ctx context.Context, sc scope, id string, st statusView) (map[core.ModuleID][]sessionJSON,
+// sessions are the workers of each row of the tunnel of rec that its tick would move (moduleJSON.Sessions), by
+// module, each with its person's name and family colour and its route through the tunnel; none without the workers.
+func (s *Service) sessions(ctx context.Context, sc scope, rec Record, st statusView) (map[core.ModuleID][]sessionJSON,
 	error) {
-	if sc.hub() || s.Workers == nil {
+	if s.Workers == nil {
 		return nil, nil
 	}
-	list, err := s.Workers.TunnelWorkers(ctx, id)
-	if err != nil || len(list) == 0 {
-		return nil, err
-	}
-	people, err := s.Hub.People().ListByAccount(ctx, sc.account)
+	list, err := s.Workers.RouteWorkers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[core.PersonID]string, len(people))
-	for _, p := range people {
-		names[p.ID] = p.Name
+	id := WireID(rec.Key)
+	type family struct {
+		names  map[core.PersonID]string
+		colors map[core.PersonID]int
 	}
-	colors := core.FamilyColors(people)
+	families := map[core.AccountID]family{} // each family's people, read once
 	out := map[core.ModuleID][]sessionJSON{}
 	for _, w := range list {
-		ses := sessionJSON{Person: w.Person, Name: names[w.Person],
+		if !tickMoves(sc, id, rec.Modules[w.Module].On, w) {
+			continue
+		}
+		fam, ok := families[w.Account]
+		if !ok {
+			people, err := s.Hub.People().ListByAccount(ctx, w.Account)
+			if err != nil {
+				return nil, err
+			}
+			fam = family{names: make(map[core.PersonID]string, len(people)), colors: core.FamilyColors(people)}
+			for _, p := range people {
+				fam.names[p.ID] = p.Name
+			}
+			families[w.Account] = fam
+		}
+		ses := sessionJSON{Person: w.Person, Name: fam.names[w.Person],
 			Route: routeOf(sc, st, id, deployclient.RouteSource{Worker: w.ID})}
-		if c, ok := colors[w.Person]; ok {
+		if c, ok := fam.colors[w.Person]; ok {
 			ses.Color = &c
 		}
 		out[w.Module] = append(out[w.Module], ses)
 	}
 	return out, nil
+}
+
+// tickMoves reports whether ticking its module's row of the tunnel id (on now, or not) would move worker w: a row
+// that is on moves the ones through the tunnel; one that is off, the ones the tunnel would take, which go another way
+// now (a family's tunnel takes the family's, the hub's the direct ones: one through a family's tunnel is the family's).
+func tickMoves(sc scope, id string, on bool, w RouteWorker) bool {
+	switch {
+	case on:
+		return w.Tunnel == id
+	case sc.hub():
+		return w.Tunnel == ""
+	}
+	return w.Account == sc.account && w.Tunnel != id
 }
 
 // answer writes the state of the tunnel of sc as it is now.
