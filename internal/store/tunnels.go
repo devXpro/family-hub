@@ -45,7 +45,6 @@ type tunnelDoc struct {
 	Facts      *tunnelFactsDoc         `bson:"facts,omitempty"`
 	ProfileAt  *time.Time              `bson:"profile_at,omitempty"`
 	KillSwitch bool                    `bson:"kill_switch"`
-	LAN        bool                    `bson:"lan"`
 	Modules    map[string]tunnelRowDoc `bson:"modules,omitempty"`
 	Events     []tunnelEventDoc        `bson:"events,omitempty"`
 	Incident   *tunnelIncidentDoc      `bson:"incident,omitempty"`
@@ -77,7 +76,7 @@ type tunnelProblemDoc struct {
 type tunnelRowDoc struct {
 	On         bool  `bson:"on"`
 	KillSwitch *bool `bson:"kill_switch,omitempty"`
-	LAN        *bool `bson:"lan,omitempty"`
+	LAN        bool  `bson:"lan,omitempty"`
 }
 
 type tunnelEventDoc struct {
@@ -152,7 +151,7 @@ func (t tunnelStore) openProfile(key, sealed string) (tunnels.Profile, bool) {
 }
 
 func (t tunnelStore) record(d tunnelDoc) tunnels.Record {
-	r := tunnels.Record{Key: d.ID, Account: core.AccountID(d.Account), KillSwitch: d.KillSwitch, LAN: d.LAN,
+	r := tunnels.Record{Key: d.ID, Account: core.AccountID(d.Account), KillSwitch: d.KillSwitch,
 		Alerts: tunnels.AlertCount{Day: d.AlertDay, Sent: d.AlertsSent}, UpdatedAt: utc(d.UpdatedAt),
 		UpdatedBy: core.PersonID(d.UpdatedBy),
 		Modules:   make(map[core.ModuleID]tunnels.ModuleRow, len(d.Modules))}
@@ -274,16 +273,16 @@ func (t tunnelStore) SetCheck(ctx context.Context, key string, ck tunnels.Check)
 	return nil
 }
 
-func (t tunnelStore) SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch, lan bool,
+func (t tunnelStore) SetSwitches(ctx context.Context, key string, a core.AccountID, killSwitch bool,
 	ch tunnels.Change) error {
 	return t.upsert(ctx, key, a, ch.At, bson.D{{Key: "$set", Value: changed(ch,
-		bson.E{Key: "kill_switch", Value: killSwitch}, bson.E{Key: "lan", Value: lan})}})
+		bson.E{Key: "kill_switch", Value: killSwitch})}})
 }
 
 func (t tunnelStore) SetModule(ctx context.Context, key string, a core.AccountID, row tunnels.ModuleRow,
 	ch tunnels.Change) error {
 	field := "modules." + string(row.ID)
-	if !row.On && row.KillSwitch == nil && row.LAN == nil {
+	if !row.On && row.KillSwitch == nil && !row.LAN {
 		// Nothing to keep: the row goes, and a tunnel that does not exist is not made for it.
 		c := t.s.c(colTunnels)
 		_, err := c.c.UpdateOne(ctx, idIs(key), bson.D{{Key: "$unset", Value: bson.D{{Key: field, Value: ""}}},

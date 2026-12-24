@@ -41,11 +41,18 @@ export interface LiveMeta {
   url: string
 }
 
+/**
+ * The module's states (docs/CONTRACT.md "Live"): `live` and `waiting` the person's control, `watching` view-only (the
+ * assistant works, the person sees it), `done` and `ended` over. Any other state is dropped.
+ */
+export type LiveState = 'live' | 'waiting' | 'watching' | 'done' | 'ended'
+const STATES: readonly unknown[] = ['live', 'waiting', 'watching', 'done', 'ended'] satisfies LiveState[]
+
 /** What a text message of the module says; anything else is dropped. */
 export type LiveIncoming =
   | { t: 'session'; title: string }
   | { t: 'meta'; meta: LiveMeta }
-  | { t: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
+  | { t: 'state'; state: LiveState; reason: string }
 
 /**
  * cleanText drops control and format characters, bidi overrides and isolates included, as the hub's
@@ -79,8 +86,8 @@ export function parseLiveText(data: string): LiveIncoming | null {
     const h = side(o.h)
     return { t: 'meta', meta: { w: w && h ? w : 0, h: w && h ? h : 0, title: text(o.title), url: text(o.url) } }
   }
-  if (o.t === 'state' && (o.state === 'live' || o.state === 'waiting' || o.state === 'done' || o.state === 'ended')) {
-    return { t: 'state', state: o.state, reason: text(o.reason) }
+  if (o.t === 'state' && STATES.includes(o.state)) {
+    return { t: 'state', state: o.state as LiveState, reason: text(o.reason) }
   }
   return null
 }
@@ -138,13 +145,15 @@ export type PointerPhase = 'down' | 'move' | 'up'
 export type LiveButton = 'left' | 'right'
 export type LiveMod = 'shift' | 'ctrl' | 'alt' | 'meta'
 
-/** The viewer's messages (contract.LivePointer, LiveWheel, LiveKey, LiveText, LiveDone, LiveHello). */
+/** The viewer's messages (contract.LivePointer, LiveWheel, LiveKey, LiveText, LiveDone, LiveTake, LiveHello). */
 export type LiveOutgoing =
   | { t: 'pointer'; phase: PointerPhase; x: number; y: number; button: LiveButton }
   | { t: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { t: 'key'; phase: 'down' | 'up'; key: string; code: string; mods: LiveMod[] }
   | { t: 'text'; text: string }
   | { t: 'done' }
+  /** «Взять управление»: the person wants control of a screen in watch */
+  | { t: 'take' }
   | { t: 'hello'; w: number; h: number; scale: number }
 
 /** round4 keeps a normalised coordinate short on the wire. */
@@ -184,14 +193,15 @@ export const textFits = (s: string) => s.length > 0 && utf8Length(s) <= LIVE_MAX
 
 /**
  * The viewer's phases (FORKS.md Part L). `connecting` until the module says it is live or a frame comes; `live` while
- * the person works (with text in the field the page draws it as «typing»); the rest are over, each with its own card:
+ * the person works (with text in the field the page draws it as «typing»); `watching` while the assistant works and the
+ * person only sees it (no input goes); the rest are over, each with its own card:
  * - `replaced` (4002): the screen opened on another device; «Открыть здесь» takes it back;
  * - `done`: the person pressed «Готово», or the module says it has what it needed;
  * - `ended` (4000 or the module's `ended`), `expired` (4001), `noaccess` (4003, 4004, a malformed address);
  * - `idle` (4008): closed by the hub's limits, «Открыть снова»;
  * - `unavailable` (4009, or the connection lost again and again): «Попробовать снова».
  */
-export type LivePhase = 'connecting' | 'live' | 'replaced' | 'done' | 'ended' | 'expired' | 'noaccess' | 'idle' | 'unavailable'
+export type LivePhase = 'connecting' | 'live' | 'watching' | 'replaced' | 'done' | 'ended' | 'expired' | 'noaccess' | 'idle' | 'unavailable'
 
 export interface LiveModel {
   phase: LivePhase
@@ -212,6 +222,14 @@ export interface LiveModel {
   idle: boolean
   /** why the module's `ended` came, when its reason is one the viewer knows (endReason); never the module's string */
   endReason?: LiveEndReason
+  /** the module's last state is `watching`: a frame shows the screen view-only, not the person's */
+  watch: boolean
+  /** the screen has been in watch: «Готово» hands it back to the assistant and the module sends `watching` again */
+  fromWatch: boolean
+  /** what the viewer asked and waits for: `take` the module's `live`, `done` its `watching` */
+  pending?: 'take' | 'done'
+  /** the module's `live` came with the reason `handoff`: the assistant asks the person in (the hub's own line) */
+  handoff: boolean
 }
 
 /**
@@ -223,7 +241,7 @@ export type LiveEndReason = 'idle'
 /** endReason maps the module's reason token to one the viewer knows; anything else is none. */
 export const endReason = (reason: string): LiveEndReason | undefined => (reason === 'idle' ? 'idle' : undefined)
 
-export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false }
+export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false, watch: false, fromWatch: false, handoff: false }
 
 /** How many lost connections in a row the viewer quietly reconnects before it says the module does not answer. */
 export const MAX_DROPS = 3
@@ -232,11 +250,13 @@ export type LiveEvent =
   /** the hub's `session` message: the session's title */
   | { type: 'session'; title: string }
   | { type: 'meta'; meta: LiveMeta }
-  | { type: 'state'; state: 'live' | 'waiting' | 'done' | 'ended'; reason: string }
+  | { type: 'state'; state: LiveState; reason: string }
   /** a frame was drawn, of w × h pixels */
   | { type: 'frame'; w: number; h: number }
   /** the person pressed «Готово»: `done` went to the module */
   | { type: 'done' }
+  /** the person pressed «Взять управление»: `take` went to the module */
+  | { type: 'take' }
   | { type: 'close'; code: number; reason: string }
   /** a new connection: «Открыть здесь», «Открыть снова», «Попробовать снова», or a quiet reconnect */
   | { type: 'connect' }
@@ -244,7 +264,7 @@ export type LiveEvent =
   | { type: 'invalid' }
 
 /** isOver: the phase shows a card instead of the controls. */
-export const isOver = (p: LivePhase) => p !== 'connecting' && p !== 'live'
+export const isOver = (p: LivePhase) => p !== 'connecting' && p !== 'live' && p !== 'watching'
 
 /** canReconnect: a card whose action opens the screen again. */
 export const canReconnect = (p: LivePhase) => p === 'replaced' || p === 'idle' || p === 'unavailable'
@@ -290,15 +310,28 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
     case 'meta':
       return { ...m, meta: e.meta, drops: 0 }
     case 'frame':
-      return { ...m, phase: 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
+      return { ...m, phase: m.watch ? 'watching' : 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
     case 'state':
       if (e.state === 'done') return { ...m, phase: 'done', drops: 0 }
       if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), drops: 0 }
+      // `watching`: view-only, once a frame is drawn; the hand-off line goes.
+      if (e.state === 'watching') return { ...m, phase: m.framed ? 'watching' : 'connecting', watch: true, fromWatch: true, pending: undefined, handoff: false, drops: 0 }
       // `live` or `waiting`: the screen is live only once a frame is drawn (L01 until then, «Готово» off); after one,
-      // the last picture stays.
-      return { ...m, phase: m.framed ? 'live' : 'connecting', drops: 0 }
+      // the last picture stays. Only the known reason `handoff` shows the hub's line; a reconnect's `live` keeps it.
+      return {
+        ...m,
+        phase: m.framed ? 'live' : 'connecting',
+        watch: false,
+        pending: m.pending === 'take' ? undefined : m.pending,
+        handoff: m.handoff || (e.state === 'live' && e.reason === 'handoff'),
+        drops: 0,
+      }
+    case 'take':
+      return m.phase === 'watching' && !m.pending ? { ...m, pending: 'take' } : m
     case 'done':
-      return m.phase === 'live' ? { ...m, phase: 'done' } : m
+      if (m.phase !== 'live' || m.pending) return m
+      // A screen that started in watch goes back to it when the module says `watching`; a hand-off one is over.
+      return m.fromWatch ? { ...m, pending: 'done' } : { ...m, phase: 'done' }
     case 'close': {
       let phase = closePhase(e.code)
       // An unknown session after a picture was shown is a session that ended meanwhile, not someone else's screen.
@@ -357,9 +390,11 @@ export function fitBox(area: Size, frame: { w: number; h: number }): Size {
 }
 
 /**
- * The local zoom of the frame: the picture drawn at `scale` (1…MAX_ZOOM) and moved by (tx, ty) CSS px inside its box,
- * with the transform's origin at the box's top left. The page in the module's browser never changes size: a new
- * viewport mid-session would change its fingerprint (FORKS.md Part L).
+ * The local zoom of the frame: the picture (the box, `scale` times: 1…MAX_ZOOM) with its top left at (tx, ty) CSS px
+ * of the window it shows in. At zoom 1 the window is the box itself; zoomed, it is the whole free area (`area`, the
+ * box's own size when none is given), so a zoomed page may use the full height of a phone. Along a side where the
+ * picture is smaller than the window it is centred; where it is larger it always covers the window. The page in the
+ * module's browser never changes size: a new viewport mid-session would change its fingerprint (FORKS.md Part L).
  */
 export interface ZoomView {
   scale: number
@@ -374,33 +409,42 @@ export const DOUBLE_TAP_ZOOM = 2.5
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-/** clampView keeps the zoom within 1…MAX_ZOOM and the picture over the whole box (no empty edge shows). */
-export function clampView(v: ZoomView, box: Size): ZoomView {
+/** fitSide places a picture side `size` long in a window side `room` long: centred when it fits, else covering it. */
+const fitSide = (t: number, size: number, room: number) => (size <= room ? (room - size) / 2 : clamp(t, room - size, 0))
+
+/**
+ * clampView keeps the zoom within 1…MAX_ZOOM and the picture placed in the free area: centred along a side it does not
+ * fill, covering the area along a side it does (no empty edge shows). At zoom 1 that is the box, centred.
+ */
+export function clampView(v: ZoomView, box: Size, area: Size = box): ZoomView {
   const scale = clamp(v.scale, 1, MAX_ZOOM)
-  if (scale === 1) return NO_ZOOM
-  return { scale, tx: clamp(v.tx, box.width - box.width * scale, 0), ty: clamp(v.ty, box.height - box.height * scale, 0) }
+  return { scale, tx: fitSide(v.tx, box.width * scale, area.width), ty: fitSide(v.ty, box.height * scale, area.height) }
 }
 
-/** zoomAt scales the view by factor around p (box-local CSS px): the page's point under p stays under it. */
-export function zoomAt(v: ZoomView, factor: number, p: Point, box: Size): ZoomView {
+/** baseView is the whole frame: zoom 1, the box centred in the free area. */
+export const baseView = (box: Size, area: Size = box): ZoomView => clampView(NO_ZOOM, box, area)
+
+/** zoomAt scales the view by factor around p (CSS px of the free area): the page's point under p stays under it. */
+export function zoomAt(v: ZoomView, factor: number, p: Point, box: Size, area: Size = box): ZoomView {
   const scale = clamp(v.scale * factor, 1, MAX_ZOOM)
   const k = scale / v.scale
-  return clampView({ scale, tx: p.x - (p.x - v.tx) * k, ty: p.y - (p.y - v.ty) * k }, box)
+  return clampView({ scale, tx: p.x - (p.x - v.tx) * k, ty: p.y - (p.y - v.ty) * k }, box, area)
 }
 
 /** panBy moves a zoomed view by (dx, dy) CSS px. */
-export function panBy(v: ZoomView, dx: number, dy: number, box: Size): ZoomView {
-  return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box)
+export function panBy(v: ZoomView, dx: number, dy: number, box: Size, area: Size = box): ZoomView {
+  return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box, area)
 }
 
 /** doubleTap zooms in on p from the whole frame, and back to the whole frame from any zoom. */
-export function doubleTap(v: ZoomView, p: Point, box: Size): ZoomView {
-  return v.scale > 1 ? NO_ZOOM : zoomAt(NO_ZOOM, DOUBLE_TAP_ZOOM, p, box)
+export function doubleTap(v: ZoomView, p: Point, box: Size, area: Size = box): ZoomView {
+  return v.scale > 1 ? baseView(box, area) : zoomAt(baseView(box, area), DOUBLE_TAP_ZOOM, p, box, area)
 }
 
 /**
- * toPage maps a point of the box (CSS px from its top left, as the screen shows it) to the page's coordinates,
- * normalised 0..1 over the frame, through the zoom. Points off the picture clamp to its edge.
+ * toPage maps a point of the free area (CSS px from its top left, as the screen shows it; the box's own when there is
+ * no area) to the page's coordinates, normalised 0..1 over the frame, through the view. Points off the picture clamp
+ * to its edge.
  */
 export function toPage(p: Point, box: Size, v: ZoomView = NO_ZOOM): Point {
   if (box.width <= 0 || box.height <= 0) return { x: 0, y: 0 }

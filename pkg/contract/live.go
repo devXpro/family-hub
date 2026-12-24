@@ -130,6 +130,7 @@ const (
 	LiveMsgKey     = "key"
 	LiveMsgText    = "text"
 	LiveMsgDone    = "done"
+	LiveMsgTake    = "take" // the person wants control of a screen in watch (LiveStateWatching)
 	LiveMsgHello   = "hello"
 	// LiveMsgSession is the hub's own: the first message a viewer gets (LiveSessionInfo). The hub drops a message of
 	// the module with this type.
@@ -140,8 +141,17 @@ const (
 const (
 	LiveStateLive    = "live"    // frames are coming
 	LiveStateWaiting = "waiting" // nothing to show yet (the page loads)
-	LiveStateDone    = "done"    // the module has what it needed; the viewer may close
-	LiveStateEnded   = "ended"   // the module ends the session
+	// LiveStateWatching is watch: the person only looks, the viewer sends no input and offers LiveMsgTake. The module
+	// re-sends its latest frame at least every 60 s meanwhile, within LiveIdleSeconds.
+	LiveStateWatching = "watching"
+	LiveStateDone     = "done"  // the module has what it needed; the viewer may close
+	LiveStateEnded    = "ended" // the module ends the session
+)
+
+// The values of LiveState.Reason the viewers know: tokens, never shown as they are. Any other is shown as none.
+const (
+	LiveReasonIdle    = "idle"    // of LiveStateEnded: the module ended the screen because nobody used it
+	LiveReasonHandoff = "handoff" // of LiveStateLive: the module switched a screen in watch to control (a hand-off)
 )
 
 // LiveMessage is the part every text message has: read it first to know which type the rest is.
@@ -167,8 +177,8 @@ type LiveMeta struct {
 	URL   string `json:"url,omitempty"`
 }
 
-// LiveState (module to viewer) is the session's state, LiveStateLive, LiveStateWaiting, LiveStateDone or
-// LiveStateEnded, with an optional reason.
+// LiveState (module to viewer) is the session's state, LiveStateLive, LiveStateWaiting, LiveStateWatching,
+// LiveStateDone or LiveStateEnded, with an optional reason (a token: LiveReasonIdle, LiveReasonHandoff).
 type LiveState struct {
 	T      string `json:"t"` // LiveMsgState
 	State  string `json:"state"`
@@ -213,6 +223,12 @@ type LiveText struct {
 // LiveDone (viewer to module): the person is finished (the captcha is solved, the code typed, the payment made).
 type LiveDone struct {
 	T string `json:"t"` // LiveMsgDone
+}
+
+// LiveTake (viewer to module): the person wants control of a screen in watch. A module that supports it pauses its own
+// work on the page and sends LiveStateLive; one that doesn't ignores it.
+type LiveTake struct {
+	T string `json:"t"` // LiveMsgTake
 }
 
 // LiveHello (viewer to module, optional) is the viewer's size and pixel scale, so the module may adapt its frames.

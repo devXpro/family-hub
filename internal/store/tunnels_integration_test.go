@@ -98,7 +98,7 @@ func TestTunnels(t *testing.T) {
 	assert.Len(t, rec.Events, 1)
 
 	// Switches and rows are targeted writes: the profile stays.
-	require.NoError(t, ts.SetSwitches(ctx, tunnels.HubKey, "", true, false, tunnels.Change{By: by, At: ms()}))
+	require.NoError(t, ts.SetSwitches(ctx, tunnels.HubKey, "", true, tunnels.Change{By: by, At: ms()}))
 	off := false
 	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "portal", On: true, KillSwitch: &off},
 		tunnels.Change{By: by, At: ms()}))
@@ -107,7 +107,6 @@ func TestTunnels(t *testing.T) {
 	rec, err = ts.Tunnel(ctx, tunnels.HubKey)
 	require.NoError(t, err)
 	assert.True(t, rec.KillSwitch)
-	assert.False(t, rec.LAN)
 	assert.Equal(t, p, *rec.Profile)
 	assert.Equal(t, map[core.ModuleID]tunnels.ModuleRow{"portal": {ID: "portal", On: true, KillSwitch: &off},
 		"school": {ID: "school", On: true}}, rec.Modules)
@@ -225,6 +224,42 @@ func TestTunnels(t *testing.T) {
 	require.NoError(t, ts.DeleteTunnel(ctx, tunnels.HubKey), "a missing tunnel is no error")
 	_, err = ts.Tunnel(ctx, tunnels.HubKey)
 	assert.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// TestTunnelLANPerModule: a row's lan is the module's own home-network switch; it round-trips, and it is kept only
+// when it is true.
+func TestTunnelLANPerModule(t *testing.T) {
+	s, db := newStoreDB(t)
+	ts := s.TunnelStore()
+	by := core.PersonID("per_superadminaaaaaaa")
+	for _, row := range []tunnels.ModuleRow{{ID: "portal", On: true}, {ID: "mail", On: true, LAN: true}} {
+		require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", row, tunnels.Change{By: by, At: ms()}))
+	}
+	rec, err := ts.Tunnel(ctx, tunnels.HubKey)
+	require.NoError(t, err)
+	assert.False(t, rec.Modules["portal"].LAN)
+	assert.True(t, rec.Modules["mail"].LAN, "only the module's own switch opens it")
+
+	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "mail", On: true},
+		tunnels.Change{By: by, At: ms()}))
+	assert.Equal(t, bson.D{{Key: "on", Value: true}}, rawRow(t, db, "mail"), "a closed row keeps no lan")
+	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "mail", LAN: true},
+		tunnels.Change{By: by, At: ms()}))
+	assert.Equal(t, bson.D{{Key: "on", Value: false}, {Key: "lan", Value: true}}, rawRow(t, db, "mail"),
+		"a row off with its switch on is kept")
+}
+
+// rawRow is module id's row in the hub tunnel's document as Mongo keeps it.
+func rawRow(t *testing.T, db, id string) any {
+	t.Helper()
+	rows, ok := rawTunnel(t, db, tunnels.HubKey)["modules"].(bson.D)
+	require.True(t, ok, "the rows are a document")
+	for _, e := range rows {
+		if e.Key == id {
+			return e.Value
+		}
+	}
+	return nil
 }
 
 func TestTunnelGeneration(t *testing.T) {

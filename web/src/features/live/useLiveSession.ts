@@ -31,6 +31,8 @@ export interface LiveSession {
   wheel: (p: Point, dx: number, dy: number) => void
   /** «Готово»: tells the module the person is finished */
   done: () => void
+  /** «Взять управление»: asks the module for control of a screen in watch */
+  take: () => void
   /** a new connection after a card («Открыть здесь», «Открыть снова», «Попробовать снова») */
   reconnect: () => void
 }
@@ -74,7 +76,14 @@ export function useLiveSession({
     if (!valid) dispatch({ type: 'invalid' })
   }, [valid])
 
+  // The person's input goes only to a screen in control: none while watching, not even a move that waited (W0).
+  const phase = useRef(model.phase)
+  useEffect(() => {
+    phase.current = model.phase
+  })
+
   const raw = useCallback((msg: LiveOutgoing) => {
+    if ((msg.t === 'pointer' || msg.t === 'wheel' || msg.t === 'key' || msg.t === 'text') && phase.current !== 'live') return
     const s = ws.current
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(msg))
   }, [])
@@ -239,15 +248,21 @@ export function useLiveSession({
   }, [over])
 
   const done = useCallback(() => {
-    if (model.phase !== 'live') return
+    if (model.phase !== 'live' || model.pending) return
     send({ t: 'done' })
     dispatch({ type: 'done' })
-  }, [model.phase, send])
+  }, [model.phase, model.pending, send])
+
+  const take = useCallback(() => {
+    if (model.phase !== 'watching' || model.pending) return
+    send({ t: 'take' })
+    dispatch({ type: 'take' })
+  }, [model.phase, model.pending, send])
 
   const reconnect = useCallback(() => {
     drops.current = 0
     setSeq((s) => s + 1)
   }, [])
 
-  return { model, send, move, wheel, done, reconnect }
+  return { model, send, move, wheel, done, take, reconnect }
 }

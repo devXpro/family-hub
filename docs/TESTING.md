@@ -311,17 +311,17 @@ Packages worth knowing:
   routes to a tunnel left out go into the blackhole, one without the kill switch is dropped; a worker stays held once
   the hub no longer sends its route, also in a state without tunnels, which then keeps the daemon; the worker gone,
   the config is empty).
-- A worker's route fixed for its life: `internal/workers`' `reroute_test.go` (`TestReroute`: a change that gives a
+- A worker's way out fixed for its life: `internal/workers`' `reroute_test.go` (`TestReroute`: a change that gives a
   worker another route releases it once, reason `route`, its route kept in the desired state until it goes, and the
-  reconcile does the same; `TestDrainTunnel`: the workers through one tunnel released and waited for, another
-  tunnel's left alone, no new worker through it meanwhile, the forced removal for a module that ignores the release;
-  `TestCreateFollowsAChange`, `TestCreateSeesADrainThatBeganMeanwhile`: a create that races a change or a drain with no
-  lock across them takes the route as it is now, or is refused) and `internal/tunnels`' `workers_api_test.go`
-  (`TestModuleRowAtTheRouteCap`: a new row of the hub's tunnel at 4096 routes refused; `TestWorkersFollowTheTunnels`: a
-  new or removed profile drains its
-  workers while the old one still runs, the same profile again and a refused one drain nothing, every change
-  reroutes, a tunnel the compile leaves out has its workers released; `TestRouteErrorCodeInTheAnswer` and
-  `TestRouteErrorCode`: each route's `error_code`).
+  reconcile does the same; `TestLANChangeIsLive`: a new LAN switch alone releases nothing, the record and the desired
+  state take it at once, also for a released worker, and from the reconcile; `TestDrainTunnel`: the workers through one
+  tunnel released and waited for, another tunnel's left alone, no new worker through it meanwhile, the forced removal
+  for a module that ignores the release; `TestCreateFollowsAChange`, `TestCreateSeesADrainThatBeganMeanwhile`: a create
+  that races a change or a drain with no lock across them takes the route as it is now, or is refused) and
+  `internal/tunnels`' `workers_api_test.go` (`TestModuleRowAtTheRouteCap`: a new row of the hub's tunnel at 4096 routes
+  refused; `TestWorkersFollowTheTunnels`: a new or removed profile drains its workers while the old one still runs, the
+  same profile again and a refused one drain nothing, every change reroutes, a tunnel the compile leaves out has its
+  workers released; `TestRouteErrorCodeInTheAnswer` and `TestRouteErrorCode`: each route's `error_code`).
 - Workers: `pkg/contract` (`validate_workers_test.go`: every rule of the manifest's `workers` and the sizes with their
   defaults, and `requests: true` with them), `pkg/conformance` (`TestRunWithWorkers`: the release's refusals and its
   answer to an unknown worker, and `manifest: workers`),
@@ -343,20 +343,21 @@ Packages worth knowing:
   `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.
 - `internal/tunnels`: the WireGuard tunnels' hub side over an in-memory store, a fake registry, deployer, notifier and
   Telegram: the profile parser (`profile_test.go`: a router's profile, every refusal with its code and line, the
-  warnings, no key in a message or a print, refusals past the 20 listed after a flood of warnings, `Profile.Check`,
-  the address rules), the precedence tables of the kill switch and LAN, the desired state the deployer gets (a tunnel
-  that cannot go left out alone, its routes kept, past 64 the last family's), `RouteForWorker`, the generations (sent
-  on start and on change, never twice for nothing, again when the deployer is behind, above it when it is ahead, a
-  tunnel the deployer refuses left out and offered again), the incidents (one alert, a quiet end only after 10 minutes
-  back, a flapping line as one incident, none twice across a restart, the 6 alerts a day of Europe/Warsaw and the
-  day's last saying so, a family's owners only, sent without the write lock), and the routes (`api_test.go`: the
-  gatekeeper's real sessions, CSRF and step-up, LAN opened only with step-up, both scopes, the superadmin kept out of a
-  family's tunnel but the removal of a broken one, unique private addresses, fixed texts for a family, no key in an
-  answer, a log or the audit). `internal/notify`'s `hub_test.go` covers the hub alerts (to owners only, checked again
-  when they go out), `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's
-  `tunnels_integration_test.go` the sealing (no key in the document, a profile of another tunnel or key does not open,
-  a profile that fails the check not kept), the targeted writes, the cascade and the generation counter. Past 4096
-  routes the newest workers' are left out (`TestDesiredCapsRoutes`).
+  warnings, no key in a message or a print, refusals past the 20 listed after a flood of warnings, `Profile.Check`, the
+  address rules), the precedence table of the kill switch, LAN only by a module's own switch (`lan_test.go`), the
+  desired state the deployer gets (a tunnel that cannot go left out alone, its routes kept, past 64 the last family's),
+  `RouteForWorker`, the generations (sent on start and on change, never twice for nothing, again when the deployer is
+  behind, above it when it is ahead, a tunnel the deployer refuses left out and offered again), the incidents (one
+  alert, a quiet end only after 10 minutes back, a flapping line as one incident, none twice across a restart, the 6
+  alerts a day of Europe/Warsaw and the day's last saying so, a family's owners only, sent without the write lock), and
+  the routes (`api_test.go`: the gatekeeper's real sessions, CSRF and step-up, LAN opened only per module and with
+  step-up, both scopes, the superadmin kept out of a family's tunnel but the removal of a broken one, unique private
+  addresses, fixed texts for a family, no key in an answer, a log or the audit).
+  `internal/notify`'s `hub_test.go` covers the hub alerts (to owners only, checked again when they go out),
+  `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's `tunnels_integration_test.go` the
+  sealing (no key in the document, a profile of another tunnel or key does not open, a profile that fails the check not
+  kept), the targeted writes, the cascade and the generation counter, and a row's `lan` kept only when
+  true. Past 4096 routes the newest workers' are left out (`TestDesiredCapsRoutes`).
 
 ## Integration tests
 
@@ -452,7 +453,9 @@ direct line nor, with LAN off, the home router's own public address (on its loop
 network of Docker's, which the tunnels exclude; with LAN on another worker reaches it and the home's LAN), and still
 reaches its main process and nothing else of its /24; with the kill switch on its /32 is routed
 and pinned before its container exists, and a worker whose very first request tries the direct line never gets
-through (the same command direct does: the positive control); a worker without a route of its own goes as its module
+through (the same command direct does: the positive control); its route's LAN switched on and off while it runs
+opens and closes its home's router and LAN within the daemon's round, the same container, never restarted, the same
+way out; a worker without a route of its own goes as its module
 does, through the hub's tunnel; a module the family did not put there has its workers go direct; and a worker that
 goes takes its /32 rule and its rules in `FAMILY-HUB-TUN` and `FAMILY-HUB-WRK` with it. With the daemon paused and
 the worker's ip rule deleted, its backstop still drops everything it sends (deleted too, the worker would leave by its

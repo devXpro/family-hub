@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  baseView,
   clampView,
   closePhase,
   doubleTap,
@@ -11,6 +12,7 @@ import {
   jpegSize,
   MODULE_ID,
   initialLive,
+  isOver,
   isLiveSession,
   keyMsg,
   liveReducer,
@@ -255,6 +257,68 @@ describe('the state machine', () => {
     expect(viewOf('replaced', 'abc')).toBe('replaced')
   })
 
+  it('watches when the module says `watching`: view-only once a frame is drawn, across frames and reconnects', () => {
+    expect(parseLiveText('{"t":"state","state":"watching"}')).toEqual({ t: 'state', state: 'watching', reason: '' })
+    expect(isOver('watching')).toBe(false)
+    const greeted = run([{ type: 'connect' }, { type: 'session', title: '' }, { type: 'meta', meta }, { type: 'state', state: 'watching', reason: '' }])
+    expect(greeted).toMatchObject({ phase: 'connecting', watch: true })
+    let m = run([{ type: 'frame', w: 1280, h: 800 }, { type: 'frame', w: 800, h: 1280 }], greeted)
+    expect(m).toMatchObject({ phase: 'watching', framed: true, frame: { w: 800, h: 1280 } })
+    // A frame before the state: control, as today, until `watching` comes.
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'state', state: 'watching', reason: '' }]).phase).toBe('watching')
+    m = run([{ type: 'close', code: 1006, reason: '' }, { type: 'connect' }, { type: 'frame', w: 1280, h: 800 }], m)
+    expect(m.phase).toBe('watching')
+    // «Готово» does nothing while watching; the person's text is never typing.
+    expect(liveReducer(m, { type: 'done' }).phase).toBe('watching')
+    expect(viewOf('watching', 'abc')).toBe('watching')
+  })
+
+  it('takes control: `take` waits for the module’s `live`, and only then the screen is the person’s', () => {
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    const asked = liveReducer(watching, { type: 'take' })
+    expect(asked).toMatchObject({ phase: 'watching', pending: 'take' })
+    expect(liveReducer(asked, { type: 'take' })).toBe(asked)
+    const control = liveReducer(asked, { type: 'state', state: 'live', reason: '' })
+    expect(control).toMatchObject({ phase: 'live', watch: false, handoff: false })
+    expect(control.pending).toBeUndefined()
+    // `take` means nothing on a screen in control or on a card.
+    expect(liveReducer(control, { type: 'take' })).toBe(control)
+    expect(liveReducer({ ...initialLive, phase: 'ended' }, { type: 'take' }).pending).toBeUndefined()
+  })
+
+  it('goes back to watch after «Готово» on a screen that started in watch; a hand-off screen still ends done', () => {
+    const control = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'take' }, { type: 'state', state: 'live', reason: '' }])
+    const back = liveReducer(control, { type: 'done' })
+    expect(back).toMatchObject({ phase: 'live', pending: 'done' })
+    expect(liveReducer(back, { type: 'done' })).toBe(back)
+    const watching = liveReducer(back, { type: 'state', state: 'watching', reason: '' })
+    expect(watching).toMatchObject({ phase: 'watching', watch: true })
+    expect(watching.pending).toBeUndefined()
+    // The module may still close it as done.
+    expect(liveReducer(back, { type: 'state', state: 'done', reason: '' }).phase).toBe('done')
+    expect(run([{ type: 'state', state: 'live', reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'done' }]).phase).toBe('done')
+  })
+
+  it('shows the hub’s hand-off line for `live` with reason handoff, until the screen goes back to watch', () => {
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    const handed = liveReducer(watching, { type: 'state', state: 'live', reason: 'handoff' })
+    expect(handed).toMatchObject({ phase: 'live', watch: false, handoff: true })
+    // A reconnect's `live` keeps the line; the way back to watch drops it.
+    expect(liveReducer(handed, { type: 'state', state: 'live', reason: '' }).handoff).toBe(true)
+    expect(run([{ type: 'done' }, { type: 'state', state: 'watching', reason: '' }], handed).handoff).toBe(false)
+    expect(initialLive.handoff).toBe(false)
+  })
+
+  it('maps only the tokens it knows: other states are dropped, other reasons show no line', () => {
+    for (const junk of ['{"t":"state","state":"Watching"}', '{"t":"state","state":"watch"}', '{"t":"state","state":"take"}']) expect(parseLiveText(junk)).toBeNull()
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+    for (const reason of ['Handoff', 'handoff ', 'Please solve the captcha', 'idle']) {
+      const m = liveReducer(watching, { type: 'state', state: 'live', reason })
+      expect([reason, m.phase, m.handoff]).toEqual([reason, 'live', false])
+    }
+    expect(liveReducer(watching, { type: 'state', state: 'watching', reason: 'handoff' }).handoff).toBe(false)
+  })
+
   it('waits 1, 2, 4 s before the quiet reconnects', () => {
     expect([1, 2, 3].map(reconnectDelay)).toEqual([1000, 2000, 4000])
   })
@@ -325,6 +389,43 @@ describe('the frame’s box and the zoom', () => {
     expect(v.scale).toBe(DOUBLE_TAP_ZOOM)
     expect(toPage({ x: 200, y: 125 }, box, v)).toEqual({ x: 0.5, y: 0.5 })
     expect(doubleTap(v, { x: 10, y: 10 }, box)).toEqual(NO_ZOOM)
+  })
+
+  // A phone in portrait: the free area is 366 × 600, the 1280 × 800 page fits as a 366 × 228 box (fitBox).
+  const area = { width: 366, height: 600 }
+  const strip = { width: 366, height: 228 }
+
+  it('centres the whole frame in the free area, and lets a zoomed one fill all of it', () => {
+    expect(baseView(strip, area)).toEqual({ scale: 1, tx: 0, ty: 186 })
+    // 2×: taller than the box but not the area, centred up and down, panned across.
+    expect(zoomAt(baseView(strip, area), 2, { x: 183, y: 300 }, strip, area)).toEqual({ scale: 2, tx: -183, ty: 72 })
+    // 4×: 1464 × 912, the full height of the area, its edges never inside it.
+    const v = zoomAt(baseView(strip, area), 4, { x: 183, y: 300 }, strip, area)
+    expect(v).toEqual({ scale: 4, tx: -549, ty: -156 })
+    expect(clampView({ scale: 4, tx: 50, ty: 50 }, strip, area)).toEqual({ scale: 4, tx: 0, ty: 0 })
+    expect(clampView({ scale: 4, tx: -9999, ty: -9999 }, strip, area)).toEqual({ scale: 4, tx: 366 - 1464, ty: 600 - 912 })
+    expect(panBy(v, 0, 9999, strip, area).ty).toBe(0)
+    // Back to the whole frame, centred again.
+    expect(doubleTap(v, { x: 10, y: 10 }, strip, area)).toEqual(baseView(strip, area))
+  })
+
+  it('maps a point of the free area to the page exactly through any zoom and pan', () => {
+    // Zoom 1: the box's centre is the page's centre; the letterbox above it clamps to the top edge.
+    expect(toPage({ x: 183, y: 300 }, strip, baseView(strip, area))).toEqual({ x: 0.5, y: 0.5 })
+    expect(toPage({ x: 183, y: 10 }, strip, baseView(strip, area)).y).toBe(0)
+    const v = panBy(zoomAt(baseView(strip, area), 3, { x: 100, y: 250 }, strip, area), -40, 25, strip, area)
+    // A point of the page drawn at s = t + scale · u maps back to u, wherever the area shows it.
+    for (const u of [{ x: 10, y: 20 }, { x: 183, y: 114 }, { x: 300, y: 200 }]) {
+      const s = { x: v.tx + v.scale * u.x, y: v.ty + v.scale * u.y }
+      const got = toPage(s, strip, v)
+      expect(got.x).toBeCloseTo(u.x / strip.width, 10)
+      expect(got.y).toBeCloseTo(u.y / strip.height, 10)
+    }
+    // The point under the fingers stays put while zooming.
+    const before = toPage({ x: 120, y: 330 }, strip, v)
+    const after = toPage({ x: 120, y: 330 }, strip, zoomAt(v, 1.2, { x: 120, y: 330 }, strip, area))
+    expect(after.x).toBeCloseTo(before.x, 10)
+    expect(after.y).toBeCloseTo(before.y, 10)
   })
 
   it('turns a movement on the screen into the page’s pixels', () => {
