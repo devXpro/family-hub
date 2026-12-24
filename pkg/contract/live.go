@@ -121,11 +121,12 @@ type LiveRef struct {
 // LiveFrame is the type byte of a binary message from the module: one full JPEG frame follows it.
 const LiveFrame byte = 0x01
 
-// The "t" of a text message (LiveMessage.T). meta and state go from the module to the viewer, session from the hub to
-// the viewer, the others from the viewer to the module.
+// The "t" of a text message (LiveMessage.T). meta, state and focus go from the module to the viewer, session from the
+// hub to the viewer, the others from the viewer to the module.
 const (
 	LiveMsgMeta    = "meta"
 	LiveMsgState   = "state"
+	LiveMsgFocus   = "focus" // optional: the page's focused field, so a phone raises its keyboard (LiveFocus)
 	LiveMsgPointer = "pointer"
 	LiveMsgWheel   = "wheel"
 	LiveMsgKey     = "key"
@@ -192,6 +193,37 @@ type LiveState struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// The values of LiveFocus.Kind. A viewer takes any other kind as LiveFocusOther.
+const (
+	LiveFocusText     = "text"
+	LiveFocusEmail    = "email"
+	LiveFocusPassword = "password"
+	LiveFocusNumber   = "number"
+	LiveFocusTel      = "tel"
+	LiveFocusURL      = "url"
+	LiveFocusSearch   = "search"
+	LiveFocusTextarea = "textarea"
+	LiveFocusOther    = "other" // contenteditable, a custom widget
+)
+
+// LiveFocus (module to viewer, optional) is the page's focused field, sent on a change only, never in watch: a phone's
+// viewer raises its keyboard with matching traits while Editable, and lowers it on {"t":"focus","editable":false}.
+// Kind is a LiveFocus… value; Mode the field's inputmode, Enter its enterkeyhint, OTP an autocomplete="one-time-code";
+// X, Y, W and H its rectangle normalised 0..1 over the frame, so the viewer keeps it above the keyboard. Never the
+// field's value nor its length.
+type LiveFocus struct {
+	T        string  `json:"t"` // LiveMsgFocus
+	Editable bool    `json:"editable"`
+	Kind     string  `json:"kind,omitempty"`
+	Mode     string  `json:"mode,omitempty"`
+	Enter    string  `json:"enter,omitempty"`
+	OTP      bool    `json:"otp,omitempty"`
+	X        float64 `json:"x,omitempty"`
+	Y        float64 `json:"y,omitempty"`
+	W        float64 `json:"w,omitempty"`
+	H        float64 `json:"h,omitempty"`
+}
+
 // LivePointer (viewer to module) is a pointer event: phase "down", "move" or "up", at X and Y normalised 0..1 over the
 // frame, with button "left" or "right".
 type LivePointer struct {
@@ -201,6 +233,10 @@ type LivePointer struct {
 	Y      float64 `json:"y"`
 	Button string  `json:"button,omitempty"`
 }
+
+// LiveWheelNotch is the wheel delta of one notch of a real mouse wheel, in pixels: a viewer's scroll control sends one
+// LiveWheel per notch (DX or DY ±LiveWheelNotch) at a human cadence, tens of milliseconds apart, never a burst.
+const LiveWheelNotch = 100
 
 // LiveWheel (viewer to module) scrolls by DX and DY pixels at X and Y (0..1).
 type LiveWheel struct {

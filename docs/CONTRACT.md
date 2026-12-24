@@ -1375,6 +1375,16 @@ Module → viewer:
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|watching|done|ended","reason":"…"}`. `watching` is the view-only state of
   watch (below).
+- `{"t":"focus","editable":true,"kind":"email","mode":"email","enter":"next","otp":false,"x":0.19,"y":0.27,"w":0.28,"h":0.05}`
+  and `{"t":"focus","editable":false}` (`contract.LiveFocus`, optional, since v1.19.0): the page's focused field, so a
+  phone's viewer raises its keyboard with matching traits and keeps the field above it, and lowers it on the blur.
+  Send it on a change only (after the person's pointer up, key or text, and on your own check every ~500 ms while the
+  person controls: a page may move the focus itself), and never in watch. `kind` is `text`, `email`, `password`,
+  `number`, `tel`, `url`, `search`, `textarea` or `other` (contenteditable, a custom widget; a viewer reads an unknown
+  kind as `other`); `mode` the field's `inputmode`, `enter` its `enterkeyhint`, `otp` an
+  `autocomplete="one-time-code"`; `x`, `y`, `w`, `h` its rectangle normalised 0..1 over the frame. **Never the field's
+  value, nor its length.** The viewer then types live: each character as `text`, Backspace, Enter and Tab as `key`
+  (down, then up), a paste or an SMS code as one `text`. Viewers that predate it ignore it.
 - The `reason` of a `state` is a token, not text. The viewers know these and show their own words for them:
 
   | `state` | `reason` | Meaning |
@@ -1399,7 +1409,10 @@ Viewer → module, text JSON only:
 
 - `{"t":"pointer","phase":"down|move|up","x":0.53,"y":0.21,"button":"left|right"}`: x and y normalised 0..1 over the
   frame;
-- `{"t":"wheel","x":0.5,"y":0.5,"dx":0,"dy":120}`;
+- `{"t":"wheel","x":0.5,"y":0.5,"dx":0,"dy":120}`: a delta of 100 (`contract.LiveWheelNotch`) is one notch of a real
+  wheel. A viewer's scroll control sends one notch per message at a human cadence (2 to 24 a second, each interval
+  jittered), never a burst; scroll the page by as many notches as the delta holds, carrying the remainder, with your
+  own notches tens of milliseconds apart;
 - `{"t":"key","phase":"down|up","key":"Enter","code":"Enter","mods":["shift","ctrl","alt","meta"]}`;
 - `{"t":"text","text":"…"}`: at most 4 KiB (`contract.LiveMaxTextInput`, yours to enforce), typed as it is;
 - `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);

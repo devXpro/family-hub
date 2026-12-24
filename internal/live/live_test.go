@@ -1073,3 +1073,38 @@ func TestWatchRelaysUnchanged(t *testing.T) {
 		assert.Less(t, got, 100, "takes past the input rate are dropped like any input")
 	})
 }
+
+// TestFocusRelaysUnchanged: the module's focus report (docs/CONTRACT.md, "Live sessions", "focus") needs nothing of the
+// hub but the relay: an editable field and the blur reach the viewer exactly as sent, and the person's live typing
+// (text, and the Backspace, Enter and Tab keys) reaches the module, one wheel notch too.
+func TestFocusRelaysUnchanged(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	v := e.view(s.ID, "tok-alice")
+	m := e.mod.next(t)
+
+	field := text(contract.LiveFocus{T: contract.LiveMsgFocus, Editable: true, Kind: contract.LiveFocusEmail, Mode: "email",
+		Enter: "next", X: 0.19, Y: 0.27, W: 0.28, H: 0.05})
+	assert.JSONEq(t, `{"t":"focus","editable":true,"kind":"email","mode":"email","enter":"next","x":0.19,"y":0.27,"w":0.28,"h":0.05}`,
+		string(field))
+	otp := text(contract.LiveFocus{T: contract.LiveMsgFocus, Editable: true, Kind: contract.LiveFocusText, Mode: "numeric", OTP: true,
+		X: 0.4, Y: 0.5, W: 0.2, H: 0.05})
+	blur := text(contract.LiveFocus{T: contract.LiveMsgFocus})
+	assert.JSONEq(t, `{"t":"focus","editable":false}`, string(blur))
+	for _, out := range [][]byte{field, otp, blur} {
+		m.send(t, websocket.MessageText, out)
+		assert.Equal(t, wsMsg{websocket.MessageText, out}, read(t, v))
+	}
+
+	for _, in := range [][]byte{
+		text(contract.LiveText{T: contract.LiveMsgText, Text: "o"}),
+		text(contract.LiveKey{T: contract.LiveMsgKey, Phase: "down", Key: "Backspace", Code: "Backspace"}),
+		text(contract.LiveKey{T: contract.LiveMsgKey, Phase: "up", Key: "Backspace", Code: "Backspace"}),
+		text(contract.LiveKey{T: contract.LiveMsgKey, Phase: "down", Key: "Enter", Code: "Enter"}),
+		text(contract.LiveKey{T: contract.LiveMsgKey, Phase: "down", Key: "Tab", Code: "Tab"}),
+		text(contract.LiveWheel{T: contract.LiveMsgWheel, X: 0.5, Y: 0.5, DY: contract.LiveWheelNotch}),
+	} {
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, in))
+		assert.Equal(t, wsMsg{websocket.MessageText, in}, m.recv(t))
+	}
+}
