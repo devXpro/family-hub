@@ -1,4 +1,4 @@
-import { IconTile, Row, RowValue, StatusDot, useMe } from '@devxpro/mcp-gatekeeper-ui'
+import { IconTile, Row, RowValue, StatusDot } from '@devxpro/mcp-gatekeeper-ui'
 import { Router } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { lookOf, lookTone, lookWord, type TunnelScope } from '@/lib/tunnel'
@@ -31,11 +31,6 @@ function TunnelEntryRow({ scope, to, title }: { scope: TunnelScope; to: string; 
       chevron
     />
   )
-}
-
-/** useFamilyTunnelEntry: only a family's owner has «Family internet»; a member never sees the row. */
-export function useFamilyTunnelEntry() {
-  return useMe().data?.person.role === 'owner'
 }
 
 export function FamilyTunnelRow() {

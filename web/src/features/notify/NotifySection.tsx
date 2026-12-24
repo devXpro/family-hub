@@ -1,7 +1,8 @@
 import { IconTile, Row, Section } from '@devxpro/mcp-gatekeeper-ui'
 import { Bell } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { FamilyTunnelRow, useFamilyTunnelEntry } from '@/features/tunnel/entry'
+import { FamilyTunnelRow } from '@/features/tunnel/entry'
+import { useFamilyTunnelEntry } from '@/features/tunnel/query'
 import { useNotify } from '@/lib/queries'
 import { showNotifications } from '@/lib/notify'
 

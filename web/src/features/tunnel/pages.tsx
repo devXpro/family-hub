@@ -12,7 +12,7 @@ import { TunnelCard } from './TunnelCard'
 function Intro({ scope, children }: { scope: TunnelScope; children: string }) {
   const tunnel = useTunnel(scope)
   if (!tunnel.data || lookOf(tunnel.data) === 'unavailable') return null
-  return <p className="px-4 pb-9 type-footnote text-label-2">{children}</p>
+  return <p className="px-4 pb-6 type-footnote text-label-2">{children}</p>
 }
 
 export function FamilyTunnelPage() {

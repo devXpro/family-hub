@@ -39,6 +39,7 @@ import {
   agoShort,
   brokenKey,
   dayTime,
+  endedByGeneralKill,
   hasOwnSettings,
   isBroken,
   isDown,
@@ -61,9 +62,10 @@ import {
   type TunnelProblem,
   type TunnelRoute,
   type TunnelScope,
+  type TunnelSession,
   type TunnelState,
 } from '@/lib/tunnel'
-import { OverrideSheet } from './OverrideSheet'
+import { EndSessions, OverrideSheet } from './OverrideSheet'
 import { tunnelKey, useTunnel } from './query'
 
 // The tunnel card (FORKS.md Part T, the picks TB1, TD2, TE1; docs/DESIGN.md §8.12): one component for a family's
@@ -75,7 +77,7 @@ import { tunnelKey, useTunnel } from './query'
 
 export function TunnelCard({ scope }: { scope: TunnelScope }) {
   const { t } = useTranslation()
-  const tunnel = useTunnel(scope)
+  const tunnel = useTunnel(scope, true)
   const showSkeleton = useDelayed(tunnel.isPending)
   if (tunnel.error && !tunnel.data) return <ErrorState text={errorText(tunnel.error, t)} onRetry={() => void tunnel.refetch()} />
   if (!tunnel.data) return showSkeleton ? <SkeletonRows rows={4} /> : null
@@ -83,6 +85,9 @@ export function TunnelCard({ scope }: { scope: TunnelScope }) {
 }
 
 /** The status tile's fill by the look's tone. */
+/** No sessions: a stable empty list. */
+const NONE: TunnelSession[] = []
+
 const TILE_BG = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger', neutral: 'bg-tile-gray' } as const
 
 function Card({ state: s }: { state: TunnelState }) {
@@ -95,13 +100,14 @@ function Card({ state: s }: { state: TunnelState }) {
   const [profileOpen, setProfileOpen] = useState(false)
   const [eventsOpen, setEventsOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [pendingKill, setPendingKill] = useState<{ kill: boolean; ended: TunnelSession[] }>()
   const [problems, setProblems] = useState<TunnelProblem[]>()
   const [uploading, setUploading] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   const key = tunnelKey(s.scope)
   const base = tunnelPath(s.scope)
   const hub = s.scope === 'hub'
-  const modules = s.modules ?? []
+  const modules = s.modules
   const sessions = sessionsOf(s)
 
   const set = (next: TunnelState | undefined) => {
@@ -138,7 +144,7 @@ function Card({ state: s }: { state: TunnelState }) {
     }
   }
   const putModule = async (m: TunnelModule, patch: Partial<TunnelModuleRow>) => {
-    const row: TunnelModuleRow = { on: m.on, kill_switch: m.kill_switch, lan: m.lan === true, ...patch }
+    const row: TunnelModuleRow = { on: m.on, kill_switch: m.kill_switch, lan: m.lan, ...patch }
     // Only a write that opens the home network asks for step-up (403 step_up_required); the sheet names the module.
     const action = t(hub ? 'tunnel.stepup.lan_hub' : 'tunnel.stepup.lan', { module: quote(m.name, lang) })
     try {
@@ -205,8 +211,18 @@ function Card({ state: s }: { state: TunnelState }) {
       )}
       <StatusCard state={s} look={look} onProfile={() => setProfileOpen(true)} onReplace={pick} replacing={uploading} onChecked={(check) => set({ ...s, check })} />
       {modules.length > 0 && <Modules state={s} onToggle={(m, on) => void putModule(m, { on })} onOpen={(m) => setOverrideId(m.id)} />}
-      <Section header={t(hub ? 'tunnel.general.header_hub' : 'tunnel.general.header')} id="tunnel-general" className="mt-9">
-        <SwitchRow title={t('tunnel.kill')} subtitle={t(hub ? 'tunnel.kill.sub_hub' : 'tunnel.kill.sub')} checked={s.kill_switch} onChange={(v) => void putSettings(v)} />
+      <Section header={t(hub ? 'tunnel.general.header_hub' : 'tunnel.general.header')} id="tunnel-general" className="mt-8">
+        <SwitchRow
+          title={t('tunnel.kill')}
+          subtitle={t(hub ? 'tunnel.kill.sub_hub' : 'tunnel.kill.sub')}
+          checked={s.kill_switch}
+          onChange={(kill) => {
+            // The sessions of the modules that follow the general switch end with it (T17): ask first.
+            const ended = endedByGeneralKill(s, kill)
+            if (ended.length > 0) setPendingKill({ kill, ended })
+            else void putSettings(kill)
+          }}
+        />
       </Section>
       <Events state={s} onAll={() => setEventsOpen(true)} />
       {hub && <Broken state={s} />}
@@ -215,10 +231,20 @@ function Card({ state: s }: { state: TunnelState }) {
       <ProfileSheet open={profileOpen} state={s} uploading={uploading} onClose={() => setProfileOpen(false)} onReplace={pick} onRemove={() => setRemoving(true)} />
       <Sheet open={eventsOpen} onClose={() => setEventsOpen(false)} title={t('tunnel.events.title')}>
         <Section>
-          <EventRows events={s.events ?? []} />
+          <EventRows events={s.events} />
         </Section>
       </Sheet>
       <ActionSheet open={removing} title={t('tunnel.remove.confirm')} text={removeText} action={t('tunnel.remove.action')} onConfirm={() => void remove()} onCancel={() => setRemoving(false)} />
+      <EndSessions
+        sessions={pendingKill?.ended ?? NONE}
+        open={!!pendingKill}
+        onConfirm={() => {
+          const p = pendingKill
+          setPendingKill(undefined)
+          if (p) void putSettings(p.kill)
+        }}
+        onCancel={() => setPendingKill(undefined)}
+      />
     </>
   )
 }
@@ -233,8 +259,8 @@ function CenterCard({ title, text, children, footer }: { title: string; text: Re
         <span aria-hidden className="grid size-14 place-items-center rounded-[14px] bg-fill text-label-2">
           <Router className="size-7" strokeWidth={1.8} />
         </span>
-        <h2 className="mt-4 type-title-3 text-balance">{title}</h2>
-        <div className="mt-1.5 max-w-[30rem] type-subheadline text-balance text-label-2">{text}</div>
+        <h2 className="mt-4 type-title-3">{title}</h2>
+        <div className="mt-1.5 max-w-[30rem] type-subheadline text-label-2">{text}</div>
         {children}
       </div>
     </Section>
@@ -428,8 +454,8 @@ function Modules({ state: s, onToggle, onOpen }: { state: TunnelState; onToggle:
   const { t } = useTranslation()
   const hub = s.scope === 'hub'
   return (
-    <Section header={t('tunnel.modules.header')} footer={t(hub ? 'tunnel.modules.footer_hub' : 'tunnel.modules.footer')} className="mt-9" id="tunnel-modules">
-      {(s.modules ?? []).flatMap((m) => {
+    <Section header={t('tunnel.modules.header')} footer={t(hub ? 'tunnel.modules.footer_hub' : 'tunnel.modules.footer')} className="mt-8" id="tunnel-modules">
+      {s.modules.flatMap((m) => {
         const own = hasOwnSettings(m)
         const described = m.on || own
         const route = hub && m.on ? m.route : undefined
@@ -499,7 +525,7 @@ const EVENT_LOOK: Record<TunnelEventKind, { name: string; cls: string }> = {
   profile: { name: 'doc', cls: 'text-label-3' },
 }
 
-function EventRows({ events }: { events: NonNullable<TunnelState['events']> }) {
+function EventRows({ events }: { events: TunnelState['events'] }) {
   const { t } = useTranslation()
   const lang = useLang()
   const now = useNow()
@@ -508,11 +534,14 @@ function EventRows({ events }: { events: NonNullable<TunnelState['events']> }) {
       {events.map((e, i) => {
         const look = EVENT_LOOK[e.kind] ?? EVENT_LOOK.profile
         return (
-          <CardRow
+          <Row
             key={i}
-            lead={<StatusGlyph name={look.name} className={look.cls} />}
+            iconInset
+            leading={<StatusGlyph name={look.name} className={look.cls} />}
             title={t(`tunnel.event.${e.kind}`, { defaultValue: e.kind })}
-            body={<span className="tabular-nums">{dayTime(e.at, lang, now, t)}</span>}
+            subtitle={<span className="tabular-nums">{dayTime(e.at, lang, now, t)}</span>}
+            subtitleLines={1}
+            wrap
           />
         )
       })}
@@ -522,10 +551,10 @@ function EventRows({ events }: { events: NonNullable<TunnelState['events']> }) {
 
 function Events({ state: s, onAll }: { state: TunnelState; onAll: () => void }) {
   const { t } = useTranslation()
-  const events = s.events ?? []
+  const events = s.events
   if (events.length === 0) return null
   return (
-    <Section header={t('tunnel.events.header')} className="mt-9" id="tunnel-events">
+    <Section header={t('tunnel.events.header')} className="mt-8" id="tunnel-events">
       <EventRows events={events.slice(0, 3)} />
       {events.length > 3 && <Row onClick={onAll} iconInset leading={<span className="w-[30px]" />} title={t('tunnel.events.all', { n: events.length })} chevron />}
     </Section>
@@ -554,7 +583,7 @@ function ProfileSheet({
   const now = useNow()
   const p = s.profile
   if (!p) return null
-  const warnings = p.warnings ?? []
+  const warnings = p.warnings
   const fact = (label: string, value: string, mono = true) => (
     <Row
       title={label}
@@ -582,10 +611,13 @@ function ProfileSheet({
         </Section>
       )}
       <Section className="mt-6" footer={t('tunnel.replace.footnote')}>
-        <CardRow
-          lead={uploading ? <Spinner size="sm" /> : <Upload aria-hidden className="size-5 text-accent" strokeWidth={2.1} />}
-          title={<span className="text-accent-text">{t('tunnel.replace')}</span>}
+        {/* The hub's 44 px accent row, as in the approved sheet: a sheet row, not a card row with a tile. */}
+        <Row
           onClick={onReplace}
+          accent
+          iconInset
+          leading={<span className="grid w-[30px] place-items-center text-accent-text">{uploading ? <Spinner size="sm" /> : <Upload aria-hidden className="size-5" />}</span>}
+          title={t('tunnel.replace')}
         />
       </Section>
       <Section className="mt-6">
@@ -614,7 +646,7 @@ function Broken({ state: s }: { state: TunnelState }) {
     }
   }
   return (
-    <Section header={t('tunnel.broken.header')} footer={t('tunnel.broken.footer')} className="mt-9" id="tunnel-broken">
+    <Section header={t('tunnel.broken.header')} footer={t('tunnel.broken.footer')} className="mt-8" id="tunnel-broken">
       {list.map((b) => (
         <Row
           key={b.account}

@@ -13,6 +13,7 @@ import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } fro
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
 import { liveAction, liveDocument, liveHandlers } from './live'
 import { pagesCheck, pagesPage } from './pages'
+import { configureTunnels, tunnelHandlers } from './tunnel'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
 
 // ---------------------------------------------------------------- state
@@ -38,6 +39,7 @@ export function configureFromUrl() {
     db = seed(scenario ?? (import.meta.env.VITE_FH_DEMO ? 'demo' : 'default'), slow)
   }
   save()
+  configureTunnels()
 }
 
 function save() {
@@ -1963,6 +1965,7 @@ export const handlers = [
     return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
   }),
   ...liveHandlers,
+  ...tunnelHandlers({ guard, fail, slow: () => db.slow }),
 ]
 
 /**

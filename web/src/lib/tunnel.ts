@@ -27,7 +27,7 @@ export interface TunnelProfile {
   preshared_key: boolean
   keepalive: number
   mtu: number
-  warnings: TunnelProblem[] | null
+  warnings: TunnelProblem[]
   uploaded_at: string
 }
 
@@ -57,14 +57,14 @@ export interface TunnelModule {
   on: boolean
   /** the row's own kill switch; null: the default (`defaults.kill_switch`) */
   kill_switch: boolean | null
-  /** the module's own home-network switch, off unless it is true */
-  lan: boolean | null
+  /** the module's own home-network switch: true opens the home network to this module alone */
+  lan: boolean
   effective: { kill_switch: { value: boolean; source: SettingSource } }
   defaults: { kill_switch: { value: boolean; source: 'module' | 'tunnel' } }
   /** the hub tunnel's route of an `on` module; always null on a family's rows */
   route: TunnelRoute | null
   /** a family's rows only: the workers of the module whose route goes through the family's tunnel */
-  sessions?: TunnelSession[] | null
+  sessions?: TunnelSession[]
 }
 
 export interface TunnelStatus {
@@ -95,18 +95,18 @@ export interface TunnelState {
   profile: TunnelProfile | null
   profile_error?: 'unreadable' | 'invalid' | 'refused' | 'too_many'
   kill_switch: boolean
-  modules: TunnelModule[] | null
+  modules: TunnelModule[]
   check: TunnelCheck | null
-  route_counts?: RouteCounts
+  route_counts: RouteCounts
   status: TunnelStatus | null
   status_at: string | null
   applied: boolean
   incident: { since: string; blocked: boolean } | null
-  events: { kind: TunnelEventKind; at: string }[] | null
+  events: { kind: TunnelEventKind; at: string }[]
   updated_at: string | null
   updated_by: string | null
   /** the superadmin's answer only: the families' tunnels the server leaves out */
-  broken?: { account: string; error: string }[] | null
+  broken?: { account: string; error: string }[]
 }
 
 /** The body of PUT …/modules/{id}: the row, whole. */
@@ -187,35 +187,37 @@ export function routeWords(route: TunnelRoute | null, t: TFunction, lang: Lang):
 }
 
 /** hasOwnSettings: the row sets the kill switch itself or opens the home network. */
-export const hasOwnSettings = (m: TunnelModule) => m.kill_switch !== null || m.lan === true
+export const hasOwnSettings = (m: TunnelModule) => m.kill_switch !== null || m.lan
 
 /** summaryParts is a module row's meta line: what it does when the tunnel drops, who decided, and the home network. */
 export function summaryParts(m: TunnelModule, t: TFunction): string[] {
   const k = m.effective.kill_switch
   const parts = [t(k.value ? 'tunnel.summary.block' : 'tunnel.summary.direct')]
   if (k.source === 'module') parts.push(t('tunnel.summary.module'))
-  if (m.lan === true) parts.push(t('tunnel.summary.lan'))
+  if (m.lan) parts.push(t('tunnel.summary.lan'))
   return parts
 }
 
 /** sessionsOf is every session that runs through the tunnel, of the modules that are on. */
 export function sessionsOf(s: TunnelState): TunnelSession[] {
-  return (s.modules ?? []).flatMap((m) => (m.on ? (m.sessions ?? []) : []))
+  return s.modules.flatMap((m) => (m.on ? (m.sessions ?? []) : []))
+}
+
+/** endedByModuleKill is the sessions a module's own kill switch `kill` ends: its sessions, when the value in effect changes. */
+export function endedByModuleKill(m: TunnelModule, kill: boolean | null): TunnelSession[] {
+  const next = kill ?? m.defaults.kill_switch.value
+  return m.on && next !== m.effective.kill_switch.value ? (m.sessions ?? []) : []
+}
+
+/** endedByGeneralKill is the sessions the general kill switch `kill` ends: those of the modules that follow it. */
+export function endedByGeneralKill(s: TunnelState, kill: boolean): TunnelSession[] {
+  return s.modules.flatMap((m) => (m.on && m.effective.kill_switch.source === 'tunnel' && m.effective.kill_switch.value !== kill ? (m.sessions ?? []) : []))
 }
 
 /** joinNames is «Alice», «Alice и Bob», «Alice, Bob и Carlos». */
 export function joinNames(names: string[], t: TFunction): string {
   if (names.length <= 1) return names.join('')
   return `${names.slice(0, -1).join(', ')} ${t('tunnel.and')} ${names[names.length - 1]}`
-}
-
-/** countsOf is the answer's route counts, or the ones its rows show (an older hub). */
-export function countsOf(s: TunnelState): RouteCounts {
-  if (s.route_counts) return s.route_counts
-  const c: RouteCounts = { tunnel: 0, pending: 0, blocked: 0, direct: 0, error: 0 }
-  const routes = s.scope === 'hub' ? (s.modules ?? []).filter((m) => m.on).map((m) => m.route) : sessionsOf(s).map((x) => x.route)
-  for (const r of routes) c[r?.state ?? 'pending'] += 1
-  return c
 }
 
 /** statusWords is the status row's title and the parts of its subtitle. */
@@ -233,7 +235,7 @@ export function statusWords(s: TunnelState, look: TunnelLook, t: TFunction, lang
       const since = s.incident?.since ?? s.status?.down_since
       const cause = since ? t('tunnel.down.since', { time: fmtTime(since, lang) }) : t('tunnel.down.cause')
       if (s.scope === 'family') return { title: t('tunnel.down.title'), parts: [cause, t(look === 'down-blocked' ? 'tunnel.down.wait' : 'tunnel.down.direct')] }
-      const c = countsOf(s)
+      const c = s.route_counts
       const what =
         c.blocked && c.direct
           ? `${t('tunnel.down.n_wait', { count: c.blocked })}, ${t('tunnel.down.n_direct', { count: c.direct })}`
@@ -271,7 +273,7 @@ export const brokenKey = (e: string) => `tunnel.broken.${BROKEN_KEY[e] ?? e}`
 /** warningParts is the hub's warning line: modules whose route failed and families whose tunnel is broken. */
 export function warningParts(s: TunnelState, t: TFunction): string[] {
   if (s.scope !== 'hub') return []
-  const failed = countsOf(s).error
+  const failed = s.route_counts.error
   const broken = (s.broken ?? []).length
   const parts: string[] = []
   if (failed > 0) parts.push(t('tunnel.warning.failed', { count: failed }))
