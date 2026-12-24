@@ -322,6 +322,11 @@ extension TunnelEvent {
     }
 }
 
+extension TunnelModule {
+    /// The module as the person reads it: its tab's title in the app's language, else English, else its name.
+    var shownName: String { displayName(AppLanguage.tag) }
+}
+
 extension TunnelState {
     /// The people whose sessions run through the family's tunnel, in order, gone people left out.
     var sessionNames: [String] { sessions.map(\.name).filter { !$0.isEmpty } }
@@ -346,12 +351,20 @@ enum TunnelQuestions {
         return base + " " + String(localized: L.Tunnel.removeSessions(count, TunnelFormat.names(s.sessionNames)))
     }
 
-    /// T17's title and text for a module's running sessions.
-    static func endSessions(_ row: TunnelModule) -> (title: String, text: String) {
-        let names = row.sessions.map(\.name).filter { !$0.isEmpty }
+    /// T17's title and text for a module's sessions: the ones its tick would end (an off row's too).
+    static func endSessions(_ row: TunnelModule) -> (title: String, text: String) { endSessions(row.sessions) }
+
+    /// T17's title and text for these sessions.
+    static func endSessions(_ sessions: [TunnelSession]) -> (title: String, text: String) {
+        let names = sessions.map(\.name).filter { !$0.isEmpty }
         let joined = TunnelFormat.names(names)
         let text = names.isEmpty ? "" : String(localized: names.count == 1 ? L.Tunnel.confirmEndOne(joined)
             : L.Tunnel.confirmEndMany(joined))
-        return (String(localized: L.Tunnel.confirmEndTitle(row.sessions.count)), text)
+        return (String(localized: L.Tunnel.confirmEndTitle(sessions.count)), text)
+    }
+
+    /// The sessions the general kill switch set to `on` ends: of the rows that are on and follow it.
+    static func endedByGeneralKillSwitch(_ s: TunnelState, _ on: Bool) -> [TunnelSession] {
+        s.modules.flatMap { $0.endedByGeneralKillSwitch(on) }
     }
 }

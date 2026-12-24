@@ -17,14 +17,18 @@ struct TunnelTests {
         "uploaded_at": "2026-12-21T20:00:00.000Z"},
       "kill_switch": false,
       "modules": [
-        {"id": "portal", "name": "Portal", "eligible": true, "on": true, "kill_switch": null, "lan": false,
+        {"id": "portal", "name": "Portal", "title": {"en": "Portal", "ru": "Портал", "pt-BR": "Portal BR"},
+         "eligible": true, "on": true, "kill_switch": null, "lan": false,
          "effective": {"kill_switch": {"value": true, "source": "module"}},
          "defaults": {"kill_switch": {"value": true, "source": "module"}},
-         "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""}},
+         "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""},
+         "sessions": []},
         {"id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
          "effective": {"kill_switch": {"value": false, "source": "tunnel"}},
          "defaults": {"kill_switch": {"value": false, "source": "tunnel"}},
-         "route": null}
+         "route": null,
+         "sessions": [{"person": "per_a", "name": "Alice", "color": 1, "route": null},
+                      {"person": "per_m", "name": "Marek", "color": 0, "route": null}]}
       ],
       "check": {"ok": true, "exit_ip": "198.51.100.24", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"},
       "route_counts": {"tunnel": 1, "pending": 0, "blocked": 0, "direct": 0, "error": 0},
@@ -43,7 +47,7 @@ struct TunnelTests {
 
     static let familyJSON = #"""
     {"scope": "family", "available": true, "reason": "", "profile": null, "kill_switch": true,
-     "modules": [{"id": "browser", "name": "Браузер", "eligible": true, "on": true, "kill_switch": false, "lan": false,
+     "modules": [{"id": "browser", "name": "Browser", "title": {"en": "Browser", "ru": "Браузер"}, "eligible": true, "on": true, "kill_switch": false, "lan": false,
        "effective": {"kill_switch": {"value": false, "source": "override"}},
        "defaults": {"kill_switch": {"value": true, "source": "module"}}, "route": null,
        "sessions": [{"person": "per_alice", "name": "Alice", "color": 1,
@@ -105,6 +109,29 @@ struct TunnelTests {
         #expect(s.phase == .unavailable)
         #expect(TunnelProfileError(wire: "too_many") == .tooMany)
         #expect(TunnelProfileError(wire: "later") == .other("later"))
+    }
+
+    /// A row is named by its tab's title in the person's language, else English, else the manifest's name.
+    @Test func aRowIsNamedByItsTabTitle() throws {
+        let s = try Self.decode(Self.hubJSON)
+        #expect(s.modules[0].displayName("ru") == "Портал")
+        #expect(s.modules[0].displayName("pt-BR") == "Portal BR")
+        #expect(s.modules[0].displayName("de") == "Portal", "else English")
+        #expect(s.modules[1].title.isEmpty && s.modules[1].displayName("ru") == "School", "no tab: the manifest's name")
+    }
+
+    /// Every row lists the sessions its tick would end: an off row the workers the tunnel would take. Only the rows
+    /// that are on run through the tunnel (a removal or the kill switch ends theirs alone).
+    @Test func anOffRowsSessionsEndOnlyByItsTick() throws {
+        let s = try Self.decode(Self.hubJSON)
+        let off = s.modules[1]
+        #expect(!off.on && off.sessions.map(\.name) == ["Alice", "Marek"] && off.sessions.allSatisfy { $0.route == nil })
+        #expect(s.sessions.isEmpty, "the sessions through the tunnel: the on rows' only")
+        #expect(TunnelModuleUpdate(on: true, killSwitch: nil, lan: true).endsSessions(of: off), "a tick on moves them")
+        #expect(!TunnelModuleUpdate(on: false, killSwitch: true, lan: true).endsSessions(of: off),
+                "an off row's kill switch moves nothing")
+        #expect(!TunnelModuleUpdate(on: false, killSwitch: nil, lan: false).endsSessions(of: off), "nor its home network")
+        #expect(off.endedByGeneralKillSwitch(true).isEmpty)
     }
 
     @Test func theRowIsSentWholeWithAnExplicitDefault() throws {

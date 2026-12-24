@@ -127,8 +127,8 @@ extension FakeHub {
         t.state.incident = nil
         t.appliesAt = now().addingTimeInterval(Self.tunnelApplySeconds)
         t.state.events.insert(TunnelEvent(kind: .profile, at: now()), at: 0)
-        // A new profile moves every session's traffic: they end.
-        for i in t.state.modules.indices { t.state.modules[i].sessions = [] }
+        // A new profile moves the traffic of every session through the tunnel: they end.
+        for i in t.state.modules.indices where t.state.modules[i].on { t.state.modules[i].sessions = [] }
         recount(&t)
         db.tunnels[scope] = t
         db.tunnelWrites.append("profile")
@@ -142,7 +142,7 @@ extension FakeHub {
         var t = try kept(scope)
         let available = t.state.available
         t = FakeTunnel(state: TunnelState(scope: scope, available: available, modules: t.state.modules.map {
-            TunnelModule(id: $0.id, name: $0.name, eligible: $0.eligible,
+            TunnelModule(id: $0.id, name: $0.name, title: $0.title, eligible: $0.eligible,
                          effectiveKillSwitch: TunnelSetting(value: false, source: .tunnel))
         }, broken: t.state.broken), declared: t.declared)
         Self.reapply(&t)
@@ -159,8 +159,9 @@ extension FakeHub {
         let before = t.state.modules
         t.state.killSwitch = on
         Self.reapply(&t)
-        // A module whose effective kill switch moved ends its sessions.
-        for i in t.state.modules.indices where t.state.modules[i].effectiveKillSwitch != before[i].effectiveKillSwitch {
+        // A module that is on and whose effective kill switch moved ends its sessions.
+        for i in t.state.modules.indices where t.state.modules[i].on
+            && t.state.modules[i].effectiveKillSwitch != before[i].effectiveKillSwitch {
             t.state.modules[i].sessions = []
         }
         recount(&t)
@@ -184,7 +185,7 @@ extension FakeHub {
         t.state.modules[i].on = update.on
         t.state.modules[i].killSwitch = update.killSwitch
         t.state.modules[i].lan = update.lan
-        if ends || !update.on { t.state.modules[i].sessions = [] }
+        if ends { t.state.modules[i].sessions = [] }
         if scope == .hub {
             t.state.modules[i].route = update.on ? (row.on ? row.route : TunnelRoute(state: .pending)) : nil
         }
@@ -287,7 +288,7 @@ extension FakeHub {
     private func recount(_ t: inout FakeTunnel) {
         let routes: [TunnelRoute?] = t.state.scope == .hub
             ? t.state.modules.filter(\.on).map(\.route)
-            : t.state.modules.flatMap(\.sessions).map(\.route)
+            : t.state.sessions.map(\.route)
         var c = TunnelRouteCounts()
         for r in routes {
             switch r?.state ?? .pending {
@@ -378,7 +379,8 @@ extension FakeHub {
                                         TunnelProblem(code: "conf_dns_ignored", line: 4, warning: true),
                                     ], uploadedAt: ago(15 * 3600 + 1200))
         let through = { (s: TimeInterval) in TunnelRoute(state: .tunnel, since: ago(s)) }
-        var browser = TunnelModule(id: "browser", name: "Браузер", eligible: true, on: true, sessions: [
+        var browser = TunnelModule(id: "browser", name: "Browser", title: ["en": "Browser", "ru": "Браузер"],
+                                   eligible: true, on: true, sessions: [
             TunnelSession(person: "per_alice", name: "Alice", color: 1, route: through(600)),
             TunnelSession(person: "per_bob", name: "Bob", color: 4, route: through(360)),
         ])
@@ -446,17 +448,21 @@ extension FakeHub {
         func ago(_ s: TimeInterval) -> Date { t.addingTimeInterval(-s) }
         let down = sample == .hubDown
         var modules = [
-            TunnelModule(id: "school", name: "Школьный дневник", on: true,
+            TunnelModule(id: "school", name: "School", title: ["en": "School diary", "ru": "Школьный дневник"], on: true,
                          route: TunnelRoute(state: down ? .blocked : .tunnel, since: ago(3 * 3600 + 18 * 60))),
-            TunnelModule(id: "photos", name: "Фотоальбом", on: true, killSwitch: false,
+            TunnelModule(id: "photos", name: "Photos", title: ["en": "Photo album", "ru": "Фотоальбом"], on: true,
+                         killSwitch: false,
                          route: down ? TunnelRoute(state: .direct, since: ago(480))
                              : TunnelRoute(state: .error, error: "route_refused: 10.77.0.0/24 overlaps fh-net-photos "
                                  + "(10.77.0.0/24); give the tunnel another address", errorCode: "route_refused")),
-            TunnelModule(id: "browser", name: "Браузер", on: true,
+            TunnelModule(id: "browser", name: "Browser", title: ["en": "Browser", "ru": "Браузер"], on: true,
                          route: TunnelRoute(state: down ? .blocked : .pending)),
-            TunnelModule(id: "notes", name: "Заметки"),
-            TunnelModule(id: "reminders", name: "Напоминания"),
-            TunnelModule(id: "vault", name: "Сейф", lan: true),
+            TunnelModule(id: "notes", name: "Notes", title: ["en": "Notes", "ru": "Заметки"]),
+            // An off row lists the direct workers a tick on would move.
+            TunnelModule(id: "reminders", name: "Reminders", title: ["en": "Reminders", "ru": "Напоминания"],
+                         sessions: down ? [] : [TunnelSession(person: "per_marek", name: "Marek", color: 0),
+                                                TunnelSession(person: "per_alice", name: "Alice", color: 1)]),
+            TunnelModule(id: "vault", name: "Vault", title: ["en": "Vault", "ru": "Сейф"], lan: true),
         ]
         var state = TunnelState(scope: .hub, profile: TunnelProfile(
             address: "10.77.0.2/32", endpointHost: "pl-exit.example.net", endpointPort: 51820,

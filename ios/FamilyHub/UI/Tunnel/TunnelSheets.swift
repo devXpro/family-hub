@@ -52,7 +52,7 @@ struct TunnelModuleSheet: View {
     private var row: TunnelModule? { model.state?.modules.first { $0.id == moduleID } }
 
     var body: some View {
-        TunnelSheetFrame(title: Text(L.Tunnel.overrideTitle(row?.name ?? ""))) {
+        TunnelSheetFrame(title: Text(L.Tunnel.overrideTitle(row?.shownName ?? ""))) {
             List {
                 if let row {
                     killSwitchSection(row)
@@ -126,7 +126,7 @@ struct TunnelModuleSheet: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L.Tunnel.lanTitle)
-                    Text(L.Tunnel.lanText(row.name))
+                    Text(L.Tunnel.lanText(row.shownName))
                         .font(.subheadline)
                         .foregroundStyle(Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)

@@ -529,7 +529,7 @@ struct TunnelModuleRow: View {
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
             Button(action: open) {
-                Text(verbatim: row.name)
+                Text(verbatim: row.shownName)
                     .foregroundStyle(Color.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -562,7 +562,7 @@ struct TunnelModuleRow: View {
                         .contentShape(Rectangle().inset(by: -4))
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(Text(L.Tunnel.moreLabel(row.name)))
+                .accessibilityLabel(Text(L.Tunnel.moreLabel(row.shownName)))
                 .accessibilityIdentifier("tunnel.more.\(row.id)")
                 if model.saving.contains(row.id) {
                     ProgressView().frame(width: 51, height: 31).padding(.trailing, 2)
@@ -574,7 +574,7 @@ struct TunnelModuleRow: View {
                         } else {
                             send(on)
                         }
-                    })) { Text(verbatim: row.name) }
+                    })) { Text(verbatim: row.shownName) }
                         .cardSwitch()
                         .disabled(!row.eligible && !row.on)
                         .accessibilityIdentifier("tunnel.module.\(row.id)")
@@ -622,6 +622,8 @@ struct TunnelSessionRow: View {
 struct TunnelGeneralSection: View {
     let state: TunnelState
     let model: TunnelModel
+    /// The value a tap asks about while the question is up (it would end the sessions of the rows that follow it).
+    @State private var asking: Bool?
 
     var body: some View {
         Section {
@@ -635,10 +637,25 @@ struct TunnelGeneralSection: View {
                     ProgressView().frame(width: 51, height: 31).padding(.trailing, 2)
                 } else {
                     Toggle(isOn: Binding(get: { state.killSwitch }, set: { on in
-                        Task { await model.setKillSwitch(on) }
+                        if TunnelQuestions.endedByGeneralKillSwitch(state, on).isEmpty {
+                            Task { await model.setKillSwitch(on) }
+                        } else {
+                            asking = on
+                        }
                     })) { Text(L.Tunnel.killSwitch) }
                         .cardSwitch()
                         .accessibilityIdentifier("tunnel.killswitch")
+                        .question(isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+                            let words = TunnelQuestions.endSessions(
+                                TunnelQuestions.endedByGeneralKillSwitch(state, asking ?? !state.killSwitch))
+                            return Question(title: words.title, message: words.text,
+                                            action: String(localized: L.Tunnel.confirmEndButton)) {
+                                if let on = asking { Task { await model.setKillSwitch(on) } }
+                                asking = nil
+                            } cancel: {
+                                asking = nil
+                            }
+                        }
                 }
             }
             .accessibilityElement(children: .contain)

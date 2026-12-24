@@ -165,4 +165,24 @@ final class TunnelUITests: XCTestCase {
         XCTAssertTrue(text(app, containing: "home network").exists, "Сейф keeps its own home network while off")
         XCTAssertTrue(scrollTo(app.buttons["tunnel.broken.acc_7q2mxk"], in: app), "the broken family tunnel")
     }
+
+    /// The rows are named by their tab titles in the app's language («School diary», not the manifest's «School»), and
+    /// ticking on an off module whose workers would move asks first: «Напоминания» has two direct sessions.
+    func testTheHubNamesModulesByTitleAndATickOnAsksFirst() throws {
+        let app = launch(["-fakeTunnel", "hub", "-screen", "admin", "-adminScreen", "tunnel"])
+        XCTAssertTrue(app.staticTexts["School diary"].waitForExistence(timeout: 10), "the tab title")
+        XCTAssertFalse(app.staticTexts["School"].exists, "never the manifest's name")
+        let tick = app.switches["tunnel.module.reminders"]
+        XCTAssertTrue(scrollTo(tick, in: app))
+        XCTAssertEqual(tick.value as? String, "0")
+        tick.tap()
+        XCTAssertTrue(app.staticTexts["End 2 sessions?"].waitForExistence(timeout: 5), "the question names the count")
+        try UITestLaunch.tapButton(app, UITestLaunch.cancel)
+        XCTAssertEqual(tick.value as? String, "0", "cancelled: still off")
+        let notes = app.switches["tunnel.module.notes"]
+        XCTAssertTrue(scrollTo(notes, in: app))
+        notes.tap()
+        XCTAssertTrue(waitForValue(notes, "1"), "no sessions: no question")
+        XCTAssertFalse(app.staticTexts["End 2 sessions?"].exists)
+    }
 }

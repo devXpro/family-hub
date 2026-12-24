@@ -184,16 +184,47 @@ struct TunnelCardTests {
             TunnelQuestions.asksFirst(TunnelModuleUpdate(on: on, killSwitch: kill, lan: lan), row)
         }
         #expect(asks(false, nil, false, running), "the tick off ends the sessions")
-        #expect(asks(true, false, false, running), "the kill switch moves the traffic")
-        #expect(asks(true, true, false, running))
+        #expect(asks(true, false, false, running), "the kill switch in effect changes: the traffic moves")
+        #expect(!asks(true, true, false, running), "the value in effect stays: nothing moves")
+        #expect(!asks(false, false, false, Self.row(on: false, sessions: Self.sessions)),
+                "an off row's kill switch: only its tick counts")
         #expect(!asks(true, nil, true, running), "the home network keeps the address")
         #expect(!asks(true, nil, false, running), "no change")
         #expect(!asks(false, nil, false, idle), "no sessions, no question")
         #expect(!asks(true, false, false, idle))
-        let off = Self.row(on: false)
-        #expect(!asks(true, nil, false, off), "an off module has no sessions to end")
+        let offRunning = Self.row(on: false, sessions: Self.sessions)
+        #expect(asks(true, nil, false, offRunning), "ticking on moves the running sessions into the tunnel")
+        #expect(TunnelQuestions.endSessions(offRunning).title == Self.s(L.Tunnel.confirmEndTitle(2)))
+        #expect(!asks(false, nil, true, offRunning), "the home network of an unticked module asks nothing")
+        #expect(!asks(true, nil, false, Self.row(on: false)), "an unticked module without sessions: no question")
         #expect(TunnelModuleUpdate(on: true, killSwitch: nil, lan: true).opensHome(from: running))
         #expect(!TunnelModuleUpdate(on: true, killSwitch: nil, lan: false).opensHome(from: Self.row(lan: true)))
+    }
+
+    /// A kill switch or a removal ends only the sessions through the tunnel (the rows that are on); the general kill
+    /// switch only those of the rows that follow it.
+    @Test func killSwitchesAndRemovalCountOnlyTheRowsThatAreOn() {
+        let follows = Self.row(effective: TunnelSetting(value: false, source: .tunnel), sessions: Self.sessions)
+        let own = Self.row(killSwitch: false, effective: TunnelSetting(value: false, source: .override),
+                           sessions: [TunnelSession(person: "per_c", name: "Carol", color: 2)])
+        let off = Self.row(on: false, effective: TunnelSetting(value: false, source: .tunnel),
+                           sessions: [TunnelSession(person: "per_d", name: "Dan", color: 3)])
+        let state = TunnelState(scope: .family, profile: Self.profile, modules: [follows, own, off])
+        #expect(TunnelQuestions.endedByGeneralKillSwitch(state, true).map(\.name) == ["Alice", "Bob"])
+        #expect(TunnelQuestions.endedByGeneralKillSwitch(state, false).isEmpty, "no value in effect changes")
+        #expect(state.sessionNames == ["Alice", "Bob", "Carol"], "a removal ends the on rows' sessions only")
+        #expect(TunnelQuestions.removeText(state).contains(Self.s(L.Tunnel.removeSessions(3,
+            TunnelFormat.names(["Alice", "Bob", "Carol"])))))
+        #expect(!TunnelModuleUpdate(on: false, killSwitch: true, lan: false).endsSessions(of: off))
+    }
+
+    /// The card names a module by its tab title in the app's language, else English, else the manifest's name.
+    @Test func aModuleIsNamedByItsTabTitle() {
+        var row = Self.row()
+        #expect(row.shownName == "Browser")
+        row.title = ["en": "Web browser", "ru": "Браузер"]
+        #expect(row.shownName == row.displayName(AppLanguage.tag))
+        #expect(row.displayName("ru") == "Браузер" && row.displayName("de") == "Web browser")
     }
 
     @Test func problemsReadByLineAndCode() {
@@ -261,7 +292,7 @@ struct TunnelCardTests {
         let asked = app.ceremony.count
         await model.setModule(row, TunnelModuleUpdate(on: row.on, killSwitch: row.killSwitch, lan: true))
         #expect(app.ceremony.count == asked + 1, "opening asks for the step-up")
-        #expect(app.ceremony.reasons.last?.contains("Браузер") == true, "the step-up names the module")
+        #expect(app.ceremony.reasons.last?.contains(row.shownName) == true, "the step-up names the module")
         let open = try #require(model.state?.modules.first)
         #expect(open.lan && open.sessions.count == 2, "the home network ends no session")
 

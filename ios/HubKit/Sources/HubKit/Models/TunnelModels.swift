@@ -108,8 +108,8 @@ public struct TunnelState: Sendable, Hashable, Decodable {
         }
     }
 
-    /// The sessions of every module, in module order (the family's card; empty for the hub's).
-    public var sessions: [TunnelSession] { modules.flatMap(\.sessions) }
+    /// The sessions through the tunnel: those of the rows that are on, in module order (a removal ends them).
+    public var sessions: [TunnelSession] { modules.filter(\.on).flatMap(\.sessions) }
 
     /// While down: any switched-on module holds its traffic back (its kill switch is on).
     public var holds: Bool { modules.contains { $0.on && $0.effectiveKillSwitch.value } }
@@ -239,10 +239,13 @@ public enum TunnelProfileError: Sendable, Hashable {
 }
 
 /// A module's row: the tick, its own kill switch (nil: the default), its own home-network switch, what applies and
-/// what «По умолчанию» stands for, the hub tunnel's route and the family's sessions.
+/// what «По умолчанию» stands for, the hub tunnel's route and the sessions its tick would end.
 public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
     public var id: String
+    /// The manifest's name: shown only for a module without a tab (`displayName`).
     public var name: String
+    /// The tab's title per language («en», «ru», «pt-BR»); empty for a module without a tab.
+    public var title: [String: String]
     /// False for a row kept from before (the module went): it can be turned off, not on.
     public var eligible: Bool
     public var on: Bool
@@ -254,14 +257,17 @@ public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
     public var defaultKillSwitch: TunnelSetting
     /// The hub tunnel's route of an `on` module; nil for a family's rows and before the deployer reported.
     public var route: TunnelRoute?
-    /// The family's workers of this module through its tunnel, the oldest first (empty for the hub's).
+    /// The workers the row's tick would move, and so end, the oldest first: of an `on` row those through the tunnel,
+    /// of one that is off those the tunnel would take (their `route` nil).
     public var sessions: [TunnelSession]
 
-    public init(id: String, name: String, eligible: Bool = true, on: Bool = false, killSwitch: Bool? = nil,
-                lan: Bool = false, effectiveKillSwitch: TunnelSetting = TunnelSetting(value: false, source: .tunnel),
+    public init(id: String, name: String, title: [String: String] = [:], eligible: Bool = true, on: Bool = false,
+                killSwitch: Bool? = nil, lan: Bool = false,
+                effectiveKillSwitch: TunnelSetting = TunnelSetting(value: false, source: .tunnel),
                 defaultKillSwitch: TunnelSetting? = nil, route: TunnelRoute? = nil, sessions: [TunnelSession] = []) {
         self.id = id
         self.name = name
+        self.title = title
         self.eligible = eligible
         self.on = on
         self.killSwitch = killSwitch
@@ -273,7 +279,7 @@ public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, eligible, on, lan, effective, defaults, route, sessions
+        case id, name, title, eligible, on, lan, effective, defaults, route, sessions
         case killSwitch = "kill_switch"
     }
 
@@ -286,6 +292,7 @@ public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        title = ((try? c.decodeIfPresent([String: String].self, forKey: .title)) ?? nil) ?? [:]
         eligible = (try? c.decodeIfPresent(Bool.self, forKey: .eligible)) ?? false
         on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? false
         killSwitch = (try? c.decodeIfPresent(Bool.self, forKey: .killSwitch)) ?? nil
@@ -300,6 +307,17 @@ public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
 
     /// The row has settings of its own (the «свой режим» badge).
     public var hasOwnSettings: Bool { killSwitch != nil || lan }
+
+    /// Its name as its tab shows it in `language` (`ModuleTab.label`), else the manifest's name.
+    public func displayName(_ language: String) -> String {
+        let label = title.isEmpty ? "" : ModuleTab(title: title, icon: "").label(language)
+        return label.isEmpty ? name : label
+    }
+
+    /// The sessions the general kill switch set to `on` ends: those of a row that is on, follows it, and would change.
+    public func endedByGeneralKillSwitch(_ on: Bool) -> [TunnelSession] {
+        self.on && effectiveKillSwitch.source == .tunnel && effectiveKillSwitch.value != on ? sessions : []
+    }
 }
 
 /// A switch's value and where it comes from.
@@ -608,9 +626,12 @@ public struct TunnelModuleUpdate: Sendable, Hashable, Encodable {
         on && lan && !(row.on && row.lan)
     }
 
-    /// The change moves the traffic of the row's running sessions (a tick or the kill switch; the home network keeps the
-    /// exit address, so it ends no session).
+    /// The change moves the traffic of the row's sessions: a tick on or off (an off row's sessions are those the tunnel
+    /// would take), or, on a row that is on, a kill switch whose value in effect changes. The home network keeps the
+    /// exit address, so it ends no session.
     public func endsSessions(of row: TunnelModule) -> Bool {
-        !row.sessions.isEmpty && (on != row.on || killSwitch != row.killSwitch)
+        guard !row.sessions.isEmpty else { return false }
+        if on != row.on { return true }
+        return row.on && (killSwitch ?? row.defaultKillSwitch.value) != row.effectiveKillSwitch.value
     }
 }

@@ -123,7 +123,8 @@ final class TunnelModel {
     func setModule(_ row: TunnelModule, _ update: TunnelModuleUpdate) async {
         saving.insert(row.id)
         defer { saving.remove(row.id) }
-        let action = scope == .family ? L.Tunnel.stepUpLAN(row.name) : L.Tunnel.stepUpLANHub(row.name)
+        let name = row.shownName
+        let action = scope == .family ? L.Tunnel.stepUpLAN(name) : L.Tunnel.stepUpLANHub(name)
         do {
             state = try await hub.call(stepUp: action) { [scope] in
                 try await $0.setTunnelModule(scope, moduleID: row.id, update)
