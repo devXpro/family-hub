@@ -261,7 +261,7 @@ private struct LiveWatchStrip: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Button { model.take() } label: {
                 HStack(spacing: 8) {
-                    if model.taking { ProgressView().tint(.white) }
+                    if model.taking { ProgressView() }
                     Text(L.Live.take).font(.headline).lineLimit(1)
                 }
             }
