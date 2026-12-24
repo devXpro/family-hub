@@ -76,7 +76,7 @@ type tunnelProblemDoc struct {
 type tunnelRowDoc struct {
 	On         bool  `bson:"on"`
 	KillSwitch *bool `bson:"kill_switch,omitempty"`
-	LAN        bool  `bson:"lan,omitempty"` // a row stored with lan null reads as false, closed
+	LAN        bool  `bson:"lan,omitempty"`
 }
 
 type tunnelEventDoc struct {

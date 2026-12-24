@@ -351,13 +351,13 @@ Packages worth knowing:
   alert, a quiet end only after 10 minutes back, a flapping line as one incident, none twice across a restart, the 6
   alerts a day of Europe/Warsaw and the day's last saying so, a family's owners only, sent without the write lock), and
   the routes (`api_test.go`: the gatekeeper's real sessions, CSRF and step-up, LAN opened only per module and with
-  step-up, a general `lan` refused, both scopes, the superadmin kept out of a family's tunnel but the removal of a
-  broken one, unique private addresses, fixed texts for a family, no key in an answer, a log or the audit).
+  step-up, both scopes, the superadmin kept out of a family's tunnel but the removal of a broken one, unique private
+  addresses, fixed texts for a family, no key in an answer, a log or the audit).
   `internal/notify`'s `hub_test.go` covers the hub alerts (to owners only, checked again when they go out),
   `internal/deployclient`'s `tunnels_test.go` the three calls, and the Mongo store's `tunnels_integration_test.go` the
   sealing (no key in the document, a profile of another tunnel or key does not open, a profile that fails the check not
-  kept), the targeted writes, the cascade and the generation counter, and a general `lan` stored before that opens
-  nothing. Past 4096 routes the newest workers' are left out (`TestDesiredCapsRoutes`).
+  kept), the targeted writes, the cascade and the generation counter, and a row's `lan` kept only when
+  true. Past 4096 routes the newest workers' are left out (`TestDesiredCapsRoutes`).
 
 ## Integration tests
 

@@ -1466,9 +1466,9 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   the write limits of the account and admin API count them. **Opening the home network needs step-up too**, and it opens
   for one module at a time: a `PUT …/modules/{id}` after which that module's route reaches the home network where it did
   not before (its own `lan` turned on while it is on, or turned on with `lan` on) is 403 `step_up_required` without a
-  fresh passkey, checked after the module's 404; closing it, and every other switch, needs none. There is no general LAN
-  switch: a `PUT …/settings` with `lan`, whatever its value, is 400, since a switch for every module would also give the
-  home to each module put through the tunnel later, unasked. No route takes an account id but one: a family's tunnel is
+  fresh passkey, checked after the module's 404; closing it, and every other switch, needs none. The tunnel's general
+  settings hold only the kill switch: a LAN switch for every module would also give the home to each module put through
+  the tunnel later, unasked. No route takes an account id but one: a family's tunnel is
   reached only from its own owner's session, and **the superadmin has no read of any family's tunnel** (their own
   family's, like anyone's, through their own `/api/account/tunnel`). Their one write is a removal: the superadmin's
   `GET` lists the families' tunnels the hub leaves out of the desired state (`broken`: the account id and why, nothing
@@ -1534,9 +1534,8 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
   module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access is
   the module's own row alone, on only when its `lan` is `true` (else the home network is dropped, and with it the home
-  router's own public address, §5 "LAN"). No default, general switch or field stored before opens it: the hub reads no
-  general `lan` from a tunnel's record, and a row's `lan` that is `null` or absent reads as closed. A worker's route is
-  resolved once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the
+  router's own public address, §5 "LAN"); no default or general switch opens it. A
+  worker's route is resolved once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the
   module, with that tunnel's switches, else the hub tunnel when it holds the module, with the hub tunnel's, else direct.
   It goes to the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the
   worker is asked for and again once its record goes (§5, "Workers"). On the host a worker's /32 comes before its

@@ -922,24 +922,13 @@ func (s *Service) brokenReason(rec Record) string {
 
 type settingsBody struct {
 	KillSwitch *bool `json:"kill_switch"`
-	// LAN is only there to be refused: the home network has no general switch, it opens one module at a time.
-	LAN json.RawMessage `json:"lan"`
 }
 
-// errGeneralLAN refuses the general home-network switch, which is gone: a switch for every module would also open the
-// home to every module put through the tunnel later, unasked.
-var errGeneralLAN = invalid("lan is not a general setting: the home network opens for one module at a time, with " +
-	`PUT …/tunnel/modules/{id} {"on": true, "lan": true}`)
-
-// putSettings is PUT …/tunnel/settings {"kill_switch": bool}: the general switch. A body with "lan", whatever its value,
-// is refused (errGeneralLAN).
+// putSettings is PUT …/tunnel/settings {"kill_switch": bool}: the general switch.
 func (s *Service) putSettings(c *gin.Context, sc scope) error {
 	var body settingsBody
 	if err := decode(c, &body); err != nil {
 		return err
-	}
-	if body.LAN != nil {
-		return errGeneralLAN
 	}
 	if body.KillSwitch == nil {
 		return invalid("kill_switch is required")
@@ -958,10 +947,10 @@ func (s *Service) putSettings(c *gin.Context, sc scope) error {
 type moduleBody struct {
 	On         *bool `json:"on"`
 	KillSwitch *bool `json:"kill_switch"` // null or absent: the default
-	LAN        *bool `json:"lan"`         // true opens the home network for the module; false, null or absent close it
+	LAN        bool  `json:"lan"`         // true opens the home network for the module
 }
 
-// putModule is PUT …/tunnel/modules/{id} {"on": bool, "kill_switch": null|bool, "lan": null|bool}: the module's row,
+// putModule is PUT …/tunnel/modules/{id} {"on": bool, "kill_switch": null|bool, "lan": bool}: the module's row,
 // replaced whole; only "lan": true opens the home network for it. A module the tunnel may not route answers 404, as
 // one that does not exist; a row kept from before (eligible false) can still be changed, but not turned on.
 func (s *Service) putModule(c *gin.Context, sc scope) error {
@@ -977,7 +966,7 @@ func (s *Service) putModule(c *gin.Context, sc scope) error {
 		return invalid("on is required")
 	}
 	ctx, v := c.Request.Context(), viewer(c)
-	row := ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN != nil && *body.LAN}
+	row := ModuleRow{ID: id, On: *body.On, KillSwitch: body.KillSwitch, LAN: body.LAN}
 	if err := s.setModule(c, sc, row, Change{By: v.Person.ID, At: s.now()}); err != nil {
 		return err
 	}

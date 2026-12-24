@@ -226,36 +226,20 @@ func TestTunnels(t *testing.T) {
 	assert.ErrorIs(t, err, core.ErrNotFound)
 }
 
-// TestTunnelLANOnlyPerModule: a tunnel stored before the general home-network switch went keeps it in its document,
-// and it opens nothing: a module reads as reaching the home network only with its own lan true. A row's lan is kept
-// only when it is true.
-func TestTunnelLANOnlyPerModule(t *testing.T) {
+// TestTunnelLANPerModule: a row's lan is the module's own home-network switch; it round-trips, and it is kept only
+// when it is true.
+func TestTunnelLANPerModule(t *testing.T) {
 	s, db := newStoreDB(t)
 	ts := s.TunnelStore()
-	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Disconnect(ctx) })
-	at := ms()
-	_, err = client.Database(db).Collection("tunnels").InsertOne(ctx, bson.D{{Key: "_id", Value: tunnels.HubKey},
-		{Key: "kill_switch", Value: false}, {Key: "lan", Value: true},
-		{Key: "modules", Value: bson.D{
-			{Key: "portal", Value: bson.D{{Key: "on", Value: true}}},
-			{Key: "school", Value: bson.D{{Key: "on", Value: true}, {Key: "lan", Value: nil}}},
-			{Key: "photos", Value: bson.D{{Key: "on", Value: true}, {Key: "lan", Value: false}}},
-			{Key: "mail", Value: bson.D{{Key: "on", Value: true}, {Key: "lan", Value: true}}}}},
-		{Key: "created_at", Value: at}, {Key: "updated_at", Value: at}})
-	require.NoError(t, err)
-
+	by := core.PersonID("per_superadminaaaaaaa")
+	for _, row := range []tunnels.ModuleRow{{ID: "portal", On: true}, {ID: "mail", On: true, LAN: true}} {
+		require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", row, tunnels.Change{By: by, At: ms()}))
+	}
 	rec, err := ts.Tunnel(ctx, tunnels.HubKey)
 	require.NoError(t, err)
-	lan := map[core.ModuleID]any{}
-	for id, row := range rec.Modules {
-		lan[id] = row.LAN
-	}
-	assert.Equal(t, map[core.ModuleID]any{"portal": false, "school": false, "photos": false, "mail": true}, lan,
-		"the old general switch opens nothing")
+	assert.False(t, rec.Modules["portal"].LAN)
+	assert.True(t, rec.Modules["mail"].LAN, "only the module's own switch opens it")
 
-	by := core.PersonID("per_superadminaaaaaaa")
 	require.NoError(t, ts.SetModule(ctx, tunnels.HubKey, "", tunnels.ModuleRow{ID: "mail", On: true},
 		tunnels.Change{By: by, At: ms()}))
 	assert.Equal(t, bson.D{{Key: "on", Value: true}}, rawRow(t, db, "mail"), "a closed row keeps no lan")
