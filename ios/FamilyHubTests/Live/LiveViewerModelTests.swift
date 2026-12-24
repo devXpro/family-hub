@@ -20,8 +20,10 @@ struct LiveViewerModelTests {
         #expect(end(4001) == .expired)
         #expect(end(4002) == .replaced)
         #expect(end(4003) == .noAccess)
-        #expect(end(4004, live: true) == .ended)
-        #expect(end(4004, live: false) == .noAccess)
+        // 4004 is a screen that is over, seen live or not (one opened just after it closed): never someone else's.
+        #expect(end(4004, live: true) == .gone)
+        #expect(end(4004, live: false) == .gone)
+        #expect(end(4004, done: true, live: true) == .gone)
         #expect(end(4008, "idle") == .idle)
         #expect(end(4008, "flood") == .unavailable)
         #expect(end(4009) == .unavailable)
@@ -138,7 +140,7 @@ struct LiveViewerModelTests {
     @Test func endsByCloseCode() async throws {
         let cases: [(Int, String, LiveEnd)] = [(4000, "", .ended), (4001, "", .expired), (4002, "", .replaced),
                                                (4003, "", .noAccess), (4008, "idle", .idle), (4009, "", .unavailable),
-                                               (4004, "", .ended)]
+                                               (4004, "", .gone)]
         for (code, reason, end) in cases {
             let opener = ManualLiveOpener()
             let model = LiveTests.model(opener)
@@ -155,13 +157,32 @@ struct LiveViewerModelTests {
         }
     }
 
-    @Test func anUnknownSessionBeforeAnyMetaIsNoAccess() async throws {
+    /// A screen opened just after it closed (the hub answers 4004 before any `meta`): the closed card, not «No access».
+    @Test func anUnknownSessionBeforeAnyMetaIsGone() async throws {
         let opener = ManualLiveOpener()
         let model = LiveTests.model(opener)
         model.start()
         #expect(await eventually { opener.last != nil })
         opener.last?.close(code: 4004)
-        #expect(await eventually { model.phase == .over(.noAccess) })
+        #expect(await eventually { model.phase == .over(.gone) })
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(opener.attempts == 1)
+    }
+
+    /// The gone card is the closed one: its stop glyph, and no way to open it again from the card.
+    @Test func goneLooksEndedAndDoesNotReopen() async throws {
+        #expect(!LiveEnd.gone.reopens)
+        #expect(LiveEnd.gone.symbol == LiveEnd.ended.symbol)
+        let opener = ManualLiveOpener()
+        let model = LiveTests.model(opener)
+        model.start()
+        #expect(await eventually { opener.last != nil })
+        opener.last?.close(code: 4004)
+        #expect(await eventually { model.phase == .over(.gone) })
+        model.reopen()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.phase == .over(.gone))
+        #expect(opener.attempts == 1)
     }
 
     @Test func theModulesDoneStateEndsIt() async throws {
@@ -325,6 +346,108 @@ struct LiveViewerModelTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(model.phase == .over(.expired))
         #expect(opener.attempts == 1)
+    }
+
+    // MARK: The restart line
+
+    /// A live screen whose line got `meta`.
+    private func liveScreen() async throws -> (LiveViewerModel, ManualLiveOpener, ManualLiveConnection) {
+        let opener = ManualLiveOpener()
+        let model = LiveTests.model(opener)
+        model.start()
+        #expect(await eventually { opener.last != nil })
+        let line = try #require(opener.last)
+        line.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        return (model, opener, line)
+    }
+
+    /// The module's `memory` or `crash` on a `live`, `waiting` or `watching` sets the line on top of what that state
+    /// does; its next `state` without one clears it.
+    @Test func aRestartReasonShowsUntilTheNextStateWithoutOne() async throws {
+        let (model, _, line) = try await liveScreen()
+        #expect(model.restart == nil)
+        line.emitState("live", reason: "memory")
+        #expect(await eventually { model.restart == .memory })
+        #expect(model.mode == .control)
+        #expect(model.acceptsInput)
+        line.emitState("waiting", reason: "crash")
+        #expect(await eventually { model.restart == .crash })
+        line.emitState("watching", reason: "memory")
+        #expect(await eventually { model.restart == .memory && model.watching })
+        line.emitState("watching")
+        #expect(await eventually { model.restart == nil })
+        #expect(model.watching)
+        line.emitState("live", reason: "crash")
+        #expect(await eventually { model.restart == .crash && model.mode == .control })
+        // A word the app does not know clears it too, as does a `live` with `handoff` (only a control reason).
+        line.emitState("surprise")
+        #expect(await eventually { model.restart == nil })
+        line.emitState("live", reason: "crash")
+        #expect(await eventually { model.restart == .crash })
+        line.emitState("live", reason: "handoff")
+        #expect(await eventually { model.restart == nil })
+        #expect(model.handoff)
+        // The module's own string is never a reason.
+        line.emitState("live", reason: "The browser ran out of memory")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.restart == nil)
+        #expect(model.phase == .live)
+    }
+
+    /// A drop and the background keep the line: the module says it once.
+    @Test func aRestartStaysAcrossAReconnectAndTheBackground() async throws {
+        let (model, opener, first) = try await liveScreen()
+        first.emitState("live", reason: "memory")
+        #expect(await eventually { model.restart == .memory })
+        first.close(code: LiveClose.abnormal)
+        #expect(await eventually { model.phase == .reconnecting })
+        #expect(model.restart == .memory)
+        #expect(await eventually { opener.attempts == 2 })
+        opener.last?.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        #expect(model.restart == .memory)
+        model.enterBackground()
+        #expect(model.restart == .memory)
+        model.enterForeground()
+        #expect(await eventually { opener.attempts == 3 })
+        opener.last?.emitMeta()
+        #expect(await eventually { model.phase == .live })
+        #expect(model.restart == .memory)
+    }
+
+    /// The person's «Взять управление» and «Готово» clear the line.
+    @Test func takeAndDoneClearTheRestart() async throws {
+        let (model, _, line) = try await liveScreen()
+        line.emitState("watching", reason: "crash")
+        #expect(await eventually { model.restart == .crash && model.canTake })
+        model.take()
+        #expect(model.restart == nil)
+        line.emitState("live", reason: "memory")
+        #expect(await eventually { model.restart == .memory && model.acceptsInput })
+        // A watch screen's «Готово»: the viewer stays (input stops until `watching`), the line goes.
+        model.done()
+        #expect(model.handingBack)
+        #expect(model.restart == nil)
+        #expect(model.phase == .live)
+    }
+
+    /// Nothing shows once over: the end clears the line, whatever ended it.
+    @Test func anEndClearsTheRestart() async throws {
+        let (model, _, line) = try await liveScreen()
+        line.emitState("live", reason: "memory")
+        #expect(await eventually { model.restart == .memory })
+        line.close(code: LiveClose.ended)
+        #expect(await eventually { model.phase == .over(.ended) })
+        #expect(model.restart == nil)
+
+        let (other, _, second) = try await liveScreen()
+        second.emitState("live", reason: "crash")
+        #expect(await eventually { other.restart == .crash && other.acceptsInput })
+        // A control screen's «Готово»: the done card at once, no line.
+        other.done()
+        #expect(other.phase == .over(.done))
+        #expect(other.restart == nil)
     }
 
     // MARK: The input

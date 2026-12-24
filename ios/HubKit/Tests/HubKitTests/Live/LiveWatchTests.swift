@@ -34,6 +34,27 @@ struct LiveWatchTests {
         #expect(LiveModuleState(state: "ended", reason: "handoff").endReason == nil)
     }
 
+    /// The program behind the screen restarted (`memory`, `crash`) and the screen goes on: tokens on `live`, `waiting`
+    /// and `watching` only; the module's string is never shown.
+    @Test func memoryAndCrashAreTheRestartReasons() throws {
+        #expect(state(#"{"t":"state","state":"live","reason":"memory"}"#)?.restartReason == .memory)
+        #expect(state(#"{"t":"state","state":"waiting","reason":"crash"}"#)?.restartReason == .crash)
+        let watching = try #require(state(#"{"t":"state","state":"watching","reason":"memory"}"#))
+        #expect(watching.restartReason == .memory)
+        #expect(watching.isWatching)
+        #expect(watching.controlReason == nil)
+        #expect(LiveModuleState(state: "live", reason: "crash").controlReason == nil)
+        for reason in ["", "Memory", "memory ", "oom", "handoff", "idle", "The browser crashed"] {
+            #expect(LiveModuleState(state: "live", reason: reason).restartReason == nil, "\(reason)")
+        }
+        // `live` with `handoff` stays only a control reason.
+        #expect(state(#"{"t":"state","state":"live","reason":"handoff"}"#)?.restartReason == nil)
+        for word in ["done", "ended", "surprise", "Live"] {
+            #expect(LiveModuleState(state: word, reason: "memory").restartReason == nil, "\(word)")
+        }
+        #expect(LiveModuleState(state: "ended", reason: "crash").endReason == nil)
+    }
+
     @Test func takeIsTheContractsJSON() {
         #expect(LiveInput.take.json == #"{"t":"take"}"#)
     }

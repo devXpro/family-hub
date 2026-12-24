@@ -197,7 +197,8 @@ export const textFits = (s: string) => s.length > 0 && utf8Length(s) <= LIVE_MAX
  * person only sees it (no input goes); the rest are over, each with its own card:
  * - `replaced` (4002): the screen opened on another device; «Открыть здесь» takes it back;
  * - `done`: the person pressed «Готово», or the module says it has what it needed;
- * - `ended` (4000 or the module's `ended`), `expired` (4001), `noaccess` (4003, 4004, a malformed address);
+ * - `ended` (4000, the module's `ended`, or 4004: an unknown session is one that has already closed, never someone
+ *   else's), `expired` (4001), `noaccess` (4003, a malformed address);
  * - `idle` (4008): closed by the hub's limits, «Открыть снова»;
  * - `unavailable` (4009, or the connection lost again and again): «Попробовать снова».
  */
@@ -220,7 +221,10 @@ export interface LiveModel {
   drops: number
   /** 4008 with the reason "idle" (two minutes without a frame or input), not another broken limit */
   idle: boolean
-  /** why the module's `ended` came, when its reason is one the viewer knows (endReason); never the module's string */
+  /**
+   * why the screen ended, when the viewer knows it: the module's `ended` reason (endReason), or `gone` for the hub's
+   * 4004; never the module's string
+   */
   endReason?: LiveEndReason
   /** the module's last state is `watching`: a frame shows the screen view-only, not the person's */
   watch: boolean
@@ -230,16 +234,32 @@ export interface LiveModel {
   pending?: 'take' | 'done'
   /** the module's `live` came with the reason `handoff`: the assistant asks the person in (the hub's own line) */
   handoff: boolean
+  /**
+   * the module's last `live`, `waiting` or `watching` came with a restart reason (restartReason): the program behind
+   * the screen restarted and the screen goes on (the hub's own line). The next state without one, `take` or «Готово»
+   * clears it; a reconnect keeps it.
+   */
+  restart?: LiveRestart
 }
 
 /**
- * The `ended` reasons the viewers know (docs/CONTRACT.md "Messages"): `idle`, the module closed the person's own
- * screen because nobody used it. Each has the viewer's own text.
+ * Why a screen ended, as far as the viewer knows: `idle`, the module's `ended` reason (docs/CONTRACT.md "Messages"):
+ * it closed the person's own screen because nobody used it; `gone`, the hub's 4004: the session had already closed
+ * when the viewer came (or meanwhile). Each has the viewer's own text.
  */
-export type LiveEndReason = 'idle'
+export type LiveEndReason = 'idle' | 'gone'
 
 /** endReason maps the module's reason token to one the viewer knows; anything else is none. */
 export const endReason = (reason: string): LiveEndReason | undefined => (reason === 'idle' ? 'idle' : undefined)
+
+/**
+ * The restart reasons of `live`, `waiting` and `watching` the viewers know: the program behind the screen restarted
+ * because a page used too much memory (`memory`) or it crashed (`crash`), and the screen goes on.
+ */
+export type LiveRestart = 'memory' | 'crash'
+
+/** restartReason maps the module's reason token to a restart the viewer knows; anything else is none. */
+export const restartReason = (reason: string): LiveRestart | undefined => (reason === 'memory' || reason === 'crash' ? reason : undefined)
 
 export const initialLive: LiveModel = { phase: 'connecting', words: '', framed: false, drops: 0, idle: false, watch: false, fromWatch: false, handoff: false }
 
@@ -279,8 +299,9 @@ export function closePhase(code: number): LivePhase | null {
     case 4002:
       return 'replaced'
     case 4003:
-    case 4004:
       return 'noaccess'
+    case 4004:
+      return 'ended'
     case 4008:
       return 'idle'
     case 4009:
@@ -311,11 +332,13 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
       return { ...m, meta: e.meta, drops: 0 }
     case 'frame':
       return { ...m, phase: m.watch ? 'watching' : 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
-    case 'state':
-      if (e.state === 'done') return { ...m, phase: 'done', drops: 0 }
-      if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), drops: 0 }
+    case 'state': {
+      if (e.state === 'done') return { ...m, phase: 'done', restart: undefined, drops: 0 }
+      if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), restart: undefined, drops: 0 }
+      // A known restart reason shows the hub's line; the next state without one takes it away.
+      const restart = restartReason(e.reason)
       // `watching`: view-only, once a frame is drawn; the hand-off line goes.
-      if (e.state === 'watching') return { ...m, phase: m.framed ? 'watching' : 'connecting', watch: true, fromWatch: true, pending: undefined, handoff: false, drops: 0 }
+      if (e.state === 'watching') return { ...m, phase: m.framed ? 'watching' : 'connecting', watch: true, fromWatch: true, pending: undefined, handoff: false, restart, drops: 0 }
       // `live` or `waiting`: the screen is live only once a frame is drawn (L01 until then, «Готово» off); after one,
       // the last picture stays. Only the known reason `handoff` shows the hub's line; a reconnect's `live` keeps it.
       return {
@@ -324,18 +347,21 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
         watch: false,
         pending: m.pending === 'take' ? undefined : m.pending,
         handoff: m.handoff || (e.state === 'live' && e.reason === 'handoff'),
+        restart,
         drops: 0,
       }
+    }
     case 'take':
-      return m.phase === 'watching' && !m.pending ? { ...m, pending: 'take' } : m
+      return m.phase === 'watching' && !m.pending ? { ...m, pending: 'take', restart: undefined } : m
     case 'done':
       if (m.phase !== 'live' || m.pending) return m
       // A screen that started in watch goes back to it when the module says `watching`; a hand-off one is over.
-      return m.fromWatch ? { ...m, pending: 'done' } : { ...m, phase: 'done' }
+      return m.fromWatch ? { ...m, pending: 'done', restart: undefined } : { ...m, phase: 'done', restart: undefined }
     case 'close': {
-      let phase = closePhase(e.code)
-      // An unknown session after a picture was shown is a session that ended meanwhile, not someone else's screen.
-      if (e.code === 4004 && m.frame) phase = 'ended'
+      // An unknown session is one that has already closed (just before the viewer came, or meanwhile), with or without
+      // a picture shown: never someone else's screen.
+      if (e.code === 4004) return { ...m, phase: 'ended', endReason: 'gone' }
+      const phase = closePhase(e.code)
       if (phase) return { ...m, phase, idle: phase === 'idle' && e.reason === 'idle' }
       const drops = m.drops + 1
       return drops >= MAX_DROPS ? { ...m, phase: 'unavailable', drops } : { ...m, phase: 'connecting', framed: false, drops }

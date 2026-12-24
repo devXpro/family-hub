@@ -1375,15 +1375,19 @@ Module → viewer:
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
   `{"t":"state","state":"live|waiting|watching|done|ended","reason":"…"}`. `watching` is the view-only state of
   watch (below).
-- The `reason` of `ended` and of `live` is a token, not text. The viewers know these and show their own words for them:
+- The `reason` of a `state` is a token, not text. The viewers know these and show their own words for them:
 
   | `state` | `reason` | Meaning |
   |---|---|---|
   | `ended` | `idle` | you ended the screen because nobody used it (no input of the person's for a while) |
   | `live` | `handoff` | you switched a screen in watch to control because you need the person (a hand-off) |
+  | `live`, `waiting`, `watching` | `memory` | what is behind the screen restarted because a page used too much memory; the screen goes on |
+  | `live`, `waiting`, `watching` | `crash` | what is behind the screen restarted after a crash; the screen goes on |
 
-  Any other reason, or none, gets the viewers' usual text: for `ended`, the text for a screen the module closed; for
-  `live`, none. The viewers never show the string you send: a new reason needs a contract change and new viewers. This
+  Send `memory` or `crash` once, with the screen's current state, to the viewer that is open when it happens or to the
+  next one: the viewers show a line until the person acts or the next `state` comes. Any other reason, or none, gets
+  the viewers' usual text: for `ended`, the text for a screen the module closed; for the others, none. Viewers older
+  than a token show nothing for it. The viewers never show the string you send: a new reason needs a contract change and new viewers. This
   `idle` is not the hub's own 4008 `idle` close (two minutes without a frame or input; the session lives on).
 - A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
   the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
@@ -1454,11 +1458,11 @@ not queued.
 
 | Code | Meaning |
 |---|---|
-| 4000 | ended by the module (`live.delete`, or its WebSocket closed normally) |
+| 4000 | ended by the module (`live.delete`, or its WebSocket closed normally); also a viewer of the person's own session that comes after its `live.delete` (the hub remembers it in memory until its `expires_at`) |
 | 4001 | expired |
 | 4002 | replaced by another viewer |
 | 4003 | access ended |
-| 4004 | unknown session |
+| 4004 | unknown session (none, another person's, another module's, or ended before the hub last started): a viewer never says it is someone else's |
 | 4008 | limits exceeded (reason `idle` after 120 s without a frame or input; the session lives on) |
 | 4009 | module unavailable |
 | 1001 | the hub stops |

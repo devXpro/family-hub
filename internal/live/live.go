@@ -128,6 +128,9 @@ type Service struct {
 	mu      sync.Mutex
 	relays  map[string]*relay // by session id: the one viewer of each session
 	stopped bool              // OnStop ran: no viewer is let in
+	// ended are the sessions their modules ended, by id, until their ExpiresAt: a viewer of its own one that comes
+	// after is told it ended (contract.LiveCloseEnded), not that there is no such session. Memory only.
+	ended map[string]Session
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -143,7 +146,8 @@ func New(d Deps, o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{deps: d, opts: o.withDefaults(), log: d.Log, connects: newConnectLimit(),
-		creates: map[core.ModuleID]*sync.Mutex{}, relays: map[string]*relay{}, ctx: ctx, cancel: cancel}
+		creates: map[core.ModuleID]*sync.Mutex{}, relays: map[string]*relay{}, ended: map[string]Session{}, ctx: ctx,
+		cancel: cancel}
 }
 
 // OnStop closes every viewer and its module connection (1001 going away) and waits for them: the HTTP server's
@@ -313,15 +317,49 @@ func (s *Service) delete(ctx context.Context, m modreq.Ref, args json.RawMessage
 	if args == nil || json.Unmarshal(args, &a) != nil || !contract.LiveSessionPattern.MatchString(a.Session) {
 		return 400, contract.LiveErrInvalid, nil
 	}
+	// Read first, to tell a late viewer of the person's own session that it ended; a failed read only loses that.
+	sess, readErr := s.deps.Store.GetSession(ctx, a.Session)
 	if err := s.deps.Store.DeleteSession(ctx, m.ID, a.Session); err != nil {
 		s.log.Warn("live: cannot delete a session", zap.String("module", string(m.ID)),
 			zap.String("session", a.Session), zap.Error(err))
 		return 503, contract.LiveErrUnavailable, nil
 	}
+	if readErr == nil && sess.Module == m.ID {
+		s.noteEnded(sess)
+	}
 	n := s.endWhere(func(r *relay) bool { return r.sess.ID == a.Session && r.sess.Module == m.ID }, endedByModule)
 	s.log.Info("live: a session ended by its module", zap.String("module", string(m.ID)),
 		zap.String("session", a.Session), zap.Int("viewers", n))
 	return 204, "", nil
+}
+
+// maxEnded is how many ended sessions the hub remembers at most: past it, a late viewer gets
+// contract.LiveCloseUnknown as before.
+const maxEnded = 4096
+
+// noteEnded remembers x, ended by its module, until its ExpiresAt; those past theirs go first.
+func (s *Service) noteEnded(x Session) {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.ended) >= maxEnded {
+		for id, e := range s.ended {
+			if !now.Before(e.ExpiresAt) {
+				delete(s.ended, id)
+			}
+		}
+	}
+	if len(s.ended) < maxEnded && now.Before(x.ExpiresAt) {
+		s.ended[x.ID] = x
+	}
+}
+
+// endedFor reports whether session id is one its module ended, of module m and viewer v, within its time.
+func (s *Service) endedFor(id string, m core.ModuleID, v core.Viewer) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.ended[id]
+	return ok && e.Module == m && e.Account == v.Account.ID && e.Person == v.Person.ID && s.now().Before(e.ExpiresAt)
 }
 
 // AccessLost implements core.AccessWatcher: people of account a may no longer use module m, so their viewers of m

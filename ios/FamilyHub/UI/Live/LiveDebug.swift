@@ -5,10 +5,11 @@ import HubKit
 /// DEBUG launch arguments of the screen viewer, with `-fakeHub` (DebugLaunch): the fake hub gets the mock-ups' browser
 /// module and its live session, and the viewer opens on it as a push would.
 ///
-/// - `-fakeLive connecting|live|typing|replaced|done|expired|ended|idle|noaccess|unavailable|reconnecting|old-hub|`
-///   `watch|handoff`: the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states come
-///   about a second after the first frame; `reconnecting` drops the line and refuses every new upgrade; `old-hub` is a
-///   hub without `live` in discovery (the module's tab opens instead); `watch` is a watch screen (empty title,
+/// - `-fakeLive connecting|live|typing|replaced|done|expired|ended|idle|noaccess|gone|unavailable|reconnecting|`
+///   `old-hub|watch|handoff`: the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states
+///   come about a second after the first frame (`gone` is the hub's 4004); `reconnecting` drops the line and refuses
+///   every new upgrade; `old-hub` is a hub without `live` in discovery (the module's tab opens instead); `watch` is a
+///   watch screen (empty title,
 ///   `watching`; «Взять управление» → `live`, «Готово» → `watching` again), and `handoff` the same whose assistant
 ///   asks for the person about 2.5 s after the first frame.
 /// - `-fakeLiveFrame <path>`: the JPEG every frame carries (the mock-ups' `live-frame.jpg`); else a drawn page.
@@ -52,6 +53,7 @@ enum LiveDebug {
         case "ended": return .ends(state: nil, code: LiveClose.ended, reason: "over", after: after)
         case "idle": return .ends(state: nil, code: LiveClose.limits, reason: "idle", after: after)
         case "noaccess": return .ends(state: nil, code: LiveClose.access, reason: "", after: after)
+        case "gone": return .ends(state: nil, code: LiveClose.unknown, reason: "", after: after)
         case "unavailable": return .ends(state: nil, code: LiveClose.unavailable, reason: "", after: after)
         case "reconnecting": return .drops(after: after)
         case "watch": return .watch(handoffAfter: nil)

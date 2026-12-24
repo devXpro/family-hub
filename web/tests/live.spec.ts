@@ -92,17 +92,34 @@ test('the bar and the box stay in L01 until the first frame, whatever the module
 })
 
 test('the close codes show their cards', async ({ page }) => {
-  const cases: [string, string][] = [
-    ['ended', 'Screen closed'],
-    ['expired', 'Time’s up'],
-    ['idle', 'Screen closed'],
-    ['noaccess', 'No access'],
-    ['down', 'Browser isn’t answering'],
+  const cases: [string, string, string][] = [
+    ['ended', 'Screen closed', 'Your assistant managed by itself.'],
+    ['expired', 'Time’s up', 'If you still need it, ask your assistant again.'],
+    ['idle', 'Screen closed', 'Two minutes without any action. Open it again if you still need it.'],
+    // 4004 on a fresh viewer: the person's own screen that has just closed, never «No access».
+    ['gone', 'Screen closed', 'This screen has already closed. Open it again if you still need it.'],
+    ['down', 'Browser isn’t answering', 'Try again in a minute. If that doesn’t help, tell your administrator.'],
   ]
-  for (const [mode, title] of cases) {
+  for (const [mode, title, text] of cases) {
     await open(page, VIEWER, 'live', `&live=${mode}`)
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    await expect(page.getByText(text)).toBeVisible()
   }
+})
+
+test('a restart of the program behind the screen shows the hub’s line above the words, and the screen goes on', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, VIEWER, 'live', '&live=restart')
+  const line = page.getByRole('status').filter({ hasText: 'The screen restarted: a page used too much memory.' })
+  await expect(line).toBeVisible()
+  await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled()
+  const words = await page.getByText(/^Your assistant says/).boundingBox()
+  const box = await line.boundingBox()
+  if (!words || !box) throw new Error('no layout')
+  expect(box.y + box.height).toBeLessThanOrEqual(words.y)
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+  await csp.expectClean()
 })
 
 test('an address naming no module of the account neither connects nor shows its text (SR3 L2)', async ({ page }) => {

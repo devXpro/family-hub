@@ -631,6 +631,96 @@
         }
       }
     },
+    "ios.live.ended.gone" : {
+      "comment" : "The screen viewer: under the title «Screen closed» when the person opened their own screen just after it had closed (e.g. from a notification or the module's tab). There is no button to reopen it on the card: the person opens it again from the module's tab.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذه الشاشة أُغلقت بالفعل. افتحها مجددًا إن كنت لا تزال تحتاجها."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Bildschirm ist bereits geschlossen. Öffne ihn erneut, wenn du ihn noch brauchst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This screen has already closed. Open it again if you still need it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta pantalla ya se cerró. Ábrela de nuevo si aún la necesitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet écran est déjà fermé. Rouvrez-le si vous en avez encore besoin."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo schermo è già stato chiuso. Riaprilo se ti serve ancora."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit scherm is al gesloten. Open het opnieuw als je het nog nodig hebt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten ekran jest już zamknięty. Jeśli nadal go potrzebujesz, otwórz go ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta tela já foi fechada. Abra de novo se ainda precisar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот экран уже закрыт. Если ещё нужно, откройте его снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ekran zaten kapandı. Hâlâ gerekiyorsa yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей екран уже закрито. Якщо ще потрібно, відкрийте його знову."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此屏幕已关闭。如仍需要，请重新打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此螢幕已關閉。如仍需要，請重新開啟。"
+          }
+        }
+      }
+    },
     "ios.live.ended.idle" : {
       "comment" : "The screen viewer: under the title «Screen closed» when the module closed the person's own screen because nobody used it for a while (the person opens it again from the module's tab).",
       "extractionState" : "extracted_with_value",
@@ -1622,91 +1712,91 @@
       }
     },
     "ios.live.noAccess.text" : {
-      "comment" : "The screen viewer: under the title «No access»: the screen belongs to someone else of the family.",
+      "comment" : "The screen viewer: under the title «No access»: this person may not open the screen (e.g. no longer allowed to use the module). Neutral: it does not say whose screen it is.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هذه الشاشة مفتوحة لشخص آخر في العائلة."
+            "value" : "ليس لديك إذن للوصول إلى هذه الشاشة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Bildschirm ist für eine andere Person in der Familie geöffnet."
+            "value" : "Du hast keinen Zugriff auf diesen Bildschirm."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This screen is open for another person in the family."
+            "value" : "You don’t have access to this screen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta pantalla está abierta para otra persona de la familia."
+            "value" : "No tienes acceso a esta pantalla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cet écran est ouvert pour une autre personne de la famille."
+            "value" : "Vous n’avez pas accès à cet écran."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo schermo è aperto per un’altra persona della famiglia."
+            "value" : "Non hai accesso a questo schermo."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dit scherm is geopend voor iemand anders in de familie."
+            "value" : "Je hebt geen toegang tot dit scherm."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ten ekran jest otwarty dla innej osoby w rodzinie."
+            "value" : "Nie masz dostępu do tego ekranu."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta tela está aberta para outra pessoa da família."
+            "value" : "Você não tem acesso a esta tela."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этот экран открыт для другого человека в семье."
+            "value" : "У вас нет доступа к этому экрану."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu ekran ailedeki başka biri için açık."
+            "value" : "Bu ekrana erişiminiz yok."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Цей екран відкрито для іншої людини в родині."
+            "value" : "У вас немає доступу до цього екрана."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此屏幕是为家庭中的另一位成员打开的。"
+            "value" : "你无权访问此屏幕。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此畫面是為家庭中的另一位成員開啟的。"
+            "value" : "你無權存取此螢幕。"
           }
         }
       }
@@ -2157,6 +2247,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在另一部裝置上開啟"
+          }
+        }
+      }
+    },
+    "ios.live.restart.crash" : {
+      "comment" : "The screen viewer: the line in the bottom bar above the words card or the watch strip (a circular arrow before it) when the program behind the screen (the assistant's browser) crashed and restarted; the screen goes on. Short, one line if possible.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أُعيد تشغيل الشاشة بعد عطل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Bildschirm wurde nach einem Absturz neu gestartet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The screen restarted after a crash."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pantalla se reinició tras un fallo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écran a redémarré après un plantage."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo schermo è stato riavviato dopo un arresto anomalo."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het scherm is opnieuw gestart na een crash."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran uruchomiono ponownie po awarii."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tela foi reiniciada após uma falha."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экран перезапущен после сбоя."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran bir çökmeden sonra yeniden başlatıldı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Екран перезапущено після збою."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕在崩溃后已重启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕在當機後已重新啟動。"
+          }
+        }
+      }
+    },
+    "ios.live.restart.memory" : {
+      "comment" : "The screen viewer: the line in the bottom bar above the words card or the watch strip (a circular arrow before it) when the program behind the screen (the assistant's browser) restarted because a web page used too much memory; the screen goes on. Short, one line if possible.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أُعيد تشغيل الشاشة: استهلكت صفحة ذاكرة أكثر من اللازم."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Bildschirm wurde neu gestartet: Eine Seite hat zu viel Speicher belegt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The screen restarted: a page used too much memory."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pantalla se reinició: una página usó demasiada memoria."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écran a redémarré : une page utilisait trop de mémoire."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo schermo è stato riavviato: una pagina usava troppa memoria."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het scherm is opnieuw gestart: een pagina gebruikte te veel geheugen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran uruchomiono ponownie: strona zajęła za dużo pamięci."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tela foi reiniciada: uma página usou memória demais."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экран перезапущен: страница заняла слишком много памяти."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran yeniden başlatıldı: bir sayfa çok fazla bellek kullandı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Екран перезапущено: сторінка зайняла забагато пам’яті."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕已重启：某个页面占用了过多内存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕已重新啟動：某個頁面佔用了過多記憶體。"
           }
         }
       }

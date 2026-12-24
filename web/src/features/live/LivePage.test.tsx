@@ -284,9 +284,9 @@ describe('the screen viewer', () => {
   it.each([
     [4000, '', 'ended', 'Screen closed', 'Your assistant managed by itself.', 'Back to Browser'],
     [4001, '', 'expired', 'Time’s up', 'If you still need it, ask your assistant again.', 'Back to Browser'],
-    [4003, '', 'noaccess', 'No access', 'This screen is open for another person in the family.', 'Back to Browser'],
+    [4003, '', 'noaccess', 'No access', 'You don’t have access to this screen.', 'Back to Browser'],
     // An unknown session after a picture: it ended meanwhile.
-    [4004, '', 'ended', 'Screen closed', 'Your assistant managed by itself.', 'Back to Browser'],
+    [4004, '', 'ended', 'Screen closed', 'This screen has already closed. Open it again if you still need it.', 'Back to Browser'],
     [4008, 'idle', 'idle', 'Screen closed', 'Two minutes without any action. Open it again if you still need it.', 'Open again'],
     [4009, '', 'unavailable', 'Browser isn’t answering', 'Try again in a minute. If that doesn’t help, tell your administrator.', 'Try again'],
   ])('shows the card of close code %i %s', async (code, reason, phase, title, text, action) => {
@@ -345,11 +345,18 @@ describe('the screen viewer', () => {
     }
   })
 
-  it('shows no access for an unknown session before any picture', async () => {
+  it('says an unknown session before any picture has already closed, never that it is someone else’s', async () => {
     const s = await live()
-    s.shut(4004)
-    expect(screen.getByRole('heading', { name: 'No access' })).toBeInTheDocument()
-    expect(screen.getByText('This screen is open for another person in the family.')).toBeInTheDocument()
+    s.shut(4004, 'unknown')
+    expect(state()).toBe('ended')
+    expect(screen.getByRole('heading', { name: 'Screen closed' })).toBeInTheDocument()
+    expect(screen.getByText('This screen has already closed. Open it again if you still need it.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No access' })).toBeNull()
+    expect(screen.queryByText(/another person/)).toBeNull()
+    // The ended card's stop glyph and its one action.
+    const glyph = screen.getByRole('heading', { name: 'Screen closed' }).closest('[role=status]')?.querySelector('svg')
+    expect(glyph?.getAttribute('class')).toContain('circle-stop')
+    expect(screen.getByRole('link', { name: 'Back to Browser' })).toBeInTheDocument()
   })
 
   it('closes a 4008 that is not idle as «Screen closed», without the two minutes', async () => {
@@ -865,6 +872,57 @@ describe('the watch mode', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Take control' }))
     s.text({ t: 'state', state: 'live' })
     expect(Number(frameBox().getAttribute('data-zoom'))).toBeGreaterThan(2)
+  })
+
+  const MEMORY = 'The screen restarted: a page used too much memory.'
+  const CRASH = 'The screen restarted after a crash.'
+
+  it('says the screen restarted above the words until the module’s next state, never with the module’s own reason', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'state', state: 'live', reason: 'memory' })
+    expect(state()).toBe('live')
+    const line = screen.getByText(MEMORY)
+    expect(line).toBeVisible()
+    expect(line.closest('[role=status]')).not.toBeNull()
+    // ControlLine's look: the hub's line, the warning-coloured restart glyph, above the words that stay.
+    expect(glyph(MEMORY)).toContain('lucide-rotate-ccw')
+    expect(glyph(MEMORY)).toContain('text-warning')
+    expect(line.closest('div')).toHaveClass('flex', 'items-center', 'gap-3', 'rounded-lg', 'bg-surface-1', 'px-4', 'py-3', 'short:py-1.5', 'shrink-0')
+    const words = screen.getByText('Your assistant says:')
+    expect(line.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+    s.text({ t: 'state', state: 'live', reason: 'crash' })
+    expect(screen.queryByText(MEMORY)).toBeNull()
+    expect(screen.getByText(CRASH)).toBeVisible()
+    s.text({ t: 'state', state: 'live' })
+    expect(screen.queryByText(CRASH)).toBeNull()
+    s.text({ t: 'state', state: 'live', reason: 'Out of memory, sorry' })
+    expect(screen.queryByText(MEMORY)).toBeNull()
+    expect(screen.queryByText(/Out of memory/)).toBeNull()
+    // Over, the line goes with the controls.
+    s.text({ t: 'state', state: 'live', reason: 'memory' })
+    s.shut(4000)
+    expect(state()).toBe('ended')
+    expect(screen.queryByText(MEMORY)).toBeNull()
+  })
+
+  it('shows the restart line along with the watch strip and the hand-off line; take clears it', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goWatch(s)
+    s.text({ t: 'state', state: 'watching', reason: 'crash' })
+    expect(state()).toBe('watching')
+    expect(screen.getByText(CRASH)).toBeVisible()
+    expect(screen.getByText(STRIP)).toBeVisible()
+    expect(screen.getByText(CRASH).compareDocumentPosition(screen.getByText(STRIP)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Take control' }))
+    expect(screen.queryByText(CRASH)).toBeNull()
+    s.text({ t: 'state', state: 'live', reason: 'handoff' })
+    s.text({ t: 'state', state: 'live', reason: 'memory' })
+    expect(screen.getByText(HANDOFF)).toBeVisible()
+    expect(screen.getByText(MEMORY)).toBeVisible()
   })
 
   it('keeps watching through a state it does not know', async () => {

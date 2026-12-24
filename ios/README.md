@@ -645,7 +645,7 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
   «Готово» stops input and the viewer stays until the module's `watching`; a screen that started as control ends as
   before. `live` with the reason `handoff` is control with «Ассистент просит вас вмешаться»; other reasons and
   unknown states keep the mode.
-- **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|`
+- **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|gone|`
   `unavailable|reconnecting|old-hub|watch|handoff` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
   `-fakeLiveApns <path>`); see `UI/Live/LiveDebug.swift`.
 

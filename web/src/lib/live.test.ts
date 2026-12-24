@@ -188,7 +188,8 @@ describe('the state machine', () => {
     const idle = liveReducer(live, { type: 'state', state: 'ended', reason: 'idle' })
     expect(idle).toMatchObject({ phase: 'ended', endReason: 'idle' })
     expect(liveReducer(idle, { type: 'close', code: 4000, reason: 'over' })).toMatchObject({ phase: 'ended', endReason: 'idle' })
-    for (const reason of ['', 'Idle', 'idle ', 'The assistant left', 'flood']) {
+    // `gone` is the hub's 4004, never a reason of the module's.
+    for (const reason of ['', 'Idle', 'idle ', 'The assistant left', 'flood', 'gone']) {
       const m = liveReducer(live, { type: 'state', state: 'ended', reason })
       expect([reason, m.phase, m.endReason]).toEqual([reason, 'ended', undefined])
     }
@@ -204,7 +205,7 @@ describe('the state machine', () => {
       [4001, 'expired'],
       [4002, 'replaced'],
       [4003, 'noaccess'],
-      [4004, 'noaccess'],
+      [4004, 'ended'],
       [4008, 'idle'],
       [4009, 'unavailable'],
       [1000, null],
@@ -213,9 +214,14 @@ describe('the state machine', () => {
       [4999, null],
     ]
     for (const [code, phase] of cases) expect([code, closePhase(code)]).toEqual([code, phase])
-    // 4004 is no access before any picture, an ended session after one.
-    expect(run([{ type: 'close', code: 4004, reason: '' }]).phase).toBe('noaccess')
-    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4004, reason: '' }]).phase).toBe('ended')
+    // 4004 is a session that has already closed, before any picture (a fresh viewer) and after one: never no access.
+    expect(run([{ type: 'close', code: 4004, reason: '' }])).toMatchObject({ phase: 'ended', endReason: 'gone' })
+    expect(run([{ type: 'connect' }, { type: 'close', code: 4004, reason: 'unknown' }])).toMatchObject({ phase: 'ended', endReason: 'gone' })
+    expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4004, reason: '' }])).toMatchObject({ phase: 'ended', endReason: 'gone' })
+    // Only 4004 is gone; 4003 is still no access.
+    const refused = run([{ type: 'close', code: 4003, reason: '' }])
+    expect([refused.phase, refused.endReason]).toEqual(['noaccess', undefined])
+    expect(run([{ type: 'close', code: 4000, reason: '' }]).endReason).toBeUndefined()
     expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4008, reason: 'idle' }])).toMatchObject({ phase: 'idle', idle: true })
     expect(run([{ type: 'frame', w: 1280, h: 800 }, { type: 'close', code: 4008, reason: 'flood' }])).toMatchObject({ phase: 'idle', idle: false })
   })
@@ -318,6 +324,45 @@ describe('the state machine', () => {
       expect([reason, m.phase, m.handoff]).toEqual([reason, 'live', false])
     }
     expect(liveReducer(watching, { type: 'state', state: 'watching', reason: 'handoff' }).handoff).toBe(false)
+    // No restart line for a reason it does not know, on any state.
+    for (const reason of ['Memory', 'memory ', 'crashed', 'oom', 'The page used too much memory', 'handoff', 'idle']) {
+      for (const state of ['live', 'waiting', 'watching'] as const) {
+        expect([reason, state, liveReducer(watching, { type: 'state', state, reason }).restart]).toEqual([reason, state, undefined])
+      }
+    }
+  })
+
+  it('shows the hub’s restart line for `memory` or `crash` on live, waiting or watching, until the next state, take or «Готово»', () => {
+    expect(initialLive.restart).toBeUndefined()
+    const live = run([{ type: 'frame', w: 1280, h: 800 }])
+    for (const state of ['live', 'waiting', 'watching'] as const) {
+      for (const reason of ['memory', 'crash'] as const) {
+        expect([state, reason, liveReducer(live, { type: 'state', state, reason }).restart]).toEqual([state, reason, reason])
+      }
+    }
+    // The state does what it does without the reason; a restart is no hand-off.
+    const restarted = liveReducer(live, { type: 'state', state: 'live', reason: 'memory' })
+    expect(restarted).toMatchObject({ phase: 'live', watch: false, handoff: false, restart: 'memory' })
+    expect(liveReducer(live, { type: 'state', state: 'watching', reason: 'crash' })).toMatchObject({ phase: 'watching', watch: true, restart: 'crash' })
+    // A reconnect keeps it; the next state without a restart reason clears it, a hand-off's too.
+    const back = run([{ type: 'close', code: 1006, reason: '' }, { type: 'connect' }, { type: 'session', title: '' }, { type: 'meta', meta }, { type: 'frame', w: 1280, h: 800 }], restarted)
+    expect(back).toMatchObject({ phase: 'live', restart: 'memory' })
+    expect(liveReducer(back, { type: 'state', state: 'live', reason: '' }).restart).toBeUndefined()
+    expect(liveReducer(back, { type: 'state', state: 'waiting', reason: '' }).restart).toBeUndefined()
+    expect(liveReducer(back, { type: 'state', state: 'live', reason: 'handoff' })).toMatchObject({ handoff: true, restart: undefined })
+    expect(liveReducer(back, { type: 'state', state: 'done', reason: 'memory' }).restart).toBeUndefined()
+    // A later restart replaces the first.
+    expect(liveReducer(back, { type: 'state', state: 'live', reason: 'crash' }).restart).toBe('crash')
+    // The person's «Готово» clears it, on a hand-off screen and on one that goes back to watch.
+    expect(liveReducer(restarted, { type: 'done' })).toMatchObject({ phase: 'done', restart: undefined })
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }, { type: 'frame', w: 1280, h: 800 }, { type: 'state', state: 'watching', reason: 'crash' }])
+    expect(watching.restart).toBe('crash')
+    const control = run([{ type: 'take' }, { type: 'state', state: 'live', reason: '' }, { type: 'state', state: 'live', reason: 'memory' }], watching)
+    expect(control).toMatchObject({ phase: 'live', restart: 'memory' })
+    expect(liveReducer(control, { type: 'done' })).toMatchObject({ pending: 'done', restart: undefined })
+    // And so does `take`; one that means nothing keeps it.
+    expect(liveReducer(watching, { type: 'take' })).toMatchObject({ pending: 'take', restart: undefined })
+    expect(liveReducer(restarted, { type: 'take' }).restart).toBe('memory')
   })
 
   it('waits 1, 2, 4 s before the quiet reconnects', () => {

@@ -95,6 +95,22 @@ public struct LiveModuleState: Sendable, Hashable {
     public var controlReason: LiveControlReason? {
         state == "live" ? LiveControlReason(rawValue: reason) : nil
     }
+
+    /// Why a `live`, `waiting` or `watching` came, when its reason says the program behind the screen restarted and
+    /// the screen goes on; nil for any other reason, none, or another state (`live` with `handoff` is only a
+    /// `controlReason`). The app shows its own words for it, never the module's string.
+    public var restartReason: LiveRestartReason? {
+        state == "live" || state == "waiting" || state == "watching" ? LiveRestartReason(rawValue: reason) : nil
+    }
+}
+
+/// The module's restart reasons the viewers know: the program behind the screen (the module's browser) started again,
+/// and the screen goes on.
+public enum LiveRestartReason: String, Sendable, Hashable {
+    /// A page used too much memory.
+    case memory
+    /// It crashed.
+    case crash
 }
 
 /// The module's `live` reasons the viewers know.

@@ -2,11 +2,12 @@
 // WebSocket with the module's `meta` and `state` and a still frame, and records what the viewer sends. The page's
 // `?live=` picks how the first connection goes, so the browser tests and the screenshots reach every state:
 // `connecting` (nothing comes), `noframe` (meta and state, no frame), `replaced` (4002), `ended` (4000), `expired` (4001), `idle` (4008 "idle"),
-// `noaccess` (4004), `down` (4009); anything else is a working screen. A later connection («Открыть здесь», «Открыть
+// `gone` (4004: a session that has already closed), `down` (4009); anything else is a working screen. A later connection («Открыть здесь», «Открыть
 // снова») works. «Готово» is answered as the module does: `state` done, then a normal close.
 // The watch mode (W0): `watch` opens the screen view-only (`watching`, an empty title); «Взять управление» (`take`) gets
 // `live` a moment later, and «Готово» gets `watching` again, so it plays watch → take → done → watch. `handoff` is a
-// watch screen the assistant hands to the person after a moment (`live` with the reason `handoff`).
+// watch screen the assistant hands to the person after a moment (`live` with the reason `handoff`). `restart` is a
+// working screen whose program restarts after a moment (`live` with the reason `memory`).
 
 import { ws } from 'msw'
 import type { TabActionResult, TabDocument } from '@/lib/tabs'
@@ -57,7 +58,7 @@ export const liveHandlers = [
       client.close(4004, 'unknown')
       return
     }
-    const closeWith: Record<string, [number, string]> = { idle: [4008, 'idle'], noaccess: [4004, 'unknown'], down: [4009, 'unavailable'] }
+    const closeWith: Record<string, [number, string]> = { idle: [4008, 'idle'], gone: [4004, 'unknown'], down: [4009, 'unavailable'] }
     if (closeWith[mode]) {
       setTimeout(() => client.close(...closeWith[mode]), 150)
       return
@@ -82,6 +83,7 @@ export const liveHandlers = [
     }, 120)
     const ends: Record<string, [number, string]> = { replaced: [4002, 'replaced'], ended: [4000, 'ended'], expired: [4001, 'expired'] }
     if (mode === 'handoff') setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'handoff' })), 1200)
+    if (mode === 'restart') setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'memory' })), 1200)
     if (ends[mode]) {
       setTimeout(() => {
         clearInterval(timer)

@@ -256,7 +256,11 @@ struct LiveBottomBar: View {
     private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+            // The program behind the screen restarted: the hub's line above the words card or the watch strip.
+            if let restart = model.restart, !over {
+                LiveRestartLine(reason: restart, compact: compact)
+            }
             if model.watching {
                 LiveWatchStrip(model: model, compact: compact)
             } else {
@@ -410,6 +414,42 @@ private struct LiveWordsView: View {
     }
 }
 
+/// The hub's line when the program behind the screen restarted (the module's `memory` or `crash`) and the screen goes
+/// on: the look of the words card's hub lines, with a circular arrow tinted as the hand-off's glyph. VoiceOver reads it
+/// as one status line, and says it when it appears or its reason changes.
+private struct LiveRestartLine: View {
+    let reason: LiveRestartReason
+    let compact: Bool
+
+    private var text: LocalizedStringResource {
+        switch reason {
+        case .memory: L.Live.restartMemory
+        case .crash: L.Live.restartCrash
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.body)
+                .foregroundStyle(Color(.systemOrange))
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline)
+                .wraps(compact)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("live.restart")
+        .onAppear { announce() }
+        .onChange(of: reason) { announce() }
+    }
+
+    private func announce() {
+        AccessibilityNotification.Announcement(String(localized: text)).post()
+    }
+}
+
 private extension Text {
     /// Portrait: as many lines as the text needs; landscape: two at most.
     func wraps(_ compact: Bool) -> some View {
@@ -523,7 +563,7 @@ private struct LiveEndCard: View {
         case .replaced: L.Live.replacedTitle
         case .done: L.Live.doneTitle
         case .expired: L.Live.expiredTitle
-        case .ended, .endedIdle: L.Live.endedTitle
+        case .ended, .endedIdle, .gone: L.Live.endedTitle
         case .idle: L.Live.idleTitle
         case .noAccess: L.Live.noAccess
         case .unavailable: L.Live.unavailable(moduleName)
@@ -537,6 +577,7 @@ private struct LiveEndCard: View {
         case .expired: L.Live.expiredText
         case .ended: L.Live.endedText
         case .endedIdle: L.Live.endedIdleText
+        case .gone: L.Live.goneText
         case .idle: L.Live.idleText
         case .noAccess: L.Live.noAccessText
         case .unavailable: L.Live.unavailableText
@@ -554,7 +595,7 @@ private struct LiveEndCard: View {
         case .unavailable:
             Button(action: reopen) { Text(L.Live.retry).font(.headline).lineLimit(1) }
                 .buttonStyle(HubTintedButtonStyle())
-        case .done, .expired, .ended, .endedIdle, .noAccess:
+        case .done, .expired, .ended, .endedIdle, .gone, .noAccess:
             Button(action: close) { Text(L.Live.close).font(.headline).lineLimit(1) }
                 .buttonStyle(HubTintedButtonStyle())
         }
@@ -567,7 +608,7 @@ extension LiveEnd {
         switch self {
         case .replaced: "laptopcomputer.and.iphone"
         case .expired: "clock"
-        case .ended: "stop.circle"
+        case .ended, .gone: "stop.circle"
         case .idle, .endedIdle: "pause.circle"
         case .noAccess: "lock"
         case .unavailable: "exclamationmark.triangle"

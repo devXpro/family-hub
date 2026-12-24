@@ -86,6 +86,12 @@ extension L.Live {
               comment: "The screen viewer: under the title «Screen closed» when the module closed the person's own screen because nobody used it for a while (the person opens it again from the module's tab).")
     }
 
+    static var goneText: LocalizedStringResource {
+        .init("ios.live.ended.gone", defaultValue: "This screen has already closed. Open it again if you still need it.",
+              table: "Live",
+              comment: "The screen viewer: under the title «Screen closed» when the person opened their own screen just after it had closed (e.g. from a notification or the module's tab). There is no button to reopen it on the card: the person opens it again from the module's tab.")
+    }
+
     static var expiredTitle: LocalizedStringResource {
         .init("ios.live.expired.title", defaultValue: "Time’s up", table: "Live",
               comment: "The screen viewer: title of the card when the screen's time ran out.")
@@ -118,9 +124,9 @@ extension L.Live {
     }
 
     static var noAccessText: LocalizedStringResource {
-        .init("ios.live.noAccess.text", defaultValue: "This screen is open for another person in the family.",
+        .init("ios.live.noAccess.text", defaultValue: "You don’t have access to this screen.",
               table: "Live",
-              comment: "The screen viewer: under the title «No access»: the screen belongs to someone else of the family.")
+              comment: "The screen viewer: under the title «No access»: this person may not open the screen (e.g. no longer allowed to use the module). Neutral: it does not say whose screen it is.")
     }
 
     static func unavailable(_ module: String) -> LocalizedStringResource {
@@ -158,6 +164,17 @@ extension L.Live {
         .init("ios.live.youControl", defaultValue: "You’re in control: your assistant waits until you tap Done.",
               table: "Live",
               comment: "The screen viewer: the line above the hint after the person took control of a screen they were watching (an info glyph before it). The assistant pauses until the person taps «Done» (ios.live.done): use the same word.")
+    }
+
+    static var restartMemory: LocalizedStringResource {
+        .init("ios.live.restart.memory", defaultValue: "The screen restarted: a page used too much memory.",
+              table: "Live",
+              comment: "The screen viewer: the line in the bottom bar above the words card or the watch strip (a circular arrow before it) when the program behind the screen (the assistant's browser) restarted because a web page used too much memory; the screen goes on. Short, one line if possible.")
+    }
+
+    static var restartCrash: LocalizedStringResource {
+        .init("ios.live.restart.crash", defaultValue: "The screen restarted after a crash.", table: "Live",
+              comment: "The screen viewer: the line in the bottom bar above the words card or the watch strip (a circular arrow before it) when the program behind the screen (the assistant's browser) crashed and restarted; the screen goes on. Short, one line if possible.")
     }
 
     static var darkScreen: LocalizedStringResource {

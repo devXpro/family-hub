@@ -280,11 +280,13 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
     }
 
-    /// The states beyond the mock-ups (D-B4): a title, a text and one action each.
-    func testIdleNoAccessAndUnavailableHaveOneActionEach() throws {
+    /// The states beyond the mock-ups (D-B4): a title, a text and one action each. `gone` (4004) is the closed card,
+    /// never «No access».
+    func testIdleNoAccessGoneAndUnavailableHaveOneActionEach() throws {
         let cases: [(state: String, title: String, text: String, action: String)] = [
             ("idle", "Screen closed", "Two minutes without any action. Open it again if you still need it.", "Open again"),
-            ("noaccess", "No access", "This screen is open for another person in the family.", "Close"),
+            ("noaccess", "No access", "You don’t have access to this screen.", "Close"),
+            ("gone", "Screen closed", "This screen has already closed. Open it again if you still need it.", "Close"),
             ("unavailable", "Browser isn’t answering",
              "Try again in a minute. If that doesn’t help, tell your administrator.", "Try again"),
         ]

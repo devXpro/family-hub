@@ -116,6 +116,10 @@ var (
 	down    = ending{what: "the module is unavailable", viewer: contract.LiveCloseUnavailable,
 		viewerReason: "module unavailable"}
 	broken = ending{what: "the hub failed", viewer: websocket.StatusInternalError, viewerReason: "internal error"}
+
+	// endedBefore is the person's own session that its module ended before this viewer came (a tap on a screen that
+	// had just closed): over, as for the viewer it had then, never "no such session".
+	endedBefore = ending{what: "ended before", viewer: contract.LiveCloseEnded, viewerReason: "ended"}
 )
 
 // check finds session id of module m for viewer v, or the ending of a viewer refused.
@@ -125,6 +129,8 @@ func (s *Service) check(ctx context.Context, m core.ModuleID, id string, v core.
 	}
 	sess, err := s.deps.Store.GetSession(ctx, id)
 	switch {
+	case errors.Is(err, core.ErrNotFound) && s.endedFor(id, m, v):
+		return Session{}, &endedBefore
 	case errors.Is(err, core.ErrNotFound):
 		return Session{}, &unknown
 	case err != nil:

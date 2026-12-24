@@ -448,6 +448,36 @@ func TestDelete(t *testing.T) {
 	assert.Equal(t, 204, status, "idempotent")
 }
 
+// TestViewerAfterTheModuleEnded: a viewer of the person's own session that its module ended before it came (a tap on
+// a screen that closed a moment ago) is closed with 4000, as the viewer it had then; anyone else's still gets 4004.
+func TestViewerAfterTheModuleEnded(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	raw, _ := json.Marshal(contract.LiveDelete{Session: s.ID})
+	status, _, _ := e.svc.delete(context.Background(), modreq.Ref{ID: "browser"}, raw)
+	require.Equal(t, 204, status)
+
+	for name, tc := range map[string]struct {
+		module core.ModuleID
+		token  string
+		code   websocket.StatusCode
+		reason string
+	}{
+		"the person's own": {"browser", "tok-alice", contract.LiveCloseEnded, "ended"},
+		"another person's": {"browser", "tok-bob", contract.LiveCloseUnknown, "unknown session"},
+		"another family's": {"browser", "tok-carol", contract.LiveCloseUnknown, "unknown session"},
+		"under another id": {"camera", "tok-alice", contract.LiveCloseUnknown, "unknown session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, err := e.dialViewer(tc.module, s.ID, tc.token)
+			require.NoError(t, err)
+			code, reason := closeOf(t, c)
+			assert.Equal(t, []any{tc.code, tc.reason}, []any{code, reason})
+		})
+	}
+	assert.Zero(t, e.dial.calls.Load(), "the module is never asked about an ended session")
+}
+
 // TestModuleCloses: a normal close of the module's WebSocket is 4000 for the viewer; a drop or another code is 4009.
 func TestModuleCloses(t *testing.T) {
 	for name, tc := range map[string]struct {

@@ -66,7 +66,8 @@ const (
 	LivePingSeconds = 25  // the hub pings the viewer this often
 )
 
-// Close codes of a viewer's WebSocket.
+// Close codes of a viewer's WebSocket. LiveCloseEnded is also a viewer of the person's own session that came after its
+// OpLiveDelete (the hub remembers it until its expires_at); LiveCloseUnknown never means someone else's to a viewer.
 const (
 	LiveCloseEnded       = 4000 // ended by the module (OpLiveDelete, or a normal close of the module's WebSocket)
 	LiveCloseExpired     = 4001 // the session reached its expires_at
@@ -152,6 +153,11 @@ const (
 const (
 	LiveReasonIdle    = "idle"    // of LiveStateEnded: the module ended the screen because nobody used it
 	LiveReasonHandoff = "handoff" // of LiveStateLive: the module switched a screen in watch to control (a hand-off)
+	// LiveReasonMemory and LiveReasonCrash, of LiveStateLive, LiveStateWaiting or LiveStateWatching: what is behind the
+	// screen restarted, because a page used too much memory or after a crash, and the screen goes on. The viewers
+	// show a line of their own until the person acts or the next state comes.
+	LiveReasonMemory = "memory"
+	LiveReasonCrash  = "crash"
 )
 
 // LiveMessage is the part every text message has: read it first to know which type the rest is.
@@ -178,7 +184,8 @@ type LiveMeta struct {
 }
 
 // LiveState (module to viewer) is the session's state, LiveStateLive, LiveStateWaiting, LiveStateWatching,
-// LiveStateDone or LiveStateEnded, with an optional reason (a token: LiveReasonIdle, LiveReasonHandoff).
+// LiveStateDone or LiveStateEnded, with an optional reason (a token: LiveReasonIdle, LiveReasonHandoff,
+// LiveReasonMemory, LiveReasonCrash).
 type LiveState struct {
 	T      string `json:"t"` // LiveMsgState
 	State  string `json:"state"`

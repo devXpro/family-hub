@@ -32,11 +32,14 @@ enum LiveEnd: Equatable {
     case expired
     /// 4000 without «Готово», or the module's `state` ended: the module closed it.
     case ended
+    /// 4004: the hub has no such session for this person, seen live or not: it is over already (e.g. opened from a
+    /// push or the tab just after it closed). Never someone else's: the hub says 4003 for that.
+    case gone
     /// The module's `state` ended with reason `idle`: it closed the person's own screen because nobody used it.
     case endedIdle
     /// 4008 `idle`: two minutes without a frame or input. «Открыть снова».
     case idle
-    /// 4003, or 4004 for a session this viewer never saw: not this person's (any more).
+    /// 4003, or an upgrade the hub refused: the person may not open it (any more).
     case noAccess
     /// 4009, or another 4008: the module does not answer. «Попробовать снова».
     case unavailable
@@ -88,14 +91,14 @@ enum LiveRules {
     /// The end a close of the viewer's WebSocket means; nil for one to reconnect from (the hub stopping, a drop).
     /// - Parameters:
     ///   - doneSent: the person tapped «Готово»: the module's normal end is that done.
-    ///   - wasLive: this viewer saw the session: an unknown session afterwards is one that is over.
+    ///   - wasLive: this viewer saw the session. An unknown session is one that is over either way (`gone`).
     static func end(for close: LiveClose, doneSent: Bool, wasLive: Bool) -> LiveEnd? {
         switch close.code {
         case LiveClose.ended, LiveClose.normal: doneSent ? .done : .ended
         case LiveClose.expired: .expired
         case LiveClose.replaced: .replaced
         case LiveClose.access: .noAccess
-        case LiveClose.unknown: wasLive ? .ended : .noAccess
+        case LiveClose.unknown: .gone
         case LiveClose.limits: close.reason == "idle" ? .idle : .unavailable
         case LiveClose.unavailable: .unavailable
         default: nil
@@ -201,6 +204,10 @@ final class LiveViewerModel {
     private(set) var taking = false
     /// «Готово» went on a screen that started in watch: input stops until the module's `watching`.
     private(set) var handingBack = false
+    /// The program behind the screen restarted (a `live`, `waiting` or `watching` with the reason `memory` or `crash`)
+    /// and the screen goes on: the hub's line says why until the module's next `state` without it, the person's
+    /// «Взять управление» or «Готово», or the end. A reconnect or the background keeps it.
+    private(set) var restart: LiveRestartReason?
 
     @ObservationIgnored private let opener: any LiveOpener
     @ObservationIgnored private var run: Task<Void, Never>?
@@ -346,6 +353,8 @@ final class LiveViewerModel {
             meta = m
             becomeLive()
         case .message(.state(let s)):
+            // Every `state` says the restart again: one without the reason clears the line (and none shows once over).
+            if !phase.isOver { restart = s.restartReason }
             if let end = LiveRules.end(forState: s) {
                 finish(end)
             } else if let mode = LiveRules.mode(forState: s) {
@@ -391,6 +400,7 @@ final class LiveViewerModel {
     private func finish(_ end: LiveEnd) {
         guard !phase.isOver else { return }
         phase = .over(end)
+        restart = nil
     }
 
     private func attach(_ line: any LiveConnection) {
@@ -464,6 +474,7 @@ final class LiveViewerModel {
     func take() {
         guard canTake else { return }
         taking = true
+        restart = nil
         send(.take)
     }
 
@@ -473,6 +484,7 @@ final class LiveViewerModel {
     func done() {
         guard acceptsInput else { return }
         doneSent = true
+        restart = nil
         send(.done)
         if watchScreen {
             handingBack = true

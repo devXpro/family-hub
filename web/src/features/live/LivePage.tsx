@@ -1,10 +1,10 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
-import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, SendHorizontal, TriangleAlert, X } from 'lucide-react'
+import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, RotateCcw, SendHorizontal, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveEndReason, type LiveMeta, type LivePhase } from '@/lib/live'
+import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveEndReason, type LiveMeta, type LivePhase, type LiveRestart } from '@/lib/live'
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
@@ -19,8 +19,9 @@ import { HubLines } from './WatchStrip'
 // the field with the hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
 // and the field and «Готово» hide: nothing of the person's goes to the page. The field's bar leaves the layout, so the
 // frame gets its height. In control reached from watch the slot holds the hub's line instead (the hand-off's, or
-// «Вы управляете: …»), as tall as its text. Each mode uses all its space: on take, «Готово» and a hand-off the frame
-// re-fits once (LiveFrame). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another
+// «Вы управляете: …»), as tall as its text. After the program behind the screen restarted (the module's restart reason)
+// the hub's own line says so above that slot, until the module's next state or the person's take or «Готово». Each
+// mode uses all its space: on take, «Готово» and a hand-off the frame re-fits once (LiveFrame). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another
 // device, the controls hide but keep their place, and one solid card sits centred on the frame.
 
 export function LivePage() {
@@ -116,6 +117,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
+        {model.restart && !over && <RestartLine reason={model.restart} className="shrink-0" />}
         {/* With no words (a refused or unknown session) an empty card keeps their place: the frame box stays where L01 puts it. */}
         {watch || ((model.handoff || model.fromWatch) && !over) ? (
           <HubLines
@@ -258,6 +260,20 @@ function Words({ text, className }: { text: string; className?: string }) {
 }
 
 /**
+ * RestartLine is the hub's line of a screen whose program restarted (the module's `memory` or `crash` reason): a page
+ * used too much memory, or it crashed, and the screen goes on. ControlLine's look. Hub text only: nothing of the module's.
+ */
+function RestartLine({ reason, className }: { reason: LiveRestart; className?: string }) {
+  const { t } = useTranslation()
+  return (
+    <div role="status" className={cn('flex items-center gap-3 rounded-lg bg-surface-1 px-4 py-3 short:py-1.5', className)}>
+      <RotateCcw aria-hidden className="size-5 shrink-0 text-warning" />
+      <p className="min-w-0 type-subheadline break-words text-label">{t(reason === 'memory' ? 'live.restart.memory' : 'live.restart.crash')}</p>
+    </div>
+  )
+}
+
+/**
  * StateCard is the card of a phase that is over, centred on the frame: one solid surface over the dimmed picture
  * (FORKS.md iD2), a glyph, a title, a line under it, and one action. «Открыть здесь» (L04) is filled; every other
  * action is tinted (FIXES-built-round1 D-B4).
@@ -296,7 +312,13 @@ function StateCard({
     done: { icon: <SuccessCheck size={52} />, title: t('live.donepage.title'), text: t('live.donepage.text'), action: back },
     // The module's `ended` reason picks the line only when the viewer knows it; the module's string never shows. Its
     // `idle` has the hub's idle glyph (R7), and the ended card's action.
-    ended: { icon: glyph(endReason === 'idle' ? CirclePause : CircleStop), title: t('live.ended.title'), text: endReason === 'idle' ? t('live.ended.idle') : t('live.ended.text'), action: back },
+    // The hub's 4004 (`gone`): the person's own screen that had already closed, never someone else's.
+    ended: {
+      icon: glyph(endReason === 'idle' ? CirclePause : CircleStop),
+      title: t('live.ended.title'),
+      text: endReason === 'idle' ? t('live.ended.idle') : endReason === 'gone' ? t('live.ended.gone') : t('live.ended.text'),
+      action: back,
+    },
     expired: { icon: glyph(Clock), title: t('live.expired.title'), text: t('live.expired.text'), action: back },
     // 4008 is idle almost always; another broken limit gets the same title without the two minutes.
     idle: { icon: glyph(CirclePause), title: t('live.ended.title'), text: idle ? t('live.idle.text') : undefined, action: again(t('live.idle.open')) },
