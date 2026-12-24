@@ -21,23 +21,57 @@ extension L.Live {
 
     static var field: LocalizedStringResource {
         .init("ios.live.field", defaultValue: "Text for the page…", table: "Live",
-              comment: "The screen viewer: the placeholder of the text field whose text is typed into the web page on the screen (a code, a name).")
+              comment: "The screen viewer: the accessibility label of the hidden text field that holds the phone's keyboard while the person types into a field of the web page on the screen (each letter goes to the page at once).")
     }
 
-    static var type: LocalizedStringResource {
-        .init("ios.live.type", defaultValue: "Type", table: "Live",
-              comment: "The screen viewer: the button next to the text field that types its text into the page. One short verb.")
+    static var stick: LocalizedStringResource {
+        .init("ios.live.stick", defaultValue: "Scroll the page", table: "Live",
+              comment: "The screen viewer: the accessibility label of the small round joystick in a corner of the page's picture: pulling its knob scrolls the web page in that direction. VoiceOver offers four actions on it (up, down, left, right). Short.")
+    }
+
+    static var stickUp: LocalizedStringResource {
+        .init("ios.live.stick.up", defaultValue: "Up", table: "Live",
+              comment: "The screen viewer: a VoiceOver action of the scroll joystick (ios.live.stick) that scrolls the web page up. One or two words.")
+    }
+
+    static var stickDown: LocalizedStringResource {
+        .init("ios.live.stick.down", defaultValue: "Down", table: "Live",
+              comment: "The screen viewer: a VoiceOver action of the scroll joystick (ios.live.stick) that scrolls the web page down. One or two words.")
+    }
+
+    static var stickLeft: LocalizedStringResource {
+        .init("ios.live.stick.left", defaultValue: "Left", table: "Live",
+              comment: "The screen viewer: a VoiceOver action of the scroll joystick (ios.live.stick) that scrolls the web page to the left. One or two words.")
+    }
+
+    static var stickRight: LocalizedStringResource {
+        .init("ios.live.stick.right", defaultValue: "Right", table: "Live",
+              comment: "The screen viewer: a VoiceOver action of the scroll joystick (ios.live.stick) that scrolls the web page to the right. One or two words.")
+    }
+
+    static var keyboard: LocalizedStringResource {
+        .init("ios.live.keyboard", defaultValue: "Keyboard", table: "Live",
+              comment: "The screen viewer: the accessibility label of the round keyboard button above the scroll joystick, which raises the phone's keyboard to type into the web page. One word.")
+    }
+
+    static var keysTab: LocalizedStringResource {
+        .init("ios.live.keys.tab", defaultValue: "Tab", table: "Live",
+              comment: "The screen viewer: the button on the row above the phone's keyboard (next to an arrow-to-line glyph) that presses the Tab key on the web page, moving to its next field. The key's name: keep it short.")
+    }
+
+    static var keysHide: LocalizedStringResource {
+        .init("ios.live.keys.hide", defaultValue: "Hide", table: "Live",
+              comment: "The screen viewer: the button on the row above the phone's keyboard (a down chevron after it) that lowers the keyboard; the web page's field keeps its focus. One short verb.")
+    }
+
+    static var keysHint: LocalizedStringResource {
+        .init("ios.live.keys.hint", defaultValue: "Typing goes to the page", table: "Live",
+              comment: "The screen viewer: the small grey words between «Tab» and «Hide» on the row above the phone's keyboard: every letter typed goes straight into the web page on the screen. Very short.")
     }
 
     static var done: LocalizedStringResource {
         .init("ios.live.done", defaultValue: "Done", table: "Live",
-              comment: "The screen viewer: the filled button at the top that tells the assistant the person is finished (the captcha solved, the code typed). The hint quotes it: keep both the same.")
-    }
-
-    static var hint: LocalizedStringResource {
-        .init("ios.live.hint", defaultValue: "Tap right on the page, pinch to zoom. When you’re done, tap Done.",
-              table: "Live",
-              comment: "The screen viewer: the hint above the text field. A tap on the picture taps the page; two fingers zoom the picture. It quotes the «Done» button (ios.live.done): use the same word.")
+              comment: "The screen viewer: the filled button at the top that tells the assistant the person is finished (the captcha solved, the code typed). The «You’re in control» line quotes it (ios.live.youControl): keep both the same.")
     }
 
     static var close: LocalizedStringResource {

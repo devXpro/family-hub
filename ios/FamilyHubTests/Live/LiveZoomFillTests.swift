@@ -203,15 +203,16 @@ struct LiveZoomFillTests {
     }
 }
 
-/// FB, option B: each mode's bottom bar is as tall as its own content. Watch has no field (the picture gets the space);
-/// the hand-off line and the control line each take their own height; in portrait and in landscape.
+/// FB, option B: each mode's bottom bar is as tall as its own content. Since T1 (JOY) control has no field either: the
+/// control line alone is shorter than the watch strip with its button; the hand-off line and the control line each
+/// take their own height; in portrait and in landscape. The bar shows only when it has something to say, and never
+/// while the keyboard is up.
 @MainActor
 @Suite("Screen viewer: each mode's bar is its own height")
 struct LiveSlotHeightTests {
     private struct Host: View {
         let model: LiveViewerModel
-        @FocusState var typing: Bool
-        var body: some View { LiveBottomBar(model: model, typing: $typing) }
+        var body: some View { LiveBottomBar(model: model) }
     }
 
     private func height(_ model: LiveViewerModel, compact: Bool) -> CGFloat {
@@ -239,8 +240,13 @@ struct LiveSlotHeightTests {
         line.emitState("live")
         #expect(await eventually { model.controlLine == .youControl })
         let control = height(model, compact: compact)
-        // Watch has no field: its bar is shorter upright, and never taller on its side.
-        if compact { #expect(watching <= control + 0.5) } else { #expect(watching < control - 20, "take") }
+        // No field in control (T1): upright the control line is shorter than the strip with its button.
+        if !compact { #expect(control < watching - 20, "take") }
+        #expect(LiveBottomBar.shows(model))
+        // The keyboard up: the bar goes, the picture gets the height.
+        model.showKeyboard()
+        #expect(!LiveBottomBar.shows(model))
+        model.hideKeyboard()
 
         model.done()
         line.emitState("watching")

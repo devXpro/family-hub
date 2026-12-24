@@ -74,14 +74,19 @@ struct LiveEntryTests {
         // The words card: the hub's session title, as the module wrote it.
         #expect(model.words == "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»")
         #expect(await eventually { model.frame != nil })
-        model.tap(x: 0.5, y: 0.25)
-        model.text = "4821 09"
-        model.sendText()
+        // A tap into the fake page's e-mail field: the module reports it, and the keyboard rises for it.
+        let email = try #require(FakeHub.liveFields.first?.rect)
+        model.tap(x: email.midX, y: email.midY)
+        #expect(await eventually { model.keyboard && model.focus?.kind == .email })
+        model.type("4821 09")
+        model.press(.backspace)
         model.done()
         #expect(model.phase == .over(.done))
+        #expect(!model.keyboard)
         #expect(await eventually { await hub.liveInputs().contains(.done) })
-        #expect(await hub.liveInputs() == [.pointer(.down, x: 0.5, y: 0.25), .pointer(.up, x: 0.5, y: 0.25),
-                                           .text("4821 09"), .done])
+        #expect(await hub.liveInputs() == [.pointer(.down, x: email.midX, y: email.midY),
+                                           .pointer(.up, x: email.midX, y: email.midY), .text("4821 09"),
+                                           .key(.down, .backspace), .key(.up, .backspace), .done])
     }
 
     // MARK: The push

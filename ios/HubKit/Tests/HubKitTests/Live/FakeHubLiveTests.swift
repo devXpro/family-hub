@@ -53,6 +53,36 @@ struct FakeHubLiveTests {
         #expect(await hub.liveInputs() == [.pointer(.down, x: 0.5, y: 0.5), .done])
     }
 
+    /// The fake module watches the focus as the browser module does: a click into a field of its page sends `focus`, a
+    /// click elsewhere a blur, Tab the next field; nothing goes when the focus stays.
+    @Test func aClickIntoAFieldSendsFocus() async throws {
+        let hub = await Self.hub()
+        let c = try await hub.openLive(moduleID: "browser", session: Self.session)
+        let email = FakeLiveConnection.fields[0]
+        let rect = try #require(email.rect)
+        var focus: [LiveFocus] = []
+        var sent = false
+        for await e in c.events {
+            if case .message(.frame) = e, !sent {
+                sent = true
+                try await c.send(.pointer(.down, x: rect.midX, y: rect.midY))
+                try await c.send(.pointer(.up, x: rect.midX, y: rect.midY))
+                try await c.send(.pointer(.up, x: rect.midX + 0.01, y: rect.midY))
+                try await c.send(.key(.down, .tab))
+                try await c.send(.key(.up, .tab))
+                try await c.send(.pointer(.up, x: 0.9, y: 0.9))
+                try await c.send(.pointer(.up, x: 0.95, y: 0.9))
+            }
+            if case .message(.focus(let f)) = e {
+                focus.append(f)
+                if focus.count == 3 { break }
+            }
+        }
+        #expect(focus == [email, FakeLiveConnection.fields[1], .blur])
+        #expect(email.kind == .email && FakeLiveConnection.fields[1].kind == .password)
+        c.close()
+    }
+
     @Test func aScriptedEndCarriesItsCode() async throws {
         let hub = await Self.hub()
         await hub.setLiveScript(.ends(state: nil, code: LiveClose.replaced, reason: "", after: .milliseconds(10)))
