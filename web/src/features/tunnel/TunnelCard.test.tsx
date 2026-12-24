@@ -159,3 +159,28 @@ describe('the kill switch', () => {
     await waitFor(() => expect(writes()).toEqual([{ url: '/api/account/tunnel/settings', body: { kill_switch: true } }]))
   })
 })
+
+describe('a module’s tick', () => {
+  it('asks before turning a module off ends its 2 running sessions, and writes nothing on cancel', async () => {
+    const { writes } = card(() => json(tunnel()))
+    const row = await screen.findByTestId('tunnel-module-browser')
+    await userEvent.click(within(row).getByRole('switch', { name: 'Browser' }))
+    const ask = await screen.findByRole('alertdialog')
+    expect(ask).toHaveTextContent('End 2 sessions?')
+    expect(ask).toHaveTextContent('Alice and Bob')
+    await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(writes()).toEqual([])
+    await userEvent.click(within(row).getByRole('switch', { name: 'Browser' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End' }))
+    await waitFor(() => expect(writes()).toEqual([{ url: '/api/account/tunnel/modules/browser', body: { on: false, kill_switch: null, lan: false } }]))
+  })
+
+  it('does not ask when no session runs', async () => {
+    const { writes } = card(() => json(tunnel({ sessions: [] })))
+    const row = await screen.findByTestId('tunnel-module-browser')
+    await userEvent.click(within(row).getByRole('switch', { name: 'Browser' }))
+    await waitFor(() => expect(writes()).toEqual([{ url: '/api/account/tunnel/modules/browser', body: { on: false, kill_switch: null, lan: false } }]))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+})

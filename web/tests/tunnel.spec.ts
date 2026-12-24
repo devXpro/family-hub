@@ -49,6 +49,8 @@ test('a family owner uploads a profile: refused with its lines, then accepted, c
   await expect(browser).not.toContainText('Block if it drops')
   await browser.getByRole('switch', { name: 'Browser' }).click()
   await expect(browser).toContainText('Block if it drops')
+  // No session ran yet, so the tick asked nothing.
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 
   // Removal: the profile sheet, the confirmation, then the step-up window still open; back to the upload card.
   await page.getByRole('button', { name: /^Profile/ }).click()
@@ -65,6 +67,15 @@ test('a module’s sheet: the home network opens with step-up and ends no sessio
   const csp = await guardCSP(page)
   await open(page, '/account/internet', 'default', '&tunnel=up')
   await expect(page.getByTestId('tunnel-session-per_alice')).toContainText(/through the tunnel since/)
+
+  // Turning the service off would end both running sessions: T17 asks first, and «Cancel» keeps them.
+  await page.getByTestId('tunnel-module-browser').getByRole('switch', { name: 'Browser' }).click()
+  const tick = page.getByRole('alertdialog')
+  await expect(tick).toContainText('End 2 sessions?')
+  await tick.getByRole('button', { name: 'Cancel' }).click()
+  await expect(tick).toBeHidden()
+  await expect(page.getByTestId('tunnel-module-browser').getByRole('switch', { name: 'Browser' })).toBeChecked()
+  await expect(page.getByTestId('tunnel-session-per_bob')).toBeVisible()
   await axe(page)
 
   const writes: { url: string; body: unknown }[] = []

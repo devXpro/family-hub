@@ -82,7 +82,7 @@ export function OverrideSheet({
   )
 }
 
-/** EndSessions is T17, «End 2 sessions?»: a kill-switch change moves the sessions' traffic, so they start again. */
+/** EndSessions is T17, «End 2 sessions?»: a kill-switch or tick change moves the sessions' traffic, so they start again. */
 export function EndSessions({ sessions, open, onConfirm, onCancel }: { sessions: TunnelSession[]; open: boolean; onConfirm: () => void; onCancel: () => void }) {
   const { t } = useTranslation()
   // The sheet keeps the last sessions while it animates out.

@@ -209,6 +209,11 @@ export function endedByModuleKill(m: TunnelModule, kill: boolean | null): Tunnel
   return m.on && next !== m.effective.kill_switch.value ? (m.sessions ?? []) : []
 }
 
+/** endedByTick is the sessions a module's tick `on` ends: a change of the tick moves its sessions' traffic. */
+export function endedByTick(m: TunnelModule, on: boolean): TunnelSession[] {
+  return on !== m.on ? (m.sessions ?? []) : []
+}
+
 /** endedByGeneralKill is the sessions the general kill switch `kill` ends: those of the modules that follow it. */
 export function endedByGeneralKill(s: TunnelState, kill: boolean): TunnelSession[] {
   return s.modules.flatMap((m) => (m.on && m.effective.kill_switch.source === 'tunnel' && m.effective.kill_switch.value !== kill ? (m.sessions ?? []) : []))

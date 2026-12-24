@@ -40,6 +40,7 @@ import {
   brokenKey,
   dayTime,
   endedByGeneralKill,
+  endedByTick,
   hasOwnSettings,
   isBroken,
   isDown,
@@ -100,7 +101,8 @@ function Card({ state: s }: { state: TunnelState }) {
   const [profileOpen, setProfileOpen] = useState(false)
   const [eventsOpen, setEventsOpen] = useState(false)
   const [removing, setRemoving] = useState(false)
-  const [pendingKill, setPendingKill] = useState<{ kill: boolean; ended: TunnelSession[] }>()
+  // A change that would end running sessions (the general kill switch, a tick) waits here for T17 «End N sessions?».
+  const [pendingEnd, setPendingEnd] = useState<{ ended: TunnelSession[]; run: () => void }>()
   const [problems, setProblems] = useState<TunnelProblem[]>()
   const [uploading, setUploading] = useState(false)
   const file = useRef<HTMLInputElement>(null)
@@ -142,6 +144,11 @@ function Card({ state: s }: { state: TunnelState }) {
     } catch (err) {
       toast(errorText(err, t), 'warning')
     }
+  }
+  /** askFirst runs a change at once, or after T17 when it would end running sessions: nobody loses one unasked. */
+  const askFirst = (ended: TunnelSession[], run: () => void) => {
+    if (ended.length > 0) setPendingEnd({ ended, run })
+    else run()
   }
   const putModule = async (m: TunnelModule, patch: Partial<TunnelModuleRow>) => {
     const row: TunnelModuleRow = { on: m.on, kill_switch: m.kill_switch, lan: m.lan, ...patch }
@@ -214,7 +221,7 @@ function Card({ state: s }: { state: TunnelState }) {
         </Section>
       )}
       <StatusCard state={s} look={look} onProfile={() => setProfileOpen(true)} onReplace={pick} replacing={uploading} onChecked={(check) => set({ ...s, check })} />
-      {modules.length > 0 && <Modules state={s} onToggle={(m, on) => void putModule(m, { on })} onOpen={(m) => setOverrideId(m.id)} />}
+      {modules.length > 0 && <Modules state={s} onToggle={(m, on) => askFirst(endedByTick(m, on), () => void putModule(m, { on }))} onOpen={(m) => setOverrideId(m.id)} />}
       <Section header={t(hub ? 'tunnel.general.header_hub' : 'tunnel.general.header')} id="tunnel-general" className="mt-8">
         <SwitchRow
           title={t('tunnel.kill')}
@@ -222,9 +229,7 @@ function Card({ state: s }: { state: TunnelState }) {
           checked={s.kill_switch}
           onChange={(kill) => {
             // The sessions of the modules that follow the general switch end with it (T17): ask first.
-            const ended = endedByGeneralKill(s, kill)
-            if (ended.length > 0) setPendingKill({ kill, ended })
-            else void putSettings(kill)
+            askFirst(endedByGeneralKill(s, kill), () => void putSettings(kill))
           }}
         />
       </Section>
@@ -240,14 +245,14 @@ function Card({ state: s }: { state: TunnelState }) {
       </Sheet>
       <ActionSheet open={removing} title={t('tunnel.remove.confirm')} text={removeText} action={t('tunnel.remove.action')} onConfirm={() => void remove()} onCancel={() => setRemoving(false)} />
       <EndSessions
-        sessions={pendingKill?.ended ?? NONE}
-        open={!!pendingKill}
+        sessions={pendingEnd?.ended ?? NONE}
+        open={!!pendingEnd}
         onConfirm={() => {
-          const p = pendingKill
-          setPendingKill(undefined)
-          if (p) void putSettings(p.kill)
+          const p = pendingEnd
+          setPendingEnd(undefined)
+          p?.run()
         }}
-        onCancel={() => setPendingKill(undefined)}
+        onCancel={() => setPendingEnd(undefined)}
       />
     </>
   )
