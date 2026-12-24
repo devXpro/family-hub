@@ -159,7 +159,11 @@ function Card({ state: s }: { state: TunnelState }) {
     try {
       // The confirmation and the profile sheet close first: the step-up sheet must not cross-fade over them.
       await dialogsClosed()
-      const done = await withStepUp(() => api.del(base), t('tunnel.stepup.remove'))
+      // A 204 has no body: the wrapper answers true, so a cancelled step-up (undefined) stays apart.
+      const done = await withStepUp(async () => {
+        await api.del(base)
+        return true
+      }, t('tunnel.stepup.remove'))
       if (done === undefined) return
       await qc.invalidateQueries({ queryKey: key })
       toast(t('tunnel.removed'))
@@ -637,7 +641,10 @@ function Broken({ state: s }: { state: TunnelState }) {
   if (list.length === 0) return null
   const remove = async (account: string) => {
     try {
-      const done = await withStepUp(() => api.del(`/admin/tunnel/families/${seg(account)}`), t('tunnel.stepup.broken'))
+      const done = await withStepUp(async () => {
+        await api.del(`/admin/tunnel/families/${seg(account)}`)
+        return true
+      }, t('tunnel.stepup.broken'))
       if (done === undefined) return
       qc.setQueryData<TunnelState>(tunnelKey('hub'), (old) => old && { ...old, broken: (old.broken ?? []).filter((b) => b.account !== account) })
       void qc.invalidateQueries({ queryKey: tunnelKey('hub') })

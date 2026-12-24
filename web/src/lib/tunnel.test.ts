@@ -28,6 +28,7 @@ const t = i18n.t.bind(i18n)
 
 const at = '2026-12-22T11:10:00.000Z'
 const alice: TunnelSession = { person: 'per_alice', name: 'Alice', color: 1, route: { state: 'tunnel', since: at, error: '', error_code: '' } }
+const UP: NonNullable<TunnelState['status']> = { state: 'up', latest_handshake: at, down_since: null, rx_bytes: 0, tx_bytes: 0, error: '', error_code: '' }
 const bob: TunnelSession = { ...alice, person: 'per_bob', name: 'Bob', color: 4 }
 
 function mod(over: Partial<TunnelModule> = {}): TunnelModule {
@@ -67,7 +68,7 @@ function state(over: Partial<TunnelState> = {}): TunnelState {
     modules: [mod()],
     check: { ok: true, exit_ip: '203.0.113.7', country: 'PL', colo: 'WAW', error: '', at },
     route_counts: { tunnel: 2, pending: 0, blocked: 0, direct: 0, error: 0 },
-    status: { state: 'up', latest_handshake: at, down_since: null, rx_bytes: 0, tx_bytes: 0, error: '', error_code: '' },
+    status: UP,
     status_at: at,
     applied: true,
     incident: null,
@@ -83,11 +84,11 @@ describe('the look of a tunnel', () => {
     expect(lookOf(state({ available: false }))).toBe('unavailable')
     expect(lookOf(state({ profile: null }))).toBe('empty')
     expect(lookOf(state({ profile_error: 'refused' }))).toBe('profile-error')
-    expect(lookOf(state({ status: { ...state().status!, state: 'error', error_code: 'endpoint_unresolved' } }))).toBe('error')
+    expect(lookOf(state({ status: { ...UP, state: 'error', error_code: 'endpoint_unresolved' } }))).toBe('error')
     expect(lookOf(state({ incident: { since: at, blocked: true } }))).toBe('down-blocked')
     expect(lookOf(state({ incident: { since: at, blocked: false } }))).toBe('down-direct')
     expect(lookOf(state({ applied: false }))).toBe('connecting')
-    expect(lookOf(state({ status: { ...state().status!, state: 'applying' } }))).toBe('connecting')
+    expect(lookOf(state({ status: { ...UP, state: 'applying' } }))).toBe('connecting')
     expect(lookOf(state())).toBe('up')
   })
 
@@ -97,7 +98,7 @@ describe('the look of a tunnel', () => {
   })
 
   it('gives a family fixed words for an error, the code’s or the generic one', () => {
-    const err = (code: string) => state({ status: { ...state().status!, state: 'error', error: 'deployer words', error_code: code } })
+    const err = (code: string) => state({ status: { ...UP, state: 'error', error: 'deployer words', error_code: code } })
     expect(statusWords(err('endpoint_unresolved'), 'error', t, 'en').parts[0]).toContain('vpn.example.net')
     expect(statusWords(err('address_refused'), 'error', t, 'en').parts[0]).toContain('10.66.0.2')
     expect(statusWords(err('something_new'), 'error', t, 'en').parts[0]).toBe(t('tunnel.error.tunnel_error'))

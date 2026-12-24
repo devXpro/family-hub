@@ -99,7 +99,7 @@ async function openSheet() {
 
 describe('a module’s home network', () => {
   it('opens with step-up, names the service, and ends no session', async () => {
-    const { writes } = card((url, init) => {
+    const { writes } = card((_url, init) => {
       if (init?.method === 'PUT') return json({ error: 'step_up_required', message: 'step up' }, 403)
       return json(tunnel())
     })
@@ -113,7 +113,7 @@ describe('a module’s home network', () => {
 
   it('closes at once, without step-up', async () => {
     let lan = true
-    const { writes } = card((url, init) => {
+    const { writes } = card((_url, init) => {
       if (init?.method === 'PUT') lan = false
       return json(tunnel({ lan }))
     })

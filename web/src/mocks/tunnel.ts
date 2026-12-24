@@ -1,8 +1,8 @@
 // The mock of the tunnel routes (docs/DESIGN.md §8.12): a family's tunnel (/api/account/tunnel, the owner's) and the
 // hub's (/api/admin/tunnel, the superadmin's). `?tunnel=` picks the family's state and `?hubtunnel=` the hub's; both
 // keep their state in the tab like the rest of the mock. The rules the SPA can see are kept: step-up for an upload, a
-// removal and a module's home network opening (never for closing it), a general settings body without `lan`, sessions
-// that end when a module's kill switch or its tick changes (not on a home-network change), 6 checks a minute.
+// removal and a module's home network opening (never for closing it), general settings of the kill switch alone,
+// sessions that end when a kill switch in effect or a tick changes (not on a home-network change), 6 checks a minute.
 // All data is invented: example.net hosts and RFC 5737 addresses.
 
 import { i18n } from '@devxpro/mcp-gatekeeper-ui'
@@ -342,8 +342,7 @@ export function tunnelHandlers({ guard, fail, slow }: Deps) {
         await delay(ms(250))
         const g = guard(request, need)
         if (g) return g
-        const b = await body<{ kill_switch?: unknown; lan?: unknown }>(request)
-        if ('lan' in b) return fail(400, 'invalid', 'lan is not a general setting: the home network opens for one module at a time')
+        const b = await body<{ kill_switch?: unknown }>(request)
         if (typeof b.kill_switch !== 'boolean') return fail(400, 'invalid', 'kill_switch must be a boolean')
         const t = get()
         // The sessions of the modules that follow the general switch end when their kill switch in effect changes.
@@ -365,8 +364,8 @@ export function tunnelHandlers({ guard, fail, slow }: Deps) {
         if (b.kill_switch !== undefined && b.kill_switch !== null && typeof b.kill_switch !== 'boolean') return fail(400, 'invalid', 'kill_switch must be a boolean or null')
         const on = b.on
         const kill = (b.kill_switch ?? null) as boolean | null
-        if (typeof b.lan !== 'boolean') return fail(400, 'invalid', 'lan must be a boolean')
-        const lan = b.lan
+        if (b.lan !== undefined && typeof b.lan !== 'boolean') return fail(400, 'invalid', 'lan must be a boolean')
+        const lan = b.lan === true
         // Opening the home network to a route that did not reach it asks for a fresh passkey; closing it never does.
         if (on && lan && !(row.on && row.lan)) {
           const s = guard(request, { ...need, stepUp: true })
