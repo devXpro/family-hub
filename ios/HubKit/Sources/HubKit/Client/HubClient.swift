@@ -642,6 +642,37 @@ public actor HubClient: HubAPI {
         try await perform("POST", "/api/admin/modules/\(Self.seg(moduleID))/workers/\(Self.seg(id))/stop")
     }
 
+    // MARK: Tunnels
+
+    public func tunnel(_ scope: TunnelScope) async throws -> TunnelState {
+        try await call(TunnelState.self, "GET", scope.path)
+    }
+
+    public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/profile", body: ["conf": conf])
+    }
+
+    public func removeTunnel(_ scope: TunnelScope) async throws {
+        try await perform("DELETE", scope.path)
+    }
+
+    public func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/settings", body: ["kill_switch": on])
+    }
+
+    public func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/modules/\(Self.seg(moduleID))", body: update)
+    }
+
+    public func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck {
+        try await call(TunnelCheck.self, "POST", scope.path + "/check")
+    }
+
+    public func removeBrokenTunnel(account: String) async throws {
+        try await perform("DELETE", "/api/admin/tunnel/families/\(Self.seg(account))")
+    }
+
     public func release(moduleID: String, refresh: Bool) async throws -> ModuleRelease {
         try await call(ModuleRelease.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/release",
                        query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [])
