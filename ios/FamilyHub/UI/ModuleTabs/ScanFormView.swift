@@ -219,7 +219,7 @@ struct ScanBrackets: View {
 }
 
 /// DEBUG `-fakeScan`: a dim room with a QR code in it, for the simulator; a tap reads the fake text.
-private struct FakeViewfinder: View {
+struct FakeViewfinder: View {
     let scan: () -> Void
 
     var body: some View {

@@ -289,14 +289,11 @@ public struct TunnelModule: Sendable, Hashable, Decodable, Identifiable {
         eligible = (try? c.decodeIfPresent(Bool.self, forKey: .eligible)) ?? false
         on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? false
         killSwitch = (try? c.decodeIfPresent(Bool.self, forKey: .killSwitch)) ?? nil
-        // A hub before the per-module switch sent `null` for the default: closed, as the default is now.
-        lan = ((try? c.decodeIfPresent(Bool.self, forKey: .lan)) ?? nil) ?? false
-        let effective = (try? c.decodeIfPresent(Settings.self, forKey: .effective))??.killSwitch
-        let defaults = (try? c.decodeIfPresent(Settings.self, forKey: .defaults))??.killSwitch
-        let fallback = TunnelSetting(value: killSwitch ?? false, source: killSwitch == nil ? .tunnel : .override)
-        effectiveKillSwitch = effective ?? fallback
-        defaultKillSwitch = defaults ?? (effectiveKillSwitch.source == .override
-            ? TunnelSetting(value: false, source: .tunnel) : effectiveKillSwitch)
+        lan = (try? c.decodeIfPresent(Bool.self, forKey: .lan)) ?? false
+        effectiveKillSwitch = (try? c.decodeIfPresent(Settings.self, forKey: .effective))??.killSwitch
+            ?? TunnelSetting(value: false, source: .tunnel)
+        defaultKillSwitch = (try? c.decodeIfPresent(Settings.self, forKey: .defaults))??.killSwitch
+            ?? effectiveKillSwitch
         route = try c.decodeIfPresent(TunnelRoute.self, forKey: .route)
         sessions = try c.decodeList([TunnelSession].self, forKey: .sessions)
     }

@@ -91,19 +91,6 @@ struct TunnelTests {
         #expect(!s.holds)
     }
 
-    @Test func aHubBeforeThePerModuleSwitchReadsAsClosed() throws {
-        // The old shape: a general `lan`, rows with `lan: null` and `lan` inside `effective`.
-        let json = #"""
-        {"scope": "family", "available": true, "lan": true, "kill_switch": false,
-         "modules": [{"id": "browser", "name": "Браузер", "eligible": true, "on": true, "kill_switch": null, "lan": null,
-           "effective": {"kill_switch": {"value": true, "source": "module"}, "lan": {"value": true, "source": "tunnel"}}}]}
-        """#
-        let s = try Self.decode(json)
-        #expect(s.modules[0].lan == false)
-        #expect(s.modules[0].defaultKillSwitch == TunnelSetting(value: true, source: .module),
-                "without `defaults` the default is the effective value when it is not the row's own")
-    }
-
     @Test func phasesFollowTheProfileTheErrorAndTheStatus() throws {
         var s = try Self.decode(Self.hubJSON)
         s.status?.state = .down
