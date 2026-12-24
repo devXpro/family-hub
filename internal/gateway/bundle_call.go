@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +26,11 @@ import (
 // and streams the module's answer back as it comes. The bundle holds no answer in memory and decodes none, but it
 // frames what reaches the assistant itself (bundleRelay, bundle_relay.go): all the modules of a bundle answer into
 // one connection of the assistant, so the call a module gets carries a fresh id of the hub's, and only the response
-// to that id (and the call's own progress) reaches the assistant, under the assistant's own id.
+// to that id (and the call's own progress) reaches the assistant, under the assistant's own id. In that response the
+// mentions of the module's tools that the bundle renamed are rewritten to their bundle names as it streams
+// (bundleRenames, nameRewrite): the module names its tools by its own names, the assistant knows the bundle's. When
+// the module has not started its answer within a while (Options.BundleStreamAfter), an assistant that takes an event
+// stream gets the hub's own, pinged while the module has not answered yet (bundleRelay.await).
 //
 // The door resolves the tool's bundle name with the same name table the bundle's tools/list and its consent use
 // (modules.BundleOf), for the person now: a module they ticked that runs and that they may use. In the call it rewrites
@@ -35,9 +41,11 @@ import (
 // "all", for at most the call's total cap (Options.BundleCallTimeout).
 //
 // Until the module's response starts, the door answers for it: a name the person's bundle does not have is the
-// JSON-RPC error "unknown tool"; a module that cannot be reached, does not answer within the door's time or refuses
-// the hub's identity is a tool error ("<name> cannot be reached right now; try again in a minute."), and so is an
-// answer that holds no valid response to the call (bundleRelay).
+// JSON-RPC error "unknown tool"; a call that never reached the module (it could not be reached, the request was not
+// written) is the tool error "<name> cannot be reached right now; try again in a minute."; one that did reach it and
+// got no answer (no headers within the door's time, the call's total cap, a refused identity), and an answer that
+// holds no valid response to the call (bundleRelay), is "<name> did not answer this call properly. It may still have
+// done it: check before you try again." (failedText).
 
 // bundleCall sends msg, a tools/call of the bundle request c (body), on to the module of its tool.
 func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, person core.Person, msg bundleMessage,
@@ -74,11 +82,21 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 		e.clientGone, e.streamCut = sub.clientGone, sub.streamCut
 	}()
 	name := m.Name()
+	var relay *bundleRelay  // the call's answer once it is sent
+	var reached atomic.Bool // the call was written to the module (target.reached)
 	answer := func(s int, text string) {
 		status = s
+		if relay != nil && relay.started { // the hub's event stream is open: the tool error is an event of it
+			relay.end(s, text, "")
+			_ = relay.flush()
+			return
+		}
 		writeToolError(c, msg.id, text)
 	}
 
+	renames := bundleRenames(b, tool.Member)
+	// with nothing renamed there is nothing to keep: the module's definitions are not needed
+	textOnly := len(renames) > 0 && !g.rewritesStructured(m, person, string(info.Assistant), tool.Tool.Name)
 	release, ok := g.guard.TryAdmit(info, m.Module.ID)
 	if !ok {
 		answer(http.StatusTooManyRequests, "Too many calls to "+name+" at once; try again shortly.")
@@ -106,18 +124,64 @@ func (g *Gateway) bundleCall(c *gin.Context, e *logEntry, info core.AccessInfo, 
 	c.Request = r
 	watch := accessOf(r, info)
 	watch.module = m.Module.ID
-	relay := &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
-		clientID: msg.id, progress: msg.progress, logging: msg.logging}
+	relay = &bundleRelay{idle: g.bundleIdleTimeout, ping: g.ping, e: sub, status: &status, name: name, ours: ours,
+		clientID: msg.id, progress: msg.progress, logging: msg.logging, renames: renames,
+		textOnly: textOnly, takesEvents: acceptsEventStream(r.Header), streamAfter: g.bundleStreamAfter, w: c.Writer,
+		rc: http.NewResponseController(c.Writer)}
 	g.forward(c, sub, target{
 		module: m.Module, person: person, client: string(info.Assistant), scope: contract.ScopeMCP,
 		grant: info.GrantID, path: m.Manifest.HTTP.MCP, request: bundleRequestHeaders(tool.Tool.Name),
-		watch: watch, relay: relay.relay,
-		failed: func(s int) { answer(s, unreachableText(name)) },
+		watch: watch, wait: relay.await, relay: relay.relay, reached: &reached,
+		failed: func(s int) { answer(s, failedText(name, reached.Load())) },
 	}, call)
-	if !c.Writer.Written() && ctx.Err() == nil { // the call's cap ended it before the module answered
+	if ctx.Err() == nil && relay.unanswered(c.Writer.Written()) { // the call's cap ended it before the module answered
 		sub.clientGone, sub.answerEnd = false, answerTooLong
-		answer(http.StatusGatewayTimeout, unreachableText(name))
+		answer(http.StatusGatewayTimeout, failedText(name, reached.Load()))
 	}
+}
+
+// failedText is the tool error of a call the module gave no answer to: one that never reached the module (it could
+// not be reached, the request was not written) can be tried again; one that did (no headers in the door's time, the
+// total cap, a refused identity) may have been done, and the assistant must check before it tries again, or a write
+// happens twice.
+func failedText(name string, reached bool) string {
+	if reached {
+		return notProperlyText(name)
+	}
+	return unreachableText(name)
+}
+
+// acceptsEventStream reports whether a client's Accept takes an event stream, as the MCP SDK reads it:
+// text/event-stream, text/* or */*, whatever their parameters.
+func acceptsEventStream(h http.Header) bool {
+	for _, v := range h.Values("Accept") {
+		for _, part := range strings.Split(v, ",") {
+			media, _, _ := strings.Cut(part, ";")
+			switch strings.ToLower(strings.TrimSpace(media)) {
+			case "text/event-stream", "text/*", "*/*":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// rewritesStructured reports whether the answer of member m's tool (its own name) has its structuredContent
+// rewritten: as the bundle listed the tool to this person and assistant, from the definitions the listing left in
+// the cache (defsCache.peek), its output schema is missing or plain (structuredRewritten); a tool the module does not
+// list has no schema to keep. The call never asks the module for its definitions: with none kept (a cold cache, a
+// listing that failed), nothing says what the assistant was shown, and the structured result passes as it came.
+func (g *Gateway) rewritesStructured(m modules.BundleMember, p core.Person, client, tool string) bool {
+	defs, ok := g.defs.peek(memberDefsKey(m, p, client))
+	if !ok {
+		return false
+	}
+	for _, t := range defs.tools {
+		if t.Name == tool {
+			return structuredRewritten(t)
+		}
+	}
+	return true
 }
 
 // span is the bytes [start, end) of a body and what replaces them.
@@ -217,6 +281,9 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 	if e.answerEnd != "" {
 		fields = append(fields, zap.String("answer_end", e.answerEnd))
 	}
+	if e.renamed > 0 {
+		fields = append(fields, zap.Int("renamed", e.renamed))
+	}
 	for _, d := range []struct {
 		key string
 		n   int
@@ -231,6 +298,10 @@ func (g *Gateway) logSubCall(e *logEntry, bundleName string, status int) {
 
 func unreachableText(name string) string {
 	return name + " cannot be reached right now; try again in a minute."
+}
+
+func notProperlyText(name string) string {
+	return name + " did not answer this call properly. It may still have done it: check before you try again."
 }
 
 // toolErrorAnswer is the JSON-RPC response of a tool error the door answers for a module.

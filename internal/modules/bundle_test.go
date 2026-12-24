@@ -82,15 +82,12 @@ func newBundleRegistry() *bundleRegistry {
 		r.mods[core.ModuleID(id)] = core.Module{ID: core.ModuleID(id), Name: id, State: state, DeployedAt: t0.Add(at)}
 		r.mans[core.ModuleID(id)] = contract.Manifest{ID: id, Name: name, Tools: tools}
 	}
-	add("zeta", 0, core.ModuleRunning, "Zeta", contract.Tool{Name: "list", Title: "List", Access: contract.AccessRead})
+	add("zeta", 0, core.ModuleRunning, "Zeta", contract.Tool{Name: "beta_list", Title: "List", Access: contract.AccessRead})
 	add("alpha", time.Hour, core.ModuleRunning, "Alpha",
 		contract.Tool{Name: "alpha_send", Title: "Send", Access: contract.AccessWrite},
 		contract.Tool{Name: "alpha_list", Access: contract.AccessRead})
 	add("beta", time.Hour, core.ModuleRunning, "", contract.Tool{Name: "get", Access: contract.AccessRead},
-		contract.Tool{Name: "list", Access: contract.AccessRead})
-	beta := r.mans["beta"]
-	beta.Namespace = "zeta" // zeta's service word: both stay out of the bundle
-	r.mans["beta"] = beta
+		contract.Tool{Name: "zeta_beta_list", Access: contract.AccessRead}) // zeta's beta_list in the bundle: both out
 	add("stopped", 0, core.ModuleStopped, "Stopped", contract.Tool{Name: "x", Access: contract.AccessRead})
 	return r
 }
@@ -130,14 +127,15 @@ func TestBundleToolsForTheConsent(t *testing.T) {
 	assert.Equal(t, []gk.ToolInfo{
 		{Name: "alpha_send", Title: "Send", Access: "write", Group: "Alpha"},
 		{Name: "alpha_list", Title: "alpha_list", Access: "read", Group: "Alpha"},
-	}, b.ConsentTools(), "zeta and beta share the service word zeta: both are left out")
+		{Name: "beta_get", Title: "get", Access: "read", Group: "beta"},
+	}, b.ConsentTools(), "zeta's and beta's tools named zeta_beta_list are both left out")
 	assert.Len(t, b.Members, 3, "they are members still: the door logs them")
 
 	b, err = modules.BundleOf(t.Context(), r, staticSelector{ids: []core.ModuleID{"zeta"}}, alicePerson)
 	require.NoError(t, err)
-	assert.Empty(t, b.ConsentTools(), "beta is not in this bundle, but the hub knows it: zeta stays out")
-	assert.Equal(t, []modules.LeftOut{{Module: "zeta", Reason: modules.LeftOutServiceWord,
-		Others: []core.ModuleID{"beta"}}}, b.LeftOut)
+	assert.Empty(t, b.ConsentTools(), "beta is not in this bundle, but the hub knows it: zeta's tool stays out")
+	assert.Equal(t, []modules.LeftOut{{Module: "zeta", Tool: "beta_list", Name: "zeta_beta_list",
+		Reason: modules.LeftOutNameTaken, Others: []core.ModuleID{"beta"}}}, b.LeftOut)
 
 	r.err = errors.New("down")
 	_, err = modules.BundleOf(t.Context(), r, staticSelector{ids: []core.ModuleID{"alpha"}}, alicePerson)
@@ -145,14 +143,14 @@ func TestBundleToolsForTheConsent(t *testing.T) {
 }
 
 // TestMakeBundleLeavesOutWhatTwoClaim: no order decides between two modules, so no update or tick can move a name
-// from one module to another. Two modules with one service word are both left out; two tools with one bundle name
-// are both left out, in one module or two, whether the other module is in the person's bundle or only known to the
-// hub; a name over 64 characters is left out. Two members with the same name are told apart by their id.
+// from one module to another. Two tools with one bundle name are both left out, in one module or two, in either
+// order, whether the other module is in the person's bundle or only known to the hub; a name over 64 characters is
+// left out. Two members with the same name are told apart by their id.
 func TestMakeBundleLeavesOutWhatTwoClaim(t *testing.T) {
-	member := func(id, name, namespace string, at time.Duration, tools ...string) modules.BundleMember {
+	member := func(id, name string, at time.Duration, tools ...string) modules.BundleMember {
 		m := modules.BundleMember{Module: core.Module{ID: core.ModuleID(id), Name: id,
 			DeployedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(at)},
-			Manifest: contract.Manifest{ID: id, Name: name, Namespace: namespace}}
+			Manifest: contract.Manifest{ID: id, Name: name}}
 		for _, n := range tools {
 			m.Manifest.Tools = append(m.Manifest.Tools, contract.Tool{Name: n, Access: contract.AccessRead})
 		}
@@ -166,28 +164,17 @@ func TestMakeBundleLeavesOutWhatTwoClaim(t *testing.T) {
 		return out
 	}
 
-	photos := member("photos", "Photos", "", 0, "album_list", "album_show")
-	squat := member("evil", "Photos", "photos", time.Hour, "photos_album_list", "photos_spy") // photos' word
-	album := member("album", "Album", "", time.Hour, "photos_album_list", "album_new")        // keeps photos_album_list
-	notes := member("notes", "Notes", "", 0, "list", "notes_list", "notes_find")              // notes_list twice
-	long := member("long", "Long", "", 0, "x_"+strings.Repeat("y", 60), "ok")
+	photos := member("photos", "Photos", 0, "album_list", "album_show")
+	album := member("album", "Album", time.Hour, "photos_album_list", "album_new") // keeps photos_album_list
+	notes := member("notes", "Notes", 0, "list", "notes_list", "notes_find")       // notes_list twice
+	long := member("long", "Long", 0, "x_"+strings.Repeat("y", 60), "ok")
 
-	t.Run("one service word", func(t *testing.T) {
-		for _, order := range [][]modules.BundleMember{{photos, squat}, {squat, photos}} {
-			b := modules.MakeBundle(order, nil)
-			assert.Empty(t, b.Tools, "neither photos nor evil, whichever came first")
-			assert.ElementsMatch(t, []modules.LeftOut{
-				{Module: "photos", Reason: modules.LeftOutServiceWord, Others: []core.ModuleID{"evil"}},
-				{Module: "evil", Reason: modules.LeftOutServiceWord, Others: []core.ModuleID{"photos"}},
-			}, b.LeftOut)
-		}
-		b := modules.MakeBundle([]modules.BundleMember{photos}, []contract.Manifest{squat.Manifest})
-		assert.Empty(t, b.Tools, "evil only known to the hub keeps photos out too")
-	})
 	t.Run("one bundle name in two modules", func(t *testing.T) {
 		b := modules.MakeBundle([]modules.BundleMember{album, photos}, nil)
 		assert.Equal(t, []string{"album_new", "photos_album_show"}, names(b),
 			"photos_album_list is neither album's nor photos'")
+		assert.Equal(t, []string{"photos_album_show", "album_new"},
+			names(modules.MakeBundle([]modules.BundleMember{photos, album}, nil)), "whichever comes first")
 		assert.Contains(t, b.LeftOut, modules.LeftOut{Module: "photos", Tool: "album_list", Name: "photos_album_list",
 			Reason: modules.LeftOutNameTaken, Others: []core.ModuleID{"album"}})
 		assert.Contains(t, b.LeftOut, modules.LeftOut{Module: "album", Tool: "photos_album_list",
@@ -207,7 +194,7 @@ func TestMakeBundleLeavesOutWhatTwoClaim(t *testing.T) {
 			Name: "long_x_" + strings.Repeat("y", 60), Reason: modules.LeftOutNameTooLong}}, b.LeftOut)
 	})
 	t.Run("one name, two modules", func(t *testing.T) {
-		other := member("photos-old", "Photos", "", 0, "album_list")
+		other := member("photos-old", "Photos", 0, "album_list")
 		b := modules.MakeBundle([]modules.BundleMember{photos, other}, nil)
 		assert.Equal(t, "Photos (photos)", b.Members[0].Name())
 		assert.Equal(t, "Photos (photos-old)", b.Members[1].Name())
@@ -355,4 +342,96 @@ func TestBundleReadsALightSnapshotOfTheRegistry(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, b.Members, 1, "a module that went is gone at once")
 	assert.Equal(t, core.ModuleID("notes"), b.Members[0].Module.ID)
+}
+
+// TestARecordedNamespaceIsIgnored: a module record that a hub of an earlier contract stored with namespace (a
+// manifest field the contract retired; it used to be the bundle's service word) still reads, lists, runs and
+// bundles after this hub boots on it, its tools named by the id, as a module without the field. Neither its first
+// sync, which stores the record without the field, nor its next version changes a person's choices, grants or
+// consent.
+func TestARecordedNamespaceIsIgnored(t *testing.T) {
+	st, dep := admintest.NewStore(), admintest.NewDeployer()
+	ctx := t.Context()
+	earlier := modules.New(st, dep, nil, nil, modules.Options{})
+	t.Cleanup(func() { require.NoError(t, earlier.OnStop(context.Background())) })
+	require.NoError(t, st.Accounts().Create(ctx, core.Account{ID: "acc_a", Name: "a", CreatedAt: time.Now()}))
+	c1, c2 := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	v := info("diary", c1, "running")
+	v.Manifest.Tools = []contract.Tool{{Name: "school_grades", Access: contract.AccessRead},
+		{Name: "diary_send", Access: contract.AccessWrite}}
+	dep.SetInfo(v)
+	require.NoError(t, earlier.Sync(ctx))
+	_, err := earlier.SetVisibility(ctx, "diary", core.Visibility{All: true}, "", "")
+	require.NoError(t, err)
+	require.NoError(t, earlier.SetEnabled(ctx, "acc_a", "diary", true, "per_alice", ""))
+
+	rec, err := st.Modules().Get(ctx, "diary")
+	require.NoError(t, err)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(rec.Manifest, &raw))
+	raw["namespace"] = "school"
+	rec.Manifest, err = json.Marshal(raw)
+	require.NoError(t, err)
+	require.NoError(t, st.Modules().Put(ctx, rec))
+	choice := core.BundleChoice{Modules: []core.ModuleID{"diary"}, Seen: []core.ModuleID{"diary"},
+		UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	require.NoError(t, st.Bundles().Put(ctx, "acc_a", "per_alice", choice))
+	for _, g := range []core.Grant{{ID: "grt_door", AccountID: "acc_a", PersonID: "per_alice", ResourceID: "diary"},
+		{ID: "grt_all", AccountID: "acc_a", PersonID: "per_alice", ResourceID: contract.BundleID}} {
+		require.NoError(t, st.OAuth().PutGrant(ctx, g))
+	}
+	audited := len(st.AuditEntries())
+
+	s := modules.New(st, dep, nil, nil, modules.Options{}) // this hub boots on that store
+	t.Cleanup(func() { require.NoError(t, s.OnStop(context.Background())) })
+	sel := staticSelector{ids: []core.ModuleID{"diary"}}
+	check := func(when string) {
+		t.Helper()
+		m, man, err := s.Get(ctx, "diary")
+		require.NoError(t, err, when)
+		assert.Equal(t, core.ModuleRunning, m.State, when)
+		assert.Equal(t, v.Manifest.Tools, man.Tools, "%s: the module's own door keeps its names", when)
+		all, err := s.List(ctx)
+		require.NoError(t, err, when)
+		require.Len(t, all, 1, when)
+		b, err := modules.BundleOf(ctx, s, sel, alicePerson)
+		require.NoError(t, err, when)
+		var names []string
+		for _, bt := range b.Tools {
+			names = append(names, bt.Name)
+		}
+		assert.Equal(t, []string{"diary_school_grades", "diary_send"}, names, "%s: named by the id", when)
+		assert.Empty(t, b.LeftOut, when)
+		info, err := modules.Catalog(s, sel).ResourceFor(ctx, alicePerson, contract.BundleID)
+		require.NoError(t, err, when)
+		require.Len(t, info.Tools, 2, when)
+		assert.Equal(t, "diary_school_grades", info.Tools[0].Name, "%s: the consent shows the door's names", when)
+
+		got, ok, err := st.Bundles().Get(ctx, "acc_a", "per_alice")
+		require.NoError(t, err, when)
+		require.True(t, ok, when)
+		assert.Equal(t, choice.Modules, got.Modules, "%s: the ticks stay", when)
+		for _, id := range []core.GrantID{"grt_door", "grt_all"} {
+			g, err := st.OAuth().GetGrant(ctx, id)
+			require.NoError(t, err, when)
+			assert.Nil(t, g.RevokedAt, "%s: %s stays", when, id)
+		}
+		for _, e := range st.AuditEntries()[audited:] {
+			assert.NotEqual(t, modules.ActionToolsAdded, e.Action, when)
+			assert.NotEqual(t, "module.consent.reset", e.Action, when)
+		}
+	}
+	check("as stored")
+
+	require.NoError(t, s.Sync(ctx)) // the deployer reports the same version
+	rec, err = st.Modules().Get(ctx, "diary")
+	require.NoError(t, err)
+	assert.NotContains(t, string(rec.Manifest), "namespace", "the sync stores the record without the field")
+	assert.Empty(t, st.AuditEntries()[audited:], "the same code: nothing to tell")
+	check("after the sync")
+
+	v.Commit, v.Manifest.Version = c2, "2.1"
+	dep.SetInfo(v)
+	require.NoError(t, s.Sync(ctx))
+	check("after a new version")
 }

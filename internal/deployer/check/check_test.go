@@ -384,6 +384,28 @@ func TestInspectContractProblems(t *testing.T) {
 	assert.NotContains(t, codes(ps), "manifest.unsafe", "the backstop does not repeat the contract")
 }
 
+// A manifest with namespace, a field the contract retired, is refused for a new version (a plan, a deploy) with what
+// to do, and read without the field for a version the deployer recorded before (InspectRecorded, the rebuild of its
+// image).
+func TestInspectRetiredNamespace(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "src")
+	_, err := (&fakeFetcher{files: map[string]string{"hub-module.yaml": manifest + "namespace: notes\n",
+		"Dockerfile": dockerfile}}).Fetch(t.Context(), allow.Repo{}, "main", root, nil)
+	require.NoError(t, err)
+	m, ps := Inspect(root, "")
+	require.Len(t, ps, 1)
+	assert.Equal(t, "manifest.parse", ps[0].Code)
+	assert.True(t, ps[0].Fatal)
+	assert.Contains(t, ps[0].Message, "namespace is no longer a field of the contract; remove it")
+	assert.Equal(t, "hello", m.ID, "the plan still shows the module")
+
+	m, ps = InspectRecorded(root, "")
+	assert.Empty(t, ps)
+	want, err := contract.Parse([]byte(manifest))
+	require.NoError(t, err)
+	assert.Equal(t, want, m)
+}
+
 func TestInspectCacheMountWarns(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "src")
 	df := "FROM golang\nRUN --mount=type=cache,target=/root/.cache true\nUSER 1000\nEXPOSE 8080\n"

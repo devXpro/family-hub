@@ -193,19 +193,15 @@ func validateTools(ps *problems, tools []Tool) {
 	}
 }
 
-// validateBundle checks Namespace, and that every tool's name in the hub's bundle (BundleName) fits MCP's limit.
+// validateBundle checks that every tool's name in the hub's bundle (BundleName) fits MCP's limit.
 func validateBundle(ps *problems, m Manifest) {
-	if m.Namespace != "" && !reNamespace.MatchString(m.Namespace) {
-		ps.add("namespace", "namespace", "must match %s", reNamespace)
-		return
-	}
 	for i, t := range m.Tools {
 		if !reTool.MatchString(t.Name) {
 			continue // tool.name says so
 		}
 		if n := m.BundleName(t.Name); len(n) > MaxToolNameBytes {
 			ps.add("tool.bundle_name", fmt.Sprintf("tools[%d].name", i),
-				"is %q in the hub's bundle, %d characters; at most %d fit (shorten the name or set namespace)",
+				"is %q in the hub's bundle, %d characters; at most %d fit (shorten the name)",
 				n, len(n), MaxToolNameBytes)
 		}
 	}

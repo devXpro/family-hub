@@ -1,0 +1,1 @@
+Yeni: Hizmetler altında «Hepsi bir arada» bölümü; yalnızca tek bağlayıcıya izin veren asistanlar için tek bir bağlayıcı. İstediğiniz hizmetleri seçin; bir hizmet eklerken Face ID onaylar. İyileştirmeler ve düzeltmeler.

@@ -76,14 +76,12 @@ type LeftOut struct {
 	Module core.ModuleID
 	Tool   string
 	Name   string          // the bundle name the tool would have had
-	Reason string          // LeftOutServiceWord, LeftOutNameTaken, LeftOutNameTooLong or LeftOutTooLarge
-	Others []core.ModuleID // the other modules of the same service word or bundle name, sorted
+	Reason string          // LeftOutNameTaken, LeftOutNameTooLong or LeftOutTooLarge
+	Others []core.ModuleID // the other modules of the same bundle name, sorted
 }
 
 // Why a bundle leaves something out.
 const (
-	// LeftOutServiceWord: another module the hub knows has the module's service word.
-	LeftOutServiceWord = "service_word"
 	// LeftOutNameTaken: another tool, of this module or another one the hub knows, has the same bundle name.
 	LeftOutNameTaken = "name_taken"
 	// LeftOutNameTooLong: the bundle name is longer than MCP allows.
@@ -169,20 +167,19 @@ func (r *bundleRecords) get(id core.ModuleID) (core.Module, contract.Manifest, e
 	return m.Module, m.Manifest, nil
 }
 
-// namesOf is what MakeBundle reads of module m's manifest, its id, namespace and tool names, without the rest (an
-// icon is up to 128 KiB): every bundle request reads every module's.
+// namesOf is what MakeBundle reads of module m's manifest, its id and tool names, without the rest (an icon is up to
+// 128 KiB): every bundle request reads every module's. A field it does not know is ignored, as in ManifestOf.
 func namesOf(m core.Module) (contract.Manifest, bool) {
 	var man struct {
-		ID        string `json:"id"`
-		Namespace string `json:"namespace"`
-		Tools     []struct {
+		ID    string `json:"id"`
+		Tools []struct {
 			Name string `json:"name"`
 		} `json:"tools"`
 	}
 	if json.Unmarshal(m.Manifest, &man) != nil || man.ID == "" {
 		return contract.Manifest{}, false
 	}
-	out := contract.Manifest{ID: man.ID, Namespace: man.Namespace, Tools: make([]contract.Tool, len(man.Tools))}
+	out := contract.Manifest{ID: man.ID, Tools: make([]contract.Tool, len(man.Tools))}
 	for i, t := range man.Tools {
 		out.Tools[i].Name = t.Name
 	}
@@ -244,10 +241,8 @@ func BundleMembers(ctx context.Context, reg core.ModuleRegistry, sel BundleSelec
 // MakeBundle names the tools of members, which are in the bundle's order, against known, the manifests of every
 // module the hub knows, in any state (the members' own manifests count too). No order, deploy time or tick decides
 // between two modules, so no update can move a name from one module to another:
-//   - a module whose service word (contract.Manifest.ServiceWord) another known module has is left out whole, and so
-//     is that other one wherever it is a member;
 //   - a tool whose bundle name (contract.Manifest.BundleName) another tool has, of this module or of another known
-//     one, is left out, and so is that other tool;
+//     one, is left out, and so is that other tool (two modules never share a service word: it is the id);
 //   - a tool whose bundle name is longer than MCP allows is left out.
 //
 // Two members with the same name, or names a reader could take for each other (Skeleton), are shown with their id:
@@ -260,19 +255,12 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 	for _, m := range members {
 		mans[m.Manifest.ID] = m.Manifest
 	}
-	words := map[string][]core.ModuleID{} // service word -> the modules that have it
-	for id, m := range mans {
-		words[m.ServiceWord()] = append(words[m.ServiceWord()], core.ModuleID(id))
-	}
 	type claim struct {
 		module core.ModuleID
 		tool   string
 	}
 	names := map[string][]claim{} // bundle name -> the tools that would have it
 	for id, m := range mans {
-		if len(words[m.ServiceWord()]) > 1 {
-			continue // left out whole: its names are nobody's
-		}
 		for _, t := range m.Tools {
 			if n := m.BundleName(t.Name); len(n) <= contract.MaxToolNameBytes {
 				names[n] = append(names[n], claim{module: core.ModuleID(id), tool: t.Name})
@@ -301,11 +289,6 @@ func MakeBundle(members []BundleMember, known []contract.Manifest) Bundle {
 			b.Members[i].label = name + " (" + string(m.Module.ID) + ")"
 		}
 		man := m.Manifest
-		if ids := words[man.ServiceWord()]; len(ids) > 1 {
-			b.LeftOut = append(b.LeftOut, LeftOut{Module: m.Module.ID, Reason: LeftOutServiceWord,
-				Others: others(ids, m.Module.ID)})
-			continue
-		}
 		for _, t := range man.Tools {
 			n := man.BundleName(t.Name)
 			switch claims := names[n]; {

@@ -41,7 +41,7 @@ func TestRewriteSchema(t *testing.T) {
 		`"default":{"description":"album_list"},"examples":[{"description":"album_list"}],"enum":["album_list"],` +
 		`"anyOf":[{"description":"album_list"}],"$defs":{"x":{"description":"album_list"}}}`)
 	var got map[string]any
-	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames), &got))
+	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames, false), &got))
 	var want map[string]any
 	require.NoError(t, json.Unmarshal([]byte(`{"type":"object","description":"from photos_album_list <b>",`+
 		`"properties":{"year":{"type":"integer","description":"of photos_album_list","minimum":1500},`+
@@ -50,12 +50,41 @@ func TestRewriteSchema(t *testing.T) {
 		`"default":{"description":"album_list"},"examples":[{"description":"album_list"}],"enum":["album_list"],`+
 		`"anyOf":[{"description":"photos_album_list"}],"$defs":{"x":{"description":"photos_album_list"}}}`), &want))
 	assert.Equal(t, want, got, "descriptions of schemas only, never data")
-	assert.Contains(t, string(rewriteSchema(raw, renames)), "<b>", "no HTML escaping")
+	assert.Contains(t, string(rewriteSchema(raw, renames, false)), "<b>", "no HTML escaping")
 
 	same := json.RawMessage(`{"type":"object",  "description":"nothing to rename"}`)
-	assert.Equal(t, same, rewriteSchema(same, renames), "unchanged bytes when nothing changes")
-	assert.Equal(t, json.RawMessage(`{bad`), rewriteSchema(json.RawMessage(`{bad`), renames))
-	assert.Nil(t, rewriteSchema(nil, renames))
+	assert.Equal(t, same, rewriteSchema(same, renames, false), "unchanged bytes when nothing changes")
+	assert.Equal(t, json.RawMessage(`{bad`), rewriteSchema(json.RawMessage(`{bad`), renames, false))
+	assert.Nil(t, rewriteSchema(nil, renames, false))
+}
+
+// TestRewriteOutputSchema: in an output schema the values that pin or show a structured result (enum, const,
+// default, examples) are rewritten by the rule of the answers, at any depth, but not under a property the answers
+// keep (data, uri, _meta, ...), not in propertyNames (members' names stay), not a pattern; and only when something is
+// renamed.
+func TestRewriteOutputSchema(t *testing.T) {
+	renames := map[string]string{"album_list": "photos_album_list"}
+	raw := json.RawMessage(`{"type":"object","properties":{` +
+		`"next":{"enum":["album_list","other album_list","xalbum_list"],"default":"album_list"},` +
+		`"items":{"type":"array","items":{"properties":{"tool":{"const":"album_list"}}},` +
+		`"examples":[[{"tool":"album_list","uri":"album_list","album_list":1}]]},` +
+		`"data":{"const":"album_list","properties":{"t":{"const":"album_list"}}},"Uri":{"enum":["album_list"]},` +
+		`"_meta":{"const":{"t":"album_list"}},"code":{"pattern":"^album_list$"}},` +
+		`"propertyNames":{"enum":["album_list","next"]},"$defs":{"d":{"const":"album_list"}},` +
+		`"anyOf":[{"const":{"x":["album_list"]}}]}`)
+	var got, want map[string]any
+	require.NoError(t, json.Unmarshal(rewriteSchema(raw, renames, true), &got))
+	require.NoError(t, json.Unmarshal([]byte(`{"type":"object","properties":{`+
+		`"next":{"enum":["photos_album_list","other photos_album_list","xalbum_list"],"default":"photos_album_list"},`+
+		`"items":{"type":"array","items":{"properties":{"tool":{"const":"photos_album_list"}}},`+
+		`"examples":[[{"tool":"photos_album_list","uri":"album_list","album_list":1}]]},`+
+		`"data":{"const":"album_list","properties":{"t":{"const":"album_list"}}},"Uri":{"enum":["album_list"]},`+
+		`"_meta":{"const":{"t":"album_list"}},"code":{"pattern":"^album_list$"}},`+
+		`"propertyNames":{"enum":["album_list","next"]},"$defs":{"d":{"const":"photos_album_list"}},`+
+		`"anyOf":[{"const":{"x":["photos_album_list"]}}]}`), &want))
+	assert.Equal(t, want, got)
+	assert.Equal(t, raw, rewriteSchema(raw, nil, true), "nothing renamed: byte for byte")
+	assert.Equal(t, raw, rewriteSchema(raw, map[string]string{"x_y": "photos_x_y"}, true), "nothing to rewrite")
 }
 
 func testMember(id, name, desc string, tools ...contract.Tool) modules.BundleMember {
@@ -236,4 +265,46 @@ func TestBundleConsentCleansToolTitles(t *testing.T) {
 	require.Len(t, tools, 2)
 	assert.Equal(t, "Add anote", tools[0].Title)
 	assert.Equal(t, "notes_list", tools[1].Title, "a title of invisible characters only is the name")
+}
+
+// TestPlainSchema (SR5 L3): an output schema is plain when every subschema uses only keywords that judge a string by
+// its type, its format or a value the bundle rewrites with the answers. What the MCP SDKs list for ordinary results
+// is plain: Python FastMCP (mcp 1.28) for a dict[str, Any], a TypedDict, or a list or an int it wraps in "result",
+// and the Go SDK for a struct. Anything that could judge a rewritten string otherwise is not.
+func TestPlainSchema(t *testing.T) {
+	for _, s := range []string{
+		`true`, `{}`,
+		`{"additionalProperties": true, "title": "fDictOutput", "type": "object"}`,
+		`{"properties": {"id": {"title": "Id", "type": "string"}, "title": {"title": "Title", "type": "string"}}, ` +
+			`"required": ["id", "title"], "title": "Row", "type": "object"}`,
+		`{"properties": {"result": {"items": {"additionalProperties": true, "type": "object"}, "title": "Result", ` +
+			`"type": "array"}}, "required": ["result"], "title": "fOutput", "type": "object"}`,
+		`{"properties": {"result": {"title": "Result", "type": "integer"}}, "required": ["result"], "type": "object"}`,
+		`{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"additionalProperties":false}`,
+		`{"$schema":"https://json-schema.org/draft/2020-12/schema","$comment":"c","type":"object","properties":{` +
+			`"a":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"default":null},` +
+			`"b":{"allOf":[{"enum":["x"]}],"const":"x","examples":["x"],"readOnly":true,"writeOnly":false,"deprecated":true},` +
+			`"c":{"type":"array","items":[{"type":"string","minLength":1},true],"minItems":1,"maxItems":3},` +
+			`"d":{"type":"number","minimum":0,"maximum":9,"exclusiveMinimum":0,"exclusiveMaximum":10,"multipleOf":0.5}},` +
+			`"minProperties":1,"maxProperties":9}`,
+	} {
+		assert.True(t, plainSchema(json.RawMessage(s)), s)
+	}
+	for _, s := range []string{
+		`{"type":"string","pattern":"^a$"}`, `{"type":"string","maxLength":10}`, `{"type":"array","uniqueItems":true}`,
+		`{"not":{"enum":["x"]}}`, `{"oneOf":[{"type":"string"}]}`, `{"patternProperties":{"^a":{}}}`,
+		`{"propertyNames":{"enum":["a"]}}`, `{"$ref":"#/$defs/a","$defs":{"a":{}}}`, `{"definitions":{"a":{}}}`,
+		`{"if":{},"then":{},"else":{}}`, `{"contains":{"type":"string"}}`,
+		`{"additionalProperties": {"type": "string"}, "title": "fDictOutput", "type": "object"}`,
+		`{"additionalProperties":{}}`, `{"type":"object","x-fastmcp-wrap-result":true}`,
+		`{"properties":{"a":{"properties":{"b":{"pattern":"x"}}}}}`, `{"items":{"maxLength":1}}`,
+		`{"anyOf":[{"type":"string"},{"pattern":"x"}]}`, `{"anyOf":{"type":"string"}}`, `{"properties":[]}`,
+		`"a"`, `null`, `[]`, `{bad`,
+	} {
+		assert.False(t, plainSchema(json.RawMessage(s)), s)
+	}
+	for raw, want := range map[string]bool{``: true, ` `: true, `null`: true, `{"type":"object"}`: true,
+		`{"pattern":"x"}`: false} {
+		assert.Equal(t, want, structuredRewritten(moduleTool{OutputSchema: json.RawMessage(raw)}), raw)
+	}
 }

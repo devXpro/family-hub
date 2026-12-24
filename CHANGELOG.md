@@ -79,6 +79,90 @@ module's image for one person each, and go through their family's tunnel when th
   (`contract.ValidateDockerfile`), while the deployer refuses it at the build (`build.base`): the contract now refuses
   it too (`dockerfile.base`), in the deployer's words, and CONTRACT.md says so.
 
+## [1.17.1] - 2026-12-23
+
+The bundle connector «Family Hub» (`/mcp/all`) now writes the names of the tools it renamed into the answers of a
+module too, keeps a slow call alive, and says plainly when a call may have run. The manifest field `namespace`,
+added in 1.17.0, is retired: the bundle names a module's tools by its id. The per-module connectors (`/mcp/<id>`)
+are untouched. Gatekeeper v0.11.0 and the iPhone app 1.1.0, as before.
+
+### Upgrade notes
+
+- **Full stack build:** `docker compose up -d --build`, as for 1.17.0. The deployer is built from the contract
+  package, which loses `namespace`, and it reads `state.json` differently (below); a new deployer restarts every
+  module once (a short 502 on `/mcp/<id>`). A hub-only build would leave the old deployer, which still accepts the
+  retired field.
+- **No data step.** No new collection, no `.env` change, no change to `deploy/`. An older hub reads everything this
+  one writes, so a rollback of the code needs no data step either.
+- **A module that used `namespace` must drop it before its next version.** A new version that still has it is
+  refused by `hubctl module check` and by the deployer's check, with `namespace is no longer a field of the contract;
+  remove it`. A version already deployed with it keeps running, restarting and rolling back; it does not have to be
+  updated before or after the hub.
+- **The bundle names that module's tools by its id** (a module `diary` that had `namespace: school` and a tool
+  `school_grades` now lists `diary_school_grades` in the bundle; its own connector keeps `school_grades`). Nobody is
+  disconnected, and ticks and consent stay.
+- **Assistants need a refresh of the bundle's tool list** (the hub caches it for about a minute); until then a call by
+  an old name is answered «unknown tool». Per-tool settings that an assistant keeps by tool name (Claude's allow/ask
+  per tool, ChatGPT's per-tool confirmations) start again for the renamed tools: check them after the refresh. Tools
+  whose names did not change keep theirs.
+- No gatekeeper change (the pin stays v0.11.0) and no change to the apps, so the iPhone app stays 1.1.0.
+
+### Changed
+
+- **The bundle rewrites the names of the tools it renamed inside a module's answers**, by the same whole-word rule
+  it already used in instructions and descriptions: a hint in an answer such as «call `school_grades` next» reads
+  `diary_school_grades`, as the bundle lists it. Only the answering module's own renamed tools are touched. The
+  rewrite never touches member names, protocol values (`type`, `resultType`, `_meta`, `requestState`,
+  `inputRequests`), identifiers and links (`id`, `name`, `path`, `uri`, `src`, `href`, `url`) or binary data
+  (`data`, `blob`, `mimeType`), and an error's `message` and `data` are the only parts of an error it reads. It holds
+  at most one word at a time, so memory stays flat, and a module with nothing renamed is relayed byte for byte.
+  `structuredContent` and the `enum`, `const`, `default` and `examples` of an output schema are rewritten only when the
+  tool's output schema is plain (types, properties, items, bounds, `enum`, `anyOf`/`allOf`); with a schema that
+  pins more (`pattern`, `maxLength`, `$ref`, `oneOf`, …) the structured result passes as it came, so it still fits the
+  schema the assistant was shown, and the text is rewritten as usual. A call decides this from the definitions the
+  hub already cached when it listed the tools, and never asks the module for them: with a cold cache (no listing
+  since the hub started, or since a new version) the structured result passes as it came and only the text is
+  rewritten. A module with nothing renamed is not looked up at all. The log line of a call gains `renamed=N`.
+- **A slow bundle call is kept alive.** When a module has not started answering within 10 seconds, the hub opens its
+  own event stream for an assistant that accepts one, and sends a ping while it waits. Within 10 seconds, answers are
+  framed exactly as in 1.17.0 (a JSON body as JSON, an event stream as an event stream).
+- **A call that reached its module and got no answer now says it may have run** («… did not answer this call
+  properly. It may still have done it: check before you try again.»). The old «try again in a minute» is kept for a
+  call that never left the hub (the module could not be reached). This covers the 90 second wait for the module's
+  answer, the 5 minute total cap, and a module that refused the call's identity.
+- **`namespace` is retired** (added in 1.17.0, optional): `Manifest.Namespace`, its schema property and its check are
+  gone; `hubctl module check` and the deployer's plan refuse it by name. With it goes the left-out reason
+  `service_word`: a service word is the id with `-` as `_`, one for one, so two modules cannot share one. Name
+  clashes between tools (`name_taken`) still leave both tools out, in any order.
+- **Old records stay readable.** The deployer's `state.json` embeds the manifest of the current and the previous
+  version of each module; the deployer reads a recorded version without the retired field, so it starts, rolls back
+  and rebuilds a missing image for it, and its next save leaves the field out. The hub reads module records the same
+  way and writes a record without the field at the next sync, with no `module.deploy` notice and no revoke.
+  `contract.ParseRecorded` (new) is that lenient read; `contract.Parse` stays strict.
+
+### Fixed
+
+- A renamed tool's name in a module's answer no longer disagrees with the bundle's tool list (above).
+- After a bundle call that reached its module and got no answer, the assistant is no longer told to try again in a
+  minute as if nothing had happened (above).
+
+### Security
+
+- **The names claim holds from this version on, not across this upgrade.** Until now a module could not take another
+  module's bundle names whatever the deploy order. Across the upgrade that retires `namespace`, the tools of a module
+  that had one are renamed, so one of them can meet another module's name: both are then left out of the bundle
+  (`bundle.left_out` in the audit log, a warning in the hub's log), and their own connectors are not touched.
+- A panic inside a bundle call's request to its module is that call's error, with the stack in the hub's log, and
+  does not end the hub.
+- The rewrite compares names as bytes and allocates nothing per member name, it grows an answer by at most about 12
+  times in the worst case (a two-character name renamed to 35), and its output is written in slices, not whole.
+  Fuzzing the rewrite and the relay against `encoding/json`, with the new framing, found nothing.
+- Memory of the bundle door was measured again with `GOMEMLIMIT=200MiB`: 8 answers of 7.5 MiB at once cost about
+  5 MiB of heap at the peak, and answers nobody reads cost none once collected.
+- `docs/SECURITY.md` and `docs/CONTRACT.md` describe the lazy stream, the skipped members, plain schemas, and the
+  size an answer can reach: there is no cap on one answer, as at the module doors, and an answer that comes in an
+  event stream past an assistant's own per-event limit fails there. A module should answer quickly, in JSON.
+
 ## [1.17.0] - 2026-12-22
 
 One extra connector, «Family Hub», for the people whose assistant plan allows only one custom connector: it carries the

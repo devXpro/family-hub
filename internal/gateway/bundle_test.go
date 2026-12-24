@@ -253,21 +253,23 @@ func TestBundleModuleFailures(t *testing.T) {
 	a := b.rpc(t, "tok-all-alice", "2025-06-18",
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"photos_album_ask"}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
-	assert.JSONEq(t, `{"jsonrpc":"2.0","id":8,"result":{"resultType":"input_required","inputRequests":{}}}`,
-		string(a.body), "a result that asks for more input passes, for the client to answer with a retry")
+	assert.Equal(t, map[string]any{"jsonrpc": "2.0", "id": float64(8), "result": map[string]any{
+		"resultType": "input_required", "inputRequests": map[string]any{}}}, a.message(t),
+		"a result that asks for more input passes, for the client to answer with a retry")
 
 	a = b.rpc(t, "tok-all-alice", "2025-06-18",
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"photos_album_crash"}}`)
 	require.Equal(t, http.StatusOK, a.status, "%s", a.body)
-	assert.JSONEq(t, `{"jsonrpc":"2.0","id":9,"result":{"isError":true,"content":[{"type":"text","text":`+
-		`"Photos did not answer this call properly. It may still have done it: check before you try again."}]}}`,
-		string(a.body), "the module's 500 without a JSON-RPC error is the hub's tool error: a 5xx would break a "+
-			"client's whole connection")
+	assert.Equal(t, map[string]any{"jsonrpc": "2.0", "id": float64(9), "result": map[string]any{"isError": true,
+		"content": []any{map[string]any{"type": "text", "text": "Photos did not answer this call properly. It may " +
+			"still have done it: check before you try again."}}}}, a.message(t),
+		"the module's 500 without a JSON-RPC error is the hub's tool error: a 5xx would break a client's whole "+
+			"connection")
 
 	res, err := call("photos_album_slow")
 	require.NoError(t, err)
-	assert.Equal(t, "Photos cannot be reached right now; try again in a minute.", text(res),
-		"no answer within the door's time")
+	assert.Equal(t, "Photos did not answer this call properly. It may still have done it: check before you try "+
+		"again.", text(res), "no answer within the door's time: the call reached the module, which may have done it")
 
 	b.notes.srv.Close()
 	res, err = call("notes_list")
@@ -491,39 +493,49 @@ func TestBundleLongCallStaysAlive(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request.
+// TestBundleClientGoneCancelsTheModule: a client that goes away ends the module's request, before any answer and
+// while the hub's own event stream to it is open and the module has not answered yet.
 func TestBundleClientGoneCancelsTheModule(t *testing.T) {
-	b := newBundleHarness(t, Options{})
-	ended := make(chan struct{})
-	started := make(chan struct{})
-	b.photos.handle(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if strings.Contains(string(body), `"album_slow"`) {
-			close(started)
-			<-r.Context().Done()
-			close(ended)
-			return
+	for _, streamAfter := range []time.Duration{0, 20 * time.Millisecond} {
+		b := newBundleHarness(t, Options{BundleStreamAfter: streamAfter})
+		ended := make(chan struct{})
+		started := make(chan struct{})
+		b.photos.handle(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"album_slow"`) {
+				close(started)
+				<-r.Context().Done()
+				close(ended)
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+			b.photosJSON(w, r)
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
+			strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_slow"}}`))
+		req = req.WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
+		opened := make(chan struct{})
+		go func() {
+			wait(t, started, "the module call")
+			if streamAfter > 0 {
+				wait(t, opened, "the hub's event stream")
+			}
+			cancel()
+		}()
+		resp, err := b.client.Do(req)
+		if err == nil { // the hub's own event stream is open; the client leaves while it reads it
+			assert.Positive(t, streamAfter, "no stream before BundleStreamAfter")
+			close(opened)
+			_, err = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
 		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
-		b.photosJSON(w, r)
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
-		strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_slow"}}`))
-	req = req.WithContext(ctx)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Mcp-Protocol-Version", "2025-06-18")
-	go func() {
-		wait(t, started, "the module call")
-		cancel()
-	}()
-	resp, err := b.client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
+		require.Error(t, err)
+		wait(t, ended, "the module's request to end")
 	}
-	require.Error(t, err)
-	wait(t, ended, "the module's request to end")
 }
 
 // TestBundleRecheckCutsACall: a call that runs while the person loses the module is cut at the next re-check.
