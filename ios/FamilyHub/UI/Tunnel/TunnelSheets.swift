@@ -60,7 +60,8 @@ struct TunnelModuleSheet: View {
                 }
             }
             .disabled(model.saving.contains(moduleID))
-            .task { await TunnelDebug.stageSheet(self.row) { asking = $0 } }
+            // A launch-time sheet opens before the page's first read: stage once the row is there.
+            .task(id: row == nil) { await TunnelDebug.stageSheet(self.row) { asking = $0 } }
         }
         .presentationDetents([.large])
     }

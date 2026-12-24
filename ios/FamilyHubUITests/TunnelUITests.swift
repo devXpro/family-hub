@@ -47,9 +47,8 @@ final class TunnelUITests: XCTestCase {
         XCTAssertTrue(scrollTo(entry, in: app), "the row shows on Семья")
         XCTAssertTrue(entry.label.contains("Working"), entry.label)
         entry.tap()
-        XCTAssertTrue(element(app, "tunnel.status").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["tunnel.check"].waitForExistence(timeout: 10), "the status row's «Проверить»")
         XCTAssertTrue(app.staticTexts["Working"].exists)
-        XCTAssertTrue(app.buttons["tunnel.check"].exists)
         XCTAssertTrue(text(app, containing: "Alice").exists && text(app, containing: "Bob").exists, "the sessions")
         XCTAssertTrue(app.switches["tunnel.module.browser"].exists)
         XCTAssertTrue(scrollTo(app.switches["tunnel.killswitch"], in: app))
@@ -148,7 +147,7 @@ final class TunnelUITests: XCTestCase {
         let app = launch(["-fakeTunnel", "unavailable", "-screen", "family", "-familyScreen", "internet"])
         XCTAssertTrue(text(app, containing: "Tunnels aren").waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["tunnel.upload"].exists)
-        XCTAssertFalse(element(app, "tunnel.status").exists)
+        XCTAssertFalse(app.buttons["tunnel.check"].exists)
     }
 
     /// T13: the hub tunnel: the warning footnote, the module rows (Сейф off with its own home network), the deployer's
