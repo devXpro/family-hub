@@ -252,7 +252,8 @@ struct LiveScrollStick: View {
     }
 
     private var drag: some Gesture {
-        DragGesture(minimumDistance: 0)
+        // Global: the stick itself moves under the finger while it is carried to another corner.
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in
                 if !grabbed { grab() }
                 if moving != nil {
