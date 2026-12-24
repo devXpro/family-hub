@@ -17,9 +17,11 @@ import { HubLines } from './WatchStrip'
 // focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state, the moon of
 // «Тёмный экран»), the session's words (the title the hub sends first, attributed by the module itself), the frame, and
 // the field with the hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
-// and the field and «Готово» hide: nothing of the person's goes to the page. In control reached from watch it holds the
-// hub's line instead (the hand-off's, or «Вы управляете: …»). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another device, the controls hide but keep their place, and one solid card
-// sits centred on the frame.
+// and the field and «Готово» hide: nothing of the person's goes to the page. The field's bar leaves the layout, so the
+// frame gets its height. In control reached from watch the slot holds the hub's line instead (the hand-off's, or
+// «Вы управляете: …»), as tall as its text. Each mode uses all its space: on take, «Готово» and a hand-off the frame
+// re-fits once (LiveFrame). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another
+// device, the controls hide but keep their place, and one solid card sits centred on the frame.
 
 export function LivePage() {
   const { module = '', session = '' } = useParams()
@@ -84,7 +86,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const frame = model.frame ?? DEFAULT_FRAME
 
   return (
-    <div data-live-state={view} className="flex h-dvh flex-col overflow-hidden bg-canvas">
+    // In watch, with the field's bar out of the layout, the page itself keeps clear of the home indicator.
+    <div data-live-state={view} className={cn('flex h-dvh flex-col overflow-hidden bg-canvas', watch && 'pb-[env(safe-area-inset-bottom)]')}>
       <header className="z-10 shrink-0 material hairline-b pt-[env(safe-area-inset-top)]">
         {/* A phone on its side: a slimmer bar, clear of the notch. */}
         <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4 short:h-12 short:ps-[max(6px,env(safe-area-inset-left))] short:pe-[max(8px,env(safe-area-inset-right))]">
@@ -139,7 +142,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
           {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
-      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))] short:pb-[max(6px,env(safe-area-inset-bottom))]', (over || watch) && 'invisible')}>
+      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))] short:pb-[max(6px,env(safe-area-inset-bottom))]', watch ? 'hidden' : over && 'invisible')}>
         <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:pt-1.5">
           <TypeField
             text={text}

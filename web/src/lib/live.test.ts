@@ -26,6 +26,7 @@ import {
   parseLiveText,
   pointerMsg,
   reconnectDelay,
+  refitView,
   splitURL,
   textFits,
   toPage,
@@ -426,6 +427,61 @@ describe('the frame’s box and the zoom', () => {
     const after = toPage({ x: 120, y: 330 }, strip, zoomAt(v, 1.2, { x: 120, y: 330 }, strip, area))
     expect(after.x).toBeCloseTo(before.x, 10)
     expect(after.y).toBeCloseTo(before.y, 10)
+  })
+
+  it('double-taps upright until the picture fills the area’s height; on its side and on a computer 2.5×', () => {
+    // Upright: 2.5× would make the 366 × 228 box 570 px tall in the 600 px area, with bands above and below.
+    const v = doubleTap(baseView(strip, area), { x: 120, y: 250 }, strip, area)
+    expect(v.scale).toBeCloseTo(600 / 228, 10)
+    expect(v.ty).toBeCloseTo(0, 10)
+    expect(strip.height * v.scale).toBeCloseTo(area.height, 10)
+    // Across, the page's point under the finger stays under it; up and down the picture spans the area.
+    const p = toPage({ x: 120, y: 250 }, strip, v)
+    expect(p.x).toBeCloseTo(toPage({ x: 120, y: 250 }, strip, baseView(strip, area)).x, 10)
+    expect(p.y).toBeCloseTo(250 / 600, 10)
+    expect(doubleTap(v, { x: 10, y: 10 }, strip, area)).toEqual(baseView(strip, area))
+    // On its side the box fills the height already: 2.5× as before. A computer's wide area too.
+    const side = { width: 820, height: 268 }
+    const sideBox = fitBox(side, { w: 1280, h: 800 })
+    expect(doubleTap(baseView(sideBox, side), { x: 410, y: 134 }, sideBox, side).scale).toBe(DOUBLE_TAP_ZOOM)
+    const desk = { width: 1140, height: 705 }
+    const deskBox = fitBox(desk, { w: 1280, h: 800 })
+    expect(doubleTap(baseView(deskBox, desk), { x: 570, y: 352 }, deskBox, desk).scale).toBe(DOUBLE_TAP_ZOOM)
+    // Upright, but a page as tall as the area: no near-1× zoom, 2.5× as before.
+    const tall = fitBox(area, { w: 390, h: 844 })
+    expect(doubleTap(baseView(tall, area), { x: 183, y: 300 }, tall, area).scale).toBe(DOUBLE_TAP_ZOOM)
+  })
+
+  it('re-fits a view to a new area: the whole frame fits it again, a zoomed one keeps its zoom and its centre', () => {
+    // Upright, control taken: the area loses 80 px (the line and the field), the width-bound box stays.
+    const ctl = { width: 366, height: 520 }
+    expect(refitView(baseView(strip, area), { box: strip, area }, { box: strip, area: ctl })).toEqual(baseView(strip, ctl))
+    const v = zoomAt(baseView(strip, area), 3, { x: 150, y: 280 }, strip, area)
+    const centre = toPage({ x: 183, y: 300 }, strip, v)
+    const w = refitView(v, { box: strip, area }, { box: strip, area: ctl })
+    expect(w.scale).toBe(3)
+    const now = toPage({ x: 183, y: 260 }, strip, w)
+    expect(now.x).toBeCloseTo(centre.x, 10)
+    expect(now.y).toBeCloseTo(centre.y, 10)
+    // And back («Готово»): the same place again.
+    const back = refitView(w, { box: strip, area: ctl }, { box: strip, area })
+    expect(back.scale).toBe(3)
+    expect(back.tx).toBeCloseTo(v.tx, 10)
+    expect(back.ty).toBeCloseTo(v.ty, 10)
+    // On its side the box shrinks with the area: the zoom stays, so does the point under the centre.
+    const watchSide = { width: 820, height: 330 }
+    const ctlSide = { width: 820, height: 250 }
+    const [b0, b1] = [fitBox(watchSide, { w: 1280, h: 800 }), fitBox(ctlSide, { w: 1280, h: 800 })]
+    expect(b1.height).toBeLessThan(b0.height)
+    const s = zoomAt(baseView(b0, watchSide), 2.5, { x: 380, y: 150 }, b0, watchSide)
+    const s1 = refitView(s, { box: b0, area: watchSide }, { box: b1, area: ctlSide })
+    expect(s1.scale).toBe(2.5)
+    expect(toPage({ x: 410, y: 125 }, b1, s1).x).toBeCloseTo(toPage({ x: 410, y: 165 }, b0, s).x, 10)
+    expect(toPage({ x: 410, y: 125 }, b1, s1).y).toBeCloseTo(toPage({ x: 410, y: 165 }, b0, s).y, 10)
+    // Near an edge the new area clamps it: the picture still covers it, its bottom on the area's; in an area taller
+    // than the picture it is centred.
+    expect(refitView({ scale: 3, tx: 0, ty: 600 - 684 }, { box: strip, area }, { box: strip, area: { width: 366, height: 680 } })).toEqual({ scale: 3, tx: 0, ty: 680 - 684 })
+    expect(refitView({ scale: 3, tx: 0, ty: 0 }, { box: strip, area }, { box: strip, area: { width: 366, height: 700 } })).toEqual({ scale: 3, tx: 0, ty: 8 })
   })
 
   it('turns a movement on the screen into the page’s pixels', () => {

@@ -404,7 +404,7 @@ export interface ZoomView {
 
 export const NO_ZOOM: ZoomView = { scale: 1, tx: 0, ty: 0 }
 export const MAX_ZOOM = 4
-/** The zoom a double tap goes to from the whole frame. */
+/** The zoom a double tap goes to from the whole frame on its side or on a computer (upright: doubleTapZoom). */
 export const DOUBLE_TAP_ZOOM = 2.5
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -436,9 +436,27 @@ export function panBy(v: ZoomView, dx: number, dy: number, box: Size, area: Size
   return clampView({ ...v, tx: v.tx + dx, ty: v.ty + dy }, box, area)
 }
 
-/** doubleTap zooms in on p from the whole frame, and back to the whole frame from any zoom. */
+/**
+ * doubleTapZoom is the zoom of a double tap from the whole frame. Upright (a free area taller than wide, the box at
+ * most two thirds of its height), the picture fills the area's height: DOUBLE_TAP_ZOOM would leave empty bands above
+ * and below it. On its side, on a computer, or with a page that nearly fills the height already, DOUBLE_TAP_ZOOM.
+ */
+const doubleTapZoom = (box: Size, area: Size) => (area.height > area.width && box.height > 0 && box.height * 1.5 <= area.height ? area.height / box.height : DOUBLE_TAP_ZOOM)
+
+/** doubleTap zooms in on p from the whole frame (doubleTapZoom), and back to the whole frame from any zoom. */
 export function doubleTap(v: ZoomView, p: Point, box: Size, area: Size = box): ZoomView {
-  return v.scale > 1 ? baseView(box, area) : zoomAt(baseView(box, area), DOUBLE_TAP_ZOOM, p, box, area)
+  return v.scale > 1 ? baseView(box, area) : zoomAt(baseView(box, area), doubleTapZoom(box, area), p, box, area)
+}
+
+/**
+ * refitView places a view again in a new free area and the box fitted to it (control taken or handed back, a phone
+ * turned): the whole frame is the whole frame of the new area; a zoomed one keeps its zoom, and the page's point under
+ * the old area's centre goes under the new one's, then the view is clamped to the new area.
+ */
+export function refitView(v: ZoomView, from: { box: Size; area: Size }, to: { box: Size; area: Size }): ZoomView {
+  if (v.scale <= 1 || from.box.width <= 0 || from.box.height <= 0) return baseView(to.box, to.area)
+  const c = toPage({ x: from.area.width / 2, y: from.area.height / 2 }, from.box, v)
+  return clampView({ scale: v.scale, tx: to.area.width / 2 - c.x * to.box.width * v.scale, ty: to.area.height / 2 - c.y * to.box.height * v.scale }, to.box, to.area)
 }
 
 /**

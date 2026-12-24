@@ -1,6 +1,5 @@
 import { Button, cn } from '@devxpro/mcp-gatekeeper-ui'
 import { Eye, Info, MessageSquareText } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 // The hub's own lines of the watch mode (docs/CONTRACT.md "Live", W0), in the words card's slot (a watch screen has no
@@ -9,9 +8,8 @@ import { useTranslation } from 'react-i18next'
 // Both are small on purpose: the owner picks their final look from the mock-ups.
 
 /**
- * HubLines holds the strip and both control lines in one cell of a grid, only `show` seen: the others, hidden and
- * inert, keep the slot as tall as the tallest of them in any language and width, so the frame box does not move when
- * the person takes control or gives it back.
+ * HubLines is the line of the mode, only it and at its own height: the strip in watch, a control line in control. The
+ * frame re-fits to the area that is left when the mode changes.
  */
 export function HubLines({
   show,
@@ -26,24 +24,7 @@ export function HubLines({
   busy: boolean
   className?: string
 }) {
-  const cell = (key: typeof show, node: ReactNode) => (
-    <div
-      key={key}
-      className="col-start-1 row-start-1 grid"
-      aria-hidden={key !== show || undefined}
-      inert={key !== show || undefined}
-      style={key !== show ? { visibility: 'hidden' } : undefined}
-    >
-      {node}
-    </div>
-  )
-  return (
-    <div className={cn('grid', className)}>
-      {cell('watch', <WatchStrip onTake={onTake} disabled={disabled || show !== 'watch'} busy={busy} />)}
-      {cell('taken', <ControlLine handoff={false} />)}
-      {cell('handoff', <ControlLine handoff />)}
-    </div>
-  )
+  return show === 'watch' ? <WatchStrip onTake={onTake} disabled={disabled} busy={busy} className={className} /> : <ControlLine handoff={show === 'handoff'} className={className} />
 }
 
 /**
