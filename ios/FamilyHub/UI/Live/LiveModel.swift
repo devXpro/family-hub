@@ -7,7 +7,9 @@ import Observation
 // of a module's live session at a time, its frames decoded off the main thread (the newest wins), the person's taps,
 // scrolls, text and «Готово» sent in order, the module's `meta` drawn strictly as text, and the end states by the hub's
 // close codes. A lost line, the hub stopping or the app going to the background is a calm reconnect that keeps the last
-// picture; the end states never reconnect on their own.
+// picture; the end states never reconnect on their own. A screen the module sends as `watching` is view-only (the watch
+// mode): no input goes until the person takes control («Взять управление», `take`), and on a screen that started so,
+// «Готово» hands the page back and the viewer stays open in watch.
 
 /// What the viewer opens: a module's live session on a hub.
 struct LiveTarget: Identifiable, Hashable {
@@ -64,6 +66,23 @@ enum LivePhase: Equatable {
     }
 }
 
+/// Who drives the page while the screen is live.
+enum LiveMode: Equatable {
+    /// Today's screen (a hand-off, or the person took control): the person's input goes to the page.
+    case control
+    /// The module's `watching`: the assistant works and the person watches; nothing of theirs goes to the page.
+    case watching
+}
+
+/// The hub's own line in the words card's place while the person drives a screen reached from watch (its title is
+/// empty).
+enum LiveControlLine: Equatable {
+    /// The assistant asked the person to step in: «Ассистент просит вас вмешаться».
+    case handoff
+    /// The person took control: «Вы управляете: ассистент ждёт, пока вы не нажмёте „Готово“.»
+    case youControl
+}
+
 /// The viewer's rules, without state (the tests check them one by one).
 enum LiveRules {
     /// The end a close of the viewer's WebSocket means; nil for one to reconnect from (the hub stopping, a drop).
@@ -91,6 +110,13 @@ enum LiveRules {
         case "ended": state.endReason == .idle ? .endedIdle : .ended
         default: nil
         }
+    }
+
+    /// The mode the module's `state` says: `watching` is watch, `live` is control; nil for any other word, which keeps
+    /// the mode as it is.
+    static func mode(forState state: LiveModuleState) -> LiveMode? {
+        if state.isWatching { return .watching }
+        return state.state == "live" ? .control : nil
     }
 
     /// The end of an upgrade the hub refused; nil for a failure to try again (no network, no answer, too many).
@@ -166,6 +192,15 @@ final class LiveViewerModel {
     private(set) var closes = false
     /// The person tapped «Готово».
     private(set) var doneSent = false
+    /// Who drives the page: the module's last `live` or `watching`; control until one says otherwise.
+    private(set) var mode: LiveMode = .control
+    /// The assistant asked the person to step in while they watched (`live` with the reason `handoff`): the hub's line
+    /// «Ассистент просит вас вмешаться» shows until the screen is back in watch.
+    private(set) var handoff = false
+    /// «Взять управление» went: the button waits for the module's `live`.
+    private(set) var taking = false
+    /// «Готово» went on a screen that started in watch: input stops until the module's `watching`.
+    private(set) var handingBack = false
 
     @ObservationIgnored private let opener: any LiveOpener
     @ObservationIgnored private var run: Task<Void, Never>?
@@ -177,6 +212,8 @@ final class LiveViewerModel {
     /// The hub's `session` came: any later one is ignored.
     @ObservationIgnored private var sawSession = false
     @ObservationIgnored private var attempts = 0
+    /// The module has sent `watching` on this screen: «Готово» returns it to watch instead of ending it.
+    private(set) var watchScreen = false
     @ObservationIgnored private var background = false
     /// What the viewer tells the module about its size (`hello`), sent on every connect.
     @ObservationIgnored var hello: LiveInput?
@@ -196,8 +233,25 @@ final class LiveViewerModel {
     /// The frame's size: `meta`'s, else the contract's default.
     var size: LiveSize { meta?.size ?? LiveWire.defaultSize }
 
-    /// Input goes to the module now.
-    var acceptsInput: Bool { phase == .live }
+    /// Input goes to the module now: the screen is live, in control, and not being handed back.
+    var acceptsInput: Bool { phase == .live && mode == .control && !handingBack }
+
+    /// The picture's local zoom and pan work: the screen is live, in watch and in control alike.
+    var zoomable: Bool { phase == .live }
+
+    /// The watch strip shows: the screen is view-only and not over.
+    var watching: Bool { mode == .watching && !phase.isOver }
+
+    /// The hub's line in control: the hand-off's, or on a screen that started in watch the person's own control; nil
+    /// otherwise (a control screen keeps its words card as today).
+    var controlLine: LiveControlLine? {
+        guard mode == .control, !phase.isOver else { return nil }
+        if handoff { return .handoff }
+        return watchScreen ? .youControl : nil
+    }
+
+    /// «Взять управление» can go now.
+    var canTake: Bool { phase == .live && mode == .watching && !taking }
 
     /// The text field's text can be sent: something, within the contract's 4 KiB.
     var canSendText: Bool { acceptsInput && !text.isEmpty && text.utf8.count <= LiveWire.maxTextInput }
@@ -292,7 +346,11 @@ final class LiveViewerModel {
             meta = m
             becomeLive()
         case .message(.state(let s)):
-            if let end = LiveRules.end(forState: s) { finish(end) }
+            if let end = LiveRules.end(forState: s) {
+                finish(end)
+            } else if let mode = LiveRules.mode(forState: s) {
+                enter(mode, handoff: s.controlReason == .handoff)
+            }
         case .message(.frame(let jpeg)):
             let queue = frames!
             Task { await queue.submit(jpeg) }
@@ -308,6 +366,22 @@ final class LiveViewerModel {
         phase = .live
     }
 
+    /// The module switched the screen's mode: watch clears the hand-off line and makes «Готово» a hand-back from now
+    /// on; control after a hand-off shows the line.
+    private func enter(_ mode: LiveMode, handoff: Bool) {
+        guard !phase.isOver else { return }
+        self.mode = mode
+        taking = false
+        handingBack = false
+        if mode == .watching {
+            watchScreen = true
+            doneSent = false
+            self.handoff = false
+        } else if handoff {
+            self.handoff = true
+        }
+    }
+
     private func show(_ image: CGImage) {
         frame = image
         // A frame before `meta` (the contract sends `meta` first) shows all the same.
@@ -321,6 +395,9 @@ final class LiveViewerModel {
 
     private func attach(_ line: any LiveConnection) {
         connection = line
+        // A new line: what was asked on the old one may be lost, and the module says its state again.
+        taking = false
+        handingBack = false
         let (stream, continuation) = AsyncStream.makeStream(of: LiveInput.self)
         outbox = continuation
         // One sender per line: the inputs go in the order the person made them.
@@ -383,12 +460,24 @@ final class LiveViewerModel {
         text = ""
     }
 
-    /// «Готово»: the module is told, and the done card shows at once; the line stays a moment for the module's own
+    /// «Взять управление»: the module is asked for control; the screen switches when its `live` comes.
+    func take() {
+        guard canTake else { return }
+        taking = true
+        send(.take)
+    }
+
+    /// «Готово»: the module is told. On a screen that started in watch, input stops and the viewer stays until the
+    /// module's `watching`; otherwise the done card shows at once, and the line stays a moment for the module's own
     /// close.
     func done() {
         guard acceptsInput else { return }
         doneSent = true
         send(.done)
+        if watchScreen {
+            handingBack = true
+            return
+        }
         finish(.done)
         let grace = doneGrace
         Task { [weak self] in

@@ -70,6 +70,7 @@ import UserNotifications
 /// - `-fakeTabElements handoff|running|empty`: the school module's tab is the sample of the generic elements of the UI-0
 ///   interface («Браузер» with the globe: the attention card, section search, file-type leads, `copy`/`url`/`live`
 ///   actions, the `qr` and `steps` blocks, facts in mono).
+/// - `-fakeTunnel <sample>[,<sample>]`: the fake hub offers tunnels (see `TunnelDebug`).
 /// - `-fakeWorkers running|empty`: the school module declares workers, with three sessions of two families or none
 ///   (the superadmin's sessions admin on `-adminScreen module:school`).
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
@@ -272,6 +273,7 @@ enum DebugLaunch {
             await hub.offerTabElements(sample)
         }
         if let workers = arg("fakeWorkers") { await hub.offerWorkers(running: workers == "running") }
+        for sample in TunnelDebug.samples { await hub.offerTunnel(sample) }
         if arg("fakeAppKeyOnly") == "YES" {
             // Alice keeps only the app's own key.
             try? await hub.deletePasskey(id: "pk_iphone")

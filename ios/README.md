@@ -624,13 +624,25 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
   first message, `session`, is the words card (plain text, the module's own attribution); `meta` gives the page's
   title and address, drawn strictly as text.
 - **The frame:** JPEGs only, at most 4096 px a side, decoded off the main thread; the newest wins (`LiveFrameQueue`).
-  Pinch and double-tap zoom are local; a tap is a click at that point of the page through the zoom; one finger at rest
-  zoom scrolls the page (`wheel`), zoomed it pans the picture.
+  The zoomable picture spans the whole free area between the bars: at zoom 1 aspect-fit and centred (content insets),
+  zoomed it fills the area. Pinch and double-tap zoom are local; in control a tap is a click at that point of the page
+  through the zoom, and one finger at rest zoom scrolls the page (`wheel`); zoomed it pans the picture. In watch the
+  zoom and pan work the same and nothing goes to the page.
+- **Landscape:** only the viewer turns (`OrientationLock` + the app delegate's mask; Info.plist lists landscape); the
+  app is portrait again when it closes. The chrome compacts to one row a bar; a rotation resets the zoom to 1 at the
+  new size; the remote page's viewport never changes. The bottom bar keeps one height in watch and in control.
 - **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
   ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
   снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
+- **Watch mode** (`LiveMode`): the module's `state` `watching` makes the screen view-only. The words card's place
+  holds the hub's strip «Ассистент работает — вы смотрите» and the filled «Взять управление»; «Готово», the field and
+  taps on the page are off, and nothing of the person's is sent. «Взять управление» sends `take` and the screen is the
+  person's when `live` comes, with the hub's line «Вы управляете: …» (an «i»). On a screen that started in watch,
+  «Готово» stops input and the viewer stays until the module's `watching`; a screen that started as control ends as
+  before. `live` with the reason `handoff` is control with «Ассистент просит вас вмешаться»; other reasons and
+  unknown states keep the mode.
 - **On a fake hub:** `-fakeHub default -fakeLive live|connecting|typing|replaced|done|expired|ended|idle|noaccess|`
-  `unavailable|reconnecting|old-hub` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
+  `unavailable|reconnecting|old-hub|watch|handoff` (with `-fakeLiveFrame <jpeg>`, `-fakeLiveWords person`, `-fakeLiveLog <path>`,
   `-fakeLiveApns <path>`); see `UI/Live/LiveDebug.swift`.
 
 ## Confirmations

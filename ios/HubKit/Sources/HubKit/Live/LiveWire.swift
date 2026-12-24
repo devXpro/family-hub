@@ -69,8 +69,8 @@ public struct LiveMeta: Sendable, Hashable {
     }
 }
 
-/// The module's `state`: `live`, `waiting`, `done` or `ended` (any other word is kept as it came), with an optional
-/// reason.
+/// The module's `state`: `live`, `waiting`, `watching`, `done` or `ended` (any other word is kept as it came), with an
+/// optional reason.
 public struct LiveModuleState: Sendable, Hashable {
     public var state: String
     public var reason: String
@@ -85,6 +85,22 @@ public struct LiveModuleState: Sendable, Hashable {
     public var endReason: LiveEndReason? {
         state == "ended" ? LiveEndReason(rawValue: reason) : nil
     }
+
+    /// `watching`: the screen is view-only (the watch mode). The assistant keeps working, the person sees it live, and
+    /// no input of theirs goes to the page until they take control (`LiveInput.take`).
+    public var isWatching: Bool { state == "watching" }
+
+    /// Why a `live` came, when its reason is a token the viewers know; nil for any other reason, none, or another
+    /// state. The app shows its own words for it, never the module's string.
+    public var controlReason: LiveControlReason? {
+        state == "live" ? LiveControlReason(rawValue: reason) : nil
+    }
+}
+
+/// The module's `live` reasons the viewers know.
+public enum LiveControlReason: String, Sendable, Hashable {
+    /// The assistant asked the person to step in while they were watching: the screen switched to control.
+    case handoff
 }
 
 /// The module's `ended` reasons the viewers know.
@@ -155,7 +171,7 @@ public enum LiveMessage: Sendable, Equatable {
     }
 }
 
-/// What the viewer sends the module: the person's input (always JSON text).
+/// What the viewer sends the module: the person's input and requests (always JSON text).
 public enum LiveInput: Sendable, Equatable {
     public enum Phase: String, Sendable {
         case down, move, up
@@ -169,6 +185,8 @@ public enum LiveInput: Sendable, Equatable {
     case text(String)
     /// The person is finished.
     case done
+    /// The person wants control of a screen they watch.
+    case take
     /// The viewer's size in points and its pixel scale.
     case hello(width: Int, height: Int, scale: Double)
 
@@ -185,6 +203,8 @@ public enum LiveInput: Sendable, Equatable {
             m = Wire(t: "text", text: s)
         case .done:
             m = Wire(t: "done")
+        case .take:
+            m = Wire(t: "take")
         case .hello(let w, let h, let scale):
             m = Wire(t: "hello", w: w, h: h, scale: scale.isFinite ? scale : 1)
         }

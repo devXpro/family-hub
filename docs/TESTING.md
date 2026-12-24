@@ -172,17 +172,23 @@ Packages worth knowing:
   shown), `TestBundleCapsTheInstructionsAsShown` (the cap after quoting), `TestBundleConsentCleansToolTitles`, names
   over 64 characters and the merged instructions.
   `internal/modules`' `bundle_test.go`: the bundle's members (running, allowed, each once, in deploy order), its
-  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one service word, one bundle name in two modules or one, a
+  consent tools, `TestMakeBundleLeavesOutWhatTwoClaim` (one bundle name in two modules or one, in either order, a
   module only known to the hub, names over 64 characters, two members with one name) and the catalog's resource
-  `all`, `TestBundleReadsALightSnapshotOfTheRegistry` (the records read once, without icons, again after a write);
+  `all`, `TestBundleReadsALightSnapshotOfTheRegistry` (the records read once, without icons, again after a write),
+  `TestARecordedNamespaceIsIgnored` (a record stored with the retired `namespace` reads, bundles by the id and syncs
+  with every tick, grant and consent kept);
   `bundle_removal_test.go`: a removal (data kept) and a module the
-  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks.
+  deployer forgot pull it from every bundle choice. `pkg/contract`'s `bundle_test.go`: the name rule and its checks,
+  and `TestParseRefusesTheRetiredNamespace` (refused by `Parse` with what to do, dropped by `ParseRecorded`). The
+  deployer's side of the retired field: `internal/deployer/check`'s `TestInspectRetiredNamespace` and
+  `internal/deployer/jobs`' `retired_test.go` (a `state.json` with it loads, a recorded version is rebuilt at boot
+  and rolled back to, the next save drops it, a new version with it is refused).
 - The bundle's defences (`internal/gateway`'s `bundle_security_test.go`, the findings of the security review):
   `TestBundleRefusesBatches` (a JSON-RPC batch is 400 -32600 and reaches no module),
   `TestBundleDoorAndSDKReadOneMessage` (case variants, duplicates, a second message, a response: refused before the
   SDK), `TestBundleSDKNeverRunsACall` (the SDK's server refuses a `tools/call`),
-  `TestBundleNamesNeverPassBetweenModules` (a module that takes another's service word: both left out, whatever the
-  deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
+  `TestBundleNamesNeverPassBetweenModules` (a module whose tool claims another's bundle name: both tools left out,
+  whatever the deploy order or the ticks, one warning each), `TestBundleConsentAndDoorShareTheNames` (the consent's names and
   groups are the door's), `TestBundleModuleTextsCannotForgeTheInstructions` (names and descriptions on one line,
   structure-like lines of a module's instructions escaped, the rule repeated),
   `TestBundleModuleTextsCannotHideWhatTheyForge` (invisible characters, odd spaces, look-alike letters and markup:
@@ -212,10 +218,30 @@ Packages worth knowing:
   `TestBundleChecksTheRoutingHeaders` (`Mcp-Method`/`Mcp-Name` against the body: -32020), `TestBundleRefusesInvalidUTF8`,
   `TestBundleRelaysAPayloadThatEndsInANumber`, `TestBundleKeepsMessagesWithinTheClientsNesting`,
   `TestBundleRelaysOnlyUTF8`, and in the connection table the JSON-RPC errors the go-sdk client cannot decode;
+  `TestBundleRewritesRenamedToolsInAnswers` (the module's own names of its renamed tools reach the assistant as the
+  bundle names, in JSON and event streams, the id before or after the result, past the hold, split across reads and
+  in an error; never another module's, an image's data, a member called data or `_meta`; `renamed` on the log line;
+  the module's own door passes the answer as it is), `TestBundleOutputSchemaFitsTheRewrittenResult` (a plain output
+  schema's pinned values and the structured result rewritten alike; for one that is not plain, or without the
+  module's definitions, the structured result as it came and the text rewritten),
+  `TestBundleKeepsTheCallAliveBeforeTheModuleAnswers` (an answer that starts within `BundleStreamAfter` framed as the
+  module framed it; later, to a client that takes an event stream, the hub's own stream with pings before the
+  module's headers, also for a module of the MCP Go SDK; a client that takes only JSON gets JSON),
+  `TestBundleAnswersAFailureBeforeTheResponse` (a module down, a refused identity, no headers in time, the total cap:
+  the tool error as JSON or as an event of the open stream, "try again" only when the call never reached the module),
+  `TestBundleSurvivesATransportPanic`, `TestBundleCallNeverWaitsForDefinitions` (a call asks the module for nothing
+  but the call: definitions from the cache only, none for a module with nothing renamed); `bundle_rewrite_test.go`:
+  the rewrite of names in an answer against an independent reading (`TestNameRewrite*`: boundaries and escapes on
+  either side, a split at every byte, the skipped
+  members, protocol values and identifiers, a structured result kept, nested structures, JSON inside a text, an
+  error, an answer broken off mid-word, nothing renamed, no allocation per member), `TestBundleRenamesAreTheModulesOwn`,
+  `TestRewriteOutputSchema`, `TestPlainSchema` (what the Python and Go SDKs list is plain), and `BenchmarkNameRewrite`;
   `bundle_scan_test.go`: the streaming JSON scanner against RFC 8259, and every prefix of a text closed into valid
-  JSON. Two fuzz targets (`bundle_fuzz_test.go`; their seeds run with every `go test`) check the relay and the scanner
-  against encoding/json and the go-sdk's own message decoder. Fuzz one at a time, bounded, on a quiet machine:
-  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and `^FuzzJSONScan$`).
+  JSON. Three fuzz targets (`bundle_fuzz_test.go`, `bundle_rewrite_test.go`; their seeds run with every `go test`)
+  check the relay, the rewrite of names and the scanner against encoding/json and the go-sdk's own message decoder.
+  Fuzz one at a time, bounded, on a quiet machine:
+  `go test -run '^$' -fuzz '^FuzzBundleRelay$' -fuzztime 2m -parallel 4 ./internal/gateway/` (and
+  `^FuzzBundleRewrite$`, `^FuzzJSONScan$`).
   A failing input lands in `internal/gateway/testdata/fuzz/`: keep it there as a seed with the fix.
   `internal/store`'s `TestBundleUpdateDecidesInsideItsTransaction` (`integration`): a change that commits
   inside another `Update`'s transaction makes it decide again on what it replaces.

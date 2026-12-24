@@ -227,6 +227,10 @@ extension FakeHub {
         var bundleWrites: [String] = []
         /// Live sessions' viewers (FakeHubLive.swift).
         var live = LiveState()
+        /// The tunnel card's tunnels, by scope (FakeHubTunnel.swift); a scope without one answers 404, as an older hub.
+        var tunnels: [TunnelScope: FakeTunnel] = [:]
+        /// The tunnel writes that reached the hub, oldest first.
+        var tunnelWrites: [String] = []
     }
 }
 

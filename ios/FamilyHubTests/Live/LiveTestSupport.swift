@@ -29,6 +29,11 @@ final class ManualLiveConnection: LiveConnection, @unchecked Sendable {
 
     func close(code: Int, reason: String = "") { emit(.closed(LiveClose(code: code, reason: reason))) }
 
+    /// The module's `state`.
+    func emitState(_ state: String, reason: String = "") {
+        emit(.message(.state(LiveModuleState(state: state, reason: reason))))
+    }
+
     func send(_ input: LiveInput) async throws {
         try lock.withLock {
             if _closed { throw HubError.unreachable("closed") }

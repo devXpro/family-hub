@@ -261,6 +261,25 @@ public protocol HubAPI: Sendable {
     func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers
     /// `POST /api/admin/modules/{id}/workers/{wid}/stop` (step-up): the worker stops within the grace (202).
     func stopWorker(moduleID: String, id: String) async throws
+
+    // MARK: Tunnels (DESIGN.md §8.12): the family owner's (`.family`) and the superadmin's hub tunnel (`.hub`)
+
+    /// `GET …/tunnel`.
+    func tunnel(_ scope: TunnelScope) async throws -> TunnelState
+    /// `PUT …/tunnel/profile` (step-up) with the .conf text (from a file or a QR code); `400 invalid_profile` carries
+    /// the problems (`TunnelProblem.of`).
+    func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState
+    /// `DELETE …/tunnel` (step-up).
+    func removeTunnel(_ scope: TunnelScope) async throws
+    /// `PUT …/tunnel/settings`: the general kill switch (the only general setting).
+    func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState
+    /// `PUT …/tunnel/modules/{id}`: the row, whole; `403 step_up_required` when it opens the home network.
+    func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState
+    /// `POST …/tunnel/check`: the exit check, kept as the state's `check`.
+    func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck
+    /// `DELETE /api/admin/tunnel/families/{account}` (superadmin, step-up): a family's broken tunnel, unread.
+    func removeBrokenTunnel(account: String) async throws
 }
 
 extension HubAPI {
@@ -275,6 +294,22 @@ extension HubAPI {
         throw HubError.notImplemented("setWorkerLimit")
     }
     public func stopWorker(moduleID: String, id: String) async throws { throw HubError.notImplemented("stopWorker") }
+    public func tunnel(_ scope: TunnelScope) async throws -> TunnelState { throw HubError.notImplemented("tunnel") }
+    public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
+        throw HubError.notImplemented("uploadTunnelProfile")
+    }
+    public func removeTunnel(_ scope: TunnelScope) async throws { throw HubError.notImplemented("removeTunnel") }
+    public func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState {
+        throw HubError.notImplemented("setTunnelKillSwitch")
+    }
+    public func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState {
+        throw HubError.notImplemented("setTunnelModule")
+    }
+    public func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck {
+        throw HubError.notImplemented("checkTunnel")
+    }
+    public func removeBrokenTunnel(account: String) async throws { throw HubError.notImplemented("removeBrokenTunnel") }
     public func setBundle(modules: [String]) async throws -> BundleCard { throw HubError.notImplemented("setBundle") }
     public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         throw HubError.notImplemented("registerDevice")

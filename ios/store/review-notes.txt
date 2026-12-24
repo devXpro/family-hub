@@ -8,11 +8,11 @@ Family Hub AI is the iPhone and Apple Watch client of Family Hub, an open-source
 - To leave: tap the "Demo" badge at the top left, then "Leave the demo".
 
 2. DEMO HUB (the real sign-in, notifications and calls)
-This is a real hub with made-up people and data, run for App Review. Sign-in is a one-time link you paste in the app: no passkey made on a web page, no password.
+This is a real hub with made-up people and data, run for App Review. Sign-in is a one-time link you paste in the app: no password.
 - Hub address: {{DEMO_HUB_URL}}
 - One-time sign-in links (each works once; copy exactly one): {{REVIEW_LINKS}}
 - Copy one link, open the app and on the first screen tap "Paste". (Or tap "I already have an account", paste the link into the address field and tap "Continue".)
-- Tap "Get started", then "Create passkey" and confirm with Face ID or the passcode. This makes the app's own key for this hub on the iPhone; there is no web page or system passkey sheet. Then tap "Open services".
+- Tap "Get started", then "Create passkey" and confirm with Face ID or the passcode. This makes the app's own key on the iPhone, with no web page or system passkey sheet. Then tap "Open services".
 - When asked, tap "Allow" on "Notifications and calls".
 - Then Family > Notifications and calls: "Test notification" arrives in a few seconds; "Test call" rings the iPhone like an incoming call, and answering reads a sentence aloud.
 
@@ -31,5 +31,5 @@ Camera: only to scan a hub's QR code. Face ID: only to unlock the app's own key 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
-7. NEW IN 1.0.1
-Editing a saved login asks for Face ID and fills the fields on the iPhone. In the demo, password actions say "Not available in the demo": passwords live only on a real paired iPhone.
+7. NEW IN 1.1.0
+See it in DEMO MODE: Services > "All in one", one connector for assistants that allow only one; pick services (Face ID to add). The demo hub runs an older hub, so the app hides it there. Demo password actions say "Not available in the demo".
