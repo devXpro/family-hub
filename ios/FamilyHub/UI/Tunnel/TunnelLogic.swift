@@ -332,6 +332,12 @@ extension TunnelState {
 
 /// The questions that end sessions (T12, T17): the count and the people.
 enum TunnelQuestions {
+    /// A row's change asks «Закончить N сессий?» first when it would end the module's running sessions: a tick on or
+    /// off, or the kill switch. The home network ends none, so it never asks; without sessions nothing asks.
+    static func asksFirst(_ update: TunnelModuleUpdate, _ row: TunnelModule) -> Bool {
+        update.endsSessions(of: row)
+    }
+
     /// T12's text: «Сервисы снова пойдут напрямую с сервера. Закончатся 2 сессии: Alice и Bob.»
     static func removeText(_ s: TunnelState) -> String {
         let base = String(localized: L.Tunnel.removeText)

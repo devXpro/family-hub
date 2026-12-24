@@ -175,11 +175,24 @@ struct TunnelCardTests {
         #expect(words.text == Self.s(L.Tunnel.confirmEndMany(TunnelFormat.names(["Alice", "Bob"]))))
     }
 
-    @Test func onlyAKillSwitchChangeEndsSessionsAndOnlyOpeningAsks() {
-        let row = Self.row(sessions: Self.sessions)
-        #expect(TunnelModuleUpdate(on: true, killSwitch: false, lan: false).endsSessions(of: row))
-        #expect(!TunnelModuleUpdate(on: true, killSwitch: nil, lan: true).endsSessions(of: row), "the home network keeps the address")
-        #expect(TunnelModuleUpdate(on: true, killSwitch: nil, lan: true).opensHome(from: row))
+    /// T17's rule: a tick on or off and a kill-switch change ask first when they would end running sessions; the home
+    /// network never asks; without sessions nothing asks. Only opening the home network needs the step-up.
+    @Test func whatAsksFirstAndWhatNeedsTheStepUp() {
+        let running = Self.row(sessions: Self.sessions)
+        let idle = Self.row()
+        func asks(_ on: Bool, _ kill: Bool?, _ lan: Bool, _ row: TunnelModule) -> Bool {
+            TunnelQuestions.asksFirst(TunnelModuleUpdate(on: on, killSwitch: kill, lan: lan), row)
+        }
+        #expect(asks(false, nil, false, running), "the tick off ends the sessions")
+        #expect(asks(true, false, false, running), "the kill switch moves the traffic")
+        #expect(asks(true, true, false, running))
+        #expect(!asks(true, nil, true, running), "the home network keeps the address")
+        #expect(!asks(true, nil, false, running), "no change")
+        #expect(!asks(false, nil, false, idle), "no sessions, no question")
+        #expect(!asks(true, false, false, idle))
+        let off = Self.row(on: false)
+        #expect(!asks(true, nil, false, off), "an off module has no sessions to end")
+        #expect(TunnelModuleUpdate(on: true, killSwitch: nil, lan: true).opensHome(from: running))
         #expect(!TunnelModuleUpdate(on: true, killSwitch: nil, lan: false).opensHome(from: Self.row(lan: true)))
     }
 

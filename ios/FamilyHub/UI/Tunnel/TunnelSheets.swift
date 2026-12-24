@@ -147,7 +147,7 @@ struct TunnelModuleSheet: View {
     private func pick(_ value: Bool?, _ row: TunnelModule) {
         guard value != row.killSwitch else { return }
         let update = TunnelModuleUpdate(on: row.on, killSwitch: value, lan: row.lan)
-        if update.endsSessions(of: row) {
+        if TunnelQuestions.asksFirst(update, row) {
             asking = .some(value)
         } else {
             send(row, killSwitch: value)

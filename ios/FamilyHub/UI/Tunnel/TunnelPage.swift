@@ -509,12 +509,15 @@ struct TunnelModulesSection: View {
 
 /// A module on the grid: its tile (never dimmed) and its name; under it at 58 the summary with «свой режим», and on the
 /// hub the route badge with the deployer's words in mono; «•••» (the module's sheet) and the switch on the right edge.
-/// A tap on the tile or the name opens the sheet too.
+/// A tap on the tile or the name opens the sheet too. A tick that would end the module's running sessions asks first
+/// (T17's question, in a popover at the switch).
 struct TunnelModuleRow: View {
     let row: TunnelModule
     let scope: TunnelScope
     let model: TunnelModel
     let open: () -> Void
+    /// The tick a tap asks about while the question is up.
+    @State private var asking: Bool?
 
     private var summary: [String] { TunnelRowWords.summary(row) }
     private var route: TunnelRoute?? { scope == .hub && row.on ? .some(row.route) : .none }
@@ -565,16 +568,34 @@ struct TunnelModuleRow: View {
                     ProgressView().frame(width: 51, height: 31).padding(.trailing, 2)
                 } else {
                     Toggle(isOn: Binding(get: { row.on }, set: { on in
-                        Task { await model.setModule(row, TunnelModuleUpdate(on: on, killSwitch: row.killSwitch,
-                                                                             lan: row.lan)) }
+                        let update = TunnelModuleUpdate(on: on, killSwitch: row.killSwitch, lan: row.lan)
+                        if TunnelQuestions.asksFirst(update, row) {
+                            asking = on
+                        } else {
+                            send(on)
+                        }
                     })) { Text(verbatim: row.name) }
                         .cardSwitch()
                         .disabled(!row.eligible && !row.on)
                         .accessibilityIdentifier("tunnel.module.\(row.id)")
+                        .question(isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+                            let words = TunnelQuestions.endSessions(row)
+                            return Question(title: words.title, message: words.text,
+                                            action: String(localized: L.Tunnel.confirmEndButton)) {
+                                if let on = asking { send(on) }
+                                asking = nil
+                            } cancel: {
+                                asking = nil
+                            }
+                        }
                 }
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func send(_ on: Bool) {
+        Task { await model.setModule(row, TunnelModuleUpdate(on: on, killSwitch: row.killSwitch, lan: row.lan)) }
     }
 }
 

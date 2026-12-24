@@ -91,6 +91,22 @@ final class TunnelUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: 10), .completed, "«Напрямую» is the row's own now")
     }
 
+    /// Unticking a module whose sessions run asks «Закончить 2 сессии?» first; «Отмена» keeps it on.
+    func testUntickingAModuleWithSessionsAsksFirst() throws {
+        let app = launch(["-fakeTunnel", "up", "-screen", "family", "-familyScreen", "internet"])
+        let tick = app.switches["tunnel.module.browser"]
+        XCTAssertTrue(tick.waitForExistence(timeout: 10))
+        XCTAssertEqual(tick.value as? String, "1")
+        tick.tap()
+        XCTAssertTrue(app.staticTexts["End 2 sessions?"].waitForExistence(timeout: 5), "the question")
+        try UITestLaunch.tapButton(app, UITestLaunch.cancel)
+        XCTAssertEqual(tick.value as? String, "1", "cancelled: still on")
+        XCTAssertTrue(text(app, containing: "Alice").exists)
+        tick.tap()
+        try UITestLaunch.tapButton(app, "End")
+        XCTAssertTrue(waitForValue(tick, "0"), "off after «Закончить»")
+    }
+
     /// T16, T02: a scanned profile the hub refuses lists its problems by line; the action under them is «Загрузить
     /// другой профиль».
     func testARefusedScanListsItsProblems() {
