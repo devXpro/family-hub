@@ -35,7 +35,7 @@ const (
 // Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
 // never compared. Bump it with every release tag; a build may set it with
 // -ldflags "-X github.com/devXpro/family-hub/internal/wellknown.Version=…".
-var Version = "1.18.1"
+var Version = "1.18.2"
 
 // FormFields are the discovery document's "form_fields": the module form field types this hub validates beyond text,
 // secret, sealed and datetime.

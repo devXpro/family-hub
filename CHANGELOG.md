@@ -4,6 +4,39 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.18.2] - 2026-12-24
+
+A screen that has just closed no longer looks like someone else's, and the live viewer says when the browser behind
+the screen restarted. Gatekeeper v0.12.0 and the iPhone app 1.2.0, as before.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.1 needs no data
+  step either.
+- The Browser module v1.0.2 sends the new restart reasons. A hub before 1.18.2 and the iPhone app 1.2.0 ignore them,
+  so the hub and the module can be updated in either order.
+- No gatekeeper change (the pin stays v0.12.0). The iPhone app's viewer has the same changes in `ios/`; people get
+  them with its next build. Until then the app 1.2.0 shows «Screen closed» for a screen its module has ended (the hub
+  answers 4000 there now) and shows no restart line.
+
+### Added
+
+- **Restart reasons `memory` and `crash`** of the states `live`, `waiting` and `watching` (CONTRACT.md, "Messages"):
+  the program behind the screen restarted, because a page used too much memory or after a crash, and the screen goes
+  on. The web viewer shows its own line above the assistant's words, «The screen restarted: a page used too much
+  memory.» or «The screen restarted after a crash.», until the person takes control, presses «Done», or the next state
+  comes. In all 14 languages. `contract.LiveReasonMemory` and `contract.LiveReasonCrash`.
+
+### Fixed
+
+- A person who opened their own screen just after it had closed (a screen nobody looks at closes after half a minute,
+  and the Browser tab could still offer it) saw «No access: This screen is open for another person in the family.»
+  The hub now remembers the sessions their modules ended, in memory until their `expires_at`, and closes such a viewer
+  with 4000, which every viewer shows as «Screen closed». The web viewer reads any 4004 as a screen that has already
+  closed («This screen has already closed. Open it again if you still need it.»), and its no-access text no longer
+  names another person («You don’t have access to this screen.»).
+
 ## [1.18.1] - 2026-12-24
 
 The web's module page in Admin asks only the modules that declare workers for their sessions. Gatekeeper v0.12.0 and
