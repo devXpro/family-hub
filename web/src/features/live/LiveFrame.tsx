@@ -300,7 +300,8 @@ export function LiveFrame({
           role="application"
           aria-label={label}
           aria-disabled={!interactive || undefined}
-          tabIndex={interactive ? 0 : -1}
+          // Focusable only in control: in watch or under a card a click takes no focus (no ring, no keys).
+          tabIndex={interactive ? 0 : undefined}
           data-zoom={view.scale}
           style={{ width: box.width, height: box.height }}
           className={cn(

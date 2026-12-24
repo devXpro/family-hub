@@ -148,7 +148,10 @@ test('the watch mode: view-only with «Take control», control once the module h
   expect(await sent(page)).toEqual([{ t: 'take' }])
   await expect(page.getByText('Your assistant is working — you’re watching')).toBeHidden()
   await expect(page.getByText('You’re in control: your assistant waits until you tap Done.')).toBeVisible()
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4)
+  // The line is lower than the strip: the box grows a little, so it is measured again.
+  const ctl = await frame.boundingBox()
+  if (!ctl) throw new Error('no frame')
+  await page.mouse.click(ctl.x + ctl.width / 2, ctl.y + ctl.height / 4)
   await expect.poll(() => sent(page)).toContainEqual({ t: 'pointer', phase: 'up', x: 0.5, y: 0.25, button: 'left' })
 
   await page.getByRole('button', { name: 'Done', exact: true }).click()

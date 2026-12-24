@@ -609,7 +609,8 @@ describe('the watch mode', () => {
     expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
     expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
     const box = screen.getByRole('application', { hidden: true })
-    expect(box).toHaveAttribute('tabindex', '-1')
+    // Not focusable at all: a click takes no focus, so no ring and no keys.
+    expect(box).not.toHaveAttribute('tabindex')
     expect(box.className).not.toContain('focus-visible:outline-accent')
     // The picture is live, not dimmed under a card.
     expect(box.className).not.toContain('opacity-25')
