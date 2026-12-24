@@ -533,6 +533,8 @@ function adminModule(m: MockState['modules'][number]): AdminModule {
     visibility: m.visibility,
     enabled_in: db.switches.filter((s) => s.module === m.id && s.enabled).length,
     secrets: m.manifest.secrets ?? [],
+    // The mock's one module with workers: the generic scenarios' browser, as the workers handlers below answer.
+    workers: m.id === 'browser' && !!db.generic,
   }
 }
 

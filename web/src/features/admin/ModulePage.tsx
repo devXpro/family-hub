@@ -197,8 +197,8 @@ export function ModulePage() {
         <Row iconInset leading={<span className="w-[30px]" />} title={t('module.enabled_in')} trailing={<RowValue className="tabular-nums">{count(m.enabled_in)}</RowValue>} />
       </Section>
 
-      {/* The module's sessions (workers), only for a module that declares them. */}
-      <WorkersSection moduleId={m.id} />
+      {/* The module's sessions (workers), only for a module that declares them: no other is asked. */}
+      {m.workers && <WorkersSection moduleId={m.id} />}
 
       <Section header={t('module.manage')} className="mt-8">
         <UpdateRows module={m} />
