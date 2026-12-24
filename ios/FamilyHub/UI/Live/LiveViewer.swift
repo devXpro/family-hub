@@ -334,11 +334,11 @@ private struct LiveWatchStrip: View {
 }
 
 extension View {
-    /// One of the bottom bar's two layers: shown, or kept in the layout invisible, out of VoiceOver and untouchable.
-    func liveLayer(_ visible: Bool) -> some View {
-        opacity(visible ? 1 : 0)
-            .accessibilityHidden(!visible)
-            .allowsHitTesting(visible)
+    /// One of the bottom bar's two layers: shown, or kept in the layout only. `hidden()`, not opacity 0 with
+    /// `accessibilityHidden`: those left the hidden layer's field and texts in the accessibility tree (VoiceOver and
+    /// UI tests found them).
+    @ViewBuilder func liveLayer(_ visible: Bool) -> some View {
+        if visible { self } else { hidden() }
     }
 }
 
