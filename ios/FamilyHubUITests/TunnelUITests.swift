@@ -170,8 +170,11 @@ final class TunnelUITests: XCTestCase {
     /// ticking on an off module whose workers would move asks first: «Напоминания» has two direct sessions.
     func testTheHubNamesModulesByTitleAndATickOnAsksFirst() throws {
         let app = launch(["-fakeTunnel", "hub", "-screen", "admin", "-adminScreen", "tunnel"])
-        XCTAssertTrue(app.staticTexts["School diary"].waitForExistence(timeout: 10), "the tab title")
-        XCTAssertFalse(app.staticTexts["School"].exists, "never the manifest's name")
+        // The name is the row's button and its switch's label.
+        let school = app.switches["tunnel.module.school"]
+        XCTAssertTrue(school.waitForExistence(timeout: 10))
+        XCTAssertEqual(school.label, "School diary", "the tab title, never the manifest's «School»")
+        XCTAssertTrue(app.buttons["School diary"].exists, "the row's name")
         let tick = app.switches["tunnel.module.reminders"]
         XCTAssertTrue(scrollTo(tick, in: app))
         XCTAssertEqual(tick.value as? String, "0")
