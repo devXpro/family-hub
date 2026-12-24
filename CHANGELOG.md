@@ -4,6 +4,51 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-24
+
+On a phone, the live viewer scrolls the page with a stick and types into the page's own fields with the phone's own
+keyboard; the text bar at the bottom is gone. Gatekeeper v0.12.0, as before; the iPhone app gets the same in 1.3.0.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.2 needs no data
+  step either.
+- The Browser module v1.1.0 sends `focus`, and scrolls and types at a person's pace. A hub before 1.19.0 passes `focus`
+  on like any other message of a module's, and its viewers ignore it; with a module that sends no `focus`, the phone's
+  keyboard comes up from ⌨ only. So the hub and the module can be updated in either order.
+- No gatekeeper change (the pin stays v0.12.0). The iPhone app's viewer is not in this release: the app 1.2.0 keeps
+  its text bar and ignores `focus`; the app 1.3.0 brings the stick and the keyboard.
+
+### Added
+
+- **The scroll stick.** On a phone or a tablet, while the person controls the screen, a round stick floats in a corner
+  of the picture at any zoom: pull it the way the page should scroll, and the further the pull, the faster. It sends
+  one wheel notch at a time at a person's pace (2 to 24 a second, each gap a little different), never a burst. A long
+  press moves it to another corner, which the device remembers. It fades when idle, hides while the keyboard is up
+  and in watch, and a screen reader gets four buttons for it: up, down, left and right.
+- **The phone's keyboard for the page's own fields.** A tap on a field of the page raises the phone's keyboard, made
+  for that field (the module's `focus`): the e-mail keyboard for an e-mail, digits for a number or a phone, a secure
+  field with no suggestions for a password, the code from an SMS offered for a one-time code, and the page's own
+  «Next» or «Search» on the Enter key. Each character reaches the page as it is typed; Backspace, Enter and Tab go as
+  keys, a paste as text. The picture zooms and moves so the field stays above the keyboard, with a row of Tab and
+  «Hide» on top of it. The keyboard goes down when the page's field loses the focus, on a tap outside it, on «Hide», in
+  watch and on «Done». Safari on an iPhone raises a keyboard only from a tap, so there the person taps «Type» by the
+  field once. ⌨ above the stick raises the keyboard by hand. New strings in all 14 languages.
+- **`focus` in the contract** (CONTRACT.md, "Messages"; `contract.LiveFocus`, `contract.LiveMsgFocus` and the kinds
+  `contract.LiveFocusText` to `contract.LiveFocusOther`): the module's optional report of the page's focused field,
+  with its kind, `inputmode`, `enterkeyhint`, whether it takes a one-time code and where it is on the frame, or
+  `{"t":"focus","editable":false}`. Never the field's value nor its length; sent on a change only, and never in watch.
+  The hub passes it on unchanged, like every message of a module's but `session`.
+- **`contract.LiveWheelNotch`** (100): one notch of a real mouse wheel. CONTRACT.md says how a viewer and a module
+  space their notches, so the page sees a person's wheel.
+
+### Removed
+
+- **The live viewer's text bar** («Text for the page…», its button and the hint under it). On a phone the page's own
+  fields raise the keyboard; on a computer the keys go to the page while the picture has the focus, and a paste types
+  the pasted text, as before. The picture gets the bar's height.
+
 ## [1.18.2] - 2026-12-24
 
 A screen that has just closed no longer looks like someone else's, and the live viewer says when the browser behind
