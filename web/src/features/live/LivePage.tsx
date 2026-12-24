@@ -1,24 +1,28 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
-import { CirclePause, CircleStop, Clock, Keyboard, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, RotateCcw, SendHorizontal, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { CirclePause, CircleStop, Clock, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, RotateCcw, TriangleAlert, X } from 'lucide-react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, textFits, viewOf, type LiveEndReason, type LiveMeta, type LivePhase, type LiveRestart } from '@/lib/live'
+import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, viewOf, type LiveEndReason, type LiveMeta, type LivePhase, type LiveRestart } from '@/lib/live'
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
 import { LiveFrame } from './LiveFrame'
+import { HiddenField, KeyRow } from './PhoneKeyboard'
 import { useDarkScreen } from './useDarkScreen'
 import { useLiveSession } from './useLiveSession'
+import { useKeyboardRoom, usePhoneKeyboard, useTouch } from './usePhoneKeyboard'
 import { HubLines } from './WatchStrip'
 
 // The screen viewer of a module's live session, /live/:module/:session (FORKS.md Part L, LA1): outside the tab shell, a
 // focused full-screen task. The top bar (✕, the module's tile, the page's title and address, the state, the moon of
-// «Тёмный экран»), the session's words (the title the hub sends first, attributed by the module itself), the frame, and
-// the field with the hint at the bottom. In watch (the module's `watching`) the words' slot holds the hub's strip with «Взять управление»,
-// and the field and «Готово» hide: nothing of the person's goes to the page. The field's bar leaves the layout, so the
-// frame gets its height. In control reached from watch the slot holds the hub's line instead (the hand-off's, or
+// «Тёмный экран»), the session's words (the title the hub sends first, attributed by the module itself) and the frame,
+// down to the bottom (no text bar: T1). On a phone in control the scroll stick and ⌨ float over the frame, and the
+// page's own fields raise the phone's keyboard (the module's `focus`), with the key row «⇥ Tab · Скрыть» on it; the
+// viewer then lives in the part of the screen above the keyboard. In watch (the module's `watching`) the words' slot
+// holds the hub's strip with «Взять управление», and «Готово», the stick and ⌨ hide: nothing of the person's goes to
+// the page. In control reached from watch the slot holds the hub's line instead (the hand-off's, or
 // «Вы управляете: …»), as tall as its text. After the program behind the screen restarted (the module's restart reason)
 // the hub's own line says so above that slot, until the module's next state or the person's take or «Готово». Each
 // mode uses all its space: on take, «Готово» and a hand-off the frame re-fits once (LiveFrame). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another
@@ -45,7 +49,6 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const backTo = mod ? moduleScreenPath(mod) : '/connect'
   const backName = mod ? name : t('tab.connect')
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [text, setText] = useState('')
   // Until the account is read nothing is decided, and nothing connects.
   const valid = !checked || (known && isLiveSession(session))
   const live = useLiveSession({
@@ -60,6 +63,12 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const { send, move, wheel } = live
   const input = useMemo(() => ({ send, move, wheel }), [send, move, wheel])
   const [dark, toggleDark] = useDarkScreen()
+  const touch = useTouch()
+  const { model } = live
+  // In control, unless «Готово» went and the module is giving the page back to the assistant.
+  const on = model.phase === 'live' && !model.pending
+  const kb = usePhoneKeyboard({ enabled: touch, on, focus: model.focus })
+  const room = useKeyboardRoom(kb.up)
 
   if (isApiError(me.error, 'no_session')) {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
@@ -73,11 +82,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
     )
   }
 
-  const { model } = live
   const phase = model.phase
-  const view = viewOf(phase, text)
-  // In control, unless «Готово» went and the module is giving the page back to the assistant.
-  const on = phase === 'live' && !model.pending
+  const view = viewOf(phase, kb.up)
   const over = isOver(phase)
   // The module's last state is `watching`: the strip shows from the first «Подключение…» on, its button live with a frame.
   const watch = model.watch && !over
@@ -87,8 +93,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const frame = model.frame ?? DEFAULT_FRAME
 
   return (
-    // In watch, with the field's bar out of the layout, the page itself keeps clear of the home indicator.
-    <div data-live-state={view} className={cn('flex h-dvh flex-col overflow-hidden bg-canvas', watch && 'pb-[env(safe-area-inset-bottom)]')}>
+    // The page keeps clear of the home indicator; with the keyboard up it is the part of the screen above it, the key row last.
+    <div data-live-state={view} style={room} className={cn('flex h-dvh flex-col overflow-hidden bg-canvas', !kb.up && 'pb-[env(safe-area-inset-bottom)]')}>
       <header className="z-10 shrink-0 material hairline-b pt-[env(safe-area-inset-top)]">
         {/* A phone on its side: a slimmer bar, clear of the notch. */}
         <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4 short:h-12 short:ps-[max(6px,env(safe-area-inset-left))] short:pe-[max(8px,env(safe-area-inset-right))]">
@@ -117,7 +123,8 @@ function Viewer({ module, session }: { module: string; session: string }) {
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
-        {model.restart && !over && <RestartLine reason={model.restart} className="shrink-0" />}
+        {/* On its side the lines fold while the keyboard is up: the picture keeps what height there is. */}
+        {model.restart && !over && <RestartLine reason={model.restart} className={cn('shrink-0', kb.up && 'short:hidden')} />}
         {/* With no words (a refused or unknown session) an empty card keeps their place: the frame box stays where L01 puts it. */}
         {watch || ((model.handoff || model.fromWatch) && !over) ? (
           <HubLines
@@ -125,10 +132,10 @@ function Viewer({ module, session }: { module: string; session: string }) {
             onTake={live.take}
             disabled={phase !== 'watching'}
             busy={model.pending === 'take'}
-            className="shrink-0"
+            className={cn('shrink-0', kb.up && 'short:hidden')}
           />
         ) : (
-          <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible')} />
+          <Words text={model.words} className={cn('shrink-0', (over || !model.words) && 'invisible', kb.up && 'short:hidden')} />
         )}
         <LiveFrame
           canvas={canvas}
@@ -140,30 +147,13 @@ function Viewer({ module, session }: { module: string; session: string }) {
           label={t('live.frame', { module: name })}
           zoomable={phase === 'live' || phase === 'watching'}
           live={input}
+          keyboard={touch ? kb : undefined}
         >
           {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
-      <footer className={cn('shrink-0 material hairline-t pb-[max(10px,env(safe-area-inset-bottom))] short:pb-[max(6px,env(safe-area-inset-bottom))]', watch ? 'hidden' : over && 'invisible')}>
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-1.5 px-3 pt-2.5 sm:px-5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:pt-1.5">
-          <TypeField
-            text={text}
-            setText={setText}
-            disabled={!on}
-            onSend={() => {
-              if (!textFits(text)) return
-              live.send({ t: 'text', text })
-              setText('')
-            }}
-          />
-          {/* On a phone the hint names the zoom (agreed with the iPhone app); a computer keeps the short one. */}
-          {/* On a phone on its side the hint goes: the frame gets the height. */}
-          <p className="px-1 type-footnote text-label-2 short:hidden">
-            <span className="sm:hidden">{t('live.done.hint.touch')}</span>
-            <span className="max-sm:hidden">{t('live.done.hint')}</span>
-          </p>
-        </div>
-      </footer>
+      {kb.up && <KeyRow onHide={kb.hide} send={send} />}
+      {touch && <HiddenField input={kb.input} focus={kb.focus} setUp={kb.setUp} send={send} />}
     </div>
   )
 }
@@ -335,50 +325,5 @@ function StateCard({
       {l.text && <p className="mt-1 type-subheadline text-balance text-label-2">{l.text}</p>}
       <div className="mt-5 w-full">{l.action}</div>
     </div>
-  )
-}
-
-/** TypeField is «Текст для страницы…» and «Ввести»: the text goes to the page as typed (the module types it). */
-function TypeField({ text, setText, disabled, onSend }: { text: string; setText: (v: string) => void; disabled: boolean; onSend: () => void }) {
-  const { t } = useTranslation()
-  return (
-    <form
-      className="flex min-w-0 flex-1 items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        onSend()
-      }}
-    >
-      <span className="relative min-w-0 flex-1">
-        <Keyboard aria-hidden className="pointer-events-none absolute start-3.5 top-1/2 size-[18px] -translate-y-1/2 text-label-2" />
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          disabled={disabled}
-          aria-label={t('live.field')}
-          placeholder={t('live.field')}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="send"
-          className={cn(
-            'h-11 w-full rounded-full bg-fill short:h-9 ps-10 pe-4 type-body text-label caret-accent outline-none placeholder:text-label-2 disabled:opacity-40',
-            'focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-solid',
-          )}
-        />
-      </span>
-      {/* «Ввести» is a word on a phone; from 640 px the send glyph goes before it. */}
-      <Button
-        type="submit"
-        variant="tinted"
-        size="md"
-        disabled={disabled || !textFits(text)}
-        className="rounded-full px-3.5 short:h-9"
-        icon={<SendHorizontal aria-hidden className="size-5 max-sm:hidden" />}
-      >
-        {t('live.type')}
-      </Button>
-    </form>
   )
 }

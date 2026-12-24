@@ -1,10 +1,13 @@
 import { cn, Spinner } from '@devxpro/mcp-gatekeeper-ui'
+import { Keyboard } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   baseView,
   clampView,
   doubleTap,
+  fieldOnScreen,
+  fieldView,
   fitBox,
   keyMsg,
   NO_ZOOM,
@@ -14,6 +17,7 @@ import {
   refitView,
   textFits,
   toPage,
+  wheelMsg,
   wheelPixels,
   zoomAt,
   type LiveButton,
@@ -21,6 +25,8 @@ import {
   type Size,
   type ZoomView,
 } from '@/lib/live'
+import { ScrollStick } from './ScrollStick'
+import type { PhoneKeyboard } from './usePhoneKeyboard'
 import type { LiveSession } from './useLiveSession'
 
 /** A touch that moves less than this is a tap. */
@@ -56,6 +62,10 @@ const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
  * - A touch taps (a click), drags on the page, pinches and double-taps to zoom the frame (upright, to the area's full
  *   height), pans it when zoomed, and scrolls the page with two fingers at no zoom.
  * - Keys go to the page while the frame has the focus; a paste types the pasted text.
+ * - On a phone in control (`keyboard`), the scroll stick and ⌨ float in a corner over the picture at any zoom (not
+ *   while the phone's keyboard is up); a tap into the page's focused field raises the keyboard, one outside it lets it
+ *   go down; with the keyboard up the picture zooms and pans so the field sits above it; iOS Safari's «Печатать» chip
+ *   sits under the field.
  * In watch (`zoomable`, not `interactive`) the zoom and its pan work alike and nothing goes to the page: a tap is no
  * click, two fingers at no zoom scroll nothing, the frame takes no focus. The page in the module's browser never
  * changes size (FORKS.md Part L).
@@ -70,6 +80,7 @@ export function LiveFrame({
   placeholder,
   label,
   live,
+  keyboard,
   children,
 }: {
   canvas: RefObject<HTMLCanvasElement | null>
@@ -90,6 +101,8 @@ export function LiveFrame({
   placeholder?: 'connecting' | 'empty'
   label: string
   live: Pick<LiveSession, 'send' | 'move' | 'wheel'>
+  /** a phone's keyboard flow (usePhoneKeyboard): with it come the scroll stick and ⌨, in control */
+  keyboard?: PhoneKeyboard
   /** the state's card, centred on the frame */
   children?: ReactNode
 }) {
@@ -137,6 +150,24 @@ export function LiveFrame({
     viewRef.current = v
     setViewState(v)
   }, [box.width, box.height, areaSize.width, areaSize.height, zoomable])
+  // The phone's keyboard up with a field: the picture zooms and pans once so the field reads above the keyboard (after
+  // the re-fit above, on every new field and every new area while the keyboard rises). The person may pan away after.
+  // A zoom the auto-pan chose itself is chosen again for the new area (the keyboard rises over several frames); one the
+  // person made stays.
+  const field = keyboard?.up ? keyboard.focus?.rect : undefined
+  const autoZoom = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (!field || !zoomable) {
+      autoZoom.current = null
+      return
+    }
+    const own = autoZoom.current !== null && Math.abs(viewRef.current.scale - autoZoom.current) < 1e-9
+    const from = own ? baseView(boxRef.current, areaRef.current) : viewRef.current
+    const v = fieldView(field, from, boxRef.current, areaRef.current, frameRef.current)
+    autoZoom.current = from.scale > 1 ? null : v.scale
+    viewRef.current = v
+    setViewState(v)
+  }, [field, zoomable, box.width, box.height, areaSize.width, areaSize.height])
   // The end of the controls drops the focus: no keys, no ring.
   useEffect(() => {
     if (!interactive && document.activeElement === boxEl.current) boxEl.current?.blur()
@@ -213,6 +244,9 @@ export function LiveFrame({
       live.send(pointerMsg('down', page(p), mouse.current))
       return
     }
+    // A touch never takes the focus (no mouse events follow it): the frame's keys are a computer's, and the phone's
+    // keyboard, raised by the tap itself, keeps its hidden field.
+    e.preventDefault()
     touches.current.set(e.pointerId, p)
     e.currentTarget.setPointerCapture?.(e.pointerId)
     const n = touches.current.size
@@ -329,6 +363,8 @@ export function LiveFrame({
     // In watch a tap is no click: it only counts towards a double tap.
     if (!interactive) return
     const at = page(p)
+    // The keyboard flow sees the tap at once, inside the touch's own handler (iOS raises a keyboard only there).
+    keyboard?.tap(at)
     tapTimer.current = setTimeout(() => {
       lastTap.current = null
       live.send(pointerMsg('down', at))
@@ -349,6 +385,20 @@ export function LiveFrame({
     e.preventDefault()
     const text = e.clipboardData.getData('text/plain')
     if (textFits(text)) live.send({ t: 'text', text })
+  }
+
+  // The stick scrolls around the centre of the part of the page on screen, fixed for one drag (no pointer jumps).
+  const anchor = useRef<Point>({ x: 0.5, y: 0.5 })
+  const stick = interactive && !!keyboard && !keyboard.up
+  // iOS Safari's «Печатать» under the page's field (above it near the area's bottom), kept inside the area.
+  let chip: { left: number; top: number } | undefined
+  if (interactive && keyboard?.chip && keyboard.focus) {
+    const r = fieldOnScreen(keyboard.focus.rect, box, clampView(view, box, areaSize))
+    const below = r.y + r.h + 8
+    chip = {
+      left: Math.min(Math.max(r.x + r.w / 2, 70), Math.max(70, areaSize.width - 70)),
+      top: below + 44 <= areaSize.height ? Math.max(below, 0) : Math.max(0, Math.min(r.y, areaSize.height) - 8 - 44),
+    }
   }
 
   // At zoom 1 the window is the box, centred; zoomed it is the whole area, and the picture sits at the view's place in it.
@@ -379,6 +429,7 @@ export function LiveFrame({
           onPointerMove={onPointerMove}
           onPointerUp={(e) => onPointerEnd(e, false)}
           onPointerCancel={(e) => onPointerEnd(e, true)}
+          onMouseDown={(e) => keyboard?.up && e.preventDefault()}
           onContextMenu={(e) => e.preventDefault()}
           onKeyDown={onKey('down')}
           onKeyUp={onKey('up')}
@@ -402,6 +453,27 @@ export function LiveFrame({
           )}
         </div>
       </div>
+      {stick && (
+        <ScrollStick
+          area={areaSize}
+          onStart={() => {
+            anchor.current = page({ x: areaRef.current.width / 2, y: areaRef.current.height / 2 })
+          }}
+          onNotch={(dx, dy) => live.send(wheelMsg(anchor.current, dx, dy))}
+          onKeyboard={keyboard.raise}
+        />
+      )}
+      {chip && keyboard && (
+        <button
+          type="button"
+          onClick={keyboard.raise}
+          style={{ left: chip.left, top: chip.top }}
+          className="absolute z-10 inline-flex h-11 -translate-x-1/2 items-center gap-2 rounded-full bg-accent px-4 type-headline text-white shadow-[0_8px_22px_rgba(0,0,0,0.35)]"
+        >
+          <Keyboard aria-hidden className="size-5" strokeWidth={2} />
+          {t('live.kbd.chip')}
+        </button>
+      )}
       {children && <div className="absolute inset-0 grid place-items-center p-3">{children}</div>}
     </div>
   )

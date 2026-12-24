@@ -199,6 +199,7 @@ export function useLiveSession({
             if (wasFirst) dispatch({ type: 'session', title: m.title })
           } else if (m?.t === 'meta') dispatch({ type: 'meta', meta: m.meta })
           else if (m?.t === 'state') dispatch({ type: 'state', state: m.state, reason: m.reason })
+          else if (m?.t === 'focus') dispatch({ type: 'focus', focus: m.focus })
           return
         }
         if (e.data instanceof ArrayBuffer) {

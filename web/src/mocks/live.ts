@@ -8,6 +8,9 @@
 // `live` a moment later, and «Готово» gets `watching` again, so it plays watch → take → done → watch. `handoff` is a
 // watch screen the assistant hands to the person after a moment (`live` with the reason `handoff`). `restart` is a
 // working screen whose program restarts after a moment (`live` with the reason `memory`).
+// In control the module reports the page's focus as the Browser module does (`focus`, on a change only): a tap on the
+// still frame's search, e-mail or password field focuses it, a tap elsewhere blurs it, Tab goes from the e-mail to the
+// password.
 
 import { ws } from 'msw'
 import type { TabActionResult, TabDocument } from '@/lib/tabs'
@@ -26,7 +29,7 @@ const TITLE: Record<string, string> = {
 declare global {
   interface Window {
     /** What the viewer sent the mock module, for the browser tests. */
-    __fhLive?: { sent: unknown[]; connections: number }
+    __fhLive?: { sent: unknown[]; connections: number; times?: number[] }
   }
 }
 
@@ -44,13 +47,26 @@ function frameMessage(): Promise<ArrayBuffer> {
   return frame
 }
 
+/** The fields of the still frame (1280 × 800), as the module reports them: kind, enterkeyhint, rectangle 0..1. */
+const FIELDS = [
+  { kind: 'search', enter: 'search', x: 228 / 1280, y: 13 / 800, w: 840 / 1280, h: 38 / 800 },
+  { kind: 'email', mode: 'email', enter: 'next', x: 239 / 1280, y: 216 / 800, w: 354 / 1280, h: 42 / 800 },
+  { kind: 'password', enter: 'go', x: 239 / 1280, y: 293 / 800, w: 354 / 1280, h: 42 / 800 },
+]
+const round = (v: number) => Math.round(v * 10_000) / 10_000
+const focusMsg = (i: number) => {
+  if (i < 0) return { t: 'focus', editable: false }
+  const f = FIELDS[i]
+  return { t: 'focus', editable: true, ...f, otp: false, x: round(f.x), y: round(f.y), w: round(f.w), h: round(f.h) }
+}
+
 const lang = () => (document.documentElement.lang || 'en').split('-')[0]
 
 const link = ws.link(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/account/modules/:id/live/:session`)
 
 export const liveHandlers = [
   link.addEventListener('connection', ({ client, params }) => {
-    const state = (window.__fhLive ??= { sent: [], connections: 0 })
+    const state = (window.__fhLive ??= { sent: [], connections: 0, times: [] })
     state.connections += 1
     const first = state.connections === 1
     const mode = first ? (new URLSearchParams(location.search).get('live') ?? 'live') : 'live'
@@ -70,6 +86,13 @@ export const liveHandlers = [
     if (mode === 'connecting') return
     let timer: ReturnType<typeof setInterval> | undefined
     let closed = false
+    let control = !watch
+    let focused = -1
+    const focus = (i: number) => {
+      if (i === focused || !control) return
+      focused = i
+      setTimeout(() => !closed && client.send(JSON.stringify(focusMsg(i))), 120)
+    }
     const sendFrame = async () => {
       const f = await frameMessage()
       if (!closed) client.send(f)
@@ -100,6 +123,19 @@ export const liveHandlers = [
         return
       }
       state.sent.push(msg)
+      ;(state.times ??= []).push(performance.now())
+      // The page's focus, in control: a tap on a field, or Tab from the e-mail to the password.
+      const m = msg as { t?: string; phase?: string; key?: string; x?: number; y?: number }
+      if (m.t === 'pointer' && m.phase === 'up' && typeof m.x === 'number' && typeof m.y === 'number') {
+        const { x, y } = m
+        focus(FIELDS.findIndex((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h))
+      }
+      if (m.t === 'key' && m.phase === 'down' && m.key === 'Tab' && focused === 1) focus(2)
+      if (msg.t === 'take') control = true
+      if (msg.t === 'done') {
+        control = false
+        focused = -1
+      }
       // A screen that started in watch: control a moment after `take`, and back to watch after «Готово».
       if (watch && (msg.t === 'take' || msg.t === 'done')) {
         const next = msg.t === 'take' ? 'live' : 'watching'

@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
+import { baseView, fieldOnScreen, fieldView } from '@/lib/live'
 import { qk } from '@/lib/queries'
 import type { FHAccount } from '@/lib/types'
 import { LivePage } from './LivePage'
@@ -173,7 +174,6 @@ describe('the screen viewer', () => {
     expect(screen.getByText('Browser')).toBeInTheDocument()
     expect(screen.getAllByText('Connecting…').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled()
-    expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeDisabled()
   })
 
   it('draws the session’s words, the page’s title and its address strictly as text, the words without a prefix', async () => {
@@ -245,24 +245,17 @@ describe('the screen viewer', () => {
     expect(card).toHaveAttribute('aria-hidden', 'true')
   })
 
-  it('types the field’s text into the page with «Type», then clears it', async () => {
-    const user = userEvent.setup()
+  it('has no text bar (T1): no field, no hint, the frame runs to the page’s bottom; a computer has no stick or ⌨', async () => {
     const s = await live()
     await goLive(s)
-    const field = screen.getByRole('textbox', { name: 'Text for the page…' })
-    expect(screen.getByRole('button', { name: 'Type' })).toBeDisabled()
-    await user.type(field, '4821 09')
-    expect(state()).toBe('typing')
-    await user.click(screen.getByRole('button', { name: 'Type' }))
-    expect(s.input).toEqual([{ t: 'text', text: '4821 09' }])
-    expect(field).toHaveValue('')
+    expect(document.querySelector('footer')).toBeNull()
+    expect(screen.queryByRole('textbox', { hidden: true })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Page scroll' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Keyboard' })).toBeNull()
+    expect(document.querySelector('[data-live-state]')).toHaveClass('pb-[env(safe-area-inset-bottom)]')
+    // A computer's focus report changes nothing: its keys go through the frame as ever.
+    s.text({ t: 'focus', editable: true, kind: 'text', x: 0.1, y: 0.1, w: 0.2, h: 0.05 })
     expect(state()).toBe('live')
-    // Enter sends too.
-    await user.type(field, 'abc{Enter}')
-    expect(s.input).toEqual([
-      { t: 'text', text: '4821 09' },
-      { t: 'text', text: 'abc' },
-    ])
   })
 
   it('sends done with «Done», shows the done card and leads back to the module', async () => {
@@ -302,7 +295,7 @@ describe('the screen viewer', () => {
     // The frame box keeps its place under the card.
     expect(screen.getByRole('application', { hidden: true })).toBeInTheDocument()
     // The controls hide but keep their place.
-    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('invisible')
+    expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
   })
 
   it('says the screen closed for nobody using it when the module ends it with reason idle (FIXES-j1 2)', async () => {
@@ -651,9 +644,8 @@ describe('the watch mode', () => {
     await goWatch(s)
     expect(screen.getByText(STRIP)).toBeVisible()
     expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
-    // «Done» and the field are of the control screen only; the field's bar is out of the layout, not just invisible.
+    // «Done» is of the control screen only.
     expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
-    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('hidden')
     const box = screen.getByRole('application', { hidden: true })
     // Not focusable at all: a click takes no focus, so no ring and no keys.
     expect(box).not.toHaveAttribute('tabindex')
@@ -691,8 +683,7 @@ describe('the watch mode', () => {
     // The words card would be empty: the hub's own line says who has the page, with the info glyph.
     expect(screen.getByText(TAKEN)).toBeVisible()
     expect(glyph(TAKEN)).toContain('lucide-info')
-    expect(screen.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
-    expect(screen.getByRole('textbox').closest('footer')?.className).not.toMatch(/\b(hidden|invisible)\b/)
+    expect(screen.getByRole('button', { name: 'Done' }).parentElement?.className).not.toMatch(/\b(hidden|invisible)\b/)
     // The focus ring stays in control.
     expect(frameBox()).toHaveAttribute('tabindex', '0')
     expect(frameBox().className).toContain('focus-visible:outline-accent')
@@ -707,7 +698,7 @@ describe('the watch mode', () => {
     expect(screen.getByText(STRIP)).toBeVisible()
     expect(screen.queryByText(TAKEN)).toBeNull()
     expect(screen.getByRole('button', { name: 'Take control' })).toBeEnabled()
-    expect(screen.getByRole('textbox', { hidden: true }).closest('footer')).toHaveClass('hidden')
+    expect(screen.getByRole('button', { name: 'Done', hidden: true }).parentElement).toHaveClass('invisible')
     await new Promise((r) => setTimeout(r, 1700))
     expect(s.closedWith).toBeUndefined()
   })
@@ -1045,3 +1036,253 @@ describe('the dark screen', () => {
     expect(inverted()).toBe(true)
   })
 })
+
+// ---------------------------------------------------------------- a phone: the scroll stick and the keyboard (JK)
+
+describe('a phone: the scroll stick and the phone’s keyboard', () => {
+  /** The free area of a phone upright, 366 × 600; the box is 366 × 228, 186 px down. */
+  const area = { width: 366, height: 600 }
+  const box = { width: 366, height: 228 }
+  const EMAIL = { t: 'focus', editable: true, kind: 'email', mode: 'email', enter: 'next', otp: false, x: 0.19, y: 0.27, w: 0.28, h: 0.05 }
+  const rect = { x: 0.19, y: 0.27, w: 0.28, h: 0.05 }
+  beforeEach(() => {
+    const was = window.matchMedia
+    vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ ...was(q), matches: q === '(pointer: coarse)' || was(q).matches }))
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(area.width)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(area.height)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const field = () => screen.getByLabelText('Typing into the page') as HTMLInputElement
+  const stick = () => screen.getByTestId('scroll-stick')
+  /** timed records when each message of the viewer went (the clock may be a fake one). */
+  const timed = (s: FakeSocket) => {
+    const at: number[] = []
+    const send = s.send.bind(s)
+    s.send = (d: string) => {
+      at.push(Date.now())
+      send(d)
+    }
+    return at
+  }
+  const tapAt = (x: number, y: number, id: number) => {
+    fireEvent.pointerDown(frameBox(), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+    fireEvent.pointerUp(frameBox(), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y })
+  }
+
+  it('shows the stick and ⌨ in control, and sends one wheel notch at a time at the stick’s rate, never a burst', async () => {
+    const s = await live()
+    await goLive(s)
+    expect(screen.getByRole('group', { name: 'Page scroll' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Keyboard' })).toBeInTheDocument()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const at = timed(s)
+    // jsdom lays nothing out: the stick's centre is (0, 0). A nudge out of the dead zone sends a notch at once; the
+    // full pull right after brings the next one forward: 24 notches a second, not the nudge's 3.
+    fireEvent.pointerDown(stick(), { pointerType: 'touch', pointerId: 7, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(stick(), { pointerType: 'touch', pointerId: 7, clientX: 0, clientY: 11 })
+    expect(s.input).toEqual([{ t: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 100 }])
+    fireEvent.pointerMove(stick(), { pointerType: 'touch', pointerId: 7, clientX: 0, clientY: 50 })
+    expect(s.input).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(s.input).toHaveLength(25)
+    for (const m of s.input) expect(m).toEqual({ t: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 100 })
+    const gaps = at.slice(1).map((t, i) => t - at[i])
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(41)
+    // Released: the knob springs back and nothing more goes.
+    fireEvent.pointerUp(stick(), { pointerType: 'touch', pointerId: 7, clientX: 0, clientY: 50 })
+    act(() => vi.advanceTimersByTime(500))
+    expect(s.input).toHaveLength(25)
+    // A nudge up and left of the dead zone's edge: slow notches on both axes, each axis at its own rate, jittered.
+    s.sent.length = 1
+    at.length = 0
+    vi.mocked(Math.random).mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValue(1)
+    fireEvent.pointerDown(stick(), { pointerType: 'touch', pointerId: 8, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(stick(), { pointerType: 'touch', pointerId: 8, clientX: -32, clientY: -10 })
+    expect(s.input).toEqual([
+      { t: 'wheel', x: 0.5, y: 0.5, dx: -100, dy: 0 },
+      { t: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: -100 },
+    ])
+    act(() => vi.advanceTimersByTime(1000))
+    const xs = s.input.filter((m) => m.dx !== 0).length
+    const ys = s.input.filter((m) => m.dy !== 0).length
+    expect(xs).toBeGreaterThan(ys)
+    expect(ys).toBeGreaterThanOrEqual(2)
+    expect(ys).toBeLessThanOrEqual(4)
+    fireEvent.pointerUp(stick(), { pointerType: 'touch', pointerId: 8, clientX: -32, clientY: -10 })
+  })
+
+  it('gives VoiceOver four actions of three notches each, and moves to another corner on a long press', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goLive(s)
+    await user.click(screen.getByRole('button', { name: 'Down' }))
+    await waitFor(() => expect(s.input).toHaveLength(3))
+    expect(s.input.every((m) => m.t === 'wheel' && m.dy === 100 && m.dx === 0)).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Left' }))
+    await waitFor(() => expect(s.input).toHaveLength(6))
+    expect(s.input.slice(3).every((m) => m.dx === -100)).toBe(true)
+    expect(document.querySelector('[data-stick]')).toHaveAttribute('data-stick', 'br')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fireEvent.pointerDown(stick(), { pointerType: 'touch', pointerId: 9, clientX: 0, clientY: 0 })
+    act(() => vi.advanceTimersByTime(600))
+    // Picked up: it follows the finger and lands in the corner nearest to it, remembered on the device; no scroll.
+    fireEvent.pointerMove(stick(), { pointerType: 'touch', pointerId: 9, clientX: 20, clientY: 30 })
+    fireEvent.pointerUp(stick(), { pointerType: 'touch', pointerId: 9, clientX: 20, clientY: 30 })
+    expect(document.querySelector('[data-stick]')).toHaveAttribute('data-stick', 'tl')
+    expect(localStorage.getItem('fh.live.stick')).toBe('tl')
+    expect(s.input).toHaveLength(6)
+    localStorage.removeItem('fh.live.stick')
+  })
+
+  it('raises the keyboard on the module’s focus: the hidden field takes it with the page field’s traits', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text(EMAIL)
+    expect(field()).toHaveFocus()
+    expect(field()).toHaveAttribute('type', 'text')
+    expect(field()).toHaveAttribute('inputmode', 'email')
+    expect(field()).toHaveAttribute('autocomplete', 'email')
+    expect(field()).toHaveAttribute('enterkeyhint', 'next')
+    expect(field()).toHaveAttribute('autocorrect', 'off')
+    expect(field()).toHaveAttribute('autocapitalize', 'none')
+    expect(field()).toHaveAttribute('spellcheck', 'false')
+    expect(state()).toBe('typing')
+    // The key row on the keyboard; the stick and ⌨ hide while it is up.
+    expect(screen.getByRole('button', { name: 'Tab' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Page scroll' })).toBeNull()
+    // The picture zooms and pans so the field reads above the keyboard.
+    expect(Number(frameBox().getAttribute('data-zoom'))).toBeCloseTo(fieldView(rect, baseView(box, area), box, area, { w: 1280, h: 800 }).scale, 6)
+    // A password: secure entry, nothing of the phone's memory. A one-time code: the SMS code's suggestion.
+    s.text({ t: 'focus', editable: true, kind: 'password', x: 0.19, y: 0.4, w: 0.28, h: 0.05 })
+    expect(field()).toHaveFocus()
+    expect(field()).toHaveAttribute('type', 'password')
+    expect(field()).toHaveAttribute('autocomplete', 'off')
+    s.text({ t: 'focus', editable: true, kind: 'text', otp: true, x: 0.4, y: 0.5, w: 0.2, h: 0.05 })
+    expect(field()).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(field()).toHaveAttribute('inputmode', 'numeric')
+    expect(s.input).toEqual([])
+  })
+
+  it('types live: each character as text, Backspace, Enter and Tab as keys, an IME’s word as it grows; nothing stays in the field', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goLive(s)
+    s.text(EMAIL)
+    const el = field()
+    const type = (value: string) => {
+      el.value = value
+      fireEvent.input(el)
+    }
+    type(' o')
+    expect(el.value).toBe(' ')
+    type(' l')
+    type('')
+    expect(el.value).toBe(' ')
+    fireEvent.keyDown(el, { key: 'Enter', code: 'Enter' })
+    await user.click(screen.getByRole('button', { name: 'Tab' }))
+    expect(el).toHaveFocus()
+    // A word of an IME stays in the field while it is composed, its letters going one by one.
+    fireEvent.compositionStart(el)
+    type(' п')
+    type(' пр')
+    expect(el.value).toBe(' пр')
+    fireEvent.compositionEnd(el)
+    expect(el.value).toBe(' ')
+    type(' pasted text')
+    const key = (k: string, phase: 'down' | 'up') => ({ t: 'key', phase, key: k, code: k, mods: [] })
+    expect(s.input).toEqual([
+      { t: 'text', text: 'o' },
+      { t: 'text', text: 'l' },
+      key('Backspace', 'down'),
+      key('Backspace', 'up'),
+      key('Enter', 'down'),
+      key('Enter', 'up'),
+      key('Tab', 'down'),
+      key('Tab', 'up'),
+      { t: 'text', text: 'п' },
+      { t: 'text', text: 'р' },
+      { t: 'text', text: 'pasted text' },
+    ])
+  })
+
+  it('lowers the keyboard on the module’s blur, «Hide», a tap outside the field and watch; a tap into the field raises it', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goLive(s)
+    s.text(EMAIL)
+    expect(field()).toHaveFocus()
+    s.text({ t: 'focus', editable: false })
+    expect(field()).not.toHaveFocus()
+    expect(state()).toBe('live')
+    expect(screen.queryByRole('button', { name: 'Hide' })).toBeNull()
+    expect(screen.getByRole('group', { name: 'Page scroll' })).toBeInTheDocument()
+
+    // «Hide»: down, the page's field keeps its focus (nothing goes); a tap on the field raises it again.
+    s.text(EMAIL)
+    expect(field()).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(field()).not.toHaveFocus()
+    expect(s.input).toEqual([])
+    const v = fieldView(rect, baseView(box, area), box, area, { w: 1280, h: 800 })
+    const r = fieldOnScreen(rect, box, v)
+    tapAt(r.x + r.w / 2, r.y + r.h / 2, 21)
+    expect(field()).toHaveFocus()
+    // A tap outside: the click goes to the page, and with no new field reported the keyboard goes down.
+    await new Promise((res) => setTimeout(res, 350))
+    tapAt(10, area.height - 10, 22)
+    expect(field()).toHaveFocus()
+    await waitFor(() => expect(s.input.filter((m) => m.t === 'pointer')).toHaveLength(4))
+    await waitFor(() => expect(field()).not.toHaveFocus(), { timeout: 1500 })
+
+    // A tap outside into another field: the module's new focus keeps the keyboard up.
+    s.text(EMAIL)
+    expect(field()).toHaveFocus()
+    tapAt(10, area.height - 10, 23)
+    s.text({ ...EMAIL, y: 0.4 })
+    await new Promise((res) => setTimeout(res, 800))
+    expect(field()).toHaveFocus()
+
+    // Watch takes it down, and takes the stick away.
+    s.text({ t: 'state', state: 'watching' })
+    expect(field()).not.toHaveFocus()
+    expect(screen.queryByRole('group', { name: 'Page scroll' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Keyboard' })).toBeNull()
+  })
+
+  it('raises the keyboard by hand with ⌨, as plain text, and «Done» takes it down', async () => {
+    const user = userEvent.setup()
+    const s = await live()
+    await goLive(s)
+    await user.click(screen.getByRole('button', { name: 'Keyboard' }))
+    expect(field()).toHaveFocus()
+    expect(field()).toHaveAttribute('inputmode', 'text')
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(field()).not.toHaveFocus()
+  })
+
+  it('on iOS Safari waits for a tap on «Type» by the field, whose keyboard only rises from a tap', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1')
+    const user = userEvent.setup()
+    const s = await live()
+    await goLive(s)
+    s.text(EMAIL)
+    expect(field()).not.toHaveFocus()
+    const chip = screen.getByRole('button', { name: 'Type' })
+    await user.click(chip)
+    expect(field()).toHaveFocus()
+    expect(field()).toHaveAttribute('inputmode', 'email')
+    expect(screen.queryByRole('button', { name: 'Type' })).toBeNull()
+    // «Hide» on the same field brings no chip back.
+    await user.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(screen.queryByRole('button', { name: 'Type' })).toBeNull()
+    // The next field does.
+    s.text({ ...EMAIL, kind: 'password', y: 0.4 })
+    expect(screen.getByRole('button', { name: 'Type' })).toBeInTheDocument()
+  })
+})
+

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  fieldOnScreen,
+  fieldView,
+  FIELD_SCALE,
+  focusTraits,
+  nearestCorner,
+  SENTINEL,
+  stickDelay,
+  stickKnob,
+  stickRate,
+  textPieces,
+  typedDiff,
+  type LiveFocus,
   baseView,
   clampView,
   closePhase,
@@ -258,10 +270,10 @@ describe('the state machine', () => {
     expect(liveReducer(initialLive, { type: 'invalid' }).phase).toBe('noaccess')
   })
 
-  it('draws typing while there is text in the field of a live screen', () => {
-    expect(viewOf('live', 'abc')).toBe('typing')
-    expect(viewOf('live', '')).toBe('live')
-    expect(viewOf('replaced', 'abc')).toBe('replaced')
+  it('draws typing while the phone’s keyboard is up on a live screen', () => {
+    expect(viewOf('live', true)).toBe('typing')
+    expect(viewOf('live', false)).toBe('live')
+    expect(viewOf('replaced', true)).toBe('replaced')
   })
 
   it('watches when the module says `watching`: view-only once a frame is drawn, across frames and reconnects', () => {
@@ -277,7 +289,7 @@ describe('the state machine', () => {
     expect(m.phase).toBe('watching')
     // «Готово» does nothing while watching; the person's text is never typing.
     expect(liveReducer(m, { type: 'done' }).phase).toBe('watching')
-    expect(viewOf('watching', 'abc')).toBe('watching')
+    expect(viewOf('watching', true)).toBe('watching')
   })
 
   it('takes control: `take` waits for the module’s `live`, and only then the screen is the person’s', () => {
@@ -538,5 +550,140 @@ describe('the frame’s box and the zoom', () => {
     expect(wheelPixels({ deltaX: 0, deltaY: 120, deltaMode: 0 })).toEqual({ x: 0, y: 120 })
     expect(wheelPixels({ deltaX: 1, deltaY: 3, deltaMode: 1 })).toEqual({ x: 40, y: 120 })
     expect(wheelPixels({ deltaX: 0, deltaY: 1, deltaMode: 2 }, 800)).toEqual({ x: 0, y: 800 })
+  })
+})
+
+// ---------------------------------------------------------------- the phone's keyboard and the scroll stick (JK)
+
+describe('the module’s focus report', () => {
+  const live = run([{ type: 'connect' }, { type: 'state', state: 'live', reason: '' }, { type: 'frame', w: 1280, h: 800 }])
+
+  it('reads an editable field: known tokens only, the rectangle clamped into the frame, never a value', () => {
+    expect(parseLiveText('{"t":"focus","editable":true,"kind":"email","mode":"email","enter":"next","otp":false,"x":0.19,"y":0.27,"w":0.28,"h":0.05}')).toEqual({
+      t: 'focus',
+      focus: { kind: 'email', mode: 'email', enter: 'next', otp: false, rect: { x: 0.19, y: 0.27, w: 0.28, h: 0.05 } },
+    })
+    // An unknown kind is `other`; an unknown inputmode or enterkeyhint is none; a value the module should never send is dropped.
+    const odd = parseLiveText('{"t":"focus","editable":true,"kind":"date","mode":"latin","enter":"submit","otp":"yes","x":0.75,"y":-1,"w":0.5,"h":2,"value":"secret"}')
+    expect(odd).toEqual({ t: 'focus', focus: { kind: 'other', mode: undefined, enter: undefined, otp: false, rect: { x: 0.75, y: 0, w: 0.25, h: 1 } } })
+    expect(JSON.stringify(odd)).not.toContain('secret')
+    expect(parseLiveText('{"t":"focus","editable":false}')).toEqual({ t: 'focus', focus: null })
+    expect(parseLiveText('{"t":"focus"}')).toEqual({ t: 'focus', focus: null })
+  })
+
+  it('keeps a field only while the person controls the screen: never in watch, gone on a state that leaves control', () => {
+    const f: LiveFocus = { kind: 'text', otp: false, rect: { x: 0.1, y: 0.1, w: 0.2, h: 0.05 } }
+    const focused = liveReducer(live, { type: 'focus', focus: f })
+    expect(focused.focus).toBe(f)
+    expect(liveReducer(focused, { type: 'focus', focus: null }).focus).toBeUndefined()
+    expect(liveReducer(focused, { type: 'state', state: 'watching', reason: '' }).focus).toBeUndefined()
+    expect(liveReducer(focused, { type: 'done' }).focus).toBeUndefined()
+    expect(liveReducer(focused, { type: 'close', code: 1006, reason: '' }).focus).toBeUndefined()
+    const watching = run([{ type: 'state', state: 'watching', reason: '' }], live)
+    expect(liveReducer(watching, { type: 'focus', focus: f }).focus).toBeUndefined()
+  })
+})
+
+describe('the hidden field’s traits', () => {
+  const f = (kind: LiveFocus['kind'], extra: Partial<LiveFocus> = {}): LiveFocus => ({ kind, otp: false, rect: { x: 0, y: 0, w: 0.1, h: 0.1 }, ...extra })
+
+  it('picks the keyboard of the page’s field', () => {
+    expect(focusTraits(f('email'))).toEqual({ type: 'text', inputMode: 'email', autoComplete: 'email', enterKeyHint: undefined })
+    expect(focusTraits(f('tel'))).toMatchObject({ type: 'text', inputMode: 'tel', autoComplete: 'tel' })
+    expect(focusTraits(f('number'))).toMatchObject({ type: 'text', inputMode: 'decimal', autoComplete: 'off' })
+    expect(focusTraits(f('url'))).toMatchObject({ inputMode: 'url', autoComplete: 'url' })
+    expect(focusTraits(f('search'))).toMatchObject({ type: 'search', inputMode: 'search', enterKeyHint: 'search' })
+    expect(focusTraits(f('textarea'))).toMatchObject({ type: 'text', enterKeyHint: 'enter' })
+    // A password: secure entry and nothing of the phone's memory.
+    expect(focusTraits(f('password'))).toEqual({ type: 'password', inputMode: 'text', autoComplete: 'off', enterKeyHint: undefined })
+    // A one-time code: the number pad and the SMS code's suggestion.
+    expect(focusTraits(f('text', { otp: true }))).toMatchObject({ type: 'text', inputMode: 'numeric', autoComplete: 'one-time-code' })
+    // The field's own inputmode and enterkeyhint win.
+    expect(focusTraits(f('text', { mode: 'numeric', enter: 'go' }))).toMatchObject({ inputMode: 'numeric', enterKeyHint: 'go' })
+    // ⌨ by hand, with no field: plain text.
+    expect(focusTraits(undefined)).toEqual({ type: 'text', inputMode: 'text', autoComplete: 'off', enterKeyHint: undefined })
+  })
+})
+
+describe('the live typing', () => {
+  it('turns each change of the hidden field into Backspaces and text, character by character', () => {
+    expect(typedDiff(SENTINEL, SENTINEL + 'a')).toEqual({ back: 0, text: 'a' })
+    // A Backspace on the "empty" field deletes the sentinel.
+    expect(typedDiff(SENTINEL, '')).toEqual({ back: 1, text: '' })
+    // An IME's word in progress, then a keyboard's replacement of it.
+    expect(typedDiff(SENTINEL + 'пр', SENTINEL + 'при')).toEqual({ back: 0, text: 'и' })
+    expect(typedDiff(SENTINEL + 'teh', SENTINEL + 'the ')).toEqual({ back: 2, text: 'he ' })
+    // An emoji is one character, not two code units.
+    expect(typedDiff(SENTINEL + '👍', SENTINEL)).toEqual({ back: 1, text: '' })
+    expect(typedDiff(SENTINEL, SENTINEL + 'paste me')).toEqual({ back: 0, text: 'paste me' })
+  })
+
+  it('cuts a long paste into pieces that each fit one text message', () => {
+    expect(textPieces('abc')).toEqual(['abc'])
+    const long = '😀'.repeat(2500)
+    const pieces = textPieces(long)
+    expect(pieces.join('')).toBe(long)
+    for (const p of pieces) expect(new TextEncoder().encode(p).length).toBeLessThanOrEqual(4096)
+  })
+})
+
+describe('the scroll stick', () => {
+  it('scrolls nothing in the dead zone, then 2 + 22·u² notches a second along each axis, 24 at the full pull', () => {
+    expect(stickRate(0)).toBe(0)
+    expect(stickRate(6)).toBe(0)
+    expect(stickRate(-6)).toBe(0)
+    expect(stickRate(6.01)).toBeCloseTo(2, 2)
+    expect(stickRate(19)).toBeCloseTo(2 + 22 * 0.25, 6)
+    expect(stickRate(-32)).toBe(24)
+    expect(stickRate(80)).toBe(24)
+  })
+
+  it('jitters each notch’s interval by ±15 %, never faster than the hub’s 60 messages a second', () => {
+    expect(stickDelay(10, 0.5)).toBe(100)
+    expect(stickDelay(10, 0)).toBeCloseTo(85, 6)
+    expect(stickDelay(10, 1)).toBeCloseTo(115, 6)
+    expect(stickDelay(24, 0)).toBeGreaterThan(1000 / 30)
+  })
+
+  it('keeps the knob within its travel and snaps a moved stick to the nearest corner', () => {
+    expect(stickKnob({ x: 3, y: 4 })).toEqual({ x: 3, y: 4 })
+    const k = stickKnob({ x: 0, y: 100 })
+    expect(k).toEqual({ x: 0, y: 32 })
+    const size = { width: 366, height: 600 }
+    expect(nearestCorner({ x: 300, y: 500 }, size)).toBe('br')
+    expect(nearestCorner({ x: 20, y: 500 }, size)).toBe('bl')
+    expect(nearestCorner({ x: 300, y: 20 }, size)).toBe('tr')
+    expect(nearestCorner({ x: 20, y: 20 }, size)).toBe('tl')
+  })
+})
+
+describe('the auto-pan above the keyboard', () => {
+  const frame = { w: 1280, h: 800 }
+  const box = { width: 366, height: 228 }
+  const area = { width: 366, height: 300 }
+  const rect = { x: 0.19, y: 0.27, w: 0.28, h: 0.05 }
+
+  it('zooms the whole frame to where text reads and puts the field at 40 % of the area’s height, centred across', () => {
+    const v = fieldView(rect, baseView(box, area), box, area, frame)
+    // ×2.6 on a phone upright, as the mock-ups.
+    expect(v.scale).toBeCloseTo((FIELD_SCALE * 1280) / 366, 6)
+    expect(v.scale).toBeCloseTo(2.6, 1)
+    const r = fieldOnScreen(rect, box, v)
+    expect(r.x + r.w / 2).toBeCloseTo(area.width / 2, 6)
+    expect(r.y + r.h / 2).toBeCloseTo(area.height * 0.4, 6)
+  })
+
+  it('keeps the person’s own zoom, stays within the picture, the zoom’s cap and the area’s width', () => {
+    expect(fieldView(rect, { scale: 3.5, tx: 0, ty: 0 }, box, area, frame).scale).toBe(3.5)
+    // A field in the page's top left corner: the picture's corner stays at the area's.
+    expect(fieldView({ x: 0, y: 0, w: 0.1, h: 0.03 }, baseView(box, area), box, area, frame)).toMatchObject({ tx: 0, ty: 0 })
+    // A wide field zooms only until it fills 90 % of the width.
+    expect(fieldView({ x: 0.1, y: 0.5, w: 0.8, h: 0.05 }, baseView(box, area), box, area, frame).scale).toBeCloseTo(0.9 / 0.8, 6)
+    // A phone on its side with the keyboard up: a tiny box, the zoom's cap.
+    const small = { width: 134, height: 84 }
+    expect(fieldView(rect, baseView(small, { width: 820, height: 84 }), small, { width: 820, height: 84 }, frame).scale).toBe(4)
+    // A tablet's wide box needs little zoom.
+    const wide = { width: 800, height: 500 }
+    expect(fieldView(rect, baseView(wide, { width: 800, height: 700 }), wide, { width: 800, height: 700 }, frame).scale).toBeCloseTo((FIELD_SCALE * 1280) / 800, 6)
   })
 })

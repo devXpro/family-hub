@@ -53,6 +53,29 @@ export type LiveIncoming =
   | { t: 'session'; title: string }
   | { t: 'meta'; meta: LiveMeta }
   | { t: 'state'; state: LiveState; reason: string }
+  /** the page's focused field (null: none, the blur) */
+  | { t: 'focus'; focus: LiveFocus | null }
+
+/** The kinds of a focused field (contract.LiveFocus…): any other is `other`. */
+export type LiveFocusKind = 'text' | 'email' | 'password' | 'number' | 'tel' | 'url' | 'search' | 'textarea' | 'other'
+const KINDS: readonly unknown[] = ['text', 'email', 'password', 'number', 'tel', 'url', 'search', 'textarea', 'other'] satisfies LiveFocusKind[]
+/** The `inputmode` values a browser knows. */
+const MODES: readonly unknown[] = ['none', 'text', 'decimal', 'numeric', 'tel', 'search', 'email', 'url']
+/** The `enterkeyhint` values a browser knows. */
+const ENTERS: readonly unknown[] = ['enter', 'done', 'go', 'next', 'previous', 'search', 'send']
+
+/**
+ * LiveFocus is the module's `focus` (docs/CONTRACT.md "focus"): the page's focused field, editable, with its kind, its
+ * `inputmode` and `enterkeyhint` (only values a browser knows), the one-time code flag, and its rectangle 0..1 over the
+ * frame. Never a value: the module sends none.
+ */
+export interface LiveFocus {
+  kind: LiveFocusKind
+  mode?: string
+  enter?: string
+  otp: boolean
+  rect: { x: number; y: number; w: number; h: number }
+}
 
 /**
  * cleanText drops control and format characters, bidi overrides and isolates included, as the hub's
@@ -89,8 +112,134 @@ export function parseLiveText(data: string): LiveIncoming | null {
   if (o.t === 'state' && STATES.includes(o.state)) {
     return { t: 'state', state: o.state as LiveState, reason: text(o.reason) }
   }
+  if (o.t === 'focus') return { t: 'focus', focus: o.editable === true ? focusOf(o) : null }
   return null
 }
+
+const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : 0)
+
+/** focusOf reads an editable field's report: only known tokens, the rectangle clamped into the frame. */
+function focusOf(o: Record<string, unknown>): LiveFocus {
+  const x = unit(o.x)
+  const y = unit(o.y)
+  return {
+    kind: KINDS.includes(o.kind) ? (o.kind as LiveFocusKind) : 'other',
+    mode: MODES.includes(o.mode) ? (o.mode as string) : undefined,
+    enter: ENTERS.includes(o.enter) ? (o.enter as string) : undefined,
+    otp: o.otp === true,
+    rect: { x, y, w: Math.min(unit(o.w), 1 - x), h: Math.min(unit(o.h), 1 - y) },
+  }
+}
+
+/** The traits of the viewer's hidden field: the attributes that pick the phone's keyboard for a page's field. */
+export interface FieldTraits {
+  /** `text`, or `password` (secure entry: no suggestions, no learning) or `search`; email, numbers, phone and URL go by inputMode */
+  type: 'text' | 'password' | 'search'
+  inputMode: 'none' | 'text' | 'decimal' | 'numeric' | 'tel' | 'search' | 'email' | 'url'
+  autoComplete: string
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send'
+}
+
+/**
+ * focusTraits picks the hidden field's traits for a page's field (JOY part 2 §2): the e-mail keyboard for email, the
+ * phone pad for tel, the number pad for numbers, the URL keyboard, «Поиск» for search, secure entry for a password, the
+ * SMS code suggestion for a one-time code. The field's own `inputmode` and `enterkeyhint` win. The type stays `text`
+ * (or password, or search) so the field can hold the sentinel and its caret: an email or number input cannot.
+ * Without a field (⌨ by hand) it is plain text.
+ */
+export function focusTraits(f?: LiveFocus | null): FieldTraits {
+  const kind = f?.kind ?? 'text'
+  const byKind: Record<LiveFocusKind, FieldTraits['inputMode']> = {
+    text: 'text',
+    email: 'email',
+    password: 'text',
+    number: 'decimal',
+    tel: 'tel',
+    url: 'url',
+    search: 'search',
+    textarea: 'text',
+    other: 'text',
+  }
+  const otp = !!f?.otp
+  return {
+    type: kind === 'password' ? 'password' : kind === 'search' ? 'search' : 'text',
+    inputMode: (f?.mode as FieldTraits['inputMode'] | undefined) ?? (otp ? 'numeric' : byKind[kind]),
+    // Nothing of the phone's own memory for a password; the SMS code for a one-time code; a hint for the rest.
+    autoComplete: otp ? 'one-time-code' : kind === 'email' ? 'email' : kind === 'tel' ? 'tel' : kind === 'url' ? 'url' : 'off',
+    enterKeyHint: (f?.enter as FieldTraits['enterKeyHint'] | undefined) ?? (kind === 'search' ? 'search' : kind === 'textarea' ? 'enter' : undefined),
+  }
+}
+
+/**
+ * The hidden field always holds this one character, the caret after it, so a Backspace on an "empty" field is still a
+ * deletion the viewer sees (Android keyboards send no key for it).
+ */
+export const SENTINEL = ' '
+
+/**
+ * typedDiff is what the person did to the hidden field between two of its values, as the page should get it: `back`
+ * Backspaces, then `text` typed. It works on whole characters (code points), so an emoji is one, and it catches an
+ * IME's composition and a keyboard's replacement alike.
+ */
+export function typedDiff(prev: string, cur: string): { back: number; text: string } {
+  const a = Array.from(prev)
+  const b = Array.from(cur)
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  return { back: a.length - i, text: b.slice(i).join('') }
+}
+
+/** textPieces cuts a long text (a paste) into pieces that each fit one `text` message. */
+export function textPieces(s: string): string[] {
+  const out: string[] = []
+  const cps = Array.from(s)
+  // A code point is at most 4 bytes of UTF-8: 1024 of them always fit LIVE_MAX_TEXT_INPUT.
+  for (let i = 0; i < cps.length; i += 1024) out.push(cps.slice(i, i + 1024).join(''))
+  return out
+}
+
+// ---------------------------------------------------------------- the scroll stick
+
+/** One notch of a real wheel on the wire (contract.LiveWheelNotch). */
+export const WHEEL_NOTCH = 100
+/** The knob's dead zone and its full travel from the centre, in CSS px. */
+export const STICK_DEAD = 6
+export const STICK_TRAVEL = 32
+/** The jitter of a notch's interval: ±15 %. */
+const STICK_JITTER = 0.15
+
+/**
+ * stickRate is the notches a second along one axis for the knob's offset `d` (CSS px) along it (JOY part 1, A):
+ * none in the dead zone, then 2 + 22·u² with u = (|d| − 6) / 26 clamped to 0…1, so a nudge scrolls slowly and a full
+ * pull 24 notches a second (under the hub's 60 messages a second).
+ */
+export function stickRate(d: number): number {
+  const a = Math.abs(d)
+  if (a <= STICK_DEAD) return 0
+  const u = Math.min(1, (a - STICK_DEAD) / (STICK_TRAVEL - STICK_DEAD))
+  return 2 + 22 * u * u
+}
+
+/** stickDelay is the wait before the next notch at `rate`, jittered ±15 % by `rand` (0…1), as a hand's wheel is never even. */
+export function stickDelay(rate: number, rand: number): number {
+  return (1000 / rate) * (1 + STICK_JITTER * (2 * rand - 1))
+}
+
+/** stickKnob limits the finger's offset from the stick's centre to the knob's travel. */
+export function stickKnob(d: Point): Point {
+  const len = Math.hypot(d.x, d.y)
+  return len <= STICK_TRAVEL ? d : { x: (d.x * STICK_TRAVEL) / len, y: (d.y * STICK_TRAVEL) / len }
+}
+
+/** The corners the stick may sit in: bottom right (the thumb's, the default), bottom left, top right, top left. */
+export type StickCorner = 'br' | 'bl' | 'tr' | 'tl'
+export const STICK_CORNERS: readonly StickCorner[] = ['br', 'bl', 'tr', 'tl']
+
+/** nearestCorner is the corner of an area of `size` that the point p (CSS px from its top left) is nearest to. */
+export function nearestCorner(p: Point, size: Size): StickCorner {
+  return `${p.y > size.height / 2 ? 'b' : 't'}${p.x > size.width / 2 ? 'r' : 'l'}` as StickCorner
+}
+
 
 /** frameBytes is the JPEG of a binary message of the module, or null for another type or an empty frame. */
 export function frameBytes(buf: ArrayBuffer): Uint8Array | null {
@@ -234,6 +383,8 @@ export interface LiveModel {
   pending?: 'take' | 'done'
   /** the module's `live` came with the reason `handoff`: the assistant asks the person in (the hub's own line) */
   handoff: boolean
+  /** the page's focused field (the module's last `focus`), only while the person controls the screen */
+  focus?: LiveFocus
   /**
    * the module's last `live`, `waiting` or `watching` came with a restart reason (restartReason): the program behind
    * the screen restarted and the screen goes on (the hub's own line). The next state without one, `take` or «Готово»
@@ -277,6 +428,8 @@ export type LiveEvent =
   | { type: 'done' }
   /** the person pressed «Взять управление»: `take` went to the module */
   | { type: 'take' }
+  /** the module's `focus`: the page's focused field, or none */
+  | { type: 'focus'; focus: LiveFocus | null }
   | { type: 'close'; code: number; reason: string }
   /** a new connection: «Открыть здесь», «Открыть снова», «Попробовать снова», or a quiet reconnect */
   | { type: 'connect' }
@@ -330,15 +483,18 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
       return m.words || !e.title ? { ...m, drops: 0 } : { ...m, words: e.title, drops: 0 }
     case 'meta':
       return { ...m, meta: e.meta, drops: 0 }
+    case 'focus':
+      // A field counts only while the person controls the screen: never in watch (the module sends none there).
+      return { ...m, focus: e.focus && m.phase === 'live' && !m.watch && !m.pending ? e.focus : undefined, drops: 0 }
     case 'frame':
       return { ...m, phase: m.watch ? 'watching' : 'live', framed: true, frame: m.frame?.w === e.w && m.frame.h === e.h ? m.frame : { w: e.w, h: e.h }, drops: 0 }
     case 'state': {
-      if (e.state === 'done') return { ...m, phase: 'done', restart: undefined, drops: 0 }
-      if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), restart: undefined, drops: 0 }
+      if (e.state === 'done') return { ...m, phase: 'done', restart: undefined, focus: undefined, drops: 0 }
+      if (e.state === 'ended') return { ...m, phase: 'ended', endReason: endReason(e.reason), restart: undefined, focus: undefined, drops: 0 }
       // A known restart reason shows the hub's line; the next state without one takes it away.
       const restart = restartReason(e.reason)
       // `watching`: view-only, once a frame is drawn; the hand-off line goes.
-      if (e.state === 'watching') return { ...m, phase: m.framed ? 'watching' : 'connecting', watch: true, fromWatch: true, pending: undefined, handoff: false, restart, drops: 0 }
+      if (e.state === 'watching') return { ...m, phase: m.framed ? 'watching' : 'connecting', watch: true, fromWatch: true, pending: undefined, handoff: false, restart, focus: undefined, drops: 0 }
       // `live` or `waiting`: the screen is live only once a frame is drawn (L01 until then, «Готово» off); after one,
       // the last picture stays. Only the known reason `handoff` shows the hub's line; a reconnect's `live` keeps it.
       return {
@@ -356,22 +512,22 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
     case 'done':
       if (m.phase !== 'live' || m.pending) return m
       // A screen that started in watch goes back to it when the module says `watching`; a hand-off one is over.
-      return m.fromWatch ? { ...m, pending: 'done', restart: undefined } : { ...m, phase: 'done', restart: undefined }
+      return m.fromWatch ? { ...m, pending: 'done', restart: undefined, focus: undefined } : { ...m, phase: 'done', restart: undefined, focus: undefined }
     case 'close': {
       // An unknown session is one that has already closed (just before the viewer came, or meanwhile), with or without
       // a picture shown: never someone else's screen.
-      if (e.code === 4004) return { ...m, phase: 'ended', endReason: 'gone' }
+      if (e.code === 4004) return { ...m, phase: 'ended', endReason: 'gone', focus: undefined }
       const phase = closePhase(e.code)
-      if (phase) return { ...m, phase, idle: phase === 'idle' && e.reason === 'idle' }
+      if (phase) return { ...m, phase, idle: phase === 'idle' && e.reason === 'idle', focus: undefined }
       const drops = m.drops + 1
-      return drops >= MAX_DROPS ? { ...m, phase: 'unavailable', drops } : { ...m, phase: 'connecting', framed: false, drops }
+      return drops >= MAX_DROPS ? { ...m, phase: 'unavailable', drops, focus: undefined } : { ...m, phase: 'connecting', framed: false, drops, focus: undefined }
     }
   }
 }
 
-/** viewOf is what the page draws: `typing` is `live` with text in the field (L03). */
-export function viewOf(phase: LivePhase, text: string): LivePhase | 'typing' {
-  return phase === 'live' && text.length > 0 ? 'typing' : phase
+/** viewOf is what the page draws: `typing` is `live` with the phone's keyboard up (L03). */
+export function viewOf(phase: LivePhase, typing: boolean): LivePhase | 'typing' {
+  return phase === 'live' && typing ? 'typing' : phase
 }
 
 /** reconnectDelay is the wait before the quiet reconnect after `drops` lost connections: 1 s, 2 s, 4 s. */
@@ -499,6 +655,35 @@ export function toPage(p: Point, box: Size, v: ZoomView = NO_ZOOM): Point {
 export function pagePixels(d: Point, box: Size, frame: { w: number; h: number }, v: ZoomView = NO_ZOOM): Point {
   if (box.width <= 0 || box.height <= 0) return { x: 0, y: 0 }
   return { x: (d.x * frame.w) / box.width / v.scale, y: (d.y * frame.h) / box.height / v.scale }
+}
+
+/**
+ * fieldOnScreen is a page's rectangle (0..1 over the frame) where the screen shows it: CSS px of the free area, through
+ * the view (the picture's top left at tx, ty, scaled).
+ */
+export function fieldOnScreen(r: { x: number; y: number; w: number; h: number }, box: Size, v: ZoomView): { x: number; y: number; w: number; h: number } {
+  const k = v.scale
+  return { x: v.tx + r.x * box.width * k, y: v.ty + r.y * box.height * k, w: r.w * box.width * k, h: r.h * box.height * k }
+}
+
+/**
+ * The scale the keyboard's auto-pan aims for from the whole frame, in CSS px per page pixel: where a page's text reads
+ * on a phone (×2.6 on a 366 px wide box of a 1280 px page, as the mock-ups show it).
+ */
+export const FIELD_SCALE = 0.74
+
+/**
+ * fieldView is the view that keeps a page's field readable above the phone's keyboard (JOY part 2 §5): at the person's
+ * own zoom if they zoomed, else at FIELD_SCALE (within MAX_ZOOM, and the field at most 90 % of the area's width), with
+ * the field's centre across the middle and at 40 % of the area's height, then clamped.
+ */
+export function fieldView(r: { x: number; y: number; w: number; h: number }, v: ZoomView, box: Size, area: Size, frame: { w: number; h: number }): ZoomView {
+  if (box.width <= 0 || box.height <= 0) return v
+  const fit = r.w > 0 ? (area.width * 0.9) / (r.w * box.width) : MAX_ZOOM
+  const scale = v.scale > 1 ? v.scale : clamp(Math.min((FIELD_SCALE * frame.w) / box.width, fit), 1, MAX_ZOOM)
+  const cx = (r.x + r.w / 2) * box.width * scale
+  const cy = (r.y + r.h / 2) * box.height * scale
+  return clampView({ scale, tx: area.width / 2 - cx, ty: area.height * 0.4 - cy }, box, area)
 }
 
 /** wheelPixels is a wheel event's movement in pixels, whatever unit it came in (lines and pages are rare). */

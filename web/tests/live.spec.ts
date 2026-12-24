@@ -41,10 +41,9 @@ test('the viewer draws the module’s frames, takes clicks, keys and text, and �
   await page.keyboard.press('Tab')
   await expect.poll(() => sent(page)).toContainEqual({ t: 'key', phase: 'down', key: 'Tab', code: 'Tab', mods: [] })
 
-  await page.getByRole('textbox', { name: 'Text for the page…' }).fill('4821 09')
-  await expect(page.locator('[data-live-state="typing"]')).toBeVisible()
-  await page.getByRole('button', { name: 'Type' }).click()
-  await expect.poll(() => sent(page)).toContainEqual({ t: 'text', text: '4821 09' })
+  // No text bar (T1), and a computer has no stick or ⌨: the frame takes the keys.
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Page scroll' })).toHaveCount(0)
 
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
 
@@ -70,7 +69,7 @@ test('the screen opened on another device comes back with «Open here»', async 
   const csp = await guardCSP(page)
   await open(page, VIEWER, 'live', '&live=replaced')
   await expect(page.getByRole('heading', { name: 'Opened on another device' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeHidden()
   await page.getByRole('button', { name: 'Open here' }).click()
   await expect(page.locator('[data-live-state="live"]')).toBeVisible()
   await csp.expectClean()
@@ -85,10 +84,9 @@ test('the bar and the box stay in L01 until the first frame, whatever the module
   // The box sits inside the free area, below the words.
   const words = await page.getByText(/^Your assistant says/).boundingBox()
   const box = await page.getByRole('application', { name: 'Browser screen' }).boundingBox()
-  const footer = await page.locator('footer').boundingBox()
-  if (!words || !box || !footer) throw new Error('no layout')
+  if (!words || !box) throw new Error('no layout')
   expect(box.y).toBeGreaterThan(words.y + words.height)
-  expect(box.y + box.height).toBeLessThanOrEqual(footer.y)
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0)
 })
 
 test('the close codes show their cards', async ({ page }) => {
@@ -144,7 +142,6 @@ test('the watch mode: view-only with «Take control», control once the module h
   await open(page, VIEWER, 'live', '&live=watch')
   await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
   await expect(page.getByText('Your assistant is working — you’re watching')).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeHidden()
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeHidden()
   await expect.poll(() => painted(page)).toBe(true)
 
@@ -185,7 +182,6 @@ test('the assistant’s hand-off while watching gives the person control with th
   await expect(page.locator('[data-live-state="live"]')).toBeVisible()
   await expect(page.getByText('Your assistant asks you to step in')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled()
-  await expect(page.getByRole('textbox', { name: 'Text for the page…' })).toBeEnabled()
 })
 
 // A phone, upright and on its side: each mode uses all its space. In watch the field's bar is out of the layout; in
@@ -335,8 +331,9 @@ for (const [name, viewport] of [
       await expect(page.locator('[data-live-state="live"]')).toBeVisible()
       await compact(page)
       await expectControlLine(page)
-      // The line and the field take their room: a lower area, and the whole frame fits it again, centred.
-      await expect.poll(async () => (await rect(area(page))).height).toBeLessThan(watchArea.height - 20)
+      // The line is lower than the strip and there is no text bar (T1): a taller area, and the whole frame fits it
+      // again, centred.
+      await expect.poll(async () => (await rect(area(page))).height).toBeGreaterThan(watchArea.height + 8)
       await expect.poll(() => misfit(page)).toBeLessThan(1.5)
       const b0 = await rect(frame(page))
       await expectTapAt(page, { x: b0.x + b0.width / 2, y: b0.y + b0.height / 4 }, { x: 0.5, y: 0.25 })
@@ -383,7 +380,7 @@ for (const [name, viewport] of [
 
       await page.getByRole('button', { name: 'Take control' }).tap()
       await expect(page.locator('[data-live-state="live"]')).toBeVisible()
-      await expect.poll(async () => (await rect(area(page))).height).toBeLessThan(watchArea.height - 20)
+      await expect.poll(async () => (await rect(area(page))).height).toBeGreaterThan(watchArea.height + 8)
       await expect.poll(async () => (await centre()).y).toBeCloseTo(p0.y, 2)
       expect((await centre()).x).toBeCloseTo(p0.x, 2)
       await expect(frame(page)).toHaveAttribute('data-zoom', zoom)
@@ -392,10 +389,10 @@ for (const [name, viewport] of [
       const a1 = await rect(area(page))
       await expectTapAt(page, { x: a1.x + a1.width / 2, y: a1.y + a1.height / 2 }, p0)
 
-      // «Done»: back to watch, the area grows back; the same zoom, the same point under the centre.
+      // «Done»: back to watch, the area shrinks back under the strip; the same zoom, the same point under the centre.
       await page.getByRole('button', { name: 'Done', exact: true }).tap()
       await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
-      await expect.poll(async () => (await rect(area(page))).height).toBeGreaterThan(a1.height + 20)
+      await expect.poll(async () => (await rect(area(page))).height).toBeLessThan(a1.height - 8)
       await expect.poll(async () => (await centre()).y).toBeCloseTo(p0.y, 2)
       expect((await centre()).x).toBeCloseTo(p0.x, 2)
       await expect(frame(page)).toHaveAttribute('data-zoom', zoom)
@@ -452,3 +449,254 @@ for (const [name, viewport] of [
     })
   })
 }
+
+// A phone in control (JK): the scroll stick sends wheel notches one at a time at a human cadence, whatever the zoom;
+// a tap on a page's field raises the phone's keyboard through the hidden field with that field's traits (the mock
+// module reports the focus as the Browser module does), typing goes live, and the blur, «Hide» and watch take it down.
+test.describe('a phone: the scroll stick and the keyboard', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  interface Wire { t: string; phase?: string; key?: string; x?: number; y?: number; dx?: number; dy?: number; text?: string }
+  const wire = (page: Page) => sent(page) as Promise<Wire[]>
+  /** times are when the mock module got each message, the hello included (performance.now(), ms). */
+  const times = (page: Page) => page.evaluate(() => (window as unknown as { __fhLive?: { times?: number[]; sent: { t: string }[] } }).__fhLive)
+  const rect = async (l: ReturnType<Page['locator']>) => {
+    const b = await l.boundingBox()
+    if (!b) throw new Error('no layout')
+    return b
+  }
+  /** hold puts one finger down at `from`, moves it by (dx, dy) and keeps it there for `ms`, then lifts it. */
+  const hold = async (page: Page, from: { x: number; y: number }, dx: number, dy: number, ms: number) => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * i) / 4, y: from.y + (dy * i) / 4 }] })
+    await page.waitForTimeout(ms)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+  }
+  const centre = (b: { x: number; y: number; width: number; height: number }) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
+  /** pageAt is where the picture shows the page's point (x, y), 0..1. */
+  const pageAt = async (page: Page, x: number, y: number) => {
+    const c = await rect(page.locator('canvas'))
+    return { x: c.x + c.width * x, y: c.y + c.height * y }
+  }
+  const field = (page: Page) => page.getByLabel('Typing into the page')
+  const stick = (page: Page) => page.getByTestId('scroll-stick')
+
+  test('the stick scrolls with one notch per message at a human cadence, zoomed too, and moves to another corner', async ({ page }) => {
+    const csp = await guardCSP(page)
+    await open(page, VIEWER, 'live')
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    // The stick in the free area's bottom right corner, ⌨ above it; no text bar (the hidden field is the only textbox).
+    await expect(page.getByRole('textbox')).toHaveCount(1)
+    await expect(page.locator('footer')).toHaveCount(0)
+    const area = await rect(page.getByRole('application').locator('xpath=../..'))
+    const s0 = await rect(stick(page))
+    const kbd = await rect(page.getByRole('button', { name: 'Keyboard' }))
+    expect(s0.width).toBe(64)
+    expect(Math.abs(area.x + area.width - 14 - (s0.x + s0.width))).toBeLessThan(1)
+    expect(Math.abs(area.y + area.height - 14 - (s0.y + s0.height))).toBeLessThan(1)
+    expect(kbd.y + kbd.height).toBeLessThan(s0.y)
+    expect(kbd.width).toBe(44)
+
+    // A full pull down for a second: about 24 notches, each its own message of exactly one notch, at one anchor.
+    await hold(page, centre(s0), 0, 44, 1000)
+    await page.waitForTimeout(300)
+    const w = (await wire(page)).filter((m) => m.t === 'wheel')
+    expect(w.length).toBeGreaterThanOrEqual(16)
+    expect(w.length).toBeLessThanOrEqual(28)
+    for (const m of w) expect(m).toEqual({ t: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: 100 })
+    // Never a burst: tens of milliseconds apart, and not evenly (the jitter).
+    const live = await times(page)
+    const at = (live?.times ?? []).filter((_, i) => live?.sent[i]?.t === 'wheel')
+    const gaps = at.slice(1).map((t, i) => t - at[i])
+    expect(Math.min(...gaps)).toBeGreaterThan(25)
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(3)
+    // Released: nothing more goes.
+    const n = w.length
+    await page.waitForTimeout(300)
+    expect((await wire(page)).filter((m) => m.t === 'wheel')).toHaveLength(n)
+
+    // Zoomed: the stick stays, and scrolls around the centre of the part of the page on screen.
+    const b = await rect(page.getByRole('application'))
+    await page.touchscreen.tap(b.x + b.width * 0.25, b.y + b.height * 0.75)
+    await page.touchscreen.tap(b.x + b.width * 0.25, b.y + b.height * 0.75)
+    await expect(page.getByRole('application')).not.toHaveAttribute('data-zoom', '1')
+    await page.waitForTimeout(400)
+    const s1 = await rect(stick(page))
+    await hold(page, centre(s1), -44, 0, 300)
+    await page.waitForTimeout(200)
+    const left = (await wire(page)).filter((m) => m.t === 'wheel').slice(n)
+    expect(left.length).toBeGreaterThanOrEqual(4)
+    const c = await rect(page.locator('canvas'))
+    const a = await rect(page.getByRole('application'))
+    for (const m of left) {
+      expect(m).toMatchObject({ dx: -100, dy: 0 })
+      expect(m.x).toBeCloseTo((a.x + a.width / 2 - c.x) / c.width, 2)
+      expect(m.y).toBeCloseTo((a.y + a.height / 2 - c.y) / c.height, 2)
+    }
+
+    // A long press picks it up; dropped near the top left, it stays there, on this device.
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [centre(s1)] })
+    await page.waitForTimeout(700)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: area.x + 60, y: area.y + 80 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    await expect(page.locator('[data-stick]')).toHaveAttribute('data-stick', 'tl')
+    const s2 = await rect(stick(page))
+    expect(Math.abs(s2.x - (area.x + 14))).toBeLessThan(1)
+    expect(Math.abs(s2.y - (area.y + 14))).toBeLessThan(1)
+    expect(await page.evaluate(() => localStorage.getItem('fh.live.stick'))).toBe('tl')
+    expect((await wire(page)).filter((m) => m.t === 'wheel').length).toBe(n + left.length)
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+    await csp.expectClean()
+  })
+
+  test('a tap on the page’s field raises the keyboard with its traits, typing goes live, the blur and «Hide» lower it', async ({ page }) => {
+    const csp = await guardCSP(page)
+    await open(page, VIEWER, 'live')
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    // The e-mail field of the page: the module reports its focus, the hidden field takes it with the e-mail keyboard.
+    const email = await pageAt(page, 0.3, 0.295)
+    await page.touchscreen.tap(email.x, email.y)
+    await expect(field(page)).toBeFocused()
+    await expect(field(page)).toHaveAttribute('inputmode', 'email')
+    await expect(field(page)).toHaveAttribute('type', 'text')
+    await expect(field(page)).toHaveAttribute('enterkeyhint', 'next')
+    await expect(field(page)).toHaveAttribute('autocomplete', 'email')
+    await expect(field(page)).toHaveAttribute('autocorrect', 'off')
+    await expect(field(page)).toHaveAttribute('autocapitalize', 'none')
+    await expect(field(page)).toHaveAttribute('spellcheck', 'false')
+    await expect(page.locator('[data-live-state="typing"]')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Hide' })).toBeVisible()
+    await expect(stick(page)).toHaveCount(0)
+    // The picture zoomed so the field reads, and the field is on screen.
+    await expect.poll(async () => Number(await page.getByRole('application').getAttribute('data-zoom'))).toBeCloseTo((0.74 * 1280) / 366, 3)
+    const onScreen = await pageAt(page, 0.3, 0.295)
+    const area = await rect(page.getByRole('application'))
+    expect(onScreen.y).toBeGreaterThan(area.y)
+    expect(onScreen.y).toBeLessThan(area.y + area.height)
+
+    // Live typing: characters as text, Backspace and Enter as keys; the field keeps nothing.
+    const n = (await wire(page)).length
+    await page.keyboard.type('ol')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await wire(page)).slice(n)).toEqual([
+      { t: 'text', text: 'o' },
+      { t: 'text', text: 'l' },
+      { t: 'key', phase: 'down', key: 'Backspace', code: 'Backspace', mods: [] },
+      { t: 'key', phase: 'up', key: 'Backspace', code: 'Backspace', mods: [] },
+      { t: 'key', phase: 'down', key: 'Enter', code: 'Enter', mods: [] },
+      { t: 'key', phase: 'up', key: 'Enter', code: 'Enter', mods: [] },
+    ])
+    expect(await field(page).inputValue()).toBe(' ')
+    // «⇥ Tab» goes to the page's next field, the password: secure entry, the keyboard stays.
+    await page.getByRole('button', { name: 'Tab' }).tap()
+    await expect(field(page)).toHaveAttribute('type', 'password')
+    await expect(field(page)).toHaveAttribute('autocomplete', 'off')
+    await expect(field(page)).toBeFocused()
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+
+    // «Hide»: down, the stick back, the key row's height back to the picture; a tap on the field raises it again.
+    const typing = await rect(page.locator('canvas'))
+    await page.getByRole('button', { name: 'Hide' }).tap()
+    await expect(field(page)).not.toBeFocused()
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect(stick(page)).toBeVisible()
+    // The picture re-fits to the taller area, keeping the point under its centre: it moves down by half the row.
+    await expect.poll(async () => (await rect(page.locator('canvas'))).y).toBeGreaterThan(typing.y + 10)
+    const pw = await pageAt(page, 0.3, 0.39)
+    await page.touchscreen.tap(pw.x, pw.y)
+    await expect(field(page)).toBeFocused()
+    // A tap on the page outside any field: the module's blur takes the keyboard down.
+    await page.waitForTimeout(400)
+    const blank = await pageAt(page, 0.3, 0.6)
+    const a = await rect(page.getByRole('application'))
+    await page.touchscreen.tap(Math.max(a.x + 4, Math.min(blank.x, a.x + a.width - 100)), Math.min(blank.y, a.y + a.height - 8))
+    await expect(field(page)).not.toBeFocused()
+    await expect(page.getByRole('button', { name: 'Hide' })).toHaveCount(0)
+    await csp.expectClean()
+  })
+
+  test('⌨ raises the keyboard by hand, and watch takes the stick, ⌨ and the keyboard away', async ({ page }) => {
+    await open(page, VIEWER, 'live', '&live=watch')
+    await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+    await expect(stick(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Keyboard' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Take control' }).tap()
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Keyboard' }).tap()
+    await expect(field(page)).toBeFocused()
+    await expect(field(page)).toHaveAttribute('inputmode', 'text')
+    await page.keyboard.type('a')
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'text')).toEqual([{ t: 'text', text: 'a' }])
+    await page.getByRole('button', { name: 'Done', exact: true }).tap()
+    await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+    await expect(field(page)).not.toBeFocused()
+    await expect(stick(page)).toHaveCount(0)
+  })
+
+  test.describe('on its side', () => {
+    test.use({ viewport: { width: 844, height: 390 } })
+    test('the keyboard takes the bottom of the screen: the viewer re-fits above it, folds the words and zooms the field again', async ({ page }) => {
+      // A visual viewport the test shrinks as a phone's keyboard does (headless Chromium raises none).
+      await page.addInitScript(() => {
+        const vv = new EventTarget()
+        let h = window.innerHeight
+        Object.defineProperty(vv, 'height', { get: () => h })
+        Object.defineProperty(vv, 'offsetTop', { get: () => 0 })
+        Object.defineProperty(window, 'visualViewport', { get: () => vv })
+        ;(window as unknown as { kbd: (n: number) => void }).kbd = (n: number) => {
+          h = window.innerHeight - n
+          vv.dispatchEvent(new Event('resize'))
+        }
+      })
+      await open(page, VIEWER, 'live')
+      await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      await expect.poll(() => painted(page)).toBe(true)
+      const email = await pageAt(page, 0.3, 0.295)
+      await page.touchscreen.tap(email.x, email.y)
+      await expect(field(page)).toBeFocused()
+      await page.evaluate(() => (window as unknown as { kbd: (n: number) => void }).kbd(196))
+      // The viewer is the part above the keyboard, the key row last; the words fold.
+      await expect.poll(async () => {
+        const b = await rect(page.getByRole('button', { name: 'Hide' }))
+        return b.y + b.height
+      }).toBeLessThanOrEqual(390 - 196)
+      expect((await rect(page.locator('[data-live-state]'))).height).toBe(390 - 196)
+      await expect(page.getByText(/^Your assistant says/)).toBeHidden()
+      // The zoom the auto-pan chose on the taller area is chosen again for the small one: the cap, on so small a box.
+      await expect.poll(async () => Number(await page.getByRole('application').getAttribute('data-zoom'))).toBe(4)
+      const a = await rect(page.getByRole('application'))
+      const f = await pageAt(page, 0.3, 0.295)
+      expect(f.y).toBeGreaterThan(a.y)
+      expect(f.y).toBeLessThan(a.y + a.height)
+    })
+  })
+
+  test.describe('in Safari on an iPhone', () => {
+    test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1' })
+    test('the first tap on a field shows «Type» by it, and its tap raises the keyboard', async ({ page }) => {
+      await open(page, VIEWER, 'live')
+      await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      await expect.poll(() => painted(page)).toBe(true)
+      const email = await pageAt(page, 0.3, 0.295)
+      await page.touchscreen.tap(email.x, email.y)
+      const chip = page.getByRole('button', { name: 'Type' })
+      await expect(chip).toBeVisible()
+      await expect(field(page)).not.toBeFocused()
+      // By the field: just under it.
+      const c = await rect(chip)
+      expect(c.y).toBeGreaterThan(email.y)
+      expect(c.y).toBeLessThan(email.y + 60)
+      await chip.tap()
+      await expect(field(page)).toBeFocused()
+      await expect(field(page)).toHaveAttribute('inputmode', 'email')
+      await expect(chip).toHaveCount(0)
+    })
+  })
+})
