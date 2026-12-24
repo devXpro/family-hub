@@ -229,6 +229,7 @@
   "live.watch.take": "Take control",
   "live.handoff": "Your assistant asks you to step in",
   "live.taken": "You’re in control: your assistant waits until you tap Done.",
+  "live.dark": "Dark screen",
   "module.access": "Access",
   "module.alerts": "Not working for families",
   "module.alerts.down": "The module answers no family",

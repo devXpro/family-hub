@@ -200,6 +200,7 @@
   "live.back": "Torna a «{{module}}»",
   "live.close": "Chiudi",
   "live.connecting": "Connessione…",
+  "live.dark": "Schermo scuro",
   "live.done": "Fine",
   "live.done.hint": "Fai clic direttamente sulla pagina. Quando hai finito, tocca Fine.",
   "live.done.hint.touch": "Tocca direttamente la pagina, con due dita per ingrandire. Quando hai finito, tocca Fine.",

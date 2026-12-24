@@ -291,6 +291,37 @@ for (const [name, viewport] of [
       expect(up.y).toBeCloseTo((p.y - c.y) / c.height, 3)
     })
 
+    test('the dark screen: off in a light app, on with a tap, the picture alone inverted, and a tap lands where it did', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('fh.theme', 'light'))
+      await open(page, VIEWER, 'live', '&live=watch')
+      await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+      const dark = page.getByRole('switch', { name: 'Dark screen' })
+      const filter = (l: ReturnType<Page['locator']>) => l.evaluate((el) => getComputedStyle(el).filter)
+      await expect(dark).toHaveAttribute('aria-checked', 'false')
+      expect(await filter(page.locator('canvas'))).toBe('none')
+      await page.getByRole('button', { name: 'Take control' }).tap()
+      await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+      const b0 = await rect(frame(page))
+      await doubleTap(page, b0.x + b0.width / 2, b0.y + b0.height / 2)
+      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await page.waitForTimeout(400)
+      const a = await rect(area(page))
+      const p = { x: a.x + a.width * 0.3, y: a.y + a.height * 0.6 }
+      await page.touchscreen.tap(p.x, p.y)
+      await expect.poll(async () => (await sent(page)).length).toBe(3)
+
+      await dark.tap()
+      await expect(dark).toHaveAttribute('aria-checked', 'true')
+      expect(await filter(page.locator('canvas'))).toBe('invert(0.9) hue-rotate(180deg)')
+      expect(await filter(frame(page))).toBe('none')
+      await expect(frame(page)).toHaveAttribute('data-zoom', '2.5')
+      await page.waitForTimeout(400)
+      await page.touchscreen.tap(p.x, p.y)
+      await expect.poll(async () => (await sent(page)).length).toBe(5)
+      const s = await sent(page)
+      expect(s.slice(3)).toEqual(s.slice(1, 3))
+    })
+
     test.describe('in Portuguese, whose control line wraps longer than its strip', () => {
       test.use({ locale: 'pt-BR' })
       test('no jump on take', async ({ page }) => {
