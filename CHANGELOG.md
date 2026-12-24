@@ -2,12 +2,31 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] (planned v1.18.0)
+## [Unreleased]
+
+## [1.18.0] - 2026-12-24
 
 Four features that make one design: modules ask the hub for operations over a channel the hub opens, so a module
 still never calls the hub; live sessions put one person in front of a module's screen; WireGuard tunnels send a
 module's traffic out through the hub's VPN or a family's own home line; workers are throw-away containers of a
-module's image for one person each, and go through their family's tunnel when the family put the module there.
+module's image for one person each, and go through their family's tunnel when the family put the module there. Their
+screens come with them: the live viewer and the tunnel cards, on the web and in the iPhone app 1.2.0. Gatekeeper
+v0.12.0, the iPhone app 1.2.0.
+
+### Upgrade notes
+
+- **Full stack build:** `docker compose up -d --build`. The deployer is rebuilt (tunnels, workers, the tunnel daemon in
+  its image, the firewall's jumps to the workers' and the tunnels' chains); every module restarts once (a short 502 on
+  `/mcp/<id>`). No `.env` or compose change; the new collections are made at start.
+- **WireGuard on an existing server:** the installer does it on a new one. On an upgrade, run once
+  `modinfo wireguard >/dev/null && echo wireguard | sudo tee /etc/modules-load.d/family-hub-wireguard.conf && sudo modprobe wireguard`
+  and, where systemd-networkd manages the network, the drop-in of INSTALL.md ("WireGuard for tunnels"). Without the
+  module the tunnels show as not available; nothing else changes.
+- **Rolling the code back** to 1.17.x needs no data step while no module that declares `workers`, `requests` or
+  `tunnel` is installed and no tunnel is saved. An older deployer reads `state.json` strictly, so remove such a module
+  and every tunnel first.
+- **Order:** the hub first, then the modules that need it, then the iPhone app 1.2.0 (the live viewer and the tunnel
+  cards). A tab document that names this release's elements or symbols is refused by an older hub.
 
 ### Added
 
@@ -20,7 +39,14 @@ module's image for one person each, and go through their family's tunnel when th
   viewer's WebSocket at `/api/account/modules/{id}/live/{session}` for the session's own person, relayed unchanged to
   the module's `/hub/v1/live/{session}` (scope `live`) within the documented limits and close codes; one viewer per
   session, sessions bound to a person and expiring within an hour. A notification `alert` may name a live session
-  (`live`). A test client (`internal/live/livetest`) for the tests; the viewers come with the apps' UI later.
+  (`live`). A test client (`internal/live/livetest`) for the tests.
+- **The live viewer**, on the web (`/live/{module}/{session}`, outside the shell) and in the iPhone app: the session's
+  frames, the hub's own first message (`{"t":"session"}`) as the words card, and an end card for every reason. A screen
+  opened from the session's menu starts in watch, view-only, with «Take control» and «Done»; a hand-off opens control.
+  Zoom and pan use the whole free area, and a phone shows the viewer in landscape too (only the viewer turns; the
+  remote viewport never changes). A «Dark screen» switch shows the page's picture inverted, on the device only: the
+  remote page stays as the site sends it. The switch is stored per device and starts from the app's theme. The
+  discovery document says `"live": true`, and a push of an alert with a live session opens the viewer.
 - **Watch** (CONTRACT.md, "Live sessions"): a view-only mode of a live screen. The module's `state` `watching`, the
   viewer's `take` to ask for control, `live` with the reason token `handoff`, a keep-alive frame every 60 s while
   watching; `pkg/contract` names them (`LiveStateWatching`, `LiveMsgTake`, `LiveTake`, `LiveReasonIdle`,
@@ -32,7 +58,16 @@ module's image for one person each, and go through their family's tunnel when th
   own switch, off by default and opened only with step-up: no general LAN switch) and sends the deployer one flat desired state, within the 64 tunnels and 4096 routes the
   deployer takes (a new module row of the hub's tunnel past them is refused, `too_many_routes`); it alerts a family's
   owners (a push of the hub's own) or the superadmin (Telegram) once per incident, with a quiet "restored", at most 6
-  a day. The API of the tunnel card is there; its screens come later.
+  a day, in the person's language.
+- **The tunnel cards**, on the web and in the iPhone app: a family owner's «Family internet» and the superadmin's «Hub
+  tunnel». They take a profile (a file, or a QR scan in the app), the kill switch and the ticked services; a tick that
+  would end running sessions lists them and asks first. Each service has its own home network switch, off by default
+  and opened only with step-up; a home network change is live for running workers and ends no session.
+- **The sessions of a module with workers** in Admin: who runs one and since when, a hold, a stop (with step-up) and the
+  limit of sessions at once (with step-up).
+- **Generic tab elements** (CONTRACT.md): the attention card, section search, the `copy`, `url` and `live` actions and
+  an answer's `live`, the `qr` and `steps` blocks, mono facts, file-type tints and new symbols (`globe`, `screen`,
+  `power`, `moon`, `download`, `share`, `copy`, the file types).
 - **The deployer's side of the tunnels**: `PUT`/`GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`; a small daemon,
   `fh-tunnel-<stack id>`, in the host's network namespace with `NET_ADMIN` and `NET_RAW` only, keeps the interfaces
   `fhwg-n`, their routing tables, the ip rules (a worker's /32 before its module's /24) and the chain `FAMILY-HUB-TUN`
@@ -72,6 +107,11 @@ module's image for one person each, and go through their family's tunnel when th
   deployer.
 - **Proxy mode**: the nginx block passes WebSocket upgrades on (the live sessions' viewers); INSTALL.md and the
   installer's guide say so.
+- **A request whose client went away** is a 499 with no body and a debug line, not a 500 and an error: in the hub's own
+  handlers, and in the gatekeeper's from v0.12.0. A real failure after the client left is still logged.
+- **Services** name a module with a tab as its tab does, in the person's language: on its card, among the bundle's
+  ticks and in the notification settings.
+- **Gatekeeper v0.12.0** (the Go module and the web UI package).
 
 ### Fixed
 
