@@ -4,6 +4,30 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-24
+
+The web's module page in Admin asks only the modules that declare workers for their sessions. Gatekeeper v0.12.0 and
+the iPhone app 1.2.0, as before.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.0 needs no data
+  step either.
+- No gatekeeper change (the pin stays v0.12.0) and no app change. The iPhone app 1.2.0 still asks every module it shows
+  in Admin for its sessions; a module without workers answers 404 there, as before, until an app build reads the new
+  field.
+
+### Added
+
+- **`workers` in `GET /api/admin/modules`:** true when the deployed version's manifest declares workers, so an app asks
+  only those modules for their sessions (DESIGN.md, "A module's sessions"). A hub before 1.18.1 leaves the field out.
+
+### Fixed
+
+- The web's module page in Admin asked `GET /api/admin/modules/{id}/workers` of every module it opened, and each module
+  without workers answered 404. It now asks, and shows the sessions section, only for a module that declares workers.
+
 ## [1.18.0] - 2026-12-24
 
 Four features that make one design: modules ask the hub for operations over a channel the hub opens, so a module
