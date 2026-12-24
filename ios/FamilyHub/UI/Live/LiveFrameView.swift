@@ -86,7 +86,9 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
         // hand-off, the keyboard) re-fits once: zoomed, the scale and the page's point under the centre stay.
         let keep = isZoomed && laidOutSize.width == bounds.width
         let scale = zoomScale
-        let centrePoint = keep ? pagePoint(at: CGPoint(x: bounds.midX, y: bounds.midY)) : nil
+        // The old area's centre: the bounds already have the new size, from the same origin.
+        let oldCentre = CGPoint(x: bounds.minX + laidOutSize.width / 2, y: bounds.minY + laidOutSize.height / 2)
+        let centrePoint = keep ? pagePoint(at: oldCentre) : nil
         laidOutSize = bounds.size
         zoomScale = 1
         let fitted = Self.fit(pageSize, in: bounds.size, margin: fitMargin)
