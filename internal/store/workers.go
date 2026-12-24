@@ -132,6 +132,18 @@ func (st workerStore) DeleteWorker(ctx context.Context, id string) error {
 	return st.s.c(colWorkers).deleteMany(ctx, idIs(id))
 }
 
+func (st workerStore) SetWorkerLAN(ctx context.Context, id string, lan bool) error {
+	update := bson.D{{Key: "$unset", Value: kv("lan", "")}}
+	if lan {
+		update = bson.D{{Key: "$set", Value: kv("lan", true)}}
+	}
+	c := st.s.c(colWorkers)
+	if _, err := c.c.UpdateOne(ctx, idIs(id), update); err != nil {
+		return c.wrap("set lan", err)
+	}
+	return nil
+}
+
 func (st workerStore) SetWorkerHold(ctx context.Context, id string, m core.ModuleID, until *time.Time) (bool, error) {
 	update := bson.D{{Key: "$unset", Value: kv("hold_until", "")}}
 	if until != nil {

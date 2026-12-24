@@ -1463,24 +1463,26 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
 - **Who may do what.** The same routes twice: `/api/admin/tunnel` for the superadmin, `/api/account/tunnel` for the
   family's owner (a member gets `forbidden`): `GET`, `PUT …/profile` and `DELETE` (both with step-up), `PUT …/settings`,
   `PUT …/modules/{id}`, `POST …/check`. `RequireViewer` (with the CSRF checks on writes), then the role, then step-up;
-  the write limits of the account and admin API count them. **Opening the home network needs step-up too**: a
-  `PUT …/settings` that turns the general LAN switch on, and a `PUT …/modules/{id}` after which that module's route
-  reaches the home network where it did not before (its override on, or the module turned on under the general switch
-  on), are 403 `step_up_required` without a fresh passkey, checked after the module's 404; closing it, and every other
-  switch, needs none. No route takes an account id but one: a family's tunnel is reached only from its own owner's
-  session, and **the superadmin has no read of any family's tunnel** (their own family's, like anyone's, through their
-  own `/api/account/tunnel`). Their one write is a removal: the superadmin's `GET` lists the families' tunnels the hub
-  leaves out of the desired state (`broken`: the account id and why, nothing of the tunnel, below), and
-  `DELETE /api/admin/tunnel/families/{account}` (step-up) removes one of them unread; a tunnel that goes, none and an
-  id that is no account's are the same 404. A deployer's refusal counts for the very profile it was about: one
-  uploaded since is not removable until a compile judges it. The hub tunnel may route every deployed module; a
-  family tunnel only a module the family has on that serves one family at a time (`tunnels.EligibleForFamily`: a
-  module that declares workers), and of it only the workers, never its own processes, so a shared module goes through
-  the hub tunnel only. A module a tunnel may not route answers 404, as one that does not exist. The audit says `tunnel.profile` (with the first 8 characters of the peer's public key),
-  `tunnel.remove`, `tunnel.settings` and `tunnel.module` (the names and values of the switches): system entries for the
-  hub tunnel, the family's own entries for theirs; never a key or an address. The superadmin's removal of a family's
-  tunnel is two entries, with ids and the reason only: `tunnel.remove` in the family's own (`by: superadmin`, `why`)
-  and a system entry whose target is the account id.
+  the write limits of the account and admin API count them. **Opening the home network needs step-up too**, and it opens
+  for one module at a time: a `PUT …/modules/{id}` after which that module's route reaches the home network where it did
+  not before (its own `lan` turned on while it is on, or turned on with `lan` on) is 403 `step_up_required` without a
+  fresh passkey, checked after the module's 404; closing it, and every other switch, needs none. There is no general LAN
+  switch: a `PUT …/settings` with `lan`, whatever its value, is 400, since a switch for every module would also give the
+  home to each module put through the tunnel later, unasked. No route takes an account id but one: a family's tunnel is
+  reached only from its own owner's session, and **the superadmin has no read of any family's tunnel** (their own
+  family's, like anyone's, through their own `/api/account/tunnel`). Their one write is a removal: the superadmin's
+  `GET` lists the families' tunnels the hub leaves out of the desired state (`broken`: the account id and why, nothing
+  of the tunnel, below), and `DELETE /api/admin/tunnel/families/{account}` (step-up) removes one of them unread; a
+  tunnel that goes, none and an id that is no account's are the same 404. A deployer's refusal counts for the very
+  profile it was about: one uploaded since is not removable until a compile judges it. The hub tunnel may route every
+  deployed module; a family tunnel only a module the family has on that serves one family at a time
+  (`tunnels.EligibleForFamily`: a module that declares workers), and of it only the workers, never its own processes, so
+  a shared module goes through the hub tunnel only. A module a tunnel may not route answers 404, as one that does not
+  exist. The audit says `tunnel.profile` (with the first 8 characters of the peer's public key), `tunnel.remove`,
+  `tunnel.settings` and `tunnel.module` (the names and values of the switches): system entries for the hub tunnel, the
+  family's own entries for theirs; never a key or an address. The superadmin's removal of a family's tunnel is two
+  entries, with ids and the reason only: `tunnel.remove` in the family's own (`by: superadmin`, `why`) and a system
+  entry whose target is the account id.
 - **The profile** is read by the hub's own strict parser, never wg-quick: one `[Interface]` (`PrivateKey`, `Address`,
   optional `MTU`, `DNS` and `ListenPort` ignored with a warning) and one `[Peer]` (`PublicKey`, optional
   `PresharedKey`, `Endpoint`, `AllowedIPs` that must hold `0.0.0.0/0`, optional `PersistentKeepalive`). Every other key
@@ -1530,24 +1532,29 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
   (one upload with step-up at a time), that an address is the server's or another tunnel's (`conf_address_taken`),
   never which network or which family has it.
 - **Precedence**, resolved by the hub alone: a route's kill switch is the tunnel's override for the module, else the
-  module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access
-  the override, else the general switch (off by default: the home network is dropped, and with it the home router's
-  own public address, §5 "LAN"). A worker's route is resolved
-  once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the module, with
-  that tunnel's switches, else the hub tunnel when it holds the module, with the hub tunnel's, else direct. It goes to
-  the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the worker
-  is asked for and again once its record goes (§5, "Workers"). On the host a worker's /32 comes before its module's
-  /24, so the family's tunnel beats the hub's for that worker alone and the module's processes stay in the hub's.
-- **A worker's route is fixed for its life.** A change that would move a running worker's traffic another way
-  releases the worker instead (reason `route`: the module saves what it must and ends the session with that reason),
-  and its route stays in the desired state until it goes; its next worker takes the new way. A removal or a new
-  profile of a tunnel (the family's, the hub's, the superadmin's removal of a family's broken one) first releases the
-  workers through it and waits until they are gone (their 30 s grace and the forced removal, at most 45 s), while the
-  old profile still runs, so none of their packets takes another way, and no new worker starts through it meanwhile
-  (503). After any other change (a family's tick, a switch, the hub tunnel's rows) the hub releases the workers whose
-  route it resolves otherwise now, and its reconcile does so every 30 s for a change that came another way. A tunnel
-  the compile leaves out (its profile does not open, is invalid or refused, or is past the cap) has its workers
-  released too.
+  module's manifest default (`tunnel.kill_switch`), else the tunnel's general switch (off by default); its LAN access is
+  the module's own row alone, on only when its `lan` is `true` (else the home network is dropped, and with it the home
+  router's own public address, §5 "LAN"). No default, general switch or field stored before opens it: the hub reads no
+  general `lan` from a tunnel's record, and a row's `lan` that is `null` or absent reads as closed. A worker's route is
+  resolved once, when it starts (`tunnels.Service.RouteForWorker`): the family's tunnel when the family ticked the
+  module, with that tunnel's switches, else the hub tunnel when it holds the module, with the hub tunnel's, else direct.
+  It goes to the deployer as a route of the worker's own (source `{"worker": id}`) in the desired state, sent before the
+  worker is asked for and again once its record goes (§5, "Workers"). On the host a worker's /32 comes before its
+  module's /24, so the family's tunnel beats the hub's for that worker alone and the module's processes stay in the
+  hub's.
+- **A worker's way out is fixed for its life.** A change that would move a running worker's traffic another way (its
+  tunnel or its kill switch) releases the worker instead (reason `route`: the module saves what it must and ends the
+  session with that reason), and its route stays in the desired state until it goes; its next worker takes the new way.
+  A removal or a new profile of a tunnel (the family's, the hub's, the superadmin's removal of a family's broken one)
+  first releases the workers through it and waits until they are gone (their 30 s grace and the forced removal, at most
+  45 s), while the old profile still runs, so none of their packets takes another way, and no new worker starts through
+  it meanwhile (503). After any other change (a family's tick, a switch, the hub tunnel's rows) the hub releases the
+  workers whose way out it resolves otherwise now, and its reconcile does so every 30 s for a change that came another
+  way. A tunnel the compile leaves out (its profile does not open, is invalid or refused, or is past the cap) has its
+  workers released too. A module's LAN switch alone moves no traffic: the hub stores it in the records of the module's
+  workers, released ones too, and sends the desired state at once, and the deployer's daemon puts the route's rules in
+  `FAMILY-HUB-TUN` in place within its round (the private destinations change, the interface and the ip rule do not), so
+  the workers run on.
 - **Alerts.** A route of a tunnel that goes `blocked` (kill switch) or `direct` because the tunnel is down is one
   incident: one alert, and a quiet one ("restored") once the routes have been back for 10 minutes without a break. A
   tunnel down again within those 10 minutes goes on with the same incident: no new alert and no "restored", so a
@@ -1565,11 +1572,11 @@ the modules the family ticked. A family tunnel with nothing ticked is brought up
 Accepted or open:
 - A family tunnel's traffic leaves through the family's own home line: what the routed work does is seen as coming
   from that home (the family chose it), and the family's router sees its destinations.
-- LAN access on lets the routed traffic reach every private address behind the tunnel (the family's home network) and
-  the home router's own public address, not only chosen ones; the step-up above is the guard against a session alone
-  opening it. With LAN off the drop of the peer's address follows its roaming only at the daemon's next round (up to
-  15 s), and it covers the endpoint, not another exit of the home (a relay, a second line, a forward upstream), which
-  a route without LAN still reaches as any public address.
+- LAN access on lets the module's routed traffic reach every private address behind the tunnel (the family's home
+  network) and the home router's own public address, not only chosen ones; it is opened per module, and the step-up
+  above is the guard against a session alone opening it. With LAN off the drop of the peer's address follows its roaming
+  only at the daemon's next round (up to 15 s), and it covers the endpoint, not another exit of the home (a relay, a
+  second line, a forward upstream), which a route without LAN still reaches as any public address.
 - A family's DDNS host name is a public fact kept in clear. The hub checks only an `Endpoint` given as an address; a
   name's answers are checked by the deployer when it resolves it (§5), not by the hub.
 - After the settings key is lost every profile must be uploaded again; until one is, its tunnel is left out (its

@@ -24,8 +24,8 @@ module's image for one person each, and go through their family's tunnel when th
 - **Tunnels** (SECURITY.md "Tunnels", DESIGN.md 8.12): the superadmin's hub tunnel routes whole modules, a family
   owner's own tunnel the workers of the modules the family ticked. The hub parses WireGuard profiles with its own
   strict parser, keeps them sealed (the keys write-only), resolves every precedence (the kill switch: the tunnel's
-  override, the manifest's new `tunnel.kill_switch`, the tunnel's general switch; LAN access, off by default, opened
-  only with step-up) and sends the deployer one flat desired state, within the 64 tunnels and 4096 routes the
+  override, the manifest's new `tunnel.kill_switch`, the tunnel's general switch; LAN access only per module, by its
+  own switch, off by default and opened only with step-up: no general LAN switch) and sends the deployer one flat desired state, within the 64 tunnels and 4096 routes the
   deployer takes (a new module row of the hub's tunnel past them is refused, `too_many_routes`); it alerts a family's
   owners (a push of the hub's own) or the superadmin (Telegram) once per incident, with a quiet "restored", at most 6
   a day. The API of the tunnel card is there; its screens come later.
