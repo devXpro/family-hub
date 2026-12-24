@@ -18,7 +18,10 @@ struct LiveViewer: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var typing: Bool
+    /// «Тёмный экран»: the person's tap, kept on this iPhone ("" until they tap: the colour scheme decides).
+    @AppStorage(LiveDarkScreen.key) private var darkStored = ""
 
     init(target: LiveTarget, hub: ActiveHub, model: LiveViewerModel? = nil) {
         self.hub = hub
@@ -28,7 +31,7 @@ struct LiveViewer: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                LiveTopBar(model: model, moduleName: moduleName, compact: compact) { close() }
+                LiveTopBar(model: model, moduleName: moduleName, compact: compact, dark: darkScreen) { close() }
                 frameArea
                 LiveBottomBar(model: model, typing: $typing)
             }
@@ -83,6 +86,12 @@ struct LiveViewer: View {
             ?? model.target.module
     }
 
+    /// «Тёмный экран» on or off: the stored tap, else the colour scheme; a tap stores its choice.
+    private var darkScreen: Binding<Bool> {
+        Binding(get: { LiveDarkScreen.isOn(stored: darkStored, scheme: colorScheme) },
+                set: { darkStored = LiveDarkScreen.stored($0) })
+    }
+
     /// Landscape on a phone: the chrome compacts, so the frame gets the height.
     private var compact: Bool { verticalSizeClass == .compact }
 
@@ -100,7 +109,8 @@ struct LiveViewer: View {
             Color(.systemGroupedBackground)
             if let frame = model.frame {
                 LiveFrameView(image: frame, pageSize: model.size, zoomable: model.zoomable,
-                              sendsInput: model.acceptsInput, fitMargin: LiveFrameBox.margin,
+                              sendsInput: model.acceptsInput, darkScreen: darkScreen.wrappedValue,
+                              fitMargin: LiveFrameBox.margin,
                               title: model.meta?.title ?? "",
                               onTap: { p in model.tap(x: p.x, y: p.y) },
                               onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
@@ -117,12 +127,14 @@ struct LiveViewer: View {
 
 // MARK: The bars
 
-/// ✕, the tile, the title over the pill, «Готово»; the address under them.
+/// ✕, the tile, the title over the pill, the «Тёмный экран» moon, «Готово»; the address under them.
 private struct LiveTopBar: View {
     let model: LiveViewerModel
     let moduleName: String
     /// Landscape: one row, no address.
     let compact: Bool
+    /// «Тёмный экран».
+    @Binding var dark: Bool
     let close: () -> Void
 
     private var over: Bool { model.phase.isOver }
@@ -151,6 +163,18 @@ private struct LiveTopBar: View {
                     if !over { LivePill(connected: model.phase == .live) }
                 }
                 Spacer(minLength: 8)
+                // «Тёмный экран»: a toggle, so VoiceOver reads its state; the moon fills when on.
+                Toggle(isOn: $dark) {
+                    Image(systemName: dark ? "moon.fill" : "moon")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(dark ? Color.accentTinted : Color(.label))
+                        .frame(width: 44, height: 44)
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel(Text(L.Live.darkScreen))
+                .accessibilityIdentifier("live.darkScreen")
                 Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
                     .buttonStyle(HubFilledButtonStyle())
                     .disabled(!model.acceptsInput)

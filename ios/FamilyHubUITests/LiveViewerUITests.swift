@@ -163,6 +163,31 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Your assistant asks you to step in"].exists)
     }
 
+    /// «Dark screen» (DV): the moon switch is in the top bar in watch and in control, and each tap flips it. It ends as it
+    /// began (the setting lives on the device).
+    func testTheDarkScreenSwitchFlipsInWatchAndInControl() throws {
+        let (app, log) = launch("watch")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        let toggle = app.descendants(matching: .any).matching(identifier: "live.darkScreen").firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the switch shows in watch")
+        XCTAssertEqual(toggle.label, "Dark screen")
+        // A toggle reads its state as a value ("1"/"0") or as selected, by its kind.
+        func on() -> Bool { toggle.isSelected || ["1", "on"].contains((toggle.value as? String)?.lowercased()) }
+        let start = on()
+        toggle.tap()
+        XCTAssertTrue(until { on() != start }, "a tap flips it in watch")
+
+        try UITestLaunch.tapButton(app, "Take control")
+        XCTAssertTrue(app.staticTexts["You’re in control: your assistant waits until you tap Done."]
+            .waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.exists, "the switch shows in control")
+        XCTAssertEqual(on(), !start, "the choice stays")
+        toggle.tap()
+        XCTAssertTrue(until { on() == start }, "a tap flips it in control")
+        // The switch is the viewer's own: nothing of it reaches the module.
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello", "take"])
+    }
+
     /// Two fingers zoom the picture: a tap then lands on the zoomed point, not on the box's.
     func testATapUnderZoomClicksTheZoomedPoint() throws {
         let (app, log) = launch("live")

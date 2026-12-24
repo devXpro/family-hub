@@ -1,3 +1,4 @@
+import CoreImage
 import HubKit
 import SwiftUI
 import UIKit
@@ -207,6 +208,64 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g === scrollPan && other === pinchGestureRecognizer
     }
+
+    /// The module's picture shown now, and whether it shows as a dark screen.
+    private var source: CGImage?
+    private var sourceDark = false
+
+    /// Shows the newest picture, inverted when `dark` («Тёмный экран»). Only the pixels change: the image view's
+    /// frame, the zoom and the tap mapping stay as they are.
+    func show(_ image: CGImage, dark: Bool) {
+        guard image !== source || dark != sourceDark else { return }
+        source = image
+        sourceDark = dark
+        imageView.image = UIImage(cgImage: dark ? (LiveDarkScreen.invert(image) ?? image) : image)
+    }
+}
+
+/// «Тёмный экран» (DV): the page's picture inverted, so a light site looks dark. The setting lives on this iPhone; until
+/// the person taps the switch it follows the app's colour scheme (dark app, dark screen).
+enum LiveDarkScreen {
+    /// The `UserDefaults` key (`@AppStorage`): "" follows the colour scheme, "on" or "off" is the person's tap.
+    static let key = "fh.live.darkScreen"
+
+    /// Whether the picture shows inverted: the stored tap, else the colour scheme.
+    static func isOn(stored: String, scheme: ColorScheme) -> Bool {
+        switch stored {
+        case "on": true
+        case "off": false
+        default: scheme == .dark
+        }
+    }
+
+    /// What a tap stores.
+    static func stored(_ on: Bool) -> String { on ? "on" : "off" }
+
+    /// The web viewer's `invert(0.9) hue-rotate(180deg)` as one colour matrix over the sRGB values: −0.8 × the CSS
+    /// hue-rotate(180°) matrix, plus 0.9 (its rows sum to 1). White becomes 0.1 grey, black 0.9; hues keep their
+    /// colour roughly (blue links stay blue), photos look like negatives.
+    private static let matrix: [CIVector] = [
+        CIVector(x: 0.4592, y: -1.144, z: -0.1152, w: 0),
+        CIVector(x: -0.3408, y: -0.344, z: -0.1152, w: 0),
+        CIVector(x: -0.3408, y: -1.144, z: 0.6848, w: 0),
+    ]
+
+    /// Off the colour management: the matrix works on the values as sent, as the browser's filter does.
+    nonisolated(unsafe) private static let context = CIContext(options: [.workingColorSpace: NSNull()])
+
+    /// The picture inverted, the same size; nil when Core Image fails (the viewer shows it as sent).
+    static func invert(_ image: CGImage) -> CGImage? {
+        let filter = CIFilter(name: "CIColorMatrix")
+        filter?.setValue(CIImage(cgImage: image), forKey: kCIInputImageKey)
+        filter?.setValue(matrix[0], forKey: "inputRVector")
+        filter?.setValue(matrix[1], forKey: "inputGVector")
+        filter?.setValue(matrix[2], forKey: "inputBVector")
+        filter?.setValue(CIVector(x: 0.9, y: 0.9, z: 0.9, w: 0), forKey: "inputBiasVector")
+        guard let output = filter?.outputImage?.cropped(to: CGRect(x: 0, y: 0, width: image.width,
+                                                                    height: image.height)) else { return nil }
+        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        return context.createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: space)
+    }
 }
 
 /// The frame in SwiftUI: the scroll view, fed the newest picture.
@@ -217,6 +276,8 @@ struct LiveFrameView: UIViewRepresentable {
     let zoomable: Bool
     /// Taps and scrolls go to the page (control).
     let sendsInput: Bool
+    /// «Тёмный экран»: the picture shows inverted.
+    let darkScreen: Bool
     let fitMargin: CGFloat
     let title: String
     let onTap: (CGPoint) -> Void
@@ -228,9 +289,7 @@ struct LiveFrameView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: LiveFrameScrollView, context: Context) {
-        if let image, view.imageView.image?.cgImage !== image {
-            view.imageView.image = UIImage(cgImage: image)
-        }
+        if let image { view.show(image, dark: darkScreen) }
         view.pageSize = CGSize(width: pageSize.width, height: pageSize.height)
         view.fitMargin = fitMargin
         view.isUserInteractionEnabled = zoomable
