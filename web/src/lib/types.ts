@@ -171,6 +171,8 @@ export interface AdminModule {
   enabled_in: number | string[] | null
   /** the secret names the deployed version's manifest declares, never the values */
   secrets?: string[]
+  /** the deployed version's manifest declares workers: only then is there a sessions admin to ask for */
+  workers?: boolean
   /** the manifest's tab title per language, for a module with a tab: its name as the tab shows it (adminName) */
   title?: Record<string, string>
 }

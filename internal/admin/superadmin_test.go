@@ -148,6 +148,7 @@ type adminModuleResp struct {
 	} `json:"visibility"`
 	EnabledIn int      `json:"enabled_in"`
 	Secrets   []string `json:"secrets"`
+	Workers   bool     `json:"workers"`
 }
 
 func TestAdminModules(t *testing.T) {

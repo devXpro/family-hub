@@ -421,7 +421,8 @@ GitHub; the latest version is "The latest version, v1.1.0, is installed" (green 
 plain "Check again" that reads the repo again; a repo without release tags names commits ("Update: 0655544 → 5a664dc", "The latest version is installed (commit abcdef0)"). While the deployer is asked the row is the plain "Update"
 with a small spinner, and when it cannot tell, the plain "Update" of before.
 
-**A module's sessions** (a module that declares workers): `GET /api/admin/modules/{id}/workers` answers
+**A module's sessions** (a module that declares workers, `workers: true` of `GET /api/admin/modules`; the page asks no
+other module, which would answer 404): `GET /api/admin/modules/{id}/workers` answers
 `{"limit": 3, "max": 4, "workers": [{"id": "w-…", "worker": "browser", "family": "Our family", "person": "Alice",
 "color": 1, "since": "…", "state": "running", "hold_until": "2026-12-22T12:00:00Z"}], "kinds": […]}`: names, never
 ids; `color` is the person's `contract.PeoplePalette` index in their own family's order (`null` for a person who is
