@@ -184,3 +184,38 @@ describe('a module’s tick', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 })
+
+describe('a module’s tick on', () => {
+  it('asks before it ends the 2 sessions running the other way, and writes nothing on cancel', async () => {
+    const away = { on: false, sessions: (BROWSER.sessions ?? []).map((x) => ({ ...x, route: null })) }
+    const { writes } = card(() => json(tunnel(away)))
+    const row = await screen.findByTestId('tunnel-module-browser')
+    expect(screen.queryByTestId('tunnel-session-per_alice')).toBeNull()
+    await userEvent.click(within(row).getByRole('switch', { name: 'Browser' }))
+    const ask = await screen.findByRole('alertdialog')
+    expect(ask).toHaveTextContent('End 2 sessions?')
+    expect(ask).toHaveTextContent('Alice and Bob')
+    await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(writes()).toEqual([])
+  })
+})
+
+describe('a module’s name', () => {
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('is its tab’s title in the person’s language: the row, its switch, its sheet and the step-up', async () => {
+    await i18n.changeLanguage('ru')
+    card((_url, init) => (init?.method === 'PUT' ? json({ error: 'step_up_required', message: 'step up' }, 403) : json(tunnel({ title: { en: 'Browser', ru: 'Браузер' } }))))
+    const row = await screen.findByTestId('tunnel-module-browser')
+    expect(row).toHaveTextContent('Браузер')
+    expect(row).not.toHaveTextContent('Browser')
+    expect(within(row).getByRole('switch', { name: 'Браузер' })).toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Настройки: Браузер' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Браузер в туннеле' })
+    await userEvent.click(within(sheet).getByRole('switch', { name: /Домашняя сеть/ }))
+    expect(await screen.findByText(/домашнюю сеть сервису «Браузер»/)).toBeInTheDocument()
+  })
+})

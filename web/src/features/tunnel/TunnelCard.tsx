@@ -34,7 +34,7 @@ import { MetaLine } from '@/components/ui/meta-line'
 import { PersonCircle } from '@/components/ui/people'
 import { ModuleTile } from '@/components/ui/tile'
 import { dialogsClosed } from '@/lib/dialogs'
-import { badgeClass } from '@/lib/tabs'
+import { adminName, badgeClass } from '@/lib/tabs'
 import {
   agoShort,
   brokenKey,
@@ -153,7 +153,7 @@ function Card({ state: s }: { state: TunnelState }) {
   const putModule = async (m: TunnelModule, patch: Partial<TunnelModuleRow>) => {
     const row: TunnelModuleRow = { on: m.on, kill_switch: m.kill_switch, lan: m.lan, ...patch }
     // Only a write that opens the home network asks for step-up (403 step_up_required); the sheet names the module.
-    const action = t(hub ? 'tunnel.stepup.lan_hub' : 'tunnel.stepup.lan', { module: quote(m.name, lang) })
+    const action = t(hub ? 'tunnel.stepup.lan_hub' : 'tunnel.stepup.lan', { module: quote(adminName(m, lang), lang) })
     try {
       set(await withStepUp(() => api.put<TunnelState>(`${base}/modules/${seg(m.id)}`, row), action))
     } catch (err) {
@@ -461,10 +461,13 @@ function RouteBadge({ route }: { route: TunnelRoute | null }) {
 
 function Modules({ state: s, onToggle, onOpen }: { state: TunnelState; onToggle: (m: TunnelModule, on: boolean) => void; onOpen: (m: TunnelModule) => void }) {
   const { t } = useTranslation()
+  const lang = useLang()
   const hub = s.scope === 'hub'
   return (
     <Section header={t('tunnel.modules.header')} footer={t(hub ? 'tunnel.modules.footer_hub' : 'tunnel.modules.footer')} className="mt-8" id="tunnel-modules">
       {s.modules.flatMap((m) => {
+        // Named as its tab is, in the person's language, as every screen names a service.
+        const name = adminName(m, lang)
         const own = hasOwnSettings(m)
         const described = m.on || own
         const route = hub && m.on ? m.route : undefined
@@ -475,7 +478,7 @@ function Modules({ state: s, onToggle, onOpen }: { state: TunnelState; onToggle:
             key={m.id}
             testId={`tunnel-module-${m.id}`}
             lead={<ModuleTile id={m.id} size="sm" />}
-            title={m.name}
+            title={name}
             body={
               described || route !== undefined ? (
                 <>
@@ -496,13 +499,13 @@ function Modules({ state: s, onToggle, onOpen }: { state: TunnelState; onToggle:
                     overflows a 32 px box, so the text column keeps room on a phone. */}
                 <button
                   type="button"
-                  aria-label={t('tunnel.row.menu', { module: m.name })}
+                  aria-label={t('tunnel.row.menu', { module: name })}
                   onClick={() => onOpen(m)}
                   className="-ms-2 -me-1 inline-grid size-11 shrink-0 place-items-center rounded-full text-label-2 hover:text-label"
                 >
                   <Ellipsis aria-hidden className="size-5" strokeWidth={2.4} />
                 </button>
-                <Switch checked={m.on} disabled={!m.eligible && !m.on} onChange={(v) => onToggle(m, v)} aria-label={m.name} />
+                <Switch checked={m.on} disabled={!m.eligible && !m.on} onChange={(v) => onToggle(m, v)} aria-label={name} />
               </>
             }
           />

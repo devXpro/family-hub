@@ -65,16 +65,18 @@ type ExtraRoutes interface {
 type WorkerRoutes interface {
 	DrainTunnel(ctx context.Context, tunnel string) (done func())
 	Reroute(ctx context.Context)
-	// TunnelWorkers lists the workers whose route goes through tunnel (a WireID), the oldest first: the sessions of a
-	// family's card.
-	TunnelWorkers(ctx context.Context, tunnel string) ([]TunnelWorker, error)
+	// RouteWorkers lists every worker with the tunnel its route goes through, the oldest first: the sessions of the
+	// tunnel cards, which a change of a card's row would end.
+	RouteWorkers(ctx context.Context) ([]RouteWorker, error)
 }
 
-// TunnelWorker is a worker whose route goes through a tunnel: its module and its person.
-type TunnelWorker struct {
-	ID     string
-	Module core.ModuleID
-	Person core.PersonID
+// RouteWorker is a worker: its module, its family and person, and the tunnel its route goes through.
+type RouteWorker struct {
+	ID      string
+	Module  core.ModuleID
+	Account core.AccountID
+	Person  core.PersonID
+	Tunnel  string // a WireID; "" for the server's own line
 }
 
 // ErrUnavailable is a hub whose deployer does not manage tunnels.

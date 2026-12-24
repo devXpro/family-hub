@@ -1,6 +1,7 @@
-import { ActionSheet, CheckList, Section, Sheet, shownName, SwitchRow } from '@devxpro/mcp-gatekeeper-ui'
+import { ActionSheet, CheckList, Section, Sheet, shownName, SwitchRow, useLang } from '@devxpro/mcp-gatekeeper-ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { adminName } from '@/lib/tabs'
 import { endedByModuleKill, joinNames, type TunnelModule, type TunnelModuleRow, type TunnelSession } from '@/lib/tunnel'
 
 // A module's own settings in a tunnel (FORKS.md TD2★, the owner's home-network decision of 2026-12-24): what happens
@@ -23,12 +24,15 @@ export function OverrideSheet({
   onChange: (m: TunnelModule, patch: Partial<TunnelModuleRow>) => void
 }) {
   const { t } = useTranslation()
+  const lang = useLang()
   const [pending, setPending] = useState<{ kill: boolean | null; ended: TunnelSession[] }>()
   // The sheet keeps the last module while it animates out.
   const [shown, setShown] = useState(m)
   if (m && m !== shown) setShown(m)
   const x = m ?? shown
   if (!x) return null
+  // Named as its tab is, in the person's language, as every screen names a service.
+  const name = adminName(x, lang)
 
   const d = x.defaults.kill_switch
   const ended = pending?.ended ?? []
@@ -42,7 +46,7 @@ export function OverrideSheet({
 
   return (
     <>
-      <Sheet open={!!m} onClose={onClose} title={t('tunnel.override.title', { module: x.name })}>
+      <Sheet open={!!m} onClose={onClose} title={t('tunnel.override.title', { module: name })}>
         <Section header={t('tunnel.override.drops')} footer={t('tunnel.override.footer')} id="tunnel-override-drops">
           <CheckList<Three>
             label={t('tunnel.override.drops')}
@@ -62,7 +66,7 @@ export function OverrideSheet({
         <Section className="mt-6">
           <SwitchRow
             title={t('tunnel.override.lan')}
-            subtitle={t('tunnel.override.lan_sub', { module: x.name })}
+            subtitle={t('tunnel.override.lan_sub', { module: name })}
             checked={x.lan}
             onChange={(v) => onChange(x, { lan: v })}
           />

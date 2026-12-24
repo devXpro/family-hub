@@ -51,7 +51,10 @@ export interface TunnelSession {
 
 export interface TunnelModule {
   id: string
+  /** the manifest's name: shown only for a module without a tab (adminName) */
   name: string
+  /** the manifest's tab title per language, for a module with a tab: its name as the person reads it */
+  title?: Record<string, string>
   /** false: a row kept from before; it can be turned off, not on */
   eligible: boolean
   on: boolean
@@ -63,7 +66,10 @@ export interface TunnelModule {
   defaults: { kill_switch: { value: boolean; source: 'module' | 'tunnel' } }
   /** the hub tunnel's route of an `on` module; always null on a family's rows */
   route: TunnelRoute | null
-  /** a family's rows only: the workers of the module whose route goes through the family's tunnel */
+  /**
+   * the workers of the module that the row's tick would end: of an `on` row, those through the tunnel; of one that is
+   * off, those the tunnel would take (a family's: the family's other ones; the hub's: the direct ones)
+   */
   sessions?: TunnelSession[]
 }
 

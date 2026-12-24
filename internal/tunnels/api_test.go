@@ -139,9 +139,18 @@ func (e *env) session(p core.Person, stepUp bool) string {
 // registry.
 func (e *env) module(id string, ks *bool, workers ...string) {
 	e.t.Helper()
+	e.moduleWithTab(id, ks, nil, workers...)
+}
+
+// moduleWithTab is module with a tab titled title (nil: no tab).
+func (e *env) moduleWithTab(id string, ks *bool, title map[string]string, workers ...string) {
+	e.t.Helper()
 	man := contract.Manifest{Contract: 1, ID: id, Name: strings.ToUpper(id[:1]) + id[1:], Version: "1.0.0",
 		HTTP:  contract.HTTP{Port: 8080, Health: "/healthz", MCP: "/mcp"},
 		Tools: []contract.Tool{{Name: "read", Title: "Read", Access: "read"}}}
+	if title != nil {
+		man.Tab = &contract.Tab{Title: title, Icon: "globe"}
+	}
 	if ks != nil {
 		man.Tunnel = &contract.Tunnel{KillSwitch: ks}
 	}
@@ -222,12 +231,13 @@ type state struct {
 	ProfileError string `json:"profile_error"`
 	KillSwitch   bool   `json:"kill_switch"`
 	Modules      []struct {
-		ID         string `json:"id"`
-		Name       string `json:"name"`
-		Eligible   bool   `json:"eligible"`
-		On         bool   `json:"on"`
-		KillSwitch *bool  `json:"kill_switch"`
-		LAN        bool   `json:"lan"`
+		ID         string            `json:"id"`
+		Name       string            `json:"name"`
+		Title      map[string]string `json:"title"`
+		Eligible   bool              `json:"eligible"`
+		On         bool              `json:"on"`
+		KillSwitch *bool             `json:"kill_switch"`
+		LAN        bool              `json:"lan"`
 		Effective  struct {
 			KillSwitch struct {
 				Value  bool   `json:"value"`
@@ -432,7 +442,8 @@ func TestHubTunnelFlow(t *testing.T) {
 	assert.NotNil(t, s.StatusAt)
 	assert.Equal(t, map[string]int{"tunnel": 2, "pending": 0, "blocked": 0, "direct": 0, "error": 0}, s.RouteCounts,
 		"the hub's tunnel counts its module rows that are on")
-	assert.Nil(t, s.Modules[0].Sessions, "the hub's tunnel lists no sessions")
+	require.NotNil(t, s.Modules[0].Sessions, "the hub's rows list their sessions too")
+	assert.Empty(t, *s.Modules[0].Sessions, "none without the workers")
 	assert.Nil(t, s.Check, "no check yet")
 	// What "by default" stands for: the module's own kill switch.
 	assert.Equal(t, "module", s.Modules[0].Defaults.KillSwitch.Source)
