@@ -12,8 +12,9 @@ import UIKit
 @Suite("Screen viewer: the picture fills the free area")
 struct LiveZoomFillTests {
     /// The free area of a phone in portrait (402 wide) and in landscape (750 × 270 between the safe areas and bars).
-    static let portrait = CGSize(width: 402, height: 520)
-    static let landscape = CGSize(width: 750, height: 270)
+    /// Nonisolated: `@Test(arguments:)` reads them outside the main actor.
+    nonisolated static let portrait = CGSize(width: 402, height: 520)
+    nonisolated static let landscape = CGSize(width: 750, height: 270)
 
     /// A scroll view over `area`, a 1280 × 800 page, the viewer's 8 pt margin; `control` sends taps and scrolls.
     static func view(_ area: CGSize, control: Bool) -> (LiveFrameScrollView, Recorder) {
