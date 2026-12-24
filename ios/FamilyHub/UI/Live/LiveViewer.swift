@@ -127,7 +127,7 @@ struct LiveViewer: View {
 
 // MARK: The bars
 
-/// ✕, the tile, the title over the pill, the «Тёмный экран» moon, «Готово»; the address under them.
+/// ✕, the tile, the title over the pill, «Готово», the «Тёмный экран» moon; the address under them.
 private struct LiveTopBar: View {
     let model: LiveViewerModel
     let moduleName: String
@@ -163,24 +163,26 @@ private struct LiveTopBar: View {
                     if !over { LivePill(connected: model.phase == .live) }
                 }
                 Spacer(minLength: 8)
-                // «Тёмный экран»: a toggle, so VoiceOver reads its state; the moon fills when on.
-                Toggle(isOn: $dark) {
-                    Image(systemName: dark ? "moon.fill" : "moon")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(dark ? Color.accentTinted : Color(.label))
-                        .frame(width: 44, height: 44)
-                }
-                .toggleStyle(.button)
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel(Text(L.Live.darkScreen))
-                .accessibilityIdentifier("live.darkScreen")
                 Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
                     .buttonStyle(HubFilledButtonStyle())
                     .disabled(!model.acceptsInput)
                     // Once over or while watching, the control goes but keeps its place.
                     .opacity(noDone ? 0 : 1)
                     .accessibilityHidden(noDone)
+                // «Тёмный экран», last as on the web (a hidden «Готово» leaves no hole after it): a toggle, so
+                // VoiceOver reads its state. Off, a grey circle with an outlined moon; on, a tinted one, the moon filled.
+                Toggle(isOn: $dark) {
+                    Image(systemName: dark ? "moon.fill" : "moon")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(dark ? Color.accentTinted : Color(.label))
+                        .frame(width: 44, height: 44)
+                        .background(dark ? Color.accentTint : Color(.tertiarySystemFill), in: .circle)
+                        .contentShape(.circle)
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(L.Live.darkScreen))
+                .accessibilityIdentifier("live.darkScreen")
             }
             if !compact {
                 LiveAddress(url: model.meta?.url ?? "")
