@@ -983,3 +983,63 @@ func moduleMessage(typ websocket.MessageType, n int) []byte {
 	}
 	return bytes.Repeat([]byte("a"), n)
 }
+
+// TestWatchRelaysUnchanged: the watch mode (docs/CONTRACT.md, "Live sessions", "Watch") needs nothing of the hub but
+// the relay: the module's state watching and live with the reason handoff reach the viewer as they were sent, and the
+// viewer's take reaches the module as it was sent, under the input's size and rate limits like any other input.
+func TestWatchRelaysUnchanged(t *testing.T) {
+	t.Run("both ways", func(t *testing.T) {
+		e := newEnv(t, Options{})
+		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+		v := e.view(s.ID, "tok-alice")
+		m := e.mod.next(t)
+
+		watching := text(contract.LiveState{T: contract.LiveMsgState, State: contract.LiveStateWatching})
+		assert.JSONEq(t, `{"t":"state","state":"watching"}`, string(watching))
+		frame := jpegFrame(64)
+		handoff := text(contract.LiveState{T: contract.LiveMsgState, State: contract.LiveStateLive,
+			Reason: contract.LiveReasonHandoff})
+		assert.JSONEq(t, `{"t":"state","state":"live","reason":"handoff"}`, string(handoff))
+		m.send(t, websocket.MessageText, watching)
+		m.send(t, websocket.MessageBinary, frame)
+		m.send(t, websocket.MessageText, handoff)
+		assert.Equal(t, wsMsg{websocket.MessageText, watching}, read(t, v))
+		assert.Equal(t, wsMsg{websocket.MessageBinary, frame}, read(t, v))
+		assert.Equal(t, wsMsg{websocket.MessageText, handoff}, read(t, v))
+
+		take := text(contract.LiveTake{T: contract.LiveMsgTake})
+		assert.JSONEq(t, `{"t":"take"}`, string(take))
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, take))
+		assert.Equal(t, wsMsg{websocket.MessageText, take}, m.recv(t))
+		// At the size limit a take still passes, as it is.
+		padded := append([]byte(`{"t":"take"}`), bytes.Repeat([]byte(" "), contract.LiveMaxText-len(take))...)
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, padded))
+		assert.Equal(t, wsMsg{websocket.MessageText, padded}, m.recv(t))
+	})
+	t.Run("a take too big", func(t *testing.T) {
+		e := newEnv(t, Options{})
+		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+		v := e.view(s.ID, "tok-alice")
+		m := e.mod.next(t)
+		big := append([]byte(`{"t":"take"}`), bytes.Repeat([]byte(" "), contract.LiveMaxText)...)
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, big))
+		code, reason := closeOf(t, v)
+		assert.Equal(t, websocket.StatusCode(contract.LiveCloseLimits), code)
+		assert.Equal(t, "too big", reason)
+		assert.Equal(t, websocket.StatusNormalClosure, m.closedWith(t))
+	})
+	t.Run("takes past the input rate", func(t *testing.T) {
+		e := newEnv(t, Options{})
+		s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+		v := e.view(s.ID, "tok-alice")
+		m := e.mod.next(t)
+		take := text(contract.LiveTake{T: contract.LiveMsgTake})
+		for range 150 {
+			require.NoError(t, v.Write(context.Background(), websocket.MessageText, take))
+		}
+		time.Sleep(200 * time.Millisecond)
+		got := len(m.got)
+		assert.GreaterOrEqual(t, got, contract.LiveMaxInputPerSecond)
+		assert.Less(t, got, 100, "takes past the input rate are dropped like any input")
+	})
+}

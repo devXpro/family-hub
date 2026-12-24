@@ -1357,7 +1357,9 @@ could connect again.
 `title` you gave `live.create` as the hub stored it, cleaned (`""` without one), before anything of yours. The viewers
 draw it as plain text in their words card, with no words of their own around it: write whose words they are into
 the title yourself, as for the [attention card](#the-attention-card) ("Your assistant says: “…”" for a hand-off;
-"You opened the screen: your assistant waits until you close it." for a screen the person opened).
+"You opened the screen: your assistant waits until you close it." for a screen the person opened). A session meant to
+start in watch (below) has an empty title: the viewers' own watch strip says what is happening, and the words card
+stays empty (it keeps its place).
 
 Module → viewer:
 
@@ -1365,16 +1367,18 @@ Module → viewer:
   side (`contract.LiveMaxFrameSide`) by its frame header (SOF). The hub drops a frame past that, or one that is no
   JPEG with a frame header before its scan, before any viewer decodes it;
 - text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
-  `{"t":"state","state":"live|waiting|done|ended","reason":"…"}`.
-- The `reason` of `ended` is a token, not text. The viewers know these and show their own words for them:
+  `{"t":"state","state":"live|waiting|watching|done|ended","reason":"…"}`. `watching` is the view-only state of
+  watch (below).
+- The `reason` of `ended` and of `live` is a token, not text. The viewers know these and show their own words for them:
 
-  | `reason` | Meaning |
-  |---|---|
-  | `idle` | you ended the screen because nobody used it (no input of the person's for a while) |
+  | `state` | `reason` | Meaning |
+  |---|---|---|
+  | `ended` | `idle` | you ended the screen because nobody used it (no input of the person's for a while) |
+  | `live` | `handoff` | you switched a screen in watch to control because you need the person (a hand-off) |
 
-  Any other reason, or none, gets the viewers' usual text for a screen the module closed. The viewers never show the
-  string you send: a new reason needs a contract change and new viewers. This is not the hub's own 4008 `idle` close
-  (two minutes without a frame or input; the session lives on).
+  Any other reason, or none, gets the viewers' usual text: for `ended`, the text for a screen the module closed; for
+  `live`, none. The viewers never show the string you send: a new reason needs a contract change and new viewers. This
+  `idle` is not the hub's own 4008 `idle` close (two minutes without a frame or input; the session lives on).
 - A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
   the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
   viewer reads what the hub checked or nothing.
@@ -1389,9 +1393,35 @@ Viewer → module, text JSON only:
 - `{"t":"key","phase":"down|up","key":"Enter","code":"Enter","mods":["shift","ctrl","alt","meta"]}`;
 - `{"t":"text","text":"…"}`: at most 4 KiB (`contract.LiveMaxTextInput`, yours to enforce), typed as it is;
 - `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);
+- `{"t":"take"}`: the person wants control of a screen in watch (below);
 - `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional.
 
 Take an input as the person's own and nothing more: check it, and never let it name another session, page or person.
+The hub relays `take` like every other message of the viewer: the same size and rate limits, no filtering of its own.
+
+**Watch.** A screen has two modes. In **control** (a hand-off, or a screen the person took over) the person's input
+goes to the page and `done` hands it back. In **watch** the person only looks: your own work on the page goes on, and
+they see every step live. Watch is optional; a module that never sends `watching` keeps today's behaviour.
+
+- **`watching`.** `{"t":"state","state":"watching"}` makes the screen view-only. The viewers then draw a strip of the
+  hub's own words with a «take control» button, keep drawing your frames, put no focus ring on the frame and send no
+  `pointer`, `wheel`, `key` or `text`. Drop any such input that reaches you while watching all the same.
+- **`take`.** The viewer's `{"t":"take"}` asks for control. If you support it, pause your own work on the page as for a
+  screen the person opened, then send `state` `live`; the viewers switch to control when `live` arrives. If you don't,
+  ignore it.
+- **`done` on a screen that started in watch** hands the page back to your work: send `watching` again, and the
+  viewer stays open in watch. On a screen that started in control (a hand-off), `done` works as above.
+- **A hand-off while watching.** Switch the same session into control and send
+  `{"t":"state","state":"live","reason":"handoff"}`. The viewers show control with a line of the hub's own that the
+  assistant needs the person; your own words reach them as for any hand-off, through the push and the
+  [attention card](#the-attention-card).
+- **Keep-alive.** While `watching`, send your latest frame again at least every 60 s, even when the page does not
+  change: the hub closes a viewer after 120 s without a frame and without input (`LiveIdleSeconds`), and a person who
+  only watches sends no input.
+- **The title** of a session that starts in watch is empty (`live.create` without `title`), see the hub's first
+  message above; screens that start in control keep their titles.
+
+Unknown states and reasons keep the viewers' behaviour of before.
 
 **Limits**, enforced by the hub (constants of `pkg/contract`):
 
