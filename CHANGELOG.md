@@ -19,8 +19,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   suite checks it. A hub before this version refuses a manifest with `usage`.
 - **Resource alerts:** a container at 90 % of its memory limit for 3 minutes (until it stays under 85 % for 3) and the
   server's disk under 10 % free (until it has more than 12 %) send one Telegram message when they start and one when
-  they clear, and show in Admin → Alerts. `GET /api/admin/alerts` gives each alert a `kind`: `module` (as before),
-  `memory` or `disk`.
+  they clear, and show in Admin → Alerts. `GET /api/admin/alerts` gives each alert a `kind`: `module` (as before);
+  `?kinds=all` adds the `memory` and `disk` alerts. The plain call keeps to the module alerts, which the released apps
+  read.
 
 ### Fixed
 

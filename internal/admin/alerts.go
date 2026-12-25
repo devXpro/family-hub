@@ -32,14 +32,28 @@ type alertJSON struct {
 	Since       string         `json:"since"`
 }
 
-// listAlerts is GET /api/admin/alerts: the active alerts of the watched modules, then the resource alerts.
+// listAlerts is GET /api/admin/alerts[?kinds=all]: the active alerts of the watched modules; with kinds=all the resource
+// alerts follow. The plain call keeps to the module alerts, which is all the released apps can read: they decode every
+// item as a module's.
 func (h *Handler) listAlerts(c *gin.Context) {
+	var all bool
+	switch c.Query("kinds") {
+	case "":
+	case "all":
+		all = true
+	default:
+		h.fail(c, invalid("kinds must be all or absent"))
+		return
+	}
 	list, err := h.Alerts.Active(c.Request.Context())
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
-	res := h.Alerts.ActiveResources()
+	var res []alerts.ResourceAlert
+	if all {
+		res = h.Alerts.ActiveResources()
+	}
 	out := make([]alertJSON, 0, len(list)+len(res))
 	for _, a := range list {
 		out = append(out, alertJSON{Kind: alerts.KindModule, Module: a.Module, Account: a.Account,

@@ -969,7 +969,8 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   name comes from the hub's own accounts. The page names the person of a worker container (from the hub's workers
   records, as the module's sessions page already does). The resource alerts (`internal/alerts`, a container at 90 % of
   its memory limit for 3 minutes, the disk under 10 % free) carry a module id, a container's name and role and
-  percentages, in the admin list and in Telegram, never a person's or a family's name; they live in memory. The clean
+  percentages, in the admin list (`GET /api/admin/alerts?kinds=all`) and in Telegram, never a person's or a family's
+  name; they live in memory. The clean
   (`POST /api/admin/resources/disk/clean`) needs step-up and is audited as `resources.clean`, with the job id when it
   starts and its state and the bytes freed when it ends; what it removes is the deployer's (section 5).
 - A person's name in an audit row is the current name when the actor is in the reader's account, else the name stored

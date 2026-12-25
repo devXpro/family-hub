@@ -226,8 +226,9 @@ func (resourceSource) Disk(context.Context) (deployapi.Disk, error) {
 	return deployapi.Disk{Disk: deployapi.DiskTotals{Total: 100, Used: 92, Free: 8}}, nil
 }
 
-// TestResourceAlertsAPI: the resource alerts follow the module alerts, each with its kind, and carry the container's
-// module, role, name and share, or the disk's free share; never a person's name.
+// TestResourceAlertsAPI: with kinds=all the resource alerts follow the module alerts, each with its kind, and carry the
+// container's module, role, name and share, or the disk's free share; never a person's name. The plain call, which
+// the released apps make, never holds a resource alert.
 func TestResourceAlertsAPI(t *testing.T) {
 	e := newEnv(t)
 	_, root := e.account("Admins", "Root", true)
@@ -241,6 +242,13 @@ func TestResourceAlertsAPI(t *testing.T) {
 	e.admin.Alerts = w
 
 	r := e.do(http.MethodGet, "/api/admin/alerts", nil, tok)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	assert.JSONEq(t, `[{"kind":"module","module":"school","since":"`+since.Format("2006-01-02T15:04:05.000Z07:00")+
+		`"}]`, r.Body.String(), "the plain call: module alerts only")
+	r = e.do(http.MethodGet, "/api/admin/alerts?kinds=nope", nil, tok)
+	assert.Equal(t, http.StatusBadRequest, r.Code)
+
+	r = e.do(http.MethodGet, "/api/admin/alerts?kinds=all", nil, tok)
 	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
 	var got []map[string]any
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &got))

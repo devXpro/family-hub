@@ -401,7 +401,9 @@ poll every 2 s while visible, the disk on open and every 60 s. Memory and disk: 
 whole МБ, from 1 ГБ ГБ with one decimal; CPU one decimal, «< 0,1 %» below; ≥ 75 % of a limit amber «близко к лимиту»,
 ≥ 90 % red «у лимита». The API: `GET /api/admin/resources[?history=1]`, `GET /api/admin/resources/disk`,
 `POST /api/admin/resources/disk/clean` (step-up, 202 with the job, 409 `busy`), `GET /api/admin/modules/{id}/resources`
-for the «Ресурсы» block of a module's page; 503 `deployer_unavailable` while the deployer cannot answer.
+for the «Ресурсы» block of a module's page; 503 `deployer_unavailable` while the deployer cannot answer. The resource
+alerts come from `GET /api/admin/alerts?kinds=all` (`kind` `memory` or `disk`; the plain call keeps to the module
+alerts, which the released apps read).
 
 **Install or update** (`/admin/deploy`, `?module=<id>` prefills an update): the repository (`owner/name`, the
 `github.com/…` form or a link; a module is always the repo's root), the branch, tag or commit → "Check" →
