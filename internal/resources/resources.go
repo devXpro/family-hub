@@ -272,14 +272,15 @@ type (
 	}
 )
 
-// getResources is GET /api/admin/resources[?history=1].
+// getResources is GET /api/admin/resources[?history=1][&watch=1]. Only watch=1 (the page's live poll) asks the
+// deployer to sample fast; a one-off read (the admin row) leaves its pace alone.
 func (s *Service) getResources(c *gin.Context) {
 	if s.d.Deployer == nil {
 		s.unavailable(c, nil)
 		return
 	}
 	ctx := c.Request.Context()
-	r, err := s.d.Deployer.Resources(ctx, c.Query("history") == "1", true) // the page polls it: live numbers
+	r, err := s.d.Deployer.Resources(ctx, c.Query("history") == "1", c.Query("watch") == "1")
 	if err != nil {
 		s.unavailable(c, err)
 		return

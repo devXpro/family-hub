@@ -89,13 +89,17 @@ func TestResources(t *testing.T) {
 	  ]}`, body)
 	assert.Equal(t, 4, contract.FamilyColorIndex(1), "Roman joined second: the colour above")
 	assert.Equal(t, []bool{false}, e.dep.histories)
-	assert.Equal(t, []bool{true}, e.dep.watches, "the page polls it: the deployer samples fast while it is open")
+	assert.Equal(t, []bool{false}, e.dep.watches, "a one-off read (the admin row) does not watch")
 
 	code, body = e.call(http.MethodGet, "/api/admin/resources?history=1")
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Contains(t, body, `"history":{"step_s":10,"mem":[0,1200],"cpu":[0,22.5]}`)
 	assert.Equal(t, []bool{false, true}, e.dep.histories)
-	assert.Equal(t, []bool{true, true}, e.dep.watches)
+	assert.Equal(t, []bool{false, false}, e.dep.watches)
+
+	code, body = e.call(http.MethodGet, "/api/admin/resources?watch=1")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, []bool{false, false, true}, e.dep.watches, "the page's live poll: the deployer samples fast")
 }
 
 // The rest of the server never goes below zero; an empty hub has the core group alone, with no containers.

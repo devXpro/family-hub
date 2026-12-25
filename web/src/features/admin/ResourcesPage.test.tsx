@@ -99,6 +99,15 @@ describe('ResourcesPage', () => {
     expect(within(card).getByText('Hub core')).toBeInTheDocument()
   })
 
+  it('the live sections poll with ?watch=1; the history does not watch', async () => {
+    const fetch = hub()
+    page('/admin/resources?tab=modules')
+    await screen.findByRole('button', { name: /Браузер/ })
+    const reads = () => fetch.mock.calls.map(([u]) => String(u)).filter((u) => /\/api\/admin\/resources(\?|$)/.test(u))
+    await waitFor(() => expect(reads()).toContain('/api/admin/resources?watch=1'))
+    expect(reads().filter((u) => u.includes('history=1')).every((u) => !u.includes('watch'))).toBe(true)
+  })
+
   it('switches sections with the segmented control and keeps the section in ?tab=', async () => {
     hub()
     page('/admin/resources?mock=x')
@@ -207,8 +216,11 @@ describe('the admin row and the alerts', () => {
     expect(within(row).getByLabelText('2 resource alerts')).toBeInTheDocument()
     const system = screen.getByRole('region', { name: 'System' })
     expect(within(system).getAllByRole('link').map((l) => l.getAttribute('href')).slice(0, 2)).toEqual(['/admin/alerts', '/admin/resources'])
-    // The alerts are asked with every kind.
+    // The alerts are asked with every kind; the hub is read once, without watching.
     expect(fetch.mock.calls.some(([u]) => String(u).includes('/api/admin/alerts?kinds=all'))).toBe(true)
+    const reads = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/api/admin/resources'))
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads.every((u) => !u.includes('watch'))).toBe(true)
   })
 
   it('no resource alert: no dot', async () => {

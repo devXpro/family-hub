@@ -103,13 +103,14 @@ export function useAllowlist() {
 
 /**
  * useResources is the server's and the hub's memory and CPU (GET /api/admin/resources): every 2 s while `live` (the
- * «Обзор» and «Модули» sections are on screen; never in a hidden tab), else read once and kept 10 s (the admin row).
- * No retries: 503 `deployer_unavailable` is an answer, not a hiccup.
+ * «Обзор» and «Модули» sections are on screen; never in a hidden tab), with `?watch=1` so the deployer samples fast,
+ * else read once without it and kept 10 s (the admin row). No retries: 503 `deployer_unavailable` is an answer, not a
+ * hiccup.
  */
 export function useResources(live: boolean) {
   return useQuery({
     queryKey: qk.resources,
-    queryFn: () => api.get<Resources>('/admin/resources'),
+    queryFn: () => api.get<Resources>('/admin/resources', live ? { query: { watch: '1' } } : undefined),
     refetchInterval: live ? 2000 : false,
     staleTime: live ? 0 : 10_000,
     retry: false,
