@@ -544,6 +544,20 @@ public actor HubClient: HubAPI {
                                URLQueryItem(name: "row", value: row)])
     }
 
+    public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportList {
+        var request = request
+        request.ids = nil
+        return try await call(TabExportList.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                              query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
+    public func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles {
+        try await call(TabExportBundles.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
     // MARK: Forms
 
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws

@@ -533,12 +533,15 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
     public var url: String?
     /// The apps open this live session of the module (`l-` and 16 hex digits); nothing is posted.
     public var live: String?
+    /// The id of a manifest export: the iPhone app moves the row's login, or the ticked ones of the document's list,
+    /// to another app (the action kind `export`); nothing is posted.
+    public var export: String?
 
-    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form, icon, copy, url, live }
+    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form, icon, copy, url, live, export }
 
     public init(id: String, title: String, style: TabActionStyle = .default, confirm: String? = nil,
                 form: String? = nil, icon: String? = nil, copy: String? = nil, url: String? = nil,
-                live: String? = nil) {
+                live: String? = nil, export: String? = nil) {
         self.id = id
         self.title = title
         self.style = style
@@ -548,6 +551,7 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         self.copy = copy
         self.url = url
         self.live = live
+        self.export = export
     }
 
     public init(from decoder: Decoder) throws {
@@ -564,6 +568,7 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         copy = text(.copy)
         url = text(.url)
         live = text(.live)
+        export = text(.export)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -577,16 +582,18 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(copy, forKey: .copy)
         try c.encodeIfPresent(url, forKey: .url)
         try c.encodeIfPresent(live, forKey: .live)
+        try c.encodeIfPresent(export, forKey: .export)
     }
 
     /// What a tap does that the app handles itself, with no request to the module (UI0 §1.2). The contract allows
-    /// one of `form`, `copy`, `url` and `live`; should a document carry more, the first of `copy`, `url`, `live` wins
-    /// (a form has no kind here). Nil: the action is posted, or opens its form.
+    /// one of `form`, `copy`, `url`, `live` and `export`; should a document carry more, the first of `copy`, `url`,
+    /// `live`, `export` wins (a form has no kind here). Nil: the action is posted, or opens its form.
     public var kind: Kind? {
         if form != nil { return nil }
         if let copy { return .copy(copy) }
         if let url { return TabAction.httpsURL(url).map { .url($0) } }
         if let live, TabAction.isLiveSession(live) { return .live(live) }
+        if let export, DeviceBundle.isKey(export) { return .export(export) }
         return nil
     }
 
@@ -595,6 +602,8 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         case copy(String)
         case url(URL)
         case live(String)
+        /// The id of a manifest export.
+        case export(String)
     }
 
     /// A live session id: `^l-[0-9a-f]{16}$` (`contract.LiveSessionPattern`).

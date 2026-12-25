@@ -175,6 +175,75 @@ public final class DeviceBundleOpener: @unchecked Sendable {
     public var isInvalidated: Bool { lock.withLock { opener == nil } }
 }
 
+/// The key agreement key after one Face ID, to open the bundles of one export (docs/CONTRACT.md "Tabs", the action
+/// kind `export`): it opens only the bundle strings it was made for (whole-string equality), each at most once, and
+/// has no `sign`. It ends itself (the key dropped, the Face ID's context invalidated) after the last of them, after
+/// `lifetime` seconds, on its first error, or on `invalidate()`. Made only by a provider's `unlockBatchOpener`, used
+/// inside `DeviceKeyring.openBundles`, never kept in a model.
+public final class DeviceBatchOpener: @unchecked Sendable {
+    /// The most bundles one Face ID opens.
+    public static let maxBundles = 50
+    /// How long it lives after the Face ID, in seconds.
+    public static let lifetime: TimeInterval = 60
+
+    private let lock = NSLock()
+    private var opener: (@Sendable (Data, Data) throws -> Data)?
+    private var left: Set<String>
+    private let deadline: Date
+    private let now: @Sendable () -> Date
+    private let ended: @Sendable () -> Void
+
+    init(bundles: [String], open: @escaping @Sendable (Data, Data) throws -> Data,
+         invalidate: @escaping @Sendable () -> Void = {}, lifetime: TimeInterval = DeviceBatchOpener.lifetime,
+         now: @escaping @Sendable () -> Date = { Date() }) {
+        opener = open
+        left = Set(bundles)
+        self.now = now
+        deadline = now().addingTimeInterval(lifetime)
+        ended = invalidate
+        if left.isEmpty { invalidate() }
+        // Ends itself at the deadline even when nobody opens anything more.
+        DispatchQueue.global().asyncAfter(deadline: .now() + lifetime) { [weak self] in self?.invalidate() }
+    }
+
+    /// Opens `value`, one of the bundle strings it was made for and not opened yet, with the key agreement key and
+    /// `info`: its ciphertext in, the padded plaintext out. Any other string, a second open of one, an open after the
+    /// deadline or after the end throws `DeviceKeyError.invalidated`; any error ends it.
+    public func open(_ value: String, info: Data) throws -> Data {
+        let opener = lock.withLock { () -> (@Sendable (Data, Data) throws -> Data)? in
+            guard let opener, now() < deadline, left.remove(value) != nil else { return nil }
+            return opener
+        }
+        guard let opener else {
+            invalidate()
+            throw DeviceKeyError.invalidated
+        }
+        do {
+            let plain = try opener(try DeviceBundle.parse(value).ciphertext, info)
+            if lock.withLock({ left.isEmpty }) { invalidate() }
+            return plain
+        } catch {
+            invalidate()
+            throw error
+        }
+    }
+
+    /// Ends it: the key is dropped and the Face ID's context invalidated. Opening again needs a new Face ID.
+    public func invalidate() {
+        let was = lock.withLock { () -> Bool in
+            defer {
+                opener = nil
+                left = []
+            }
+            return opener != nil
+        }
+        if was { ended() }
+    }
+
+    /// It was ended.
+    public var isInvalidated: Bool { lock.withLock { opener == nil } }
+}
+
 /// What makes and unlocks device keys.
 public protocol DeviceKeyProvider: Sendable {
     /// The kind of the records it makes; it uses no other.
@@ -189,6 +258,10 @@ public protocol DeviceKeyProvider: Sendable {
     func signBundle(_ record: DeviceKeyRecord, _ message: Data) throws(DeviceKeyError) -> Data
     /// One Face ID with `reason`, then only the key agreement key, to open one bundle: no signing key is loaded.
     func unlockOpener(_ record: DeviceKeyRecord, reason: String) async throws(DeviceKeyError) -> DeviceBundleOpener
+    /// One Face ID with `reason`, then only the key agreement key, to open each of `bundles` (1 to
+    /// `DeviceBatchOpener.maxBundles` strings) once: no signing key is loaded. Another count fails before Face ID.
+    func unlockBatchOpener(_ record: DeviceKeyRecord, reason: String, bundles: [String]) async throws(DeviceKeyError)
+        -> DeviceBatchOpener
 }
 
 #if !os(watchOS)
@@ -329,6 +402,46 @@ public struct SecureEnclaveKeyProvider: DeviceKeyProvider {
         return DeviceBundleOpener(open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) },
                                   invalidate: { ended.invalidate() })
     }
+
+    public func unlockBatchOpener(_ record: DeviceKeyRecord, reason: String, bundles: [String])
+        async throws(DeviceKeyError) -> DeviceBatchOpener {
+        guard record.kind == .secureEnclave, SecureEnclave.isAvailable else { throw .unavailable }
+        guard !reason.isEmpty, (1...DeviceBatchOpener.maxBundles).contains(bundles.count) else { throw .failed }
+        // As `unlockOpener`: the biometrics-only policy, the faces check, the key agreement key only.
+        let context = LAContext()
+        do {
+            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+            else { throw DeviceKeyError.failed }
+        } catch let error as LAError {
+            switch error.code {
+            case .userCancel, .appCancel, .systemCancel, .userFallback: throw .cancelled
+            case .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet: throw .unavailable
+            default: throw .failed
+            }
+        } catch {
+            throw .failed
+        }
+        guard !record.facesChanged(context.domainState.biometry.stateHash) else {
+            context.invalidate()
+            throw .invalidated
+        }
+        let agree: SecureEnclave.P256.KeyAgreement.PrivateKey
+        do {
+            agree = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: record.agreeBlob,
+                                                                    authenticationContext: context)
+        } catch {
+            context.invalidate()
+            throw .invalidated
+        }
+        guard agree.publicKey.x963Representation == record.agreePublic else {
+            context.invalidate()
+            throw .invalidated
+        }
+        nonisolated(unsafe) let ended = context
+        return DeviceBatchOpener(bundles: bundles,
+                                 open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) },
+                                 invalidate: { ended.invalidate() })
+    }
 }
 
 #endif
@@ -405,6 +518,24 @@ public struct SoftwareDeviceKeyProvider: DeviceKeyProvider {
               agree.publicKey.x963Representation == record.agreePublic
         else { throw .invalidated }
         return DeviceBundleOpener(open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
+    }
+
+    public func unlockBatchOpener(_ record: DeviceKeyRecord, reason: String, bundles: [String])
+        async throws(DeviceKeyError) -> DeviceBatchOpener {
+        guard record.kind == .software else { throw .unavailable }
+        guard !reason.isEmpty, (1...DeviceBatchOpener.maxBundles).contains(bundles.count) else { throw .failed }
+        do {
+            try await verifier.verifyUser(reason: reason)
+        } catch .cancelled {
+            throw .cancelled
+        } catch {
+            throw .failed
+        }
+        guard let agree = try? P256.KeyAgreement.PrivateKey(rawRepresentation: record.agreeBlob),
+              agree.publicKey.x963Representation == record.agreePublic
+        else { throw .invalidated }
+        return DeviceBatchOpener(bundles: bundles,
+                                 open: { ciphertext, info in try ConfirmFormat.open(ciphertext, with: agree, info: info) })
     }
 }
 
@@ -547,6 +678,25 @@ public struct DeviceKeyring: Sendable {
         return try DeviceBundle.open(value, agree: record.agreePublic, bundleKey: record.bundlePublic, hub: hub,
                                      module: module, account: account, person: person, form: form,
                                      with: { try opener.open($0, info: $1) })
+    }
+
+    /// An export's one Face ID (docs/CONTRACT.md "Tabs", the action kind `export`): opens each of `items` (a bundle
+    /// string and its form, as the preflight passed them), bundles this device sealed and signed, for `person` in
+    /// `account` at `module` on `hub`, with a batch opener made for exactly those strings (the key agreement key only),
+    /// then ends it. One result per item, in order. Throws `DeviceKeyError` before anything opens (no Face ID,
+    /// cancelled, keys gone, no items or too many).
+    public func openBundles(_ items: [(value: String, form: String)], record: DeviceKeyRecord, hub: String,
+                            module: String, account: String, person: String,
+                            reason: String) async throws -> [Result<DeviceBundle, any Error>] {
+        let opener = try await provider.unlockBatchOpener(record, reason: reason, bundles: items.map(\.value))
+        defer { opener.invalidate() }
+        return items.map { item in
+            Result {
+                try DeviceBundle.open(item.value, agree: record.agreePublic, bundleKey: record.bundlePublic, hub: hub,
+                                      module: module, account: account, person: person, form: item.form,
+                                      with: { _, info in try opener.open(item.value, info: info) })
+            }
+        }
     }
 
     /// Forgets a device entry's keys (they are unusable, or the person resets them).

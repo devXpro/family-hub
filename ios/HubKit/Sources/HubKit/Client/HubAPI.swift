@@ -180,6 +180,13 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/modules/{id}/tab/page?lang=&section=&row=`: a row's own page (rows with `page`; hubs whose
     /// discovery says `tab_pages`). A row that is gone for the person is 404 (`HubError.isGone`).
     func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage
+    /// `POST /api/account/modules/{id}/tab/export?lang=<language>` without `ids`: the logins an export action may move
+    /// (the app's session only: any other is `device_required`). A module's refusal is `actionRefused` (422), as a tab
+    /// action's.
+    func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws -> TabExportList
+    /// The same call with `ids`: their bundles, as the hub checked them (items it dropped are counted, never sent).
+    func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles
 
     // MARK: Forms (docs/CONTRACT.md, "Forms"; DESIGN.md §8.9)
 
@@ -348,6 +355,14 @@ extension HubAPI {
     }
     public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
         throw HubError.notImplemented("tabPage")
+    }
+    public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportList {
+        throw HubError.notImplemented("tabExportList")
+    }
+    public func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles {
+        throw HubError.notImplemented("tabExportBundles")
     }
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
         -> ModuleForm {
