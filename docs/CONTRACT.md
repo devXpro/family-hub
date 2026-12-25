@@ -111,6 +111,8 @@ forms:                         # optional: forms an action of the tab opens, see
     submit: {en: Add}
     fields:
       - {key: text, label: {en: Text}, type: text, required: true}
+exports:                       # optional: credentials the iPhone app moves to another app, see Exports
+  login: {kind: password, forms: [add], url: site, username: login, password: password}  # a form add of these fields
 ```
 
 The setup of a module whose login is each person's own and needs a one-time code (all optional, see
@@ -166,6 +168,7 @@ setup_errors:
 | `usage` | Optional: `true` makes the hub ask [`GET /hub/v1/usage`](#usage), at most every 10 minutes, for the bytes the module keeps per family. A hub before v1.20.0 refuses the field. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `exports` | Optional ([exports](#exports)), needs `tab` and `forms`: 1–4 exports, id (`^[a-z][a-z0-9_]{0,31}$`) → export. `kind` is `password`; `forms` 1–4 distinct forms of the manifest; in each of them `url` is a `text` field, `username` (optional) a `text` field or one sealed to the device, `password` a field sealed to the device. A hub that predates exports (before 1.20.0) refuses the manifest. |
 | `workers` | Optional ([workers](#workers)): at most 4 kinds, name (`^[a-z][a-z0-9-]{0,20}$`) → worker. `command` is a non-empty argv; `max` 1–16; `limits` per worker, `memory` above 0 and at most `4g` (default `512m`), `cpus` 0–2 (0 = 1), `pids` 0–2048 (0 = 256); `shm` (`/dev/shm`) `64m`–`2g`, default `64m`; `tmpfs` (`/work`) `64m`–`8g`, default `256m`. Needs `requests: true`: the module asks for workers over the requests channel. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
@@ -343,6 +346,7 @@ tunnel:
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
 | `GET /hub/v1/tab/page?section=&row=` | `tab` | Only with `tab`, when a row says `page: true`: `contract.TabPage`, or 404 `gone`, see [row pages](#row-pages). |
 | `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
+| `POST /hub/v1/tab/export` | `tab` | Only with `exports`: body `contract.TabExportRequest` → `contract.TabExportList` or `contract.TabExportBundles`, see [exports](#exports). |
 | `GET /hub/v1/forms/{form}` | `form` | Only with `forms`, for each declared form: `contract.FormState`, what the form needs now, see [forms](#forms). |
 | `POST /hub/v1/forms/{form}` | `form` | Only with `forms`: body `contract.FormRequest` → `contract.TabActionResult`, or a refusal `contract.FormRefusal`. |
 
@@ -724,6 +728,11 @@ module carry it), or **shows** them on its own screen for a few seconds and retu
 passwords: a module may hand a door code to a lock controller, a card number to a booking agent, a document number to
 a form filler, or let the person look at any of them.
 
+A confirmation may instead ask the phone to **mint** a bundle ([minting a bundle](#minting-a-bundle)): after the
+approval the phone makes some values itself (a new password), seals them with given values and bound texts as a new
+bundle of a module form, exactly as if the person had submitted that form, returns the bundle in the result and, with a
+receiver, seals the same values into an envelope.
+
 The formats, the checks and Go helpers for every side are in package
 [`confirm`](../pkg/contract/confirm/confirm.go); [`docs/snippets/confirm-vector.json`](snippets/confirm-vector.json)
 has vectors that the package writes and checks (`TestVector`), for other languages and the iPhone app.
@@ -745,6 +754,7 @@ starts by itself, are in [a confirmation in place](#a-confirmation-in-place).
 | `expires_at` | required, 30 s to 15 min after `created_at` (`ConfirmLifeMin`, `ConfirmLifeMax`): no answer is taken after it. The hub's own clock bounds the life too: `created_at` at most 60 s ahead of it and `expires_at` at most 15 min and 60 s ahead (`ConfirmClockSkew`), else the item is `refused`/`invalid` (`confirm.CheckClock`) |
 | `bundle` | optional, only with `requires: device`: the bundle to open (`contract.ConfirmBundle`), below |
 | `trust` | optional, only with `requires: device` and without `bundle`: a receiver for the phone to pin, with nothing to open (`contract.ConfirmTrust`), see [pairing a receiver](#pairing-a-receiver) |
+| `mint` | optional, only with `requires: device`, without `bundle` and `trust`: values for the phone to make and seal as a new bundle (`contract.ConfirmMint`), see [minting a bundle](#minting-a-bundle) |
 | `subtitle`, `body`, `speech`, `url`, `urgent`, `ring_for` | absent |
 
 The texts are **not cleaned**: the phone signs a hash of exactly what the module wrote, so a `title`, line, expected
@@ -814,7 +824,8 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   it.
 - **The devices.** The hub sends a confirmation to the person's iPhones that registered device keys; with a bundle,
   only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`); with `trust`, only to those
-  whose registration lists the feature `trust` (PUSH.md, `confirm_features`): an older app would not pin anything.
+  whose registration lists the feature `trust` (PUSH.md, `confirm_features`): an older app would not pin anything;
+  with `mint`, only to those whose registration lists `mint`: an older app would make nothing.
   One push per device, never sent again (a phone that takes no notifications, or a muted module, gets none, and
   confirms from the app's list). The push is time-sensitive for the first 3 confirmations of an hour per person and module
   (`ConfirmUrgentPerHour`), ordinary after that; the `urgent` budget of alerts is separate. A device that answers
@@ -822,8 +833,9 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   removed, or whose keys are replaced, while a confirmation is open is dropped from it; one left with none ends as
   below.
 - **When no device can confirm**, a `requires: device` confirmation ends at once with `no_devices`: reason `no_keys`
-  when no phone of the person has device keys (no app, or an app too old to make them), or, for `trust`, no phone
-  with keys says it can pair (an app too old for it: ask the person to update the app), `key_gone` when no phone holds
+  when no phone of the person has device keys (no app, or an app too old to make them), or, for `trust` and `mint`, no
+  phone with keys says it can pair or mint (an app too old for it: ask the person to update the app), `key_gone` when
+  no phone holds
   the key the bundle is sealed to any more (removed, reset, or Face ID enrolled again: the bundle can never be opened
   again; ask the person to fill the form again). A `requires: any` confirmation without such a phone stays open for
   the web app until it expires.
@@ -831,8 +843,9 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   assertion; any signed-in session of the person may deny any of them.
 - **The answer.** The hub takes the first valid answer: from a device of that person that holds the signing key it
   names, signed over the request the hub sent, decided before `expires_at` and received at most 15 s after it
-  (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle for a receiver, sealed to the receiver's
-  key, and only while the owner has not left the person out of the module (an answer of a person left out decides
+  (`ConfirmAnswerGrace`), with an envelope exactly when it approves a bundle or a mint for a receiver, sealed to the
+  receiver's key, with the minted bundle exactly when it approves a mint (sealed to that phone's own key agreement
+  key), and only while the owner has not left the person out of the module (an answer of a person left out decides
   nothing, and the confirmation ends `refused`/`no_access`). A later answer changes nothing.
 - **The module's name.** Wherever the hub names the module on a confirmation (`module_name`: the sheet, the list, the
   push), it is the module's display name, cleaned of control, format and line-break characters, then ` · ` and the
@@ -843,11 +856,11 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 
 | `state` | Meaning | `reason` | `confirm` |
 |---|---|---|---|
-| `approved` | the person approved it (and, with `show`, the phone showed the values) | | always: `via` `device` (signed) or `passkey` (the web app); `envelope` with a receiver |
+| `approved` | the person approved it (and, with `show`, the phone showed the values; with `mint`, the phone made the bundle) | | always: `via` `device` (signed) or `passkey` (the web app); `envelope` with a receiver; `bundle` with a mint |
 | `denied` | the person denied it | `untrusted`: the person declined to trust a receiver the phone did not know | `via` `device` (signed or not) or `session` |
-| `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: not signed by the phone's own bundle key, i.e. not made by this phone, or sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB) | `via` `device` |
+| `failed` | the phone could not do what was asked | `mismatch` (`expect` does not hold), `receiver_changed` (the phone pinned another identity key for this receiver id), `receiver_key` (the short-lived key is expired, too long-lived or not signed by the identity), `open` (the bundle did not open: not signed by the phone's own bundle key, i.e. not made by this phone, or sealed for another module, account, person, form or key), `too_large` (the envelope would pass 4 KiB, or a minted bundle 2 KiB), `rules` (a mint: the phone cannot make a value under its rules, or the mint breaks the phone's own checks; nothing was made) | `via` `device` |
 | `expired` | no answer before `expires_at` (reported 15 s after it, `ConfirmAnswerGrace`) | | absent |
-| `no_devices` | no device can confirm it | `no_keys` (also: no phone can pair, for `trust`), `key_gone` | absent |
+| `no_devices` | no device can confirm it | `no_keys` (also: no phone can pair, for `trust`, or mint, for `mint`), `key_gone` | absent |
 | `refused` | as for every item | as for every item | absent |
 
 `confirm` (`contract.ConfirmAnswer`):
@@ -859,7 +872,8 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
 | `device_key`, `device_pub` | `device` only: the signing key's id and the key (base64url of the 65-byte point) |
 | `request` | `device` only: the request hash the phone signed |
 | `sig` | `device` only, always on an approval: the signature over the decision |
-| `envelope` | the envelope, only on an approval of a bundle for a receiver |
+| `envelope` | the envelope, only on an approval of a bundle or a mint for a receiver |
+| `bundle` | the bundle the phone made, only on an approval of a mint ([minting a bundle](#minting-a-bundle)) |
 
 ```json
 {
@@ -900,7 +914,7 @@ What a module does with it:
   signature: it is the hub's word, which is what `requires: any` accepts.
 - **Hand the envelope to the receiver** unopened, e.g. through your public sub-path; it opens only there. The hub
   keeps it only until you answer 2xx to the result (or the result is dropped after a day): keep it yourself until the
-  receiver has fetched it.
+  receiver has fetched it. The same holds for a minted `bundle`: store it before you answer 2xx.
 
 ### Sealed to the device
 
@@ -1110,6 +1124,15 @@ it then checks `device_pub` against the device keys it pinned (the first one on 
 person's explicit say), checks that `context` is what it asked for (not used before, not expired), uses the values
 once, overwrites them and destroys the short-lived private key.
 
+**A mint's envelope is marked.** The phone sets `"mint": true` on the envelope of a [mint](#minting-a-bundle), and
+only there; it is part of what the phone signs, so neither the module nor the hub can add or remove it, while
+`context` is the module's own text. An envelope opened from a stored bundle has no `mint` field (its statement is
+exactly the one it had before the mark existed). A receiver that fills values differently depending on what the module
+asked (e.g. a fresh password into a sign-up form, a stored one into a login form) **MUST** refuse an envelope whose
+`context` asks for the mint's use (a sign-up) unless it carries `mint`, and an envelope with `mint` whose `context`
+asks for the stored values' use (a login): the module's `context` alone never decides that stored values go where only
+fresh ones may.
+
 ### Pairing a receiver
 
 A module that pairs a receiver of its own (a daemon on the person's computer, say) can let the person's phone pin the
@@ -1207,6 +1230,101 @@ envelope**; `confirm.VerifyAnswer` needs nothing new. `approved` carries `device
 module may hand it to its receiver, which then pins the phone's key from the start (a later envelope signed by another
 key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing: drop the receiver.
 
+### Minting a bundle
+
+A confirmation with `mint` (`contract.ConfirmMint`) asks the phone to **create** sealed values instead of opening a
+bundle: after Face ID the phone makes the `generate` values itself, seals them with the given `values` and the
+`bound` texts as a new bundle of the module form `form` (exactly as if the person had submitted that form on the
+phone: the same format, its own bundle key, its own key agreement key), returns that bundle in the result
+(`confirm.bundle`) and, with a `receiver`, seals the same values and bound texts into an envelope as for a login,
+**marked** `mint` ([receivers](#receivers-and-the-envelope)). Nothing in it is specific to one module: an assistant registers an account and the phone makes its password, a module
+asks for a new door code, a fresh API secret.
+
+| Field of `mint` | Rule (`confirm.CheckItem`; the error names the field, never a value) |
+|---|---|
+| (the item) | `requires: device`; no `bundle`, no `trust` |
+| `form` | `^[a-z][a-z0-9_]{0,31}$`: a form of the manifest with a field sealed to the device |
+| `values` | 0–8 entries (`ConfirmMaxMintValues`); keys `^[a-z][a-z0-9_]{0,31}$`; each 1–512 bytes of clean text (no control, format or line-separator character), not blank. Given values of fields sealed to the device; the phone shows each **in full** |
+| `generate` | 1–2 entries (`ConfirmMaxGenerate`): field key → rule (`contract.GenerateRule`): `length` 8–64; `symbols` `none`, `basic` or `extended`; `min` 0–64; `max` 0 (none) or 8–64, at least `min`; `max_consecutive` 0 (none) to 9; `pattern` "" or at most 512 bytes of printable ASCII (the site's HTML `pattern`) |
+| `bound` | 0–8 entries (`ConfirmMaxMintBound`): text field key → 1–512 bytes of clean text, bound into the bundle |
+| keys | the keys of `values`, `generate` and `bound` are pairwise disjoint |
+| `receiver` | optional: the rules of a bundle's `receiver` |
+| `context` | with `receiver` only: at most 1024 bytes of printable ASCII, copied into the envelope |
+
+When the hub takes the item it also checks it against the module's own forms (`confirm.CheckMintForms`; a failure is
+`refused`/`invalid`): `form` is a form of the manifest with a field sealed to the device; every key of `values` and
+`generate` is a field of that form with `type: sealed`, `seal: device`; no key of `values` is a field whose
+`autocomplete` is `current-password` or `new-password` (a field the manifest marks as a password is only ever
+generated, never given; the phone shows every given value in clear whatever the item says); every key of
+`bound` is a `type: text` field of that form.
+
+```json
+{
+  "id": "vault:lr_9", "acc": "acc_…", "person": "per_…", "kind": "confirm",
+  "title": "Create a login on example.com?",
+  "lines": ["Through: macbook-pro", "Agent: Shop helper"],
+  "code": "5927", "requires": "device",
+  "created_at": "2027-01-15T08:00:00Z", "expires_at": "2027-01-15T08:02:00Z",
+  "mint": {
+    "form": "add",
+    "values": {"login": "alice@example.com"},
+    "generate": {"password": {"length": 20, "symbols": "basic", "max": 32}},
+    "bound": {"site": "https://example.com", "alias": "example.com"},
+    "receiver": {"id": "rcv_mac_1", "name": "macbook-pro", "identity": "B…", "key": "B…", "key_exp": 1800000300,
+                 "key_nonce": "lr_9", "key_sig": "…"},
+    "context": "{\"v\":1,\"req\":\"lr_9\",\"mode\":\"signup\"}"
+  }
+}
+```
+
+**The generator** (`confirm.GenerateLength`, `confirm.Generate`; the phone and every Go client make values the same
+way, [`docs/snippets/generate-vector.json`](snippets/generate-vector.json) has the vectors, `TestGenerateVector`):
+
+- Alphabets, in this order: lower `a–z`, upper `A–Z`, digits `0–9`, and for `extended` the symbols `!#$%&*+-=?@^_`.
+  `none` and `basic` draw from the 62 letters and digits, `extended` from all 75; `basic` puts a dash `-` at every
+  seventh position but the last (`abcdef-GHijkl-mn0pqr`).
+- Length: the floor is 12 characters (`GenerateFloor`), or the site's `max` when it is lower, never under 8:
+  `max(8, min(12, max))`; `n` is `length` raised to `max(floor, min)` and cut to `max` (64 without one); `min` above
+  `max` is `rules`. So a `length` under 12 becomes 12, or the site's maximum when that is lower (`length` 8 with `max`
+  10 gives 10), and a module can shorten a value down to the floor, never choose it.
+- Each character is a uniformly random byte below the largest multiple of the alphabet's size, modulo that size (no
+  modulo bias). A candidate is kept when it has a lower case letter, an upper case letter and a digit (and a symbol for
+  `extended`), no run of one character longer than `max_consecutive` (when set) and, when `pattern` is set, matches it
+  whole (the phone: `NSRegularExpression` of `^(?:pattern)$`; a pattern it cannot compile is ignored, a Go client
+  passes no check); after 1000 candidates (`GenerateMaxTries`) the phone gives up: `failed`/`rules`. The checks only
+  reject uniform candidates, so an accepted value keeps all but a few bits of its entropy.
+
+**The phone.** Before Face ID, with nothing made yet (each failure an unsigned answer): the item passes its own copy
+of the rules above, else `failed`/`rules`; every rule has a length, else `failed`/`rules` ("This iPhone cannot make a
+password that fits this site's rules."); a receiver's key and pin are checked as for a login (`receiver_key`,
+`receiver_changed`, the trust step for a new one); the phone holds device keys for the hub. The sheet shows the
+module's title, lines and code, then the phone's own facts "To save, sealed to this iPhone": each `bound` and `values`
+entry as `key: value`, and each `generate` key as "`key`: N characters, made on this iPhone". After one Face ID it
+makes the values, seals the bundle of `form` to its own key agreement key for the item's `acc` and `person` (bound
+texts without empty ones; over 2048 bytes is `failed`/`too_large`), with a receiver seals the envelope (with
+`"mint": true`), signs the **v2 decision** (it covers the bundle, [formats](#formats)) and sends `{decision: approved, decided_at, device_key,
+envelope?, bundle, sig}`. It keeps nothing, never shows a generated value, and a retry sends the same answer: one item
+never makes a second password.
+
+**The hub** routes a mint only to phones that registered `mint`, and takes an approval only with a `bundle` that has a
+bundle's shape (`confirm.ValidBundle`), is sealed to the approving phone's own key agreement key and has room for the
+`bound` texts (`confirm.BundleHolds`); no other answer may carry a `bundle` (400 `invalid`). It cannot open the
+bundle nor verify its bundle-key signature; it keeps it with the result, never logs, audits or echoes it, and forgets it
+with the envelope once you took the result.
+
+**What a module does with it.** `confirm.VerifyAnswer` checks a mint's answer as any other (it knows the v2 decision,
+and that a bundle belongs exactly to the approval of a mint). The signed decision covers the SHA-256 of the bundle
+string and the request hash covers the hub, the module, `acc`, `person` and `form`, so a hub that swaps the bundle
+breaks the signature; the phone binds the same values into the bundle itself and refuses it later if anything differs.
+Store the bundle as you store a submission's bundle of `form`, byte for byte; `confirm.BundleKID(bundle)` names the
+phone that holds it. A denial or failure of a mint is signed with the v2 decision too, when it is signed at all.
+
+A Go client (a test stand, a fake phone) mints with `confirm.Generate`, `confirm.SealBundle`, `confirm.SealEnvelope`
+of a `confirm.Envelope{…, Mint: true}` and `confirm.Sign` over
+`confirm.Decision{…, Mint: true, Bundle: bundle}.Statement()`; `docs/snippets/confirm-vector.json` has a mint case (the
+item, its request hash, the bundle, the envelope marked `mint`, the same envelope with the mark removed and the
+phone's signature kept, which must not verify, and v2 decisions).
+
 ### Formats
 
 | | |
@@ -1219,9 +1337,9 @@ key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing:
 | Tuple | what is signed or bound: each field as a 4-byte big-endian length and its bytes; the first field names the format |
 | Bundle | `dsealed.v2.<kid of the agree key>.<base64url ciphertext>.<base64url sig>`, at most 3072 characters; plaintext `{"v": 1, "values": {…}, "bound": {…}}` (at most 2048 bytes) padded with zero bytes to a multiple of 256; info `Tuple("fh-dsealed/v1", hub, module, acc, person, form, kid)`; `sig` (64 bytes, the phone's bundle key) over `Tuple("fh-dsealed-sig/v1", hub, module, acc, person, form, kid, SHA-256 of the ciphertext (32 bytes))` (`confirm.BundleStatement`) |
 | Receiver key | `key_sig` over `Tuple("fh-receiver-key/v1", hub, module, receiver id, key (65 bytes), key_exp in decimal, key_nonce)` |
-| Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; an item with `trust` (never with a bundle) adds after the bundle's `"0"` the field `"trust"` and the trust's id, name and identity, an item without it adds nothing; strings exactly as the item carries them, numbers in decimal |
-| Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)` |
-| Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)` |
+| Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; an item with `trust` (never with a bundle) adds after the bundle's `"0"` the field `"trust"` and the trust's id, name and identity, an item without it adds nothing; an item with `mint` (never with a bundle or trust) adds after the bundle's `"0"` the field `"mint"`, form, the number of values and each key and value, the number of generate rules and each key, length, symbols, min, max, max_consecutive and pattern, the number of bound texts and each key and value (keys in byte order each time), context, then `"0"` without a receiver or `"1"` and its seven fields as above, an item without it adds nothing; strings exactly as the item carries them, numbers in decimal |
+| Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)`; for **every** decision of an item with `mint`: `Tuple("fh-confirm-decision/v2", the same six fields, SHA-256 of the bundle string or an empty field)` (`confirm.LabelDecisionV2`) |
+| Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)`, and for a mint's envelope (`"mint": true`) one more field, `mint` |
 
 `hub` is always the hub's public URL, the identity's `iss` (`$HUB_ISSUER`), and `module` its id.
 
@@ -1621,9 +1739,11 @@ one the hub's apps run themselves, with no request to you:
 | `copy` | 1–2048 characters | copies the text and says "Copied" |
 | `url` | the rules of a row's `url` | opens the link, as a row's `url` |
 | `live` | a [live session](#live-sessions) id of your module, `^l-[0-9a-f]{16}$` | opens the session's viewer |
+| `export` | an [export](#exports) of your manifest (row, page and document actions) | the iPhone app moves the credentials to another app on the phone |
 
-An action has at most one of `form`, `copy`, `url` and `live`, and with `copy`, `url` or `live` no `confirm`
-(`contract.TabRuleKind`; a bad `url` is `TabRuleURL`, a long or empty `copy` `TabRuleLength`). A link to your own
+An action has at most one of `form`, `copy`, `url`, `live` and `export`, and with `copy`, `url`, `live` or `export`
+no `confirm` (`contract.TabRuleKind`; a bad `url` is `TabRuleURL`, a long or empty `copy` `TabRuleLength`, an
+`export` that is no id or not declared `TabRuleExport`). A link to your own
 [public sub-path](#app-api-httpapi) on the hub (`https://<hub>/api/<id>/public/…`) opens at once; any other shows its host
 first. An app that predates these kinds shows a plain action and posts it: refuse that with a `message` that asks the
 person to update the app, as for forms.
@@ -2044,6 +2164,71 @@ a one-time code or a contact field. A field without one gets what the apps give 
 `emoji`, `choice` or `people` field takes no hint, the apps fill it with a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
 which saved entries a browser or a password manager offers is theirs to decide.
 
+## Exports
+
+A module that stores bundles of its forms ([sealed to the device](#sealed-to-the-device)) may let the person move
+them, as credentials, to another app on the same iPhone (a password manager such as 1Password), through the system's
+own export (Credential Exchange, iOS 26). The plaintext exists only on the phone that sealed the bundles, after one
+Face ID, and leaves it only through the system's sheet to an app the person picks there. No MCP tool and no web page
+can start it.
+
+**The manifest** declares how bundles map to a credential (`contract.Manifest.Exports`, `contract.Export`):
+
+```yaml
+exports:
+  login:
+    kind: password            # the only kind: an address, a user name and a password
+    forms: [add, edit]        # 1-4 forms whose bundles it takes
+    url: site                 # a text field: one or more addresses, split on spaces and commas
+    username: login           # optional: a text field or one sealed to the device
+    password: password        # a field sealed to the device
+```
+
+Validation: problem codes `exports`, `export.id`, `export.kind`, `export.forms` and `export.field` (see
+[problem codes](#problem-codes)). A hub that predates exports refuses the manifest (its parse is strict), so release
+a module with exports only for hubs from 1.20.0.
+
+**The action.** A tab action with `export: <id>` (a row's, a page's or the document's; no `confirm`) is run by the
+iPhone app itself: a row or page action exports its own row at once; a document action first asks for the list and
+lets the person tick rows (at most 50). An app or a web page that predates exports shows a plain action and posts it
+to `POST /hub/v1/tab/action`: refuse that with a `message` that says where it works, e.g. "Moving logins to 1Password
+works in the Family Hub app on an iPhone with iOS 26."
+
+**The call.** The app asks the hub (`POST /api/account/modules/{id}/tab/export`, its own session only; a browser's
+gets 403 `device_required`), and the hub asks you: `POST /hub/v1/tab/export` (`contract.PathTabExport`), scope `tab`,
+the tab action's identity and `Accept-Language`, answered within 10 s and at most 256 KiB:
+
+```json
+{"section": "", "row": "", "action": "export", "export": "login", "ids": ["rec_1", "rec_2"]}
+```
+
+`section`, `row` and `action` are the action's, as for a tab action; `export` its export id; `ids`
+(`contract.TabExportRequest.IDs`) absent, or 1–50 unique ids of the form of a row's. Authorize it as a tab action: the
+action exists for that person and is that export (a row or page action only for its own row), else refuse it.
+
+- **Without `ids`**, the list (`contract.TabExportList`): 200 `{"items": [{"id", "title", "subtitle"?}]}`, 1–500 items,
+  ids unique, `title` 1–200 characters, `subtitle` at most 300 (cleaned as a tab's texts).
+- **With `ids`**, the bundles (`contract.TabExportBundles`): 200 `{"items": [{"id", "title", "note"?, "bundle":
+  {"form", "value"}, "expect"?}]}`: ids among the request's and unique (an id you no longer have is left out), `title`
+  1–200 characters (the credential's title in the other app), `note` at most 500, `bundle` the stored bundle byte for
+  byte with the form it was sealed for, `expect` as a confirmation's (at most 8 entries, keys of a field's form, values
+  at most 512 bytes of clean text, refused rather than cleaned): text values the bundle must bind exactly, or the phone
+  skips it ("Does not match its entry").
+- **A refusal** is any 4xx but 401 with `{"error", "message"}`, shown to the person as a tab action's.
+
+**The hub** checks the shapes (`contract.ParseTabExportList`, `contract.ParseTabExportBundles`; an answer that breaks
+them, or names an id it was not asked for, is 502 `upstream`), then each bundle: its form is one of the export's
+forms, it has a bundle's shape (`confirm.ValidBundle`) and it is sealed to one of the person's iPhones; a bundle that
+is not is dropped and counted, its rule logged once per module, never the bundle. It never stores, logs, audits or
+echoes a bundle. The app gets `{"export": <the export of the hub's copy of your manifest>, "items": […]}` and, for
+bundles, `"dropped": n`: the mapping never comes from your answer.
+
+**The phone** opens only bundles it made itself (its bundle key's signature, the binding of the hub, your module, the
+person's account and person, the bundle's form), after one Face ID for the whole batch, maps each to a credential
+(`password` ← the `password` value, required; `username` ← that field's value or bound text; the addresses ← the `url`
+field, `https://` added where no scheme is given, only https kept, at most 5; the title ← `title`, the note ← `note`),
+hands them to the system's export and overwrites the plaintexts. Nothing is reported back to you or the hub.
+
 ## Workers
 
 A worker is a throw-away container the deployer starts on demand from your module's current image, for one person of
@@ -2348,7 +2533,7 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
 | `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
-| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem` and, against the suite's clock, `confirm.CheckClock`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
+| `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem` and, against the suite's clock, `confirm.CheckClock`; a mint those of `confirm.CheckMintForms` against the manifest's forms); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
 | `refuse: unsigned requests`, `refuse: wrong scope on requests`, `refuse: requests with a person` | only with `requests`: `GET /hub/v1/requests` without identity, with `scp` `outbox`, with `scp` `requests` and an `acc` and `sub` → 401 |
 | `requests: poll` | only with `requests`: `GET /hub/v1/requests?wait_s=0` → 200 with a JSON `Requests`: a list (never `null`) of at most 16 requests, each with an id of the contract's form (once per answer), an op, and args that are absent or one JSON object of at most 64 KiB |
@@ -2356,7 +2541,8 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned usage`, `refuse: wrong scope on usage`, `refuse: usage with a person` | only with `usage`: `GET /hub/v1/usage` without identity, with `scp` `outbox`, with `scp` `usage` and an `acc` and `sub` → 401 |
 | `usage: report` | only with `usage`: `GET /hub/v1/usage` → 200 with a JSON `Usage`: `accounts` a list (never `null`), each account once with a non-empty id, no negative `bytes` or `shared` |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
-| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
+| `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms and exports |
+| `refuse: unsigned tab export`, `refuse: wrong scope on tab export`, `tab: export of an unknown action` | only with `exports`: `POST /hub/v1/tab/export` of the first export (by id) for an action `conformance-unknown-action` without identity, with `scp` `status` → 401; with `scp` `tab` → a refusal (a 4xx but 401 with `{"error","message"}`). No bundle is asked for |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `tab: attention words` | a warning, never a failure (`WARN`): the document's [attention card](#the-attention-card) has no `subtitle`, which must say whose words the title quotes when they are not the module's own |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
@@ -2396,6 +2582,8 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `forms` | `forms` (empty, more than 20, or without `tab`) |
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
 | `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
+| `exports` | `exports` (empty, more than 4, or without `tab` and `forms`) |
+| `export.id`, `export.kind`, `export.forms`, `export.field` | `exports.<id>`, `exports.<id>.kind`, `exports.<id>.forms`, `exports.<id>.forms[i]`, `exports.<id>.url`, `.username`, `.password` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
 | `tunnel.kill_switch` | the field (`tunnel` declared without it) |
 | `workers`, `worker.name`, `worker.command`, `worker.max`, `worker.limits`, `worker.shm`, `worker.tmpfs` | `workers` (more than 4 kinds), `workers.<name>`, `workers.<name>.command`, `.max`, `.limits.memory`, `.limits.cpus`, `.limits.pids`, `.shm`, `.tmpfs` |

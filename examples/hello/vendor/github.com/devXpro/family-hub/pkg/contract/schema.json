@@ -195,6 +195,32 @@
         }
       }
     },
+    "exports": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 4,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+      "description": "Exports of credentials, export id -> export, run by a tab action's export: the iPhone app moves the bundles of these forms to another app on the phone; serve POST /hub/v1/tab/export. Needs tab and forms; a hub that predates exports refuses the manifest.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "forms", "url", "password"],
+        "properties": {
+          "kind": { "const": "password" },
+          "forms": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+            "description": "Forms of the manifest whose bundles the export takes."
+          },
+          "url": { "type": "string", "description": "A text field of each form: one or more addresses, split on spaces and commas." },
+          "username": { "type": "string", "description": "Optional: a text field, or a field sealed to the device, of each form." },
+          "password": { "type": "string", "description": "A field sealed to the device of each form." }
+        }
+      }
+    },
     "workers": {
       "type": "object",
       "maxProperties": 4,
@@ -223,7 +249,8 @@
     }
   },
   "dependentSchemas": {
-    "workers": { "required": ["requests"], "properties": { "requests": { "const": true } } }
+    "workers": { "required": ["requests"], "properties": { "requests": { "const": true } } },
+    "exports": { "required": ["tab", "forms"] }
   },
   "$defs": {
     "path": { "type": "string", "pattern": "^/", "not": { "pattern": "^/hub(/|$)" } },

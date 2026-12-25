@@ -282,7 +282,7 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 }
 
 // confirmFeatures are the confirmation features this hub knows (docs/PUSH.md, "confirm_features").
-var confirmFeatures = []string{contract.ConfirmFeatureTrust}
+var confirmFeatures = []string{contract.ConfirmFeatureTrust, contract.ConfirmFeatureMint}
 
 // knownConfirmFeatures are the features of list this hub knows, sorted, without repeats; nil when there are none. An
 // app may list features of a newer hub: they are dropped, never refused.

@@ -4,7 +4,9 @@ package confirm
 // client): throwaway keys from fixed seeds, a tuple, key ids and fingerprints, the device keys' proof, a bundle sealed
 // to the device and signed with its bundle key, forged bundles the phone must refuse, a receiver's signed key, two
 // confirmation items (a bundle for a receiver, a bundle to show) with their request tuples and hashes, a signed
-// envelope, signed decisions with their results, and refusals that must fail. TestVector checks that the file's
+// envelope, signed decisions with their results, refusals that must fail, and a mint confirmation (its item and hash,
+// the bundle and the envelope the phone made, marked "mint", the same envelope without the mark that a receiver must
+// refuse, its v2 decisions and answers a module refuses). TestVector checks that the file's
 // deterministic parts are exactly what this package computes, that every ciphertext opens and every signature
 // verifies, and that every refusal fails. To write it again (the randomness is seeded, so the same Go release writes
 // the same bytes):
@@ -18,7 +20,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"flag"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 	"testing/cryptotest"
 	"time"
@@ -160,6 +164,26 @@ type vector struct {
 	ForgedBundles    []vForged               `json:"forged_bundles"`
 	EnvelopeRefusals []vBinding              `json:"envelope_refusals"`
 	DecisionRefusals []contract.NotifyResult `json:"decision_refusals"`
+	Mint             vMint                   `json:"mint"`
+}
+
+// vMint is a mint confirmation (docs/CONTRACT.md, "Minting a bundle"): the item (with a receiver) and its request
+// hash, what the phone made and sealed (plain: the given and the generated values, the bound texts), the bundle it
+// made with its binding, the envelope to the receiver (marked "mint"), the same envelope with the mark removed and the
+// phone's signature kept (Unmarked: its signature does not verify), its signed v2 decisions, and answers a module
+// refuses.
+type vMint struct {
+	vItem
+	Plain     Bundle                  `json:"plain"`
+	Info      string                  `json:"bundle_info"`      // base64url
+	Statement string                  `json:"bundle_statement"` // base64url: what the bundle's signature signs
+	Bundle    string                  `json:"bundle"`
+	Envelope  vEnvelope               `json:"envelope"`
+	Unmarked  string                  `json:"unmarked_envelope"` // OpenEnvelope refuses it: ErrSignature
+	Approval  vDecision               `json:"approval"`          // v2, with the bundle and the envelope
+	Denial    vDecision               `json:"denial"`            // v2, neither
+	Rules     vDecision               `json:"rules"`             // v2, failed/rules
+	Refusals  []contract.NotifyResult `json:"refusals"`          // VerifyAnswer refuses each for the item
 }
 
 type vectorKeys struct{ sign, agree, bundle, identity, rkey testKey }
@@ -325,10 +349,126 @@ func makeVector(t *testing.T) []byte {
 		tamper(func(r *contract.NotifyResult) { r.Confirm.Envelope = "" }),
 		tamper(func(r *contract.NotifyResult) { r.Confirm.Sig = v.Mismatch.Result.Confirm.Sig }),
 	}
+	v.Mint = makeMintVector(t, k, value, decided)
 
 	out, err := json.MarshalIndent(v, "", "  ")
 	require.NoError(t, err)
 	return append(out, '\n')
+}
+
+// mintItem is the vector's mint confirmation: create a login on example.com with a given login, a generated password
+// and a generated recovery code, for the receiver vReceive with a key made for it.
+func mintItem(t *testing.T, k vectorKeys) contract.OutboxItem {
+	t.Helper()
+	exp, nonce := vNow+300, "lr_9"
+	rsig, err := Sign(k.identity.ecdsa, ReceiverKeyStatement(vHub, vModule, vReceive, k.rkey.pub(), exp, nonce))
+	require.NoError(t, err)
+	return contract.OutboxItem{ID: "vault:lr_9", Account: vAccount, Person: vPerson,
+		Kind: contract.NotifyConfirm, Title: "Create a login on example.com?",
+		Lines: []string{"Through: Mac (Paseo)", "Zoë's agent asked"}, Code: "5927",
+		Requires: contract.RequiresDevice, CreatedAt: "2027-01-15T08:00:00Z", ExpiresAt: "2027-01-15T08:02:00Z",
+		Mint: &contract.ConfirmMint{Form: vForm,
+			Values: map[string]string{"login": "alice@example.com"},
+			Generate: map[string]contract.GenerateRule{
+				"password": {Length: 20, Symbols: contract.SymbolsBasic, Max: 32, MaxConsecutive: 3,
+					Pattern: `[A-Za-z0-9\-]{12,32}`},
+				"recovery": {Length: 8, Symbols: contract.SymbolsNone},
+			},
+			Bound: map[string]string{"site": "https://example.com", "alias": "example.com"},
+			Receiver: &contract.ConfirmReceiver{ID: vReceive, Name: "Mac (Paseo)", Identity: Encode(k.identity.pub()),
+				Key: Encode(k.rkey.pub()), KeyExp: exp, KeyNonce: nonce, KeySig: Encode(rsig)},
+			Context: `{"v":1,"req":"lr_9","rcv":"rcv_mac_1","alias":"example.com","target":"paseo:ag_1/tab_2",` +
+				`"exp":1800000180,"mode":"signup"}`}}
+}
+
+// makeMintVector makes the mint part of the vector as a phone does (Generate, SealBundle, SealEnvelope, a v2
+// decision); other is a bundle of the same person the phone did not make for this item.
+func makeMintVector(t *testing.T, k vectorKeys, other string, decided int64) vMint {
+	t.Helper()
+	it := mintItem(t, k)
+	require.NoError(t, CheckItem(it))
+	m := it.Mint
+	plain := Bundle{V: BundleVersion, Values: map[string]string{}, Bound: m.Bound}
+	maps.Copy(plain.Values, m.Values)
+	for i, key := range slices.Sorted(maps.Keys(m.Generate)) {
+		value, _, err := generateOn(generateStream("confirm-vector mint "+key, nil, 16), m.Generate[key])
+		require.NoError(t, err, "%d", i)
+		plain.Values[key] = value
+	}
+	bundle, err := SealBundle(k.bundle.ecdsa, k.agree.pub(), plain, vHub, vModule, vAccount, vPerson, m.Form)
+	require.NoError(t, err)
+	_, ct, _, err := ParseBundle(bundle)
+	require.NoError(t, err)
+	hash := RequestHash(vHub, vModule, it)
+	at := decided + 60000
+	env := Envelope{V: EnvelopeVersion, Confirm: it.ID, Request: Encode(hash), Context: m.Context,
+		Values: plain.Values, Bound: plain.Bound, ApprovedAt: at, Mint: true}
+	envValue, err := SealEnvelope(k.sign.ecdsa, k.rkey.pub(), env, vHub, vModule, vReceive)
+	require.NoError(t, err)
+	opened, err := OpenEnvelope(k.rkey.ecdh, envValue, vHub, vModule, vReceive, it.ID)
+	require.NoError(t, err)
+
+	decision := func(state, reason, envelope, bundle string, at int64, mint bool) vDecision {
+		d := Decision{Request: hash, Decision: state, Reason: reason, DeviceKey: KID(k.sign.pub()), DecidedAt: at,
+			Envelope: envelope, Mint: mint, Bundle: bundle}
+		sig, err := Sign(k.sign.ecdsa, d.Statement())
+		require.NoError(t, err)
+		return vDecision{Statement: Encode(d.Statement()), Result: contract.NotifyResult{ID: it.ID,
+			State: state, Reason: reason, Device: "iPhone", At: time.UnixMilli(at).UTC().Format(time.RFC3339),
+			Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: at, DeviceKey: KID(k.sign.pub()),
+				DevicePub: Encode(k.sign.pub()), Request: Encode(hash), Sig: Encode(sig), Envelope: envelope,
+				Bundle: bundle}}}
+	}
+	v := vMint{vItem: itemOut(it), Plain: plain, Bundle: bundle,
+		Info:      Encode(DeviceInfo(vHub, vModule, vAccount, vPerson, m.Form, KID(k.agree.pub()))),
+		Statement: Encode(BundleStatement(vHub, vModule, vAccount, vPerson, m.Form, KID(k.agree.pub()), ct)),
+		Envelope: vEnvelope{Info: Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), it.ID)),
+			Statement: Encode(env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))), Plain: opened,
+			Value: envValue},
+		Approval: decision(contract.ResultApproved, "", envValue, bundle, at, true),
+		Denial:   decision(contract.ResultDenied, "", "", "", at+1000, true),
+		Rules:    decision(contract.ResultFailed, contract.ReasonRules, "", "", at+2000, true),
+	}
+	tamper := func(f func(*contract.NotifyResult)) contract.NotifyResult {
+		r := v.Approval.Result
+		a := *r.Confirm
+		r.Confirm = &a
+		f(&r)
+		return r
+	}
+	v1 := decision(contract.ResultApproved, "", envValue, bundle, at, false).Result
+	v.Refusals = []contract.NotifyResult{
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Bundle = "" }),
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Bundle = other }),
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Envelope = "" }),
+		tamper(func(r *contract.NotifyResult) { r.Confirm.Sig = v1.Confirm.Sig }),
+		tamper(func(r *contract.NotifyResult) { r.State = contract.ResultDenied }),
+		func() contract.NotifyResult {
+			r := v.Denial.Result
+			a := *r.Confirm
+			a.Bundle = bundle
+			r.Confirm = &a
+			return r
+		}(),
+	}
+	v.Unmarked = sealUnmarked(t, k, opened) // last: the seeded randomness of everything before stays as it was
+	return v
+}
+
+// sealUnmarked seals env, a mint's signed envelope, again to the receiver's key with Mint removed and the phone's
+// signature kept: what a module or a hub that knows the receiver's public key could make of a mint's envelope to pass
+// it off as a stored login. Its signature does not verify.
+func sealUnmarked(t *testing.T, k vectorKeys, env Envelope) string {
+	t.Helper()
+	require.True(t, env.Mint)
+	env.Mint = false
+	plain, err := json.Marshal(env)
+	require.NoError(t, err)
+	plain = append(plain, make([]byte, EnvelopePad-len(plain)%EnvelopePad)...) // zero bytes, as SealEnvelope pads
+	kid := KID(k.rkey.pub())
+	ct, err := sealTo(k.rkey.pub(), EnvelopeInfo(vHub, vModule, vReceive, kid, env.Confirm), plain)
+	require.NoError(t, err)
+	return EnvelopePrefix + kid + "." + Encode(ct)
 }
 
 func TestVector(t *testing.T) {
@@ -467,6 +607,86 @@ func TestVector(t *testing.T) {
 	require.Len(t, v.DecisionRefusals, 5)
 	for i, r := range v.DecisionRefusals {
 		assert.Error(t, VerifyAnswer(vHub, vModule, login, r), "refusal %d", i)
+	}
+
+	checkMintVector(t, k, v.Mint, now)
+}
+
+// checkMintVector checks the mint part of the vector.
+func checkMintVector(t *testing.T, k vectorKeys, v vMint, now time.Time) {
+	t.Helper()
+	it := v.Item
+	require.NotNil(t, it.Mint)
+	m := it.Mint
+	require.NoError(t, CheckItem(it))
+	assert.Equal(t, Encode(RequestTuple(vHub, vModule, it)), v.RequestTuple)
+	tuple, err := Decode(v.RequestTuple)
+	require.NoError(t, err)
+	sum := sha256.Sum256(tuple)
+	assert.Equal(t, Encode(sum[:]), v.RequestHash)
+	_, _, err = CheckReceiverKey(vHub, vModule, *m.Receiver, now)
+	require.NoError(t, err)
+
+	// What the phone sealed: the given values, a value of each generate rule, the bound texts.
+	for key, value := range m.Values {
+		assert.Equal(t, value, v.Plain.Values[key], key)
+	}
+	for key, rule := range m.Generate {
+		n, err := GenerateLength(rule)
+		require.NoError(t, err)
+		assert.Len(t, v.Plain.Values[key], n, key)
+		assert.True(t, acceptCandidate([]byte(v.Plain.Values[key]), rule, nil), key)
+	}
+	assert.Len(t, v.Plain.Values, len(m.Values)+len(m.Generate))
+	assert.Equal(t, m.Bound, v.Plain.Bound)
+
+	// The bundle is a bundle of the mint's form, sealed to the phone's agree key and signed with its bundle key; it holds
+	// the bound texts, as the hub checks.
+	assert.Equal(t, KID(k.agree.pub()), BundleKID(v.Bundle))
+	assert.True(t, BundleHolds(v.Bundle, m.Bound))
+	assert.Equal(t, Encode(DeviceInfo(vHub, vModule, it.Account, it.Person, m.Form, KID(k.agree.pub()))), v.Info)
+	kid, ct, _, err := ParseBundle(v.Bundle)
+	require.NoError(t, err)
+	assert.Equal(t, Encode(BundleStatement(vHub, vModule, it.Account, it.Person, m.Form, kid, ct)), v.Statement)
+	got, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), v.Bundle, vHub, vModule, it.Account, it.Person, m.Form)
+	require.NoError(t, err)
+	assert.Equal(t, v.Plain, got)
+	assert.True(t, CheckExpect(got, m.Bound))
+
+	// The envelope carries the same values and the mint's context.
+	env, err := OpenEnvelope(k.rkey.ecdh, v.Envelope.Value, vHub, vModule, vReceive, it.ID)
+	require.NoError(t, err)
+	assert.Equal(t, v.Envelope.Plain, env)
+	assert.Equal(t, v.Plain.Values, env.Values)
+	assert.Equal(t, v.Plain.Bound, env.Bound)
+	assert.Equal(t, m.Context, env.Context)
+	assert.Equal(t, v.RequestHash, env.Request)
+	assert.Equal(t, Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), it.ID)), v.Envelope.Info)
+	assert.Equal(t, Encode(env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))), v.Envelope.Statement)
+	// It is marked: "mint" is in the JSON and the statement's last field; without the mark it does not verify.
+	assert.True(t, env.Mint)
+	st := env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))
+	assert.Equal(t, "\x00\x00\x00\x04mint", string(st[len(st)-8:]))
+	_, err = OpenEnvelope(k.rkey.ecdh, v.Unmarked, vHub, vModule, vReceive, it.ID)
+	require.ErrorIs(t, err, ErrSignature)
+
+	// The decisions are v2 and verify; the refusals do not.
+	h, err := Decode(v.RequestHash)
+	require.NoError(t, err)
+	for _, d := range []vDecision{v.Approval, v.Denial, v.Rules} {
+		require.NoError(t, VerifyAnswer(vHub, vModule, it, d.Result), d.Result.State)
+		a := d.Result.Confirm
+		st := Decision{Request: h, Decision: d.Result.State, Reason: d.Result.Reason, DeviceKey: a.DeviceKey,
+			DecidedAt: a.DecidedAt, Envelope: a.Envelope, Mint: true, Bundle: a.Bundle}.Statement()
+		assert.Equal(t, Encode(st), d.Statement)
+		assert.Equal(t, LabelDecisionV2, string(st[4:4+len(LabelDecisionV2)]))
+	}
+	assert.Equal(t, v.Bundle, v.Approval.Result.Confirm.Bundle)
+	assert.Equal(t, v.Envelope.Value, v.Approval.Result.Confirm.Envelope)
+	assert.Equal(t, contract.ReasonRules, v.Rules.Result.Reason)
+	require.Len(t, v.Refusals, 6)
+	for i, r := range v.Refusals {
+		assert.Error(t, VerifyAnswer(vHub, vModule, it, r), "mint refusal %d", i)
 	}
 }
 

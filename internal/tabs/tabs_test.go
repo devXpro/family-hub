@@ -62,6 +62,26 @@ type fakeCaller struct {
 	state     contract.FormState
 	formErr   error
 	submitErr error
+
+	exports       []exportCall
+	exportList    contract.TabExportList
+	exportBundles contract.TabExportBundles
+	exportErr     error
+}
+
+type exportCall struct {
+	module core.ModuleID
+	viewer core.Viewer
+	lang   string
+	req    contract.TabExportRequest
+}
+
+func (f *fakeCaller) TabExport(_ context.Context, m core.ModuleID, v core.Viewer, lang string,
+	req contract.TabExportRequest) (contract.TabExportList, contract.TabExportBundles, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exports = append(f.exports, exportCall{m, v, lang, req})
+	return f.exportList, f.exportBundles, f.exportErr
 }
 
 type formCall struct {

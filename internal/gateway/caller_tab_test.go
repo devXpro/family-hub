@@ -59,6 +59,7 @@ func newTabModule(t *testing.T, h *harness) *tabModule {
 	mux.Handle("GET "+contract.PathTab, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("GET "+contract.PathTabPage, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("POST "+contract.PathTabAction, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
+	mux.Handle("POST "+contract.PathTabExport, v.Middleware(contract.ScopeTab)(http.HandlerFunc(serve)))
 	mux.Handle("GET "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
 	mux.Handle("POST "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(serve)))
 	m.srv = httptest.NewServer(mux)

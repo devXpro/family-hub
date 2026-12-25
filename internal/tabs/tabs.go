@@ -63,6 +63,8 @@ type Caller interface {
 		opener contract.TabActionRequest) (contract.FormState, error)
 	FormSubmit(ctx context.Context, m core.ModuleID, v core.Viewer, lang, id string, form contract.Form,
 		req contract.FormRequest) (contract.TabActionResult, error)
+	TabExport(ctx context.Context, m core.ModuleID, v core.Viewer, lang string, req contract.TabExportRequest) (
+		contract.TabExportList, contract.TabExportBundles, error)
 }
 
 var _ Caller = (*gateway.Caller)(nil)
@@ -85,7 +87,8 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// Handler serves GET /api/account/modules/{id}/tab, GET .../tab/page, POST /api/account/modules/{id}/tab/action, GET and POST
+// Handler serves GET /api/account/modules/{id}/tab, GET .../tab/page, POST /api/account/modules/{id}/tab/action and
+// .../tab/export, GET and POST
 // /api/account/modules/{id}/forms/{form}, and the pins under /api/me/tabs.
 type Handler struct {
 	Deps
@@ -95,6 +98,8 @@ type Handler struct {
 	// pinsWarned holds the module/form/field keys whose prefill of a pins field was logged already, and the
 	// module/form/"bundle:"rule keys of the offered bundles it dropped (prefillBundle).
 	pinsWarned sync.Map
+	// exportWarned holds the module/rule keys of the dropped export items already logged (warnExportDrop).
+	exportWarned sync.Map
 }
 
 var _ core.RouteRegistrar = (*Handler)(nil)
@@ -147,6 +152,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	g.GET("/tab", h.get)
 	g.GET("/tab/page", h.getPage)
 	g.POST("/tab/action", h.action)
+	g.POST("/tab/export", h.export)
 	g.GET("/forms/:form", h.getForm)
 	g.POST("/forms/:form", h.postForm)
 
