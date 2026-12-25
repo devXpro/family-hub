@@ -291,18 +291,22 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
     public var bound: [String: String]
     /// Unix milliseconds of the phone's clock.
     public var approvedAt: Int64
+    /// Set by the phone only on a mint's envelope, never on one opened from a stored bundle: signed, so a receiver
+    /// tells fresh values from stored ones by it, never by the module's `context`.
+    public var mint: Bool
     /// The device signing key, base64url of 65 bytes, and its signature over `statement`.
     public var devicePub: String
     public var sig: String
 
     enum CodingKeys: String, CodingKey {
-        case v, confirm, request, context, values, bound, sig
+        case v, confirm, request, context, values, bound, sig, mint
         case approvedAt = "approved_at"
         case devicePub = "device_pub"
     }
 
     public init(confirm: String, request: String, context: String, values: [String: String],
-                bound: [String: String], approvedAt: Int64, devicePub: String = "", sig: String = "") {
+                bound: [String: String], approvedAt: Int64, mint: Bool = false, devicePub: String = "",
+                sig: String = "") {
         self.v = Self.version
         self.confirm = confirm
         self.request = request
@@ -310,6 +314,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         self.values = values
         self.bound = bound
         self.approvedAt = approvedAt
+        self.mint = mint
         self.devicePub = devicePub
         self.sig = sig
     }
@@ -323,6 +328,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         values = try c.decodeIfPresent([String: String].self, forKey: .values) ?? [:]
         bound = try c.decodeIfPresent([String: String].self, forKey: .bound) ?? [:]
         approvedAt = try c.decodeIfPresent(Int64.self, forKey: .approvedAt) ?? 0
+        mint = try c.decodeIfPresent(Bool.self, forKey: .mint) ?? false
         devicePub = try c.decodeIfPresent(String.self, forKey: .devicePub) ?? ""
         sig = try c.decodeIfPresent(String.self, forKey: .sig) ?? ""
     }
@@ -336,11 +342,13 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         try c.encode(values, forKey: .values)
         if !bound.isEmpty { try c.encode(bound, forKey: .bound) }
         try c.encode(approvedAt, forKey: .approvedAt)
+        if mint { try c.encode(mint, forKey: .mint) }
         try c.encode(devicePub, forKey: .devicePub)
         try c.encode(sig, forKey: .sig)
     }
 
-    /// `Envelope.Statement`: what `sig` signs.
+    /// `Envelope.Statement`: what `sig` signs; a mint's envelope adds one field, "mint", so any other envelope signs
+    /// exactly what it signed before the mark existed.
     public func statement(hub: String, module: String, receiver: String, keyKID: String) -> Data {
         var f = [ConfirmFormat.Label.envelopeSig, hub, module, receiver, keyKID, confirm, request, context]
         for m in [values, bound] {
@@ -348,6 +356,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
             for k in ConfirmFormat.sortedKeys(m) { f += [k, m[k] ?? ""] }
         }
         f.append(ConfirmFormat.number(approvedAt))
+        if mint { f.append("mint") }
         return ConfirmFormat.tuple(f)
     }
 

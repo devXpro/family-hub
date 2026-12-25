@@ -146,6 +146,7 @@ struct ConfirmMintTests {
         #expect(envelope.context == it.mint?.context)
         #expect(envelope.request == ConfirmFormat.encode(r.requestHash))
         #expect(envelope.approvedAt == a.decidedAt)
+        #expect(envelope.mint, "a mint's envelope is marked, and the mark is signed")
 
         // The v1 statement of the same answer does not verify: a mint is always v2.
         let v1 = ConfirmCrypto.decisionStatement(request: r.requestHash, decision: a.decision, reason: a.reason,

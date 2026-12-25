@@ -106,6 +106,7 @@ func TestSwiftVector(t *testing.T) {
 	assert.Equal(t, v.Plain.Values, env.Values)
 	assert.Equal(t, v.Plain.Bound, env.Bound)
 	assert.Equal(t, v.Login.Bundle.Context, env.Context)
+	assert.False(t, env.Mint, "an envelope opened from a stored bundle is never marked")
 	assert.Equal(t, Encode(RequestHash(v.Hub, v.Module, v.Login)), env.Request)
 	assert.Equal(t, v.Approval.Confirm.DecidedAt, env.ApprovedAt)
 	_, err = OpenEnvelope(k.rkey.ecdh, v.Approval.Confirm.Envelope, v.Hub, v.Module, "rcv_mac_2", v.Login.ID)
@@ -157,6 +158,7 @@ func checkSwiftMint(t *testing.T, v swiftVector, k vectorKeys) {
 	assert.Equal(t, got.Bound, env.Bound)
 	assert.Equal(t, m.Context, env.Context)
 	assert.Equal(t, Encode(RequestHash(v.Hub, v.Module, v.MintItem)), env.Request)
+	assert.True(t, env.Mint, "the phone marks a mint's envelope")
 
 	// The decision covers the bundle: another bundle (the login's) breaks it, and so does none.
 	swapped := v.MintApproval

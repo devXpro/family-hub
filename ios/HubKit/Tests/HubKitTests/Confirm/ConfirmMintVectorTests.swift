@@ -68,6 +68,8 @@ struct ConfirmMintVectorTests {
         let bundleStatement: String
         let bundle: String
         let envelope: ConfirmVector.Envelope
+        /// The same envelope with the mark removed and the phone's signature kept: it must not verify.
+        let unmarkedEnvelope: String
         let approval: Decision
         let denial: Decision
         let rules: Decision
@@ -76,6 +78,7 @@ struct ConfirmMintVectorTests {
         enum CodingKeys: String, CodingKey {
             case item, plain, bundle, envelope, approval, denial, rules, refusals
             case requestTuple = "request_tuple"
+            case unmarkedEnvelope = "unmarked_envelope"
             case requestHash = "request_hash"
             case bundleInfo = "bundle_info"
             case bundleStatement = "bundle_statement"
@@ -187,7 +190,13 @@ struct ConfirmMintVectorTests {
         #expect(e.values == m.plain.values && e.bound == m.plain.bound)
         #expect(e.context == m.item.mint?.context)
         #expect(e.request == m.requestHash)
+        #expect(e.mint && m.envelope.plain.mint)
         #expect(m.approval.result.confirm?.envelope == m.envelope.value)
+        // The mark is signed: without it the phone's signature does not verify.
+        #expect(throws: ConfirmFormatError.signature) {
+            try ConfirmEnvelope.open(m.unmarkedEnvelope, with: key, hub: v.hub, module: v.module,
+                                     receiver: receiver.id, confirm: m.item.id)
+        }
     }
 
     @Test func theV2DecisionsAreGosAndVerify() throws {

@@ -473,12 +473,13 @@ public struct ConfirmEngine: Sendable {
         } catch {
             return try signed(.failed, .rules, nil, nil)
         }
-        // G3: the same values for the receiver.
+        // G3: the same values for the receiver, the envelope marked as a mint's (signed, so the receiver never takes
+        // the module's context alone for where fresh values may go).
         var sealed: String?
         if let key = shortLived, let receiver = mint.receiver {
             let envelope = ConfirmEnvelope(confirm: r.item.id, request: ConfirmFormat.encode(r.requestHash),
                                            context: mint.context, values: made.values, bound: made.bound,
-                                           approvedAt: at)
+                                           approvedAt: at, mint: true)
             do {
                 sealed = try envelope.seal(to: key, hub: r.hub, module: r.module, receiver: receiver.id,
                                            signPub: keys.signPublic, sign: { try keys.sign($0) })
