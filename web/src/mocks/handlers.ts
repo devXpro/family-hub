@@ -15,6 +15,7 @@ import { liveAction, liveDocument, liveHandlers } from './live'
 import { pagesCheck, pagesPage } from './pages'
 import { configureTunnels, tunnelHandlers } from './tunnel'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
+import { cleanFreed, diskView, moduleResourcesView, resourcesView } from './resources'
 
 // ---------------------------------------------------------------- state
 
@@ -426,6 +427,7 @@ const STEPS: Record<string, string[]> = {
   stop: ['stop'],
   remove: ['stop', 'remove'],
   wipe: ['wipe'],
+  clean: ['images', 'build_cache'],
 }
 
 function startJob(module: string, kind: string, effect: MJob['effect'], failAt?: string): Job {
@@ -515,6 +517,11 @@ function apply(j: MJob) {
     db.switches = db.switches.filter((s) => s.module !== j.module)
     pullFromBundles(j.module)
     audit('module.remove.done', { target: j.module })
+  } else if (e.type === 'clean') {
+    // Everything reclaimable goes; the hub log gets the bytes freed (sizes only).
+    const freed = cleanFreed()
+    db.resources = { cleaned: { at: Date.now(), freed } }
+    audit('resources.clean', { detail: { freed: String(freed) } })
   }
   save()
 }
@@ -1906,11 +1913,47 @@ export const handlers = [
     return HttpResponse.json({ patterns: db.allowlist })
   }),
 
+  // «Ресурсы» (RES-API). The real hub answers 503 deployer_unavailable while the deployer is down; the mock always has one.
+  http.get('/api/admin/resources', async ({ request }) => {
+    await delay(ms(150))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    return HttpResponse.json(resourcesView(db, new URL(request.url).searchParams.get('history') === '1'))
+  }),
+
+  http.get('/api/admin/resources/disk', async ({ request }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const running = db.jobs.find((j) => j.kind === 'clean' && !jobOut(j).finished_at)
+    return HttpResponse.json(diskView(db, running ? { job: running.id } : null))
+  }),
+
+  http.post('/api/admin/resources/disk/clean', async ({ request }) => {
+    await delay(ms(300))
+    const g = guard(request, { superadmin: true, stepUp: true })
+    if (g) return g
+    if (db.jobs.some((j) => !jobOut(j).finished_at)) return fail(409, 'busy', 'a clean or a deploy job is running')
+    const job = startJob('', 'clean', { type: 'clean' })
+    save()
+    return HttpResponse.json({ job: job.id }, { status: 202 })
+  }),
+
+  http.get('/api/admin/modules/:id/resources', async ({ request, params }) => {
+    await delay(ms(200))
+    const g = guard(request, { superadmin: true })
+    if (g) return g
+    const r = moduleResourcesView(db, params.id as string)
+    return r ? HttpResponse.json(r) : fail(404, 'not_found', 'no such module')
+  }),
+
   http.get('/api/admin/alerts', async ({ request }) => {
     await delay(ms(200))
     const g = guard(request, { superadmin: true })
     if (g) return g
-    return HttpResponse.json(db.alerts ?? [])
+    // A plain GET is the modules' alerts only (released apps decode no other kind); `?kinds=all` adds the resource alerts.
+    const all = new URL(request.url).searchParams.get('kinds') === 'all'
+    return HttpResponse.json((db.alerts ?? []).filter((a) => all || a.kind === 'module'))
   }),
 
   http.get('/api/admin/alerts/telegram', async ({ request }) => {
