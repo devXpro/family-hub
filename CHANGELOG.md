@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-25
+
 ### Added
 
 - **Resources** (Admin → System → Resources): the server's memory, CPU and disk, the hub as a whole and each module
@@ -1224,7 +1226,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.20.0...HEAD
+[1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0
 [1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/devXpro/family-hub/compare/v1.11.0...v1.12.0
