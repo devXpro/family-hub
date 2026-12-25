@@ -188,6 +188,7 @@
   "job.not_run": "çalıştırılmadı",
   "job.queued": "Sırada bekliyor…",
   "job.step.build": "İmaj derleniyor",
+  "job.step.clean": "Artık gerekmeyenler siliniyor",
   "job.step.check": "Modül denetleniyor",
   "job.step.fetch": "Kod getiriliyor",
   "job.step.health": "Modülün yanıt vermesi bekleniyor",

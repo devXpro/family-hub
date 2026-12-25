@@ -188,6 +188,7 @@
   "job.not_run": "non eseguito",
   "job.queued": "In coda…",
   "job.step.build": "Compilazione dell’immagine",
+  "job.step.clean": "Rimozione di ciò che non serve più",
   "job.step.check": "Controllo del modulo",
   "job.step.fetch": "Download del codice",
   "job.step.health": "In attesa della risposta del modulo",

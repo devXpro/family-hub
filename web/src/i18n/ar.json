@@ -203,6 +203,7 @@
   "job.not_run": "لم تُنفَّذ",
   "job.queued": "في قائمة الانتظار…",
   "job.step.build": "بناء الصورة",
+  "job.step.clean": "إزالة ما لم يعد مطلوبًا",
   "job.step.check": "فحص الوحدة",
   "job.step.fetch": "جلب الشيفرة",
   "job.step.health": "انتظار استجابة الوحدة",

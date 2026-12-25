@@ -188,6 +188,7 @@
   "job.not_run": "no se ejecutó",
   "job.queued": "En cola…",
   "job.step.build": "Compilando la imagen",
+  "job.step.clean": "Quitando lo que ya no hace falta",
   "job.step.check": "Comprobando el módulo",
   "job.step.fetch": "Descargando el código",
   "job.step.health": "Esperando a que el módulo responda",

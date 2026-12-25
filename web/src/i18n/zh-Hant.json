@@ -184,6 +184,7 @@
   "job.not_run": "未執行",
   "job.queued": "正在排隊…",
   "job.step.build": "正在建置映像檔",
+  "job.step.clean": "正在移除不再需要的內容",
   "job.step.check": "正在檢查模組",
   "job.step.fetch": "正在取得程式碼",
   "job.step.health": "正在等待模組回應",

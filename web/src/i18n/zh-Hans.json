@@ -184,6 +184,7 @@
   "job.not_run": "未运行",
   "job.queued": "正在排队…",
   "job.step.build": "正在构建映像",
+  "job.step.clean": "正在移除不再需要的内容",
   "job.step.check": "正在检查模块",
   "job.step.fetch": "正在获取代码",
   "job.step.health": "正在等待模块响应",

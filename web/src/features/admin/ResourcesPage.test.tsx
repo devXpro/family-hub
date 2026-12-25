@@ -164,7 +164,7 @@ describe('«Free up space»', () => {
   })
 
   it('follows the job to its end and reads the disk again', async () => {
-    const done: Job = { id: 'job_clean', module: '', kind: 'clean', state: 'succeeded', steps: [{ name: 'images', state: 'succeeded' }], log_tail: '', started_at: '2026-12-25T06:00:00Z', finished_at: '2026-12-25T06:00:09Z' }
+    const done: Job = { id: 'job_clean', module: '', kind: 'clean', state: 'succeeded', steps: [{ name: 'clean', state: 'succeeded' }], log_tail: '', started_at: '2026-12-25T06:00:00Z', finished_at: '2026-12-25T06:00:09Z' }
     const fetch = hub((url, init) => {
       if (url.includes('/disk/clean') && init?.method === 'POST') return json({ job: 'job_clean' }, 202)
       if (url.includes('/api/admin/jobs/job_clean')) return json(done)

@@ -196,6 +196,7 @@
   "job.not_run": "nie uruchomiono",
   "job.queued": "Czekamy w kolejce…",
   "job.step.build": "Budowanie obrazu",
+  "job.step.clean": "Usuwamy to, co niepotrzebne",
   "job.step.check": "Sprawdzanie modułu",
   "job.step.fetch": "Pobieranie kodu",
   "job.step.health": "Czekanie na odpowiedź modułu",

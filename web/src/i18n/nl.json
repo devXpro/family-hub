@@ -188,6 +188,7 @@
   "job.not_run": "niet uitgevoerd",
   "job.queued": "Wacht in de rij…",
   "job.step.build": "Image bouwen",
+  "job.step.clean": "Verwijderen wat niet meer nodig is",
   "job.step.check": "Module controleren",
   "job.step.fetch": "Code ophalen",
   "job.step.health": "Wachten tot de module reageert",

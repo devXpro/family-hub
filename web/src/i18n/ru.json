@@ -188,6 +188,7 @@
   "job.not_run": "не выполнялся",
   "job.queued": "Ждём своей очереди…",
   "job.step.build": "Собираем образ",
+  "job.step.clean": "Удаляем ненужное",
   "job.step.check": "Проверяем модуль",
   "job.step.fetch": "Скачиваем код",
   "job.step.health": "Ждём, пока модуль ответит",

@@ -180,6 +180,7 @@
   "job.not_run": "not run",
   "job.queued": "Waiting in line…",
   "job.step.build": "Building the image",
+  "job.step.clean": "Removing what is no longer needed",
   "job.step.check": "Checking the module",
   "job.step.fetch": "Fetching the code",
   "job.step.health": "Waiting for the module to answer",

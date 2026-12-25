@@ -427,7 +427,7 @@ const STEPS: Record<string, string[]> = {
   stop: ['stop'],
   remove: ['stop', 'remove'],
   wipe: ['wipe'],
-  clean: ['images', 'build_cache'],
+  clean: ['clean'],
 }
 
 function startJob(module: string, kind: string, effect: MJob['effect'], failAt?: string): Job {
