@@ -1,0 +1,180 @@
+{
+  "comment": "Test vectors of the generator of a mint (docs/CONTRACT.md \"Minting a bundle\"): rng is the random byte stream in hex, read one byte at a time; used is how many bytes the generator consumed (reading past the stream is a failure); length is the value's length. pkg/contract/confirm's TestGenerateVector makes this file and checks it.",
+  "version": 1,
+  "alphabets": {
+    "digit": "0123456789",
+    "lower": "abcdefghijklmnopqrstuvwxyz",
+    "symbol": "!#$%\u0026*+-=?@^_",
+    "upper": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  },
+  "cases": [
+    {
+      "name": "default",
+      "rule": {
+        "length": 20,
+        "symbols": "basic"
+      },
+      "rng": "fa331ab5e4973f7640d6507a15f8dfdc6080b378dd3f1600153d3495fe84b9eb",
+      "length": 20,
+      "password": "ZA5QBb-4cCs8v-LIIe36",
+      "used": 20
+    },
+    {
+      "name": "length 8 becomes the floor of 12",
+      "rule": {
+        "length": 8,
+        "symbols": "basic"
+      },
+      "rng": "a4b3f1e4cc3995a2038f6034393efe5f46b6d32cc9934c2736712cf144ba6345",
+      "length": 12,
+      "password": "O33Qs5-zMdtI",
+      "used": 11
+    },
+    {
+      "name": "max 10 caps the length",
+      "rule": {
+        "length": 20,
+        "symbols": "basic",
+        "max": 10
+      },
+      "rng": "ad7583ceb741f4b15bbf4f2fb881c5818972fec3b42d84b384a7bd24c6e923bf",
+      "length": 10,
+      "password": "X3hu7d-61D",
+      "used": 9
+    },
+    {
+      "name": "max 8 lowers the floor to 8",
+      "rule": {
+        "length": 8,
+        "symbols": "none",
+        "max": 8
+      },
+      "rng": "2cd7b6a55fbc555fdca1c32ac4be56ca25563bbfe2919cb6560409802a319f26",
+      "length": 8,
+      "password": "SD6PHcxH",
+      "used": 8
+    },
+    {
+      "name": "none with max 16",
+      "rule": {
+        "length": 20,
+        "symbols": "none",
+        "max": 16
+      },
+      "rng": "d0e53ebcdb95234e308fe95694206b375200269f4f2620205116a10456f1a7f7",
+      "length": 16,
+      "password": "wRacHzJqWtVyyGT3",
+      "used": 16
+    },
+    {
+      "name": "extended with min 30",
+      "rule": {
+        "length": 20,
+        "symbols": "extended",
+        "min": 30
+      },
+      "rng": "b56e0c138e2b8f6bf875b68833b6c68f2c696262e763ad91cd335221cc4a9139372f0fd50624e33f80c85547302d5819d4bc32bbdba1f63f01fe90767a0204f8",
+      "length": 30,
+      "password": "FJmt*R+GQG9ZGW+SExxyx=3ZhH2_=5",
+      "used": 32
+    },
+    {
+      "name": "extended, 12 characters",
+      "rule": {
+        "length": 12,
+        "symbols": "extended"
+      },
+      "rng": "52def9f7ba58051d26b450fbf73740f41414223389545549333cce5267dae585",
+      "length": 12,
+      "password": "h@KnfDMEf3$u",
+      "used": 17
+    },
+    {
+      "name": "max_consecutive 1",
+      "rule": {
+        "length": 20,
+        "symbols": "basic",
+        "max_consecutive": 1
+      },
+      "rng": "5a0ab14dcb54206c3ffc8a74635c8ffbdb1264425ef0c80a2157a10c90531187",
+      "length": 20,
+      "password": "Ck1prw-GUbo2L-EtHsMe",
+      "used": 20
+    },
+    {
+      "name": "the first candidate lacks a digit",
+      "rule": {
+        "length": 20,
+        "symbols": "basic"
+      },
+      "rng": "001a011b021c031d041e051f062007210822486f4ee10e5f530462cb342f7db2baef579903e625f24260aaf9c87cbdd54b21",
+      "length": 20,
+      "password": "kXqNoH-veKr0V-b2a1zD",
+      "used": 36
+    },
+    {
+      "name": "bytes from 248 are skipped",
+      "rule": {
+        "length": 20,
+        "symbols": "basic"
+      },
+      "rng": "fff800fafb3dfcfdfe3489c08d29e0e8847b161b83b7f8b1b17ffed22e010b4a3306929cb0323b7b1822",
+      "length": 20,
+      "password": "a90ngr-PMUi9w-Bh711d",
+      "used": 26
+    },
+    {
+      "name": "extended skips bytes from 225",
+      "rule": {
+        "length": 12,
+        "symbols": "extended"
+      },
+      "rng": "e1ff4ae0001a34011b350236031cbbf391f744e2c8bf54916ab116e50dc3545bfc0282a64d0581f1a7a96627e03d",
+      "length": 12,
+      "password": "__aA0bB1c2dC",
+      "used": 14
+    },
+    {
+      "name": "64 characters basic",
+      "rule": {
+        "length": 64,
+        "symbols": "basic"
+      },
+      "rng": "b2594b931c54ed540de5b400b348352466e3863fe11971e37df96a28918bcfb463e3cdbcce2241fac2981521b51f9d4b0969228b94ea394f0de51aa4ab98b79e",
+      "length": 64,
+      "password": "2BnxCw-ZwnR4a-3k1KOP-kbNzZP-bSOvpv-4LPtcu-IdiCvH-5FHnjR-IpyW5r-n",
+      "used": 57
+    },
+    {
+      "name": "64 characters extended",
+      "rule": {
+        "length": 64,
+        "symbols": "extended"
+      },
+      "rng": "8f2005548457c453297d404878a11f4eb7af7aac1288d9064648850bcd3935defdc5e5523ef390f94b9682ac25d6f6ca52c009df739ad31bc75c7eb271943ed81d51f50d9445cb0685b25b9c15a52ed32163b07976d22626427faa55e39423bc",
+      "length": 64,
+      "password": "+Gfj5mUiPY$@TlFdHzVws9*g=@6l351@Vh!-aa3wL$0hQj^Oe9BXrZCM^!\u0026Dgn^-",
+      "used": 70
+    },
+    {
+      "name": "impossible",
+      "rule": {
+        "length": 20,
+        "symbols": "basic",
+        "min": 40,
+        "max": 30
+      },
+      "error": "rules"
+    },
+    {
+      "name": "min above a max below the floor",
+      "rule": {
+        "length": 8,
+        "symbols": "none",
+        "min": 12,
+        "max": 10
+      },
+      "error": "rules"
+    }
+  ]
+}
