@@ -1,4 +1,5 @@
 Neu: Sieh zu, was dein Assistent im Browser tut. Tippe auf „Steuerung übernehmen“, um zu helfen, und auf „Fertig“, wenn du so weit bist.
 Braucht er dich für ein Captcha, einen Code oder eine Zahlung, bittet er dich um Hilfe. Du kannst den Bildschirm vergrößern, dein iPhone seitwärts drehen oder „Dunkler Bildschirm“ einschalten.
+Auch am Handy bequem: Ein kleiner Stick scrollt die Seite, und tippst du auf ein Feld auf der Website, erscheint die Tastatur.
 Neu: „Familien-Internet“ – die Dienste, die du auswählst, gehen über deinen Heimrouter ins Internet, und du entscheidest, welche davon auf dein Heimnetzwerk zugreifen dürfen.
 Verbesserungen und Fehlerbehebungen.

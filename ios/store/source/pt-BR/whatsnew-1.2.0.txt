@@ -1,4 +1,5 @@
 Novidade: veja o que seu assistente faz no navegador. Toque em «Assumir o controle» para ajudar e em «Concluído» quando terminar.
 Se ele precisar de você para um captcha, um código ou um pagamento, pede que você intervenha. Aproxime a tela, vire o iPhone de lado ou ative «Tela escura».
+Prático no iPhone: uma bolinha rola a página e, ao tocar em um campo do site, o teclado aparece.
 Novidade: «Internet da família»: os serviços que você escolher acessam a internet pelo roteador de casa, e você decide quais deles podem alcançar a rede doméstica.
 Melhorias e correções.

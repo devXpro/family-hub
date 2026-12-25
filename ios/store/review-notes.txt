@@ -2,8 +2,8 @@ Family Hub AI is the iPhone and Apple Watch app of Family Hub, an open-source, s
 
 1. DEMO MODE (no hub, no sign-in)
 - Launch the app. On the first screen tap "Try the demo".
-- A built-in sample family ("Our Family") runs on the iPhone. Nothing leaves the device.
-- Visit the tabs: Reminders, Diary, Services, Family and Admin. In Reminders, open a row, or tap "+" to add one.
+- A built-in sample family ("Our Family") runs on the iPhone; nothing leaves it.
+- Visit the tabs (Reminders, Diary, Services, Family, Admin); in Reminders open a row or tap "+" to add one.
 - The demo cannot connect Claude or send test alerts or calls (it says so): use the demo hub.
 - To leave: tap the "Demo" badge at the top left, then "Leave the demo".
 
@@ -11,7 +11,7 @@ Family Hub AI is the iPhone and Apple Watch app of Family Hub, an open-source, s
 A real hub (version 1.18.0) with made-up people and data for App Review. Sign-in: a one-time link pasted in the app.
 - Hub address: {{DEMO_HUB_URL}}
 - Sign-in links (each works once; copy one; the last is the family owner): {{REVIEW_LINKS}}
-- Open the app and on the first screen tap "Paste" (or "I already have an account", paste it into the address field, "Continue").
+- In the app, tap "Paste" on the first screen (or "I already have an account", paste, "Continue").
 - Tap "Get started", "Create passkey" (the app's own key, no system passkey sheet), confirm with Face ID or the passcode, then "Open services".
 - When asked, tap "Allow" on "Notifications and calls".
 - Then Family > Notifications and calls: "Test notification" arrives in seconds; "Test call" rings the iPhone, and answering reads a sentence aloud.
@@ -23,15 +23,16 @@ Family Hub AI is not a calling app. There is no voice or video between people an
 - It can be switched off: Family > Notifications and calls has a switch for this iPhone, one for the Apple Watch, and a "Calls" switch for each service.
 
 4. DELETE MY ACCOUNT
-Family > "Delete my account" (the person's own account on the hub; it asks for Face ID). Members can delete themselves; an owner can while another owner remains.
+Family > "Delete my account" (the person's own account on the hub; Face ID). Members can delete themselves; an owner can while another owner remains.
 
 5. PERMISSIONS
-Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face ID: only to unlock the app's own key on the iPhone. Notifications: alerts and calls from the person's own hub, asked once after a hub connects.
+Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face ID: only to unlock the app's own key on the iPhone. Notifications: alerts and calls from the person's own hub, asked once.
 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
 7. NEW IN 1.2.0
-Not in Demo mode or on the demo hub (no public live browser, tunnels off): these need a family's own hub with the Browser module and a WireGuard router.
+Not in Demo mode or on the demo hub (no public live browser, tunnels off): they need a family's own hub with the Browser module and a WireGuard router.
 - Live screen: a picture of a page the hub's browser opens for the person's assistant; watch, "Take control" to help (captcha, code, payment), "Done". No web view or address field.
+- On the iPhone: a scroll stick; a tap on a page's field raises the keyboard.
 - Tunnel cards: Family > "Family internet", Admin > "Hub tunnel" send a WireGuard profile to the hub (no VPN on the iPhone). On the demo hub (owner link): "Unavailable".
