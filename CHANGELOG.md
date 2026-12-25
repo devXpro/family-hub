@@ -8,9 +8,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - **Resources** (Admin → System → Resources): the server's memory, CPU and disk, the hub as a whole and each module
   container by container, with a worker named by its person; the disk by kind, by module and by family; and «Free up
-  space», which removes Docker leftovers the hub no longer needs (dangling images, old images of the hub's own
-  services but the last, module images beyond the current and the previous, Docker's unused build cache), with
-  step-up and an entry in the hub log (`resources.clean`, with the bytes freed). The admin API:
+  space», which removes Docker leftovers the hub no longer needs, found by the hub's labels only (old images of the
+  hub's own compose services but the last of each, module images beyond the current and the previous and their
+  untagged leftovers), and Docker's unused build cache, which is the whole server's and says so, with step-up and an entry in the hub log (`resources.clean`, with the bytes freed). The admin API:
   `GET /api/admin/resources`, `GET /api/admin/resources/disk`, `POST /api/admin/resources/disk/clean` and
   `GET /api/admin/modules/{id}/resources`.
 - **The contract's `usage`** (docs/CONTRACT.md, "Usage"): a module that declares `usage: true` serves
