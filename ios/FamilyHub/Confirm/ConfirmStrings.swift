@@ -491,5 +491,23 @@ extension L {
             .init("confirm.done.button", defaultValue: "Done", table: "Confirm",
                   comment: "Button under a finished pairing when VoiceOver is on (otherwise the sheet closes by itself). Short.")
         }
+
+        // MARK: A mint: values this iPhone makes and saves
+
+        static var mintHeader: LocalizedStringResource {
+            .init("confirm.mint.header", defaultValue: "To save, sealed to this iPhone", table: "Confirm",
+                  comment: "Section header on the confirmation sheet when a service asks this iPhone to create a new login (e.g. a password for a site the assistant signs up on): below it, the site, the login and the password this iPhone will make, which are saved encrypted to this iPhone's own key. Short.")
+        }
+
+        static func mintMade(_ count: Int) -> LocalizedStringResource {
+            .init("confirm.mint.made", defaultValue: "\(count) characters, made on this iPhone", table: "Confirm",
+                  comment: "On the confirmation sheet of a new login, beside a field name such as \"password\": this iPhone will generate that value itself after Face ID, with this many characters; it is never shown. Placeholder: the number of characters, 8 to 64.")
+        }
+
+        static var rules: LocalizedStringResource {
+            .init("confirm.done.rules", defaultValue: "This iPhone can't make a password that fits this site's rules.",
+                  table: "Confirm",
+                  comment: "A service asked this iPhone to create a new password, but the site's password rules (length, characters) cannot be met; nothing was made or sent.")
+        }
     }
 }

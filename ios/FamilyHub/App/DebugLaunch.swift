@@ -52,10 +52,11 @@ import UserNotifications
 ///   school:today:t1` pushes a row's page, and `-fakeTabPageEdit YES` opens its "Edit" form (`ModuleTabDebug`).
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
 ///   a Face ID that says yes) and registered once the tabs show.
-///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner|browser` does that too, then the fake module asks and
-///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
-///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
-///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-scan`: the
+///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner|browser|signup|signup-rules` does that too, then
+///   the fake module asks and the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending
+///   banner; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name is
+///   trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed; `signup`: a mint, a new
+///   login whose password this iPhone makes; `signup-rules`: a mint whose password rule no value fits). `pair`, `pair-mismatch` and `pair-scan`: the
 ///   fake module pairs a receiver (a confirmation with `trust`), with its code kept on this iPhone as after a form, a
 ///   different code kept, or nothing kept (the sheet asks to scan or type the code); `pair-twin`: as `pair`, with
 ///   another receiver of the same name trusted already, so the sheet warns.
@@ -456,6 +457,8 @@ enum DebugLaunch {
         case "mismatch": .mismatch
         case "forged": .forged
         case "browser": .browserLogin
+        case "signup": .signup
+        case "signup-rules": .signupRules
         default: .login
         }
         // `browser`: this iPhone read the vault's form before (as when the login was saved on it), so the checked value
