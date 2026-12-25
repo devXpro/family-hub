@@ -1251,7 +1251,8 @@ asks for a new door code, a fresh API secret.
 When the hub takes the item it also checks it against the module's own forms (`confirm.CheckMintForms`; a failure is
 `refused`/`invalid`): `form` is a form of the manifest with a field sealed to the device; every key of `values` and
 `generate` is a field of that form with `type: sealed`, `seal: device`; no key of `values` is a field whose
-`autocomplete` is `current-password` or `new-password` (a password is only ever generated, never given); every key of
+`autocomplete` is `current-password` or `new-password` (a field the manifest marks as a password is only ever
+generated, never given; the phone shows every given value in clear whatever the item says); every key of
 `bound` is a `type: text` field of that form.
 
 ```json

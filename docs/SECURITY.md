@@ -1152,12 +1152,15 @@ so no message of one kind reads as another.
   a new bundle of a module form; every such record is still made by the phone after Face ID, with its own keys, so the
   phone later opens it as one of its own, and the rule that the phone opens only bundles its own bundle key signed holds.
   - *A lying module* can mint a record for any site and login: the sheet shows every given value and bound text in
-    full ("To save, sealed to this iPhone"), a password can never be given (the hub refuses a `values` key whose field
-    is a password field, and the phone shows any given value in clear), and the generated value goes only into the
-    bundle and to a receiver the phone trusts (the same key and pin checks as a login). The harm is clutter. It cannot
-    choose or weaken the value beyond the floor: every candidate is uniformly random over the alphabet, `pattern`,
-    `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is at least 12 (the site's
-    maximum when it caps lower, never under 8). It cannot get the phone to mint twice for one item: a retry sends the same answer.
+    full ("To save, sealed to this iPhone"). The hub refuses a given value for a field the manifest marks as a
+    password (`autocomplete` `current-password` or `new-password`); that check rests on the module's own manifest (a
+    module that ships its password field without the token passes it, and a lying hub shows the phone what it likes),
+    so the real barrier is that, whatever the item says, the phone shows every given value in clear. The generated value
+    goes only into the bundle and to a receiver the phone trusts (the same key and pin checks as a login). The harm is
+    clutter. It cannot choose or weaken the value beyond the floor: every candidate is uniformly random over the
+    alphabet, `pattern`, `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is
+    at least 12 (the site's maximum when it caps lower, never under 8). It cannot get the phone to mint twice for one
+    item: a retry sends the same answer.
   - *A lying hub* can swap the returned bundle for another authentic bundle of the person: the v2 decision signs the
     SHA-256 of the bundle string, and the request hash binds the hub, the module, the account, the person and the form,
     so a module that checks the answer (`confirm.VerifyAnswer`) refuses the swap; the phone binds the same values into
