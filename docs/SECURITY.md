@@ -603,7 +603,7 @@ Accepted or open:
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"; `usage`, see "The no-data-path rule"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -962,6 +962,17 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   it, so it is never stored (`module_alerts` keeps ids, times and two flags), logged or answered. A module that
   answers no family is one alert with no account id. `TestNoDataPath` covers the alerts route too;
   `alerts.TestNoDetailAnywhere` checks the messages, the stored rows and the logs.
+- **Sizes are metadata, like counts** (the «Ресурсы» page, `internal/resources`). The superadmin sees how much memory,
+  CPU and disk each module and container takes, and how many bytes each family keeps across the modules that declare
+  `usage` (docs/CONTRACT.md, "Usage"): the hub asks such a module, as itself (`clt` `hub`, scope `usage`, naming
+  nobody), at most every 10 minutes, and gets sizes per account id, never content, item counts or names; the family's
+  name comes from the hub's own accounts. The page names the person of a worker container (from the hub's workers
+  records, as the module's sessions page already does). The resource alerts (`internal/alerts`, a container at 90 % of
+  its memory limit for 3 minutes, the disk under 10 % free) carry a module id, a container's name and role and
+  percentages, in the admin list (`GET /api/admin/alerts?kinds=all`) and in Telegram, never a person's or a family's
+  name; they live in memory. The clean
+  (`POST /api/admin/resources/disk/clean`) needs step-up and is audited as `resources.clean`, with the job id when it
+  starts and its state and the bytes freed when it ends; what it removes is the deployer's (section 5).
 - A person's name in an audit row is the current name when the actor is in the reader's account, else the name stored
   in the entry's `detail.actor_name` (removed from `detail` by the API). The stored name is personal data
   kept after the person is gone; it goes with the account's entries.
