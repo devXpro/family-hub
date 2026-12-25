@@ -25,7 +25,8 @@ import (
 
 // Confirmations (docs/CONTRACT.md "Confirmations", docs/PUSH.md "Confirmations"): a module's item of kind
 // contract.NotifyConfirm goes as a time-sensitive alert push to the person's iPhones that registered device keys (with
-// a bundle, only to the one whose key agreement key it is sealed to), and stays open until a device answers with a
+// a bundle, only to the one whose key agreement key it is sealed to; with a trust or a mint, only to those whose app
+// registered that feature), and stays open until a device answers with a
 // decision signed by its device key, the person decides on the web (an approval with a fresh passkey step-up, only for
 // requires any without a bundle), or it expires. The decision goes to the module once, as every result. The hub keeps
 // a confirmation's item exactly as the module wrote it, for the phone hashes what the hub hands it.
@@ -39,7 +40,8 @@ const (
 	confirmGrace = contract.ConfirmAnswerGrace * time.Second
 	// confirmRecheck is how often an open confirmation is looked at again for devices that are gone.
 	confirmRecheck = time.Minute
-	// maxAnswerBody caps the body of a device's answer (an envelope is at most confirm.EnvelopeMaxLen characters).
+	// maxAnswerBody caps the body of a device's answer (an envelope is at most confirm.EnvelopeMaxLen characters, a
+	// minted bundle confirm.DeviceMaxValueLen).
 	maxAnswerBody = 16 << 10
 	// confirmOpen is the state of a confirmation nobody has decided yet (the confirmation routes' "state").
 	confirmOpen = "open"
@@ -257,12 +259,14 @@ func (s *Service) recheckConfirm(ctx context.Context, it *Item, now time.Time) (
 }
 
 // canConfirm reports whether device d can confirm item it: an iPhone of the item's account and person with device
-// keys, for a bundle the one whose key agreement key the bundle is sealed to, and for a trust one whose registration
-// lists contract.ConfirmFeatureTrust (an older app would not pin the receiver).
+// keys, for a bundle the one whose key agreement key the bundle is sealed to, for a trust one whose registration
+// lists contract.ConfirmFeatureTrust (an older app would not pin the receiver), and for a mint one whose registration
+// lists contract.ConfirmFeatureMint (an older app would show a plain approval and make nothing).
 func canConfirm(d Device, it Item) bool {
 	return it.Confirm != nil && d.Account == it.Account && d.Person == it.Person && d.Platform == PlatformIOS &&
 		d.Keys != nil && (it.Confirm.KID == "" || confirm.KID(d.Keys.Agree) == it.Confirm.KID) &&
-		(it.Confirm.Item.Trust == nil || slices.Contains(d.ConfirmFeatures, contract.ConfirmFeatureTrust))
+		(it.Confirm.Item.Trust == nil || slices.Contains(d.ConfirmFeatures, contract.ConfirmFeatureTrust)) &&
+		(it.Confirm.Item.Mint == nil || slices.Contains(d.ConfirmFeatures, contract.ConfirmFeatureMint))
 }
 
 // needsDevice reports whether confirmation it ends no_devices when no device can confirm it: everything but a
@@ -442,6 +446,7 @@ type confirmAnswerBody struct {
 	DecidedAt int64  `json:"decided_at"`
 	DeviceKey string `json:"device_key"`
 	Envelope  string `json:"envelope"`
+	Bundle    string `json:"bundle"`
 	Sig       string `json:"sig"`
 }
 
@@ -548,7 +553,7 @@ func checkDecision(decision, reason string) error {
 		ok = reason == "" || reason == contract.ReasonUntrusted
 	case contract.ResultFailed:
 		ok = slices.Contains([]string{contract.ReasonMismatch, contract.ReasonReceiverChanged,
-			contract.ReasonReceiverKey, contract.ReasonOpen, contract.ReasonTooLarge}, reason)
+			contract.ReasonReceiverKey, contract.ReasonOpen, contract.ReasonTooLarge, contract.ReasonRules}, reason)
 	}
 	if !ok {
 		return invalid("decision must be approved, denied or failed, with a reason of the contract")
@@ -558,25 +563,35 @@ func checkDecision(decision, reason string) error {
 
 // deviceAnswer is the module's part of device d's answer b to confirmation it. An approval is signed; a denial or a
 // failure may be. A signed answer names d's signing key and verifies over the request the hub handed out; an unsigned
-// one carries nothing but when.
+// one carries nothing but when. The approval of a mint carries the bundle the phone made: a bundle sealed to d's own
+// key agreement key with room for the mint's bound texts (the hub cannot open it; the signed decision covers it).
 func (s *Service) deviceAnswer(it Item, d Device, b confirmAnswerBody) (*contract.ConfirmAnswer, error) {
 	if b.Decision != contract.ResultApproved && b.Sig == "" && b.DeviceKey == "" {
-		if b.Envelope != "" {
-			return nil, invalid("an envelope goes only with a signed approval")
+		if b.Envelope != "" || b.Bundle != "" {
+			return nil, invalid("an envelope or a bundle goes only with a signed approval")
 		}
 		return &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: b.DecidedAt}, nil
 	}
 	if b.DeviceKey != confirm.KID(d.Keys.Sign) {
 		return nil, invalid("device_key is not the device's signing key")
 	}
+	switch mint := it.Confirm.Item.Mint; {
+	case mint != nil && b.Decision == contract.ResultApproved:
+		if !confirm.ValidBundle(b.Bundle) || confirm.BundleKID(b.Bundle) != confirm.KID(d.Keys.Agree) ||
+			!confirm.BundleHolds(b.Bundle, mint.Bound) {
+			return nil, invalid("the approval of a mint carries the bundle the phone made, sealed to its own key")
+		}
+	case b.Bundle != "":
+		return nil, invalid("a bundle goes only with the approval of a mint")
+	}
 	hub, module := s.Site.PublicURL, string(it.Module)
 	ans := &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: b.DecidedAt, DeviceKey: b.DeviceKey,
 		DevicePub: confirm.Encode(d.Keys.Sign), Request: confirm.Encode(confirm.RequestHash(hub, module, it.Confirm.Item)),
-		Sig: b.Sig, Envelope: b.Envelope}
+		Sig: b.Sig, Envelope: b.Envelope, Bundle: b.Bundle}
 	res := contract.NotifyResult{ID: it.ItemID, State: b.Decision, Reason: b.Reason, Confirm: ans}
 	if err := confirm.VerifyAnswer(hub, module, it.Confirm.Item, res); err != nil {
-		return nil, invalid("the answer does not verify: a signature over this request by the device's key, and an " +
-			"envelope only on an approval for a receiver, sealed to its key")
+		return nil, invalid("the answer does not verify: a signature over this request by the device's key, an " +
+			"envelope only on an approval for a receiver, sealed to its key, and a bundle only on the approval of a mint")
 	}
 	return ans, nil
 }
@@ -653,6 +668,11 @@ func (s *Service) listConfirms(c *gin.Context) {
 		if b := oi.Bundle; b != nil && b.Receiver != nil {
 			if key, err := confirm.DecodeKey(b.Receiver.Identity); err == nil {
 				e.Receiver = &receiverEntry{Name: b.Receiver.Name, Fingerprint: confirm.Fingerprint(key)}
+			}
+		}
+		if m := oi.Mint; m != nil && m.Receiver != nil {
+			if key, err := confirm.DecodeKey(m.Receiver.Identity); err == nil {
+				e.Receiver = &receiverEntry{Name: m.Receiver.Name, Fingerprint: confirm.Fingerprint(key)}
 			}
 		}
 		if tr := oi.Trust; tr != nil {

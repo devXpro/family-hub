@@ -451,7 +451,7 @@ func TestNotifyConfirm(t *testing.T) {
 	back.Confirm.Item = contract.OutboxItem{}
 	back.Result = &notify.Result{State: contract.ResultApproved, Device: notify.DeviceIPhone, At: now,
 		Confirm: &contract.ConfirmAnswer{Via: contract.ViaDevice, DecidedAt: 1800000042123, DeviceKey: "k",
-			DevicePub: "p", Request: "r", Sig: "s", Envelope: "fhenv.v1.e.f"}}
+			DevicePub: "p", Request: "r", Sig: "s", Envelope: "fhenv.v1.e.f", Bundle: "dsealed.v2.b"}}
 	require.NoError(t, n.UpdateItem(ctx, back))
 	done, err := n.GetItem(ctx, it.ID)
 	require.NoError(t, err)

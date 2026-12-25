@@ -57,7 +57,7 @@ func (s *Service) sendResults(ctx context.Context, m core.ModuleID) {
 }
 
 // SendResult sends item it's result to its module once, and records the outcome: taken, to be sent again, or dropped
-// after resultLife. A confirmation's envelope is forgotten once the result is taken or dropped.
+// after resultLife. A confirmation's envelope and minted bundle are forgotten once the result is taken or dropped.
 func (s *Service) SendResult(ctx context.Context, it Item) error {
 	if it.Result == nil || it.Module == "" {
 		return nil
@@ -82,10 +82,11 @@ func (s *Service) SendResult(ctx context.Context, it Item) error {
 	}
 	for range 5 {
 		it.ResultPending, it.ResultAttempts, it.ResultNextAt = pending, attempts, next
-		if !pending && it.Result != nil && it.Result.Confirm != nil && it.Result.Confirm.Envelope != "" {
-			// The module took the envelope (or never will): the hub keeps it no longer.
+		if !pending && it.Result != nil && it.Result.Confirm != nil &&
+			(it.Result.Confirm.Envelope != "" || it.Result.Confirm.Bundle != "") {
+			// The module took the envelope and the minted bundle (or never will): the hub keeps them no longer.
 			a := *it.Result.Confirm
-			a.Envelope = ""
+			a.Envelope, a.Bundle = "", ""
 			it.Result.Confirm = &a
 		}
 		err := s.Store.UpdateItem(ctx, it)
