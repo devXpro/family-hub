@@ -83,7 +83,7 @@ type Discovery struct {
 	// v1.13.0): FormFields. An app draws a form field of another type only when it is listed; an older hub has no such
 	// key, which a reader takes as none.
 	FormFields []string `json:"form_fields"`
-	// Confirm says the hub takes an iPhone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
+	// Confirm says the hub takes a phone's device keys (PUT /api/me/devices/{device} "keys") and delivers modules'
 	// confirmations (docs/PUSH.md, "Confirmations"): true whenever Push is. A hub that predates it has no such key,
 	// which a reader takes as false: the app sends its keys, and offers confirmations, only to a hub that says so.
 	Confirm bool `json:"confirm"`

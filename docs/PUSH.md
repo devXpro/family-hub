@@ -17,16 +17,16 @@ official app sends through the relay of that team. The relay sees device tokens 
 hub seals every payload with a key the device made and sent only to the hub.
 
 Contents: [configuration](#configuration) · [devices](#devices) · [device keys](#device-keys) ·
-[switches](#switches) · [delivery](#delivery) · [hub alerts](#hub-alerts) · [the sealed payload](#the-sealed-payload) ·
-[calls](#calls) ·
-[confirmations](#confirmations) · [the relay](#the-relay) · [lifecycle](#lifecycle) · [threats](#threats).
+[Android](#android) · [switches](#switches) · [delivery](#delivery) · [hub alerts](#hub-alerts) ·
+[the sealed payload](#the-sealed-payload) · [calls](#calls) · [confirmations](#confirmations) · [the relay](#the-relay) ·
+[lifecycle](#lifecycle) · [threats](#threats).
 
 ## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | The relay's origin, without a path, query or credentials (a path is refused at the start: requests are signed over the relay's own paths); `off` turns pushes off (every outbox item ends `refused`/`disabled`, registering a device and a test answer 409 `push_off` while listing, switching and deleting devices still work, discovery says `"push": false`). |
-| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | `platform:bundle` pairs whose devices may register. |
+| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | `platform:bundle` pairs whose devices may register. `android:<applicationId>` adds an Android app ([Android](#android)); no default names one, so a hub takes no Android device until its operator adds it. |
 
 The hub signs its requests to the relay with an Ed25519 key of its own, made at the first start and kept in the data
 directory (`data/hub/keys/push-relay.key`, 0600); it is never the key the hub signs module identities with. The relay keeps
@@ -76,15 +76,15 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 
 | Field | Rule |
 |---|---|
-| `platform` | `ios` or `watchos` |
-| `bundle` | the bundle `FH_APP_BUNDLES` names for the platform |
-| `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build); only an environment the relay serves (its `/v1/info`), else 409 `env_unsupported` |
-| `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device |
-| `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device. A request that carries a watch's `alert_token` and gets 400 `invalid` is sent once more without it (the VoIP token and a first registration always go); the app sends that hub the watch's alert token again only after a fresh discovery says `watch_alerts` |
+| `platform` | `ios` or `watchos`; `android` only on a hub whose `FH_APP_BUNDLES` names an Android app ([Android](#android)) |
+| `bundle` | the bundle `FH_APP_BUNDLES` names for the platform (on Android the applicationId) |
+| `env` | `production` (TestFlight and the App Store) or `sandbox` (a development build); only an environment the relay serves (its `/v1/info`), else 409 `env_unsupported`. Always `production` on `android`, which is never checked against the relay |
+| `voip_token` | hex of 16–100 bytes: the PushKit token. Required to ring the device, and on `ios` and `watchos` always required. None on `android` |
+| `alert_token` | optional, hex of 16–100 bytes: the notification token, an iPhone's or an Apple Watch's own. Required for alerts. None on `android`. A hub that does not say `watch_alerts` in discovery (older than v1.9.0) refuses it on a `watchos` device. A request that carries a watch's `alert_token` and gets 400 `invalid` is sent once more without it (the VoIP token and a first registration always go); the app sends that hub the watch's alert token again only after a fresh discovery says `watch_alerts` |
 | `seal_key` | standard base64 of 32 random bytes the device made: the key of its [sealed payloads](#the-sealed-payload). The hub never returns it |
-| `name` | `iPhone` or `Apple Watch`: the kind of device, never the person's own name for it |
+| `name` | `iPhone` or `Apple Watch`, `Android phone` on `android`: the kind of device, never the person's own name for it |
 | `ring` | optional, default `true` on creation: "Ring this device" |
-| `keys` | optional, `ios` only and only on a hub whose discovery says `confirm`: the public parts of the phone's two Secure Enclave keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
+| `keys` | optional, `ios` or `android` and only on a hub whose discovery says `confirm`: the public parts of the phone's two hardware keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
 | `confirm_features` | optional, a list of strings: the kinds of [confirmation](#confirmations) beyond the basic ones that this app can approve. The hub keeps those it knows, today only `trust` (`contract.ConfirmFeatureTrust`: a confirmation that pairs a receiver, CONTRACT.md "Pairing a receiver"), and ignores the rest, so an app may list features of a newer hub. Given, it replaces the stored list (`[]` clears it); left out, the stored list stays. The app sends it with every registration that sends `keys`, listing what its version can do. Only a session sets it, never the device's own updates. A hub that predates the field ignores it, as any unknown field |
 | `lang` | optional (since v1.18.0): the BCP 47 tag of the language the app shows the hub in, the one it passes as `?lang=` (`ru`, `pt-BR`; `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`, at most 35 characters, else 400 `invalid`). Given, it replaces the stored one (`""` clears it); left out, it stays. The app sends it with every registration and whenever its language changes. The hub's own alerts ([hub alerts](#hub-alerts)) are written in the language of the person's device that takes alerts and was used last. Only a session sets it. A hub that predates the field ignores it |
 
@@ -149,8 +149,8 @@ the `agree` key therefore cannot make a bundle the phone accepts. It is replaced
 The formats are CONTRACT.md's ([formats](CONTRACT.md#formats)); `confirm.DeviceKeys.Check(hub, device)` is the hub's
 check. The rules:
 
-- `keys` only from an `ios` device (a `watchos` one is 400 `invalid`), and only all three fields: two different P-256
-  points and a proof that verifies (400 `invalid` otherwise).
+- `keys` only from an `ios` or an `android` device (a `watchos` one is 400 `invalid`), and only all three fields: two
+  different P-256 points and a proof that verifies (400 `invalid` otherwise).
 - **Rotation.** A put with new `keys` replaces both at once; the old ones are forgotten. The app makes new keys when it
   finds its own unusable (Face ID enrolled again) or the person resets them in the app. Open confirmations whose bundles
   are sealed to the old `agree` end `no_devices`/`key_gone` (the hub looks at them again at once); others stay, and
@@ -168,6 +168,39 @@ check. The rules:
 - **An app without device keys** (older than the version that makes them, or on a hub without `confirm`) keeps
   everything else and cannot confirm: the hub never sends it a confirmation, and one that requires a device ends
   `no_devices`/`no_keys` when the person has no other phone that can.
+
+### Android
+
+A hub serves an Android app only when `FH_APP_BUNDLES` names it, `android:<applicationId>` (two or more segments of
+letters, digits and `_`, each starting with a letter). No default does: without it an `android` device is 400
+`invalid`, and everything else is as above. Taking the name out again keeps the Android entries, but their keys count
+no more: they confirm nothing and take no bundle, until the name is back. Registering needs pushes on, as for every
+device (`FH_PUSH_RELAY=off` is 409 `push_off`, and discovery says `"confirm": false`).
+
+The Android app signs in as the iPhone app does, as its own passkey authenticator, through an invite, a device link or
+a recovery link; app connect checks Apple's App Attest by default, which an Android app cannot pass.
+
+An Android device takes no push yet: it registers with no `voip_token` and no `alert_token` (either is 400 `invalid`,
+an empty one is none), `env` `production` (never checked against the relay, which serves Apple) and `name`
+`Android phone`, with `seal_key` as every device. Its `alerts` is false, its `ring` changes nothing, and a test push to
+it is 400 `invalid`. Its own secret ([updates](#the-devices-own-updates)) refuses Apple's tokens too, and deletes it as
+any device's. An entry never changes between `android` and Apple's platforms (400 `invalid`).
+
+What it is for is the [device keys](#device-keys). The Android app keeps them in the Android Keystore, hardware-backed
+(the TEE, or StrongBox where the phone has one): the signing and the key agreement key need a strong biometric for
+every use and are invalidated when a new fingerprint or face is enrolled, and the bundle key needs none. The formats,
+the proof and every rule are an iPhone's; the hub checks the proof only, as it does an iPhone's, and cannot tell where
+the private keys live (see SECURITY.md, "Confirmations, device keys and re-sealing"). With them an Android phone:
+
+- confirms: it is one of the person's [confirmation](#confirmations) devices, always quiet (no alert token), so the app
+  finds an open confirmation in `GET /api/me/confirms`, takes its own capability from
+  `GET /api/me/confirms/{id}?device=<device>` with its own session, and answers on the public route; the module's
+  result names it `"device": "Android phone"`;
+- pairs a receiver (a `trust` confirmation) only when its registration lists `trust` in `confirm_features`, as an
+  iPhone's does;
+- fills [forms sealed to the device](#confirmations): its `agree` key's id is among the form's `device.agree`, and the
+  hub takes a bundle sealed to it. A form's stored bundle comes back to its app session for the sealed prefill
+  (CONTRACT.md, "Sealed prefill"), under the phone's rules given there.
 
 ### `GET /api/me/devices` · `PATCH /api/me/devices/{device}` · `DELETE /api/me/devices/{device}`
 
@@ -235,7 +268,7 @@ is never `off`: it is taken whatever its switch, and a switch off only silences 
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` | `no_devices` |
 | `alert` | an alert push to every device of the person with an `alert_token`, `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
-| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every `ios` device of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to; with `trust` only to those that list `trust` in `confirm_features`. A phone with keys but no alert token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
+| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every phone (`ios` or `android`) of the person with [device keys](#device-keys) and an `alert_token`; with a bundle only to the one whose `agree` key the bundle is sealed to; with `trust` only to those that list `trust` in `confirm_features`. A phone with keys but no alert token (an Android phone always), or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
@@ -449,7 +482,7 @@ the family changes nothing here: its ringing call still answers.
 A module's confirmation (CONTRACT.md, "Confirmations") is `open` until a device or the web app decides it, or until its
 `expires_at`. What the module sends and gets back is in CONTRACT.md; here is the phone's and the web app's side.
 
-**Its devices.** When the hub takes it, it picks the person's iPhones with [device keys](#device-keys) (with a bundle,
+**Its devices.** When the hub takes it, it picks the person's phones with [device keys](#device-keys) (with a bundle,
 only the one whose `agree` key it is sealed to; with `trust`, only those whose current registration lists `trust` in
 `confirm_features`) and gives each a capability: these, and only these, may answer it. When none qualifies, a
 `requires: device` confirmation ends `no_devices` at once. It looks at them again every minute, and at once when a

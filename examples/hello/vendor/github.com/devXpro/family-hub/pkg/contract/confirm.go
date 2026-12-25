@@ -31,8 +31,8 @@ const (
 	// SealModule (the default, also when SetupField.Seal is empty): to the module's own key (package sealed); the
 	// module opens the value.
 	SealModule = "module"
-	// SealDevice: to the Secure Enclave key of the person's own phone that fills the form (package confirm). Only a
-	// field of a module form may be sealed to the device, and only the iPhone app fills such a form: it seals every
+	// SealDevice: to the hardware key of the person's own phone that fills the form (package confirm). Only a field
+	// of a module form may be sealed to the device, and only the app on a phone fills such a form: it seals every
 	// such field of one submission, with the submission's text fields bound in, as one bundle. The module stores a
 	// bundle it cannot open and names it in a confirmation (ConfirmBundle).
 	SealDevice = "device"

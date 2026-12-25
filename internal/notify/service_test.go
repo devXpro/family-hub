@@ -167,10 +167,16 @@ func TestParseConfig(t *testing.T) {
 	c, err = ParseConfig(" off ", "")
 	require.NoError(t, err)
 	assert.False(t, c.On())
+	assert.Empty(t, c.Bundles[PlatformAndroid], "no default names an Android app")
+	c, err = ParseConfig(DefaultRelay, DefaultBundles+", android:com.example.family_hub")
+	require.NoError(t, err)
+	assert.Equal(t, "com.example.family_hub", c.Bundles[PlatformAndroid])
 	for _, bad := range [][2]string{
 		{"ftp://push.example.com", DefaultBundles}, {"https://push.example.com?x=1", DefaultBundles},
 		{"push.example.com", DefaultBundles}, {DefaultRelay, ""}, {DefaultRelay, "ios"},
 		{"https://push.example.com?", DefaultBundles},
+		{DefaultRelay, "android:com.example-hub.app"}, {DefaultRelay, "android:1com.example"},
+		{DefaultRelay, "android:example"}, {DefaultRelay, "android:com.example.a,android:com.example.b"},
 	} {
 		_, err := ParseConfig(bad[0], bad[1])
 		assert.Error(t, err, "%q", bad)
