@@ -282,7 +282,8 @@ describe('the form sheet', () => {
     await user.click(send())
 
     const site = await screen.findByLabelText('Site')
-    await waitFor(() => expect(site).toHaveAttribute('aria-invalid', 'true'))
+    // Sealing (RSA-OAEP) runs before the post; under a loaded machine it outlasts waitFor's 1 s default, so the waits here are longer.
+    await waitFor(() => expect(site).toHaveAttribute('aria-invalid', 'true'), { timeout: 10_000 })
     expect(site).toHaveAccessibleDescription('That is not a web address.')
     expect(field('Login')).toHaveValue('alice')
     expect(field('Password')).toHaveValue('') // the plaintext left the form with the send
@@ -290,11 +291,16 @@ describe('the form sheet', () => {
     expect(onDone).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(h.posts).toHaveLength(1)
+    // The refusal moves the keyboard to its field one frame later (focusField's requestAnimationFrame). Typing before
+    // that frame lets the focus jump to «Site» in the middle of the word: the password stays short of «again» or empty,
+    // the form is not ready, and the second click sends nothing. A person never types within that frame; wait for it.
+    await waitFor(() => expect(site).toHaveFocus(), { timeout: 10_000 })
     // The person types it again and sends again; the refusal is gone with the next send.
     await user.type(field('Password'), 'again')
+    expect(field('Password')).toHaveValue('again')
     await user.click(send())
-    await waitFor(() => expect(h.posts).toHaveLength(2))
-  })
+    await waitFor(() => expect(h.posts).toHaveLength(2), { timeout: 10_000 })
+  }, 30_000)
 
   it('a refusal without a field, or at a field this form does not have, shows above the fields', async () => {
     const user = userEvent.setup()

@@ -96,6 +96,8 @@ final class PushRegistrar {
     weak var watch: (any WatchDeviceSource)?
     /// Told when an entry got its secret, lost it, or was forgotten.
     var onChange: (@MainActor (PushEntryChange) -> Void)?
+    /// The language the app shows the hub in (a BCP 47 tag, as it passes `?lang=`): sent with this device's puts.
+    var language: @MainActor () -> String = { Bundle.main.preferredLocalizations.first ?? "en" }
 
     private var words: [String: Word] = [:]
     /// The running loop of each device, with a token of its own (a stopped loop that ends late leaves a newer alone).
@@ -359,6 +361,9 @@ final class PushRegistrar {
                 let t = tokens(for: target.origin)
                 var mine = DeviceRegistration(entry: entry, bundle: bundle, env: environment, voipToken: t.voip,
                                               alertToken: t.alert, ring: entry.isRegistered ? nil : true)
+                // The language the app shows the hub in, with every put: the hub writes its own alerts in it. The app
+                // starts again when its language changes, and the next put carries the new one.
+                mine.lang = DeviceRegistration.languageTag(language())
                 // The iPhone's device keys go with every put of its own entry to a hub that takes them, so a device
                 // the hub dropped and this put makes again has them too.
                 if target.confirm, entry.platform == .ios {

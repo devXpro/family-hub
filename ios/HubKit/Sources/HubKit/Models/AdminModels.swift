@@ -66,16 +66,18 @@ public struct AdminModule: Sendable, Hashable, Codable, Identifiable {
     public var enabledIn: Int
     /// The secret names its manifest declares, never the values.
     public var secrets: [String]
+    /// The manifest's tab title per language, empty for a module without a tab: its name as the tab shows it.
+    public var title: [String: String]
 
     enum CodingKeys: String, CodingKey {
-        case id, name, version, repo, path, commit, tag, state, visibility, secrets
+        case id, name, version, repo, path, commit, tag, state, visibility, secrets, title
         case deployedAt = "deployed_at"
         case enabledIn = "enabled_in"
     }
 
     public init(id: String, name: String, version: String, repo: String, path: String, commit: String,
                 tag: String? = nil, state: ModuleState, deployedAt: Date, visibility: Visibility, enabledIn: Int,
-                secrets: [String] = []) {
+                secrets: [String] = [], title: [String: String] = [:]) {
         self.id = id
         self.name = name
         self.version = version
@@ -88,6 +90,7 @@ public struct AdminModule: Sendable, Hashable, Codable, Identifiable {
         self.visibility = visibility
         self.enabledIn = enabledIn
         self.secrets = secrets
+        self.title = title
     }
 
     public init(from decoder: Decoder) throws {
@@ -104,6 +107,13 @@ public struct AdminModule: Sendable, Hashable, Codable, Identifiable {
         visibility = try c.decode(Visibility.self, forKey: .visibility)
         enabledIn = try c.decodeCount(forKey: .enabledIn)
         secrets = try c.decodeList([String].self, forKey: .secrets)
+        title = try c.decodeIfPresent([String: String].self, forKey: .title) ?? [:]
+    }
+
+    /// Its name as its tab shows it in `language` (ModuleTab.label), else the manifest's name.
+    public func displayName(_ language: String) -> String {
+        let label = ModuleTab(title: title, icon: "").label(language)
+        return label.isEmpty ? name : label
     }
 }
 

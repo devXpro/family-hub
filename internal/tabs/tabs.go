@@ -278,6 +278,7 @@ func (h *Handler) failCall(c *gin.Context, m core.ModuleID, err error) {
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
 	case errors.Is(err, gateway.ErrUpstream):
 		h.failUpstream(c, m)
+	case httpx.ClientGone(c, h.log, err):
 	default:
 		h.log.Error("tabs: request failed", zap.String("route", c.FullPath()), zap.String("module", string(m)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
@@ -301,6 +302,8 @@ func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, b
 	case errors.Is(err, core.ErrNotFound):
 		fail(c, http.StatusNotFound, codeNotFound, "no such module")
 		return "", contract.Manifest{}, false
+	case err != nil && httpx.ClientGone(c, h.log, err):
+		return "", contract.Manifest{}, false
 	case err != nil:
 		h.log.Error("tabs: cannot read the module", zap.String("module", string(id)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
@@ -311,6 +314,9 @@ func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, b
 	}
 	allowed, err := h.Modules.Allowed(ctx, v.Person, id)
 	if err != nil {
+		if httpx.ClientGone(c, h.log, err) {
+			return "", contract.Manifest{}, false
+		}
 		h.log.Error("tabs: cannot read the access", zap.String("module", string(id)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 		return "", contract.Manifest{}, false
@@ -321,6 +327,9 @@ func (h *Handler) tabModule(c *gin.Context) (core.ModuleID, contract.Manifest, b
 	}
 	on, err := h.Modules.Enabled(ctx, a, id)
 	if err != nil {
+		if httpx.ClientGone(c, h.log, err) {
+			return "", contract.Manifest{}, false
+		}
 		h.log.Error("tabs: cannot read the switch", zap.String("module", string(id)), zap.Error(err))
 		fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 		return "", contract.Manifest{}, false

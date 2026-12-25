@@ -73,6 +73,7 @@ func (r *Runtime) startSupervisor() {
 			var wg sync.WaitGroup
 			wg.Go(func() { r.watchHub(ctx) })
 			wg.Go(func() { r.guardFirewall(ctx) })
+			wg.Go(func() { r.tun.loop(ctx) }) // tunnels.go: a no-op without tunnels
 			t := time.NewTicker(r.h.cfg.SuperviseEvery)
 			defer t.Stop()
 			for {
@@ -111,10 +112,13 @@ func (r *Runtime) guardFirewall(ctx context.Context) {
 // helper writes only what is not in place, and the warning says what was missing. When it cannot be applied, the
 // modules are paused until it is (fwdown.go).
 func (r *Runtime) recheckFirewall(ctx context.Context) {
+	if !r.ready.Load() {
+		return // Reconcile applies it first
+	}
 	if err := r.h.ensureNetwork(ctx, r.h.buildNet()); err != nil {
 		r.log.Error("make the build network", zap.Error(err))
 	}
-	if err := r.h.applyFirewall(ctx, true); err != nil {
+	if err := r.applyFirewall(ctx, true); err != nil {
 		r.log.Error("apply the firewall again; it is tried again in a minute", zap.Error(err))
 		r.pauseModules(ctx)
 		return
@@ -189,6 +193,7 @@ func (r *Runtime) Close() {
 		cancel()
 		<-done
 	}
+	r.tun.stop()
 }
 
 // supervise is one round: the hub's keys copied for the modules again, the hub on every module network, and the
@@ -197,6 +202,7 @@ func (r *Runtime) Close() {
 func (r *Runtime) supervise(ctx context.Context) {
 	r.h.refreshJWKS()
 	r.joinHub(ctx)
+	r.reapWorkers(ctx)
 	if r.fwDown.Load() {
 		return
 	}
@@ -221,8 +227,8 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	r.wantMu.Lock()
 	cur, still := r.want[m.ID]
 	r.wantMu.Unlock()
-	if !still || cur.Commit != m.Commit {
-		return
+	if !still || cur.Commit != m.Commit || r.tun.holds(m.ID) {
+		return // a kill-switch route that is not pinned: nothing of it starts (tunnels_gate.go)
 	}
 	cs, err := r.h.owned(ctx, map[string]string{LabelModule: m.ID})
 	if err != nil {
@@ -234,8 +240,8 @@ func (r *Runtime) revive(ctx context.Context, m jobs.Spec) {
 	dbReady, checked := m.Manifest.Storage.Database == "", false
 	for _, c := range cs {
 		l := c.Labels
-		if l[LabelSandbox] != "" || (l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit) {
-			continue
+		if l[LabelSandbox] != "" || l[LabelRole] == RoleWorker || (l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit) {
+			continue // a worker is never restarted: reapWorkers removes one that ended
 		}
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		if c.State == container.StateRunning {

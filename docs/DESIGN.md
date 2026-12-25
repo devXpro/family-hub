@@ -226,6 +226,8 @@ titled "Connecting to Family Hub"; then the transaction loads. The screen:
 2. **Title** "ChatGPT wants access to “School diary”", subtitle "Family “X” · Alice", the module's description.
 3. **"ChatGPT will be able to see"**: the read tools, each marked "Reads".
 4. **"ChatGPT will be able to act for you"**: the write tools, marked "Changes" in orange, with a footnote.
+   The lists are the module's tools as of this moment. The consent covers the module, not these lists: a later version
+   that adds tools does not ask again and disconnects nobody (SECURITY.md §4, "Updates keep consent").
 5. **Facts**: the app (client name), the family, "Returns to" the redirect host in monospace; the footer says
    "You can revoke access at any time…" or, when `already_granted`, "You've allowed this before…".
 6. **Allow** (filled) and **Deny** (plain) in a solid bottom bar, under one line that is always there: "Allow only if you just pressed Connect in ChatGPT or Claude yourself. If someone sent you this link, press Deny."
@@ -418,6 +420,14 @@ The update row comes from the deployer's release check (`GET /api/admin/modules/
 GitHub; the latest version is "The latest version, v1.1.0, is installed" (green check, no link, the title wraps) with a small
 plain "Check again" that reads the repo again; a repo without release tags names commits ("Update: 0655544 → 5a664dc", "The latest version is installed (commit abcdef0)"). While the deployer is asked the row is the plain "Update"
 with a small spinner, and when it cannot tell, the plain "Update" of before.
+
+**A module's sessions** (a module that declares workers, `workers: true` of `GET /api/admin/modules`; the page asks no
+other module, which would answer 404): `GET /api/admin/modules/{id}/workers` answers
+`{"limit": 3, "max": 4, "workers": [{"id": "w-…", "worker": "browser", "family": "Our family", "person": "Alice",
+"color": 1, "since": "…", "state": "running", "hold_until": "2026-12-22T12:00:00Z"}], "kinds": […]}`: names, never
+ids; `color` is the person's `contract.PeoplePalette` index in their own family's order (`null` for a person who is
+gone); `hold_until` is the module's hold (`workers.hold`) while it is ahead, else `null` ("stays open until 13:00"). `PUT`
+`{"limit": N}` and `POST …/{wid}/stop` take step-up; a stop answers 202 and the worker goes within 30 s.
 
 
 
@@ -625,6 +635,93 @@ The service's card (inside its collapsible card, for everyone who sees the servi
 "Services" with "Back". The switch is optimistic and goes back with a toast when the hub refuses. `/tab/:id` of a module the person
 does not pin moves (replace) to `/module/:id`, so an old link keeps working.
 
+#### Bundle choices
+
+The bundle is one connector that carries the tools of several services. Which services go into it is the person's
+choice, kept on the hub per (account, person) in `bundle_choices` (`core.BundleStore`, `internal/bundle`): `modules`, the ticked ids, and `seen`, the ids the card showed when the person
+last saved, both sorted, with `updated_at`. A person who never chose has no document.
+
+- **Candidates** are the modules that are running and that `ModuleRegistry.May` allows the person: visible to their
+  account, switched on, and not one the owner left them out of.
+- **Set up** is what the module's status answers for the person (`configured`, the call of
+  `GET /api/account/modules/{id}/status`, with the status timeout of the hub's module caller). A module whose call
+  fails or times out is *unknown*: it is never counted as set up, but it is not known to be broken either. A failed
+  probe is kept for at most 5 s and never as set up.
+- **Shown** on the card are the candidates that are set up, and the candidates the person ticked even when their setup
+  broke later. A ticked service is flagged `needs_setup` only when the module answered `configured=false`; a ticked one
+  whose probe failed or timed out is shown as usual, unflagged. Flagged services stay on the card to be unticked, and
+  stay in the bundle. An unticked service that is not known to be set up (not set up, or unknown) is not shown.
+- **Selected:** after a save, the ticks. Before the person ever saved, every shown service (the default: everything
+  ticked). **New:** the person saved before, the service is shown, and it is not in `seen`; it comes unticked.
+- **The bundle now** (`Selection.Effective`): for a person who saved, the ticks that are candidates, with no call to any
+  module, as it is read on every MCP request. For a person who never saved, the default is worked out once (the
+  candidates that are set up) and stored at once, with `modules` and `seen` both equal to it; of two calls racing for the
+  first time the first stored choice wins, and a save is never overwritten by a default.
+- **Save** (`Selection.Save`, and `Selection.Update`, which the API calls) replaces the ticks: an id that is not shown is refused (`bundle.ErrNotShown`) and nothing
+  changes; `seen` becomes the ids shown. It returns the services added to the bundle (ticked now, not in the bundle
+  before) and the ones removed, and with `mayAdd` false it refuses a list that adds any (`bundle.ErrAdds`, nothing
+  saved): the API asks for a step-up that way. The modules' status calls come first; the choice is then read again,
+  decided on and saved in one transaction, so the refusal is measured against the choice the save replaces. Ticks of
+  services that are not candidates now (stopped for an update, switched off, the person left out) are not on the
+  card; a save keeps them, so they come back with the service.
+
+Deleting the account or the person deletes their choice, in the same transaction; removing a service (its data kept
+or wiped) and a service the deployer forgot pull it from every choice (`BundleStore.DeleteModule`), so a service that
+comes back under the same id comes unticked and new. A wipe also pulls its tab pins.
+
+**The account API of the card.** Any signed-in person of the family, a member as much as the owner, reads and writes
+only their own ticks; the routes take no person or account id. Both are `/api/account` routes, so a session (the
+browser's cookie or the app's `Authorization: Session`), the CSRF checks and the per-person and per-account write limits
+apply as to every other account write.
+
+- `GET /api/account/bundle` is the card. It is a route of its own and not part of `GET /api/account`: the card asks
+  the modules whether they are set up for the person, and the payload every screen loads must never wait for a module
+  (`GET /api/account` carries no `bundle` and makes no module call). A client facing a hub without the route gets a 404
+  and draws no card. The answer:
+
+  ```json
+  {
+    "name": "Family Hub",
+    "mcp_url": "https://hub.example.com/mcp/all",
+    "saved": true,
+    "modules": [
+      {"id": "notes", "name": "Notes", "icon": "3f9a1c2b7d4e5f60", "selected": true, "new": false, "needs_setup": false}
+    ]
+  }
+  ```
+
+  `name` is the connector's name in the assistant («Family Hub»); `mcp_url` is the hub's public URL and `/mcp/all`;
+  `saved` is `Card.Saved`. `modules` are the shown services (above), sorted by id, and `[]`, never `null`, when nothing is
+  shown: the card's own rules (at least two services, nothing ticked) are the UI's. Each row is `selected`, `new` and
+  `needs_setup` as defined above, with the module's `name`; `icon` is the content hash of its icon, the one
+  `GET /api/account/icons` gives, and is left out for a module without a valid icon (the picture is
+  `/api/account/icons/{id}?v=<icon>`, which a person who sees the row may fetch). A store failure is a 500 `internal`
+  (the client tries again); the answer is never cached (`no-store`).
+- **Status answers are kept** (`internal/bundle`, in memory): per (account, person, module), 30 s for what a module
+  answered, at most 5 s for a probe that failed or ran out (kept as "not set up", so a module that is down is not hammered
+  and a failure is never read as set up), at most 4096 entries. The card and the default of a person's first bundle call
+  read it; `Selection.Update` never does (what a save stores rests on fresh answers) and drops what is kept for the
+  person afterwards. Each probe of the card is bounded by 5 s (`Deps.CardProbeTimeout`; the caller's own 10 s status
+  timeout stays for everything that stores): a module that does not answer in time is unknown for that read (never set up, never flagged `needs_setup`).
+  So a person who sets a service up sees it on the card within 30 s, or at once after their own save.
+- `PUT /api/account/bundle` with `{"modules": ["notes", "photos"]}` replaces the person's ticks (`Selection.Update`) and
+  answers 200 with the new card, the same object as the GET. `modules` is required: `[]` unticks everything, a missing or
+  `null` list is 400 `invalid`, as is a malformed id, more than 100 ids, or an id that is not on the person's card:
+  unknown, stopped, off or hidden for the family, not one the person may use (the owner left them out), or not set up
+  and never ticked. The answer then is the hub's usual `{"error": "invalid", "message": ...}`, and nothing is saved. A
+  change that **adds** a service to the bundle they have now (`Selection.Effective`, which for a person who never saved
+  is the default, everything set up) needs a fresh step-up: without one it is 403 `step_up_required`, nothing is saved
+  and the client steps up and sends it again. A change that only removes, or changes nothing, needs none. Order does
+  not matter and duplicates are dropped. A person who never saved can save the default as it is with no step-up.
+- Every change of services is audited as `bundle.update` in the family's log: the actor and the target are the person,
+  and `detail` has `added` and/or `removed`, the module ids, comma-separated, sorted, and nothing else (and the actor's
+  name the audit stamps on every entry). A save that changes no service appends nothing.
+- A person's connections are the same as any other's: `GET /api/account/connections` lists a grant of the bundle with
+  `"resource": "all"`, and `DELETE /api/account/connections/{id}` revokes it. The server never names the resource: the
+  client shows «Family Hub» for `all`, as it shows a module's name for a module's id. A grant of `all` is never a missing
+  module: nothing in the hub joins grants to the module list. Removing a module, or leaving a person out of one, revokes
+  grants of that module only; the bundle's grant stays, and the door narrows what it reaches on the next request.
+
 ### 8.10 Notifications and calls — `/account/notifications`
 
 On "Family", between "Sign-in" and "Language and appearance", the gatekeeper's `AccountSection` slot shows one row, "Notifications and calls", only when `GET /api/me/notify` says `push: true` or the person has devices (docs/PUSH.md): a hub without a push
@@ -674,6 +771,147 @@ on the next read, and Approve or Deny on a card still shown reads "This request 
   "This request has expired.", 404 "This request is gone.", 403 `device_required` "Approve on your iPhone in the Family
   Hub app.". Anything else shows the hub's words for its code.
 - On success the card leaves the list and a toast says "Approved" or "Denied".
+
+### 8.12 Tunnels — the API of the tunnel card (no screen yet)
+
+The tunnel card is one component for the superadmin's hub tunnel (Admin) and a family owner's own (Family); its screens
+wait for approved mockups. Both call the same routes under their prefix, `/api/admin/tunnel` (superadmin) and
+`/api/account/tunnel` (owner; a member gets 403 `forbidden`). What the hub checks and keeps is in SECURITY.md
+"Tunnels".
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET …` | | 200 the state below |
+| `PUT …/profile` (step-up) | `{"conf": "<the .conf text, from a file or a QR code>"}` | 200 the state; 400 `invalid_profile` with `problems`. A new profile in place of another waits until the workers through the tunnel are gone (at most 45 s) |
+| `DELETE …` (step-up) | | 204: the profile, switches, rows and events go, once the workers through the tunnel are gone (at most 45 s) |
+| `PUT …/settings` | `{"kill_switch": true}`: the general settings hold only the kill switch | 200 the state; 400 `invalid` without `kill_switch` |
+| `PUT …/modules/{id}` | `{"on": true, "kill_switch": null, "lan": true}`: the row, whole; `on` is required; `kill_switch` `null` or absent is the default; `lan` `true` opens the home network for this module, `false` or absent keep it closed | 200 the state; 404 for a module the tunnel may not route; 403 `step_up_required` when the module's route would reach the home network where it did not before; 409 `too_many_routes` for a new row of the hub's tunnel when the server routes as much as the deployer takes |
+| `POST …/check` | | 200 `{"ok": true, "exit_ip": "203.0.113.7", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"}`, kept as the state's `check`; 409 `no_profile`, `not_applied`; 429 `rate_limited` (6 a minute); 502 `upstream`; 503 `unavailable` |
+| `DELETE /api/admin/tunnel/families/{account}` (superadmin only, step-up) | | 204: a family's tunnel listed in `broken` goes, unread; 404 `not_found` for one that works, none, or an id that is no account's |
+
+The state (a family's has `"scope": "family"` and no `broken`; times are RFC 3339 UTC with milliseconds; `null` where
+there is none):
+
+```json
+{
+  "scope": "hub",
+  "available": true,
+  "reason": "",
+  "profile": {
+    "type": "wireguard",
+    "address": "10.66.0.2/32",
+    "endpoint_host": "vpn.example.net",
+    "endpoint_port": 51820,
+    "peer_fingerprint": "xTIBA5rb",
+    "preshared_key": true,
+    "keepalive": 25,
+    "mtu": 0,
+    "warnings": [
+      {"code": "conf_ipv6_dropped", "line": 3, "message": "the IPv6 address is left out: the services reach the tunnel over IPv4 only", "warning": true},
+      {"code": "conf_dns_ignored", "line": 4, "message": "DNS is not used: the services keep the server's resolvers; a query to a public one goes through the tunnel, one to the server's own network directly", "warning": true}
+    ],
+    "uploaded_at": "2026-12-21T20:00:00.000Z"
+  },
+  "kill_switch": false,
+  "modules": [
+    {
+      "id": "portal", "name": "Portal", "title": {"en": "Portal", "ru": "Портал"}, "eligible": true, "on": true,
+      "kill_switch": null, "lan": false,
+      "effective": {"kill_switch": {"value": true, "source": "module"}},
+      "defaults": {"kill_switch": {"value": true, "source": "module"}},
+      "route": {"state": "tunnel", "since": "2026-12-21T20:10:00.000Z", "error": "", "error_code": ""},
+      "sessions": []
+    },
+    {
+      "id": "school", "name": "School", "eligible": true, "on": false, "kill_switch": null, "lan": true,
+      "effective": {"kill_switch": {"value": false, "source": "tunnel"}},
+      "defaults": {"kill_switch": {"value": false, "source": "tunnel"}},
+      "route": null,
+      "sessions": []
+    }
+  ],
+  "check": {"ok": true, "exit_ip": "198.51.100.24", "country": "PL", "colo": "WAW", "error": "", "at": "2026-12-21T20:15:02.000Z"},
+  "route_counts": {"tunnel": 1, "pending": 0, "blocked": 0, "direct": 0, "error": 0},
+  "status": {"state": "up", "latest_handshake": "2026-12-21T20:15:02.000Z", "down_since": null, "rx_bytes": 123456,
+    "tx_bytes": 65432, "error": "", "error_code": ""},
+  "status_at": "2026-12-21T20:15:20.000Z",
+  "applied": true,
+  "incident": null,
+  "events": [{"kind": "restored", "at": "2026-12-21T20:31:00.000Z"}, {"kind": "down_blocked", "at": "2026-12-21T20:12:00.000Z"}, {"kind": "profile", "at": "2026-12-21T20:00:00.000Z"}],
+  "updated_at": "2026-12-21T20:10:00.000Z",
+  "updated_by": "per_...",
+  "broken": [{"account": "acc_...", "error": "unreadable"}]
+}
+```
+
+- **`available`/`reason`**: whether this server can run tunnels at all (the deployer's word, e.g. the kernel has no
+  WireGuard); also false before the hub has read the deployer, or when this hub's deployer does not manage tunnels. A
+  card that is not available says so in one line and offers nothing else. What the deployer says (`reason`, the
+  `error` of `status`, of a `route` and of a check) reaches the superadmin in its own words; a family gets fixed texts
+  instead ("this server cannot run tunnels", "the server could not set up this tunnel", "the server could not set up
+  this route", "the check through the tunnel failed").
+- **`profile`** is `null` until one is uploaded; the keys are never in it. `profile_error` (absent otherwise) says
+  why the tunnel is left out of what the server runs, while every other tunnel goes on: `unreadable` (this hub cannot
+  open the profile any more), `invalid` (the stored profile breaks a rule), `refused` (the server refused it; offered
+  again after 30 minutes or once it changes) or `too_many` (past 64 tunnels). Its modules with the kill switch are
+  held meanwhile. Show the facts and ask for the profile again (or its removal).
+- **`broken`** (the superadmin's answer only, `[]` when none): the families' tunnels left out that way, by account id
+  and `error` as above, nothing else of them. The superadmin may remove one (`DELETE …/families/{account}`, step-up)
+  and never read it; the family's own audit and the system audit say so.
+- **`modules`**: the hub tunnel lists every deployed module, a family's only the ones it may route: those the family has
+  on that declare workers (their workers go through the family's tunnel, and win over the hub tunnel's route of the
+  module). `eligible: false` is a row kept from before (the module was removed; for a family, also turned off or without
+  workers now): it can be turned off, not on. `effective.kill_switch.source` says where the kill switch comes from:
+  `override` (this row), `module` (the module's default) or `tunnel` (the general switch). `lan` is the module's own
+  home-network switch and nothing else decides it: `true` lets the module's route (for a family, its workers' routes)
+  reach the home network behind the tunnel, `false` keeps it closed, the default; there is no general home-network
+  switch, so a module put through the tunnel later never gets the home by itself. `route` is the deployer's view of an
+  `on` module of the hub tunnel: `pending` (not running), `tunnel`, `direct` (the tunnel is down, the kill switch off),
+  `blocked` (down, kill switch on) or `error`, with `error_code` `route_refused` (the server cannot use the route) or
+  `route_error`, the deployer's own codes; a family would get a fixed `error`. A family's rows have `route: null`: its
+  tunnel routes the module's workers, each by a route of its own, never the module. A change that would move a running
+  worker's traffic (a new or removed profile, a tick, the kill switch) ends that worker's session (the module is told
+  `route`). A module's `lan` moves no traffic and ends no session: the running workers get it at once, only the private
+  destinations they may reach change. `defaults` is the kill switch as it would be without the row's override, what "by
+  default" stands for: the value and `module` or `tunnel`, never `override`. `name` is the manifest's name and
+  `title` (absent for a module without a tab) its tab's title per language, as in the superadmin's module list: the
+  apps name the module by `title` in the person's language, else English, else `name`, as every other screen does.
+- **`sessions`** (every row, both tunnels; `[]` when none): the workers of that module that the row's tick would move,
+  and so end, the oldest first: of an `on` row, the ones whose route goes through the tunnel; of a row that is off, the
+  ones the tunnel would take, which go another way now (a family's tunnel: the family's workers not through it; the
+  hub's: the direct ones, every family's, since a worker through a family's tunnel is that family's). The apps ask
+  before a tick, a kill switch or a removal ends any («End 2 sessions?»), and draw a family's `on` rows' sessions. Each
+  is `{"person": "per_…", "name": "Alice", "color": 1, "route": {…}}`. `color` is the person's
+  `contract.PeoplePalette` index in their family's order (as `people_colors`), `null` with `name` `""` for a person who
+  is gone; `route` is that worker's route through the tunnel in the scope's words, `null` before the deployer
+  reported it and for a worker that goes another way.
+- **`route_counts`**: the routes the answer shows, by state, all five keys always: the `on` rows' routes of the hub
+  tunnel, the sessions' of a family's `on` rows; a shown route that is `null` counts as `pending`. The hub card's down line
+  ("2 modules wait, 1 goes direct") and its warning line ("1 module not connected", with `broken`'s length) read them.
+- **`check`**: the last exit check, as `POST …/check` answered it, with `at`; `null` before any, and after a new
+  profile or a removal. One that ran across an upload is not kept.
+- **`status`** is the deployer's view of the tunnel: `applying`, `up` (a handshake within 3 minutes), `down` or `error`.
+  `applied` is false while the deployer has not applied the hub's last change yet; read again after a few seconds.
+  The server puts one tunnel in `error` alone, the others going on, for what only it can check; `error_code` says
+  why: `address_refused` (it may not take the tunnel's address, e.g. one of its own networks uses it: give the
+  tunnel another private address on the router), `endpoint_refused` (a family's router is no public address),
+  `endpoint_unresolved` (the router's host name does not resolve) or `tunnel_error`. The code is the deployer's own
+  (its status's `code`); only from a deployer before the codes does the hub sort the server's words into one. A
+  family's `error` is a fixed text of the code, never the server's words.
+- **`incident`** (`{"since": …, "blocked": true}`) is a down tunnel while traffic should go through it; the owners got
+  one alert of it (at most 6 alerts a day, Europe/Warsaw), and get a quiet "restored" once it has been back for 10
+  minutes. `events` are the last 20: `profile`, `down_blocked`, `down_direct`, `restored`, newest first.
+- **The step-up of LAN**: a `PUT …/modules/{id}` after which the module's route reaches the home network where it did
+  not before (its `lan` turned on while it is `on`, or a module with `lan` on turned `on`) answers 403
+  `step_up_required`; ask for the passkey and send the same request again, as for an upload. Closing it never asks.
+- **`problems`** of a refused upload, and `profile.warnings`: `{code, line, message, warning}` (`line` 0 or absent: the
+  profile as a whole). Codes: `conf_parse`, `conf_unknown_key` (PostUp and every key the hub does not take),
+  `conf_duplicate_key`, `conf_missing_section`, `conf_missing_key`, `conf_multiple_interfaces`, `conf_multiple_peers`,
+  `conf_not_full_tunnel`, `conf_bad_endpoint`, `conf_bad_address` (also an address that is not a private one: 10/8,
+  172.16/12, 192.168/16 or 100.64/10, or is a cloud's metadata service), `conf_address_taken` (another tunnel's on
+  this server), `conf_bad_key`, `conf_bad_value`; warnings `conf_ipv6_dropped`, `conf_dns_ignored`,
+  `conf_listen_port_ignored`, each once however many lines repeat it. At most 20 refusals are listed; a profile with
+  more is refused all the same. Messages are English for now; the codes are what the apps translate.
 
 ## 9. Glossary: states → words
 

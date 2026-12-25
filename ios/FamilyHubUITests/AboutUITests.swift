@@ -3,7 +3,7 @@ import XCTest
 /// The Family tab's About group on FakeHub: Privacy Policy, Support and the version are rows of the list.
 @MainActor
 final class AboutUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
@@ -20,6 +20,6 @@ final class AboutUITests: XCTestCase {
         let version = app.descendants(matching: .any).matching(identifier: "about.version").firstMatch
         XCTAssertTrue(version.exists, "the version row")
         XCTAssertTrue(version.label.contains("Version"), version.label)
-        XCTAssertTrue(version.label.contains("1.0.1"), version.label)
+        XCTAssertTrue(version.label.contains("1.2.0"), version.label)
     }
 }

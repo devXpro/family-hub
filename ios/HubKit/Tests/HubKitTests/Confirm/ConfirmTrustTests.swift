@@ -142,7 +142,7 @@ struct ConfirmTrustTests {
             kept.keep("CODE\(n)", origin: origin, module: "vault", now: now.addingTimeInterval(Double(n)))
         }
         let left = kept.codes(origin: origin, module: "vault", now: now)
-        #expect(left.count == KeptReceiverCodes.maxPerModule && left.last == "CODE\(KeptReceiverCodes.maxPerModule + 2)")
+        #expect(left.count == KeptReceiverCodes.maxPerModule && left.last == ReceiverCode.normalized("CODE\(KeptReceiverCodes.maxPerModule + 2)"))
         defaults.set(Data("not json".utf8), forKey: KeptReceiverCodes.key)
         #expect(kept.codes(origin: origin, module: "vault", now: now).isEmpty)
     }

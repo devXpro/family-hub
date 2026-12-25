@@ -1,0 +1,262 @@
+name: ios
+
+# The iPhone app's suites (ios/README.md, "Build and test") on GitHub's standard macOS runner, so that no iOS test
+# runs on a developer's Mac: on pushes to browser/** that change ios/ or this file, and by hand (workflow_dispatch,
+# once the file is on the default branch).
+on:
+  push:
+    branches: ["browser/**"]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same ref cancels the run in progress.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Four jobs at once, each building for itself (no artifacts, nothing shared): `unit` runs HubKit, the app's unit
+    # tests and the watch build; `ui-1` and `ui-2` run the UI test classes listed below; `ui-3` runs everything else,
+    # so a new UI test class or a new test bundle always lands there.
+    name: ${{ matrix.shard }}
+    # The Xcode 27 image on the standard arm64 runner (3 M1 cores, 7 GB): free on a public repository. Never a
+    # `-large` or `-xlarge` label: those are billed even here.
+    runs-on: xcode-27
+    # About twice each job's measured time: unit 23 minutes, the UI shards 30 to 38.
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      # A flaky shard does not cancel the others.
+      fail-fast: false
+      matrix:
+        include:
+          - shard: unit
+            timeout: 45
+          - shard: ui-1
+            timeout: 75
+          - shard: ui-2
+            timeout: 75
+          - shard: ui-3
+            timeout: 75
+    env:
+      SHARD: ${{ matrix.shard }}
+      # The UI shards, balanced by the classes' measured times on this runner (seconds): about 15 minutes of tests
+      # each. ui-3 takes the rest: ConfirmSheet 165, PeoplePages ~150, LiveViewer 110, DeviceForm 103, TabPolish 101,
+      # FormSheet 101, ChatGPTSheet 101, ModuleForm 62, About 46, ModuleFormFields 32, and BundleShots, FinalShots and
+      # ReleaseDemo (skipped outside screenshot and Release runs). A class's time varies by up to 40% between runs.
+      # Demo ~390, RowActions 297, ServicePage 131, Bundle ~110.
+      UI_1: DemoUITests RowActionsUITests ServicePageUITests BundleUITests
+      # Leave 372, Pairing 166, KeyboardSafeForm 144, ModuleTabAction 82, HubRemove 33.
+      UI_2: >-
+        LeaveUITests PairingUITests KeyboardSafeFormUITests ModuleTabActionUITests HubRemoveUITests
+    defaults:
+      run:
+        shell: bash
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The newest released Xcode 27.x on the image. A beta or a release candidate has a folder of its own
+      # (Xcode_27.3_Release_Candidate.app) and symlinks named like a release, so only real folders named
+      # Xcode_27[.x].app count.
+      - name: Xcode
+        run: |
+          app=$(for a in /Applications/Xcode_27*.app; do
+                  [ -L "$a" ] && continue
+                  [[ "$(basename "$a")" =~ ^Xcode_27(\.[0-9]+)*\.app$ ]] || continue
+                  echo "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist") $a"
+                done | sort -V | tail -1 | cut -d' ' -f2-)
+          [ -n "$app" ] || { echo "::error::No released Xcode 27 on the image"; exit 1; }
+          export DEVELOPER_DIR="$app/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      # The XcodeGen of the build Mac, checked against the digest GitHub keeps for the release's asset
+      # (gh api repos/yonaskolb/XcodeGen/releases/tags/2.44.1).
+      - name: XcodeGen
+        env:
+          VERSION: 2.44.1
+          SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
+        run: |
+          dir="$RUNNER_TEMP/xcodegen"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$dir/xcodegen.zip" -d "$dir"
+          bin=$(dirname "$(find "$dir" -type f -path '*/bin/xcodegen' | head -1)")
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/xcodegen" --version
+
+      - name: Generate the project
+        id: generate
+        run: |
+          command -v xcodegen
+          xcodegen generate
+
+      - name: HubKit
+        if: ${{ matrix.shard == 'unit' }}
+        run: |
+          mkdir -p build
+          swift test --package-path HubKit 2>&1 | tee build/hubkit.log
+
+      # Any iPhone with iOS 26 or later runs the tests (ios/README.md). The runtime: the newest this Xcode runs that has
+      # the model of the local runs (an image may carry a runtime for one other device only), else the newest. On it
+      # that model, else another iPhone, else a new one. Booted before the tests.
+      - name: Simulator
+        id: simulator
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        env:
+          MODEL: iPhone 18 Pro
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime=$(xcrun simctl list -j runtimes | jq -c --arg sdk "$sdk" --arg model "$MODEL" '
+            def v: split(".") | map(tonumber) | .[0:2];
+            [.runtimes[] | select(.platform == "iOS" and .isAvailable
+              and (.version | v) >= [26, 0] and (.version | v) <= ($sdk | v))]
+            | max_by([any(.supportedDeviceTypes[]?; .name == $model), (.version | v)])')
+          id=$(jq -r '.identifier // empty' <<< "$runtime")
+          [ -n "$id" ] || { echo "::error::No iOS 26 or later simulator runtime for the iOS $sdk SDK"; exit 1; }
+          udid=$(xcrun simctl list -j devices available | jq -r --arg id "$id" --arg model "$MODEL" '
+            [.devices[$id][]? | select(.name | startswith("iPhone"))]
+            | (map(select(.name == $model)) + .) | first | .udid // empty')
+          if [ -z "$udid" ]; then
+            type=$(jq -r --arg model "$MODEL" '[.supportedDeviceTypes[] | select(.productFamily == "iPhone")]
+              | (map(select(.name == $model)) + .) | first | .identifier // empty' <<< "$runtime")
+            udid=$(xcrun simctl create "FamilyHub CI" "$type" "$id")
+          fi
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices booted
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      # The README's command with a result bundle, limited to this job's tests. A failed test runs once more (at most
+      # two runs); the summary below names every test that needed it.
+      - name: Test
+        id: test
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          for c in $UI_1 $UI_2; do
+            grep -qE "^(final )?class $c[:{ ]" FamilyHubUITests/*.swift \
+              || { echo "::error::No UI test class $c: update UI_1/UI_2 in ios.yml"; exit 1; }
+          done
+          case "$SHARD" in
+            unit) only=(-only-testing:FamilyHubTests) ;;
+            ui-1) only=(); for c in $UI_1; do only+=("-only-testing:FamilyHubUITests/$c"); done ;;
+            ui-2) only=(); for c in $UI_2; do only+=("-only-testing:FamilyHubUITests/$c"); done ;;
+            ui-3) only=(-skip-testing:FamilyHubTests)
+                  for c in $UI_1 $UI_2; do only+=("-skip-testing:FamilyHubUITests/$c"); done ;;
+            *) echo "::error::Unknown shard $SHARD"; exit 1 ;;
+          esac
+          echo "Shard $SHARD: ${only[*]}"
+          mkdir -p build
+          xcodebuild test -project FamilyHub.xcodeproj -scheme FamilyHub \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO \
+            -resultBundlePath build/FamilyHub.xcresult -retry-tests-on-failure -test-iterations 2 "${only[@]}" \
+            2>&1 | tee build/test.log
+
+      # A compact summary in the log and on the run's page: HubKit's result line, then the result bundle's counts per
+      # test bundle, every test that needed a retry and every failure with its message and file:line, and the failed
+      # attempts the xcodebuild log shows (retries included). No artifacts.
+      - name: Summary
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        env:
+          ROOT: ${{ github.workspace }}/
+          SUMMARY: |
+            def rel: ltrimstr($root);
+            def cases($bundle):
+              if .nodeType == "Test Case" then {bundle: $bundle, node: .}
+              elif .nodeType == "Unit test bundle" or .nodeType == "UI test bundle" then .name as $b | .children[]? | cases($b)
+              else .children[]? | cases($bundle)
+              end;
+            def place:
+              if .sourceLocation then "\(.sourceLocation.filePath | rel):\(.sourceLocation.lineNumber)"
+              else (.name | capture("^(?<f>[^ :]+[.]swift):(?<l>[0-9]+): ") | "\(.f):\(.l)") // "no file:line"
+              end;
+            def failures: [.. | objects | select(.nodeType? == "Failure Message")
+              | "`\(.name | sub("^[^ :]+[.]swift:[0-9]+: "; "") | gsub("\\s+"; " ") | gsub("`"; "'") | .[0:300])` (\(place))"]
+              | unique;
+            def runs: [.. | objects | select(.nodeType? == "Repetition") | .result];
+            def row($name): "| \($name) | \(length) | \(map(select(.result == "Passed")) | length) | \(map(select(.result == "Failed")) | length) | \(map(select(.result == "Skipped")) | length) |";
+            def item: "- `\(.bundle)/\(.nodeIdentifier // .name)`";
+            ([.testNodes[] | cases("")] | map(.node + {bundle})) as $all
+            | ($all | map(select(.result == "Failed"))) as $failed
+            | ($all | map(select((runs | length) > 1 or (runs | any(. == "Failed"))
+                or (.result == "Passed" and (failures | length) > 0)))) as $retried
+            | if $all == [] then "No test results."
+              else
+                (.devices[0] | "\(.modelName), iOS \(.osVersion) (\(.osBuildNumber // "?"))"),
+                "",
+                "| Bundle | Tests | Passed | Failed | Skipped |",
+                "|---|---|---|---|---|",
+                ($all | group_by(.bundle)[] | row(.[0].bundle)),
+                ($all | row("All")),
+                "",
+                if $retried == [] then "Needed a retry: none."
+                else "Needed a retry (\($retried | length)):",
+                  ($retried[] | "\(item): \(.result) after the runs [\(runs | join(", "))]. \(failures[0:3] | join("; "))")
+                end,
+                "",
+                if $failed == [] then "Failures: none."
+                else "Failures (\($failed | length)):", ($failed[] | "\(item): \(failures[0:3] | join("; "))")
+                end
+              end
+          ERRORS: |
+            select(.errorCount > 0) | "Build errors (\(.errorCount)):", (.errors[] | "- `\(.message | gsub("\\s+"; " ")
+              | gsub("`"; "'") | .[0:300])`" + (.sourceURL // "" | sub("^file://"; "") | sub("#.*$"; "") | ltrimstr($root)
+              | if . == "" then "" else " (\(.))" end))
+        run: |
+          r=build/FamilyHub.xcresult
+          {
+            echo "### iOS tests: $SHARD"
+            echo
+            xcodebuild -version | paste -sd ' ' -
+            if [ -f build/hubkit.log ]; then
+              echo
+              echo "**HubKit** (swift test):"
+              echo '```text'
+              grep -E '^[^ ]+ Test run with |^[^ ]+ Test .* (skipped|recorded an issue)' build/hubkit.log | head -60 || true
+              echo '```'
+            fi
+            if [ -d "$r" ]; then
+              echo
+              echo "**App** (xcodebuild test):"
+              xcrun xcresulttool get build-results --path "$r" --compact | jq -r --arg root "$ROOT" "$ERRORS" \
+                || echo "The build results could not be read."
+              if xcrun xcresulttool get test-results tests --path "$r" --compact > build/tests.json; then
+                jq -r --arg root "$ROOT" "$SUMMARY" build/tests.json
+              else
+                echo "The test results could not be read."
+              fi
+            fi
+            if [ -f build/test.log ]; then
+              attempts=$(sed -nE -e "s/^Test Case '(-\[.*\])' failed \(.*/\1/p" -e 's/^✘ Test (.*) failed after .*/\1/p' \
+                build/test.log | sort | uniq -c)
+              echo
+              if [ -n "$attempts" ]; then
+                echo "Failed attempts in the xcodebuild log (count, test):"
+                echo '```text'
+                echo "$attempts"
+                echo '```'
+              else
+                echo "Failed attempts in the xcodebuild log: none."
+              fi
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The watch app and its extension, built for any watchOS simulator: none is booted (ios/README.md, "The watch").
+      # Their logic runs in the app's tests above.
+      - name: Watch build
+        if: ${{ !cancelled() && matrix.shard == 'unit' && steps.generate.outcome == 'success' }}
+        run: |
+          xcodebuild build -project FamilyHub.xcodeproj -scheme FamilyHubWatch \
+            -destination "generic/platform=watchOS Simulator" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO

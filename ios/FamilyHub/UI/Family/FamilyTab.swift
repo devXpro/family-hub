@@ -27,6 +27,8 @@ enum FamilyRoute: Hashable {
     case delete
     /// «Уведомления и звонки» (pushes and calls).
     case notify
+    /// «Интернет семьи», the family's tunnel (the owner's).
+    case internet
 }
 
 struct FamilyRoot: View {
@@ -34,6 +36,8 @@ struct FamilyRoot: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.openURL) private var openURL
     @State private var family: FamilyModel
+    /// The family's tunnel for the «Интернет семьи» row (the owner's); the page reads its own.
+    @State private var tunnel: TunnelModel
     @State private var path: [FamilyRoute]
     @State private var inviting: Bool
     @State private var person: Member?
@@ -46,6 +50,7 @@ struct FamilyRoot: View {
     init(hub: ActiveHub) {
         self.hub = hub
         _family = State(initialValue: FamilyModel(hub: hub))
+        _tunnel = State(initialValue: TunnelModel(scope: .family, hub: hub, app: nil))
         _path = State(initialValue: FamilyDebug.path)
         _inviting = State(initialValue: FamilyDebug.sheet == .invite)
         _leaving = State(initialValue: FamilyDebug.has("leave") || FamilyDebug.has("leave-typed"))
@@ -67,10 +72,18 @@ struct FamilyRoot: View {
                         }
                     }
                     peopleSection
-                    if hub.document?.push == true {
+                    if hub.document?.push == true || showsTunnel {
                         Section {
-                            NavigationLink(value: FamilyRoute.notify) {
-                                TileRow(symbol: "bell.badge.fill", color: .red, title: L.Push.title)
+                            if hub.document?.push == true {
+                                NavigationLink(value: FamilyRoute.notify) {
+                                    TileRow(symbol: "bell.badge.fill", color: .red, title: L.Push.title)
+                                }
+                            }
+                            // TA1★, T15: the family's tunnel, the second row of the card.
+                            if showsTunnel {
+                                NavigationLink(value: FamilyRoute.internet) {
+                                    TunnelEntryRow(scope: .family, state: tunnel.state)
+                                }
                             }
                         }
                     }
@@ -149,7 +162,10 @@ struct FamilyRoot: View {
             }
             .navigationTitle(Text(verbatim: family.title))
             .toolbar { DemoBadgeItem() }
-            .refreshable { await family.load() }
+            .refreshable {
+                await family.load()
+                await loadTunnel()
+            }
             .confirmationDialog(Text(L.Family.inviteRevokeConfirm(revoking?.name ?? "")), isPresented: revokingShown,
                                 titleVisibility: .visible, presenting: revoking) { invite in
                 Button(role: .destructive) {
@@ -169,15 +185,22 @@ struct FamilyRoot: View {
                 case .audit: AuditView(hub: hub, scope: .family)
                 case .delete: DeleteView(hub: hub, family: family)
                 case .notify: NotifySettingsView(hub: hub, push: appModel.push)
+                case .internet: TunnelPage(scope: .family, hub: hub, app: appModel)
                 }
             }
         }
         .task {
             await FamilyDebug.prepare(hub: hub)
             await family.load()
+            await loadTunnel()
             await stageForDebug()
         }
-        .onHubRefresh { await family.load() }
+        .onHubRefresh {
+            await family.load()
+            await loadTunnel()
+        }
+        // Back from «Интернет семьи»: its row shows what the page left.
+        .onChange(of: path) { _, now in if now.isEmpty { Task { await loadTunnel() } } }
         .sheet(isPresented: $inviting) {
             InviteSheet(hub: hub) { Task { await family.load() } }
                 .closesOnLink($inviting)
@@ -216,6 +239,14 @@ struct FamilyRoot: View {
 
     /// The hub's word on the person deleting their own account; nil while it does not offer it.
     private var selfDelete: SelfDelete? { family.account?.selfDelete }
+
+    /// The owner sees «Интернет семьи» once the hub answered its tunnel (a hub without tunnels answers 404: no row).
+    private var showsTunnel: Bool { hub.isOwner && !tunnel.unsupported && tunnel.state != nil }
+
+    private func loadTunnel() async {
+        guard hub.isOwner else { return }
+        await tunnel.load()
+    }
 
     // MARK: About
 
@@ -297,6 +328,8 @@ struct FamilyRoot: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            // The separator starts at the name (58), not under the circle (P6).
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer(minLength: 0)
             if family.canManage(member) {
                 RowChevron()

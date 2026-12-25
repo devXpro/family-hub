@@ -73,3 +73,14 @@ export function initialOf(p: Pick<TabPerson, 'name' | 'initial'>): string {
 export function orderedPeople<T extends { me?: boolean }>(people: readonly T[]): T[] {
   return [...people.filter((p) => p.me), ...people.filter((p) => !p.me)]
 }
+
+/**
+ * personColorOf is a person's avatar colour for the gatekeeper's screens (the sidebar, «Family», a member's sheet): the
+ * hub's family order (`people_colors` of GET /api/account), so a person has one colour on every screen and in the
+ * iPhone app; someone the account does not colour gets the palette colour of their id, as on a tab. Dark mode takes the
+ * circle's muted solid (`dark_solid`), as PersonCircle does.
+ */
+export function personColorOf(colors: Record<string, number> | undefined, id: string): { light: string; dark: string } {
+  const c = PEOPLE_PALETTE[paletteIndex(colors?.[id], id)]
+  return { light: c.light, dark: c.darkSolid }
+}

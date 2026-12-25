@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fnv1a32, initialOf, monogramColorVars, orderedPeople, paletteIndex, PEOPLE_PALETTE, personColorIndex, personColorVars } from './people'
+import { fnv1a32, initialOf, monogramColorVars, orderedPeople, paletteIndex, PEOPLE_PALETTE, personColorIndex, personColorOf, personColorVars } from './people'
 
 describe('the people palette', () => {
   it('has the contract palette in its order', () => {
@@ -84,5 +84,14 @@ describe('the palette snippet', () => {
   it.each(file.vectors.map((v) => [v.id, Number(v.fnv1a32), v.index] as const))('%s matches the snippet', (id, hash, index) => {
     expect(fnv1a32(id)).toBe(hash)
     expect(personColorIndex(id)).toBe(index)
+  })
+})
+
+describe('the gatekeeper’s avatar colour (usePersonColor)', () => {
+  it('is the hub’s family colour, the circle’s muted solid in dark mode, else the id’s palette colour', () => {
+    expect(personColorOf({ per_alice: 1 }, 'per_alice')).toEqual({ light: '#AF52DE', dark: '#7F57AD' })
+    const other = PEOPLE_PALETTE[personColorIndex('per_zed')]
+    expect(personColorOf({ per_alice: 1 }, 'per_zed')).toEqual({ light: other.light, dark: other.darkSolid })
+    expect(personColorOf(undefined, 'per_zed')).toEqual({ light: other.light, dark: other.darkSolid })
   })
 })

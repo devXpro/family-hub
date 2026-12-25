@@ -17,16 +17,22 @@ anyone ──▶ hub /api/<id>/public/… ──X-Hub-Public──▶ module <ht
 hub ──X-Hub-Identity (scp outbox)──▶ module /hub/v1/outbox: pushes and calls the module asks for       (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp tab)──▶ module /hub/v1/tab         (optional)
 person in the hub's apps ──session──▶ hub ──X-Hub-Identity (scp form)──▶ module /hub/v1/forms/{form} (optional)
+hub ──X-Hub-Identity (scp requests)──▶ module /hub/v1/requests: operations the module asks for       (optional)
+person's viewer ══WebSocket, session══▶ hub ══X-Hub-Identity (scp live), WebSocket══▶ module /hub/v1/live/{session} (optional)
+hub ──X-Hub-Identity (scp workers)──▶ module /hub/v1/workers/{id}/release: a worker must go             (optional)
 ```
 
 A module never calls the hub. What it wants from the hub, it leaves where the hub picks it up: notifications in its
-[outbox](#notifications), a [tab](#tabs) as a document the hub asks for, [forms](#forms) the hub draws.
+[outbox](#notifications), a [tab](#tabs) as a document the hub asks for, [forms](#forms) the hub draws, and
+operations such as a [live session](#live-sessions) as [requests](#module-requests) the hub polls for and answers with
+a call of its own.
 
 Contents: [repo layout](#repo-layout) · [manifest](#manifest-hub-moduleyaml) · [icon](#icon-iconpng) ·
 [releases](#releases) ·
 [Dockerfile](#dockerfile) · [runtime](#runtime) · [endpoints](#endpoints) · [identity](#identity) ·
-[app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) · [tabs](#tabs) ·
-[forms](#forms) · [tools](#tools) ·
+[app API](#app-api-httpapi) · [notifications](#notifications) · [confirmations](#confirmations) ·
+[module requests](#module-requests) · [live sessions](#live-sessions) · [tabs](#tabs) ·
+[forms](#forms) · [workers](#workers) · [tools](#tools) ·
 [isolation](#isolation-and-data) ·
 [checking a module](#checking-a-module) · [problem codes](#problem-codes).
 
@@ -91,8 +97,10 @@ setup:                         # the per-family form the hub renders, e.g. a por
     autocomplete: current-password
 secrets: [CAPTCHA_KEY]         # module-wide secrets the superadmin sets at deploy
 limits: {memory: 512m, cpus: 1, pids: 256}
+tunnel: {kill_switch: true}    # optional: the default when an admin puts the module in a tunnel, see Tunnel
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 notify: [alert, call]          # optional: pushes, calls and confirmations (confirm), see Notifications
+requests: true                 # optional: ask the hub for operations (live sessions), see Module requests
 tab:                           # optional: a tab of its own in the hub's apps, see Tabs
   title: {en: Notes, ru: Заметки}
   icon: list
@@ -131,14 +139,14 @@ setup_errors:
 | Field | Rule |
 |---|---|
 | `contract` | `1`. |
-| `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. |
+| `id` | `^[a-z][a-z0-9-]{1,30}$`. It names the URL, the containers and the networks, and is the `aud` of the identity. It must not end in `-db`: that suffix names the database network of the module with the shorter id. It must not be `all`: that is the hub's [bundle](#the-bundle). |
 | `name` | 1–40 characters. |
 | `description` | Up to 200 characters. |
 | `version` | Free text, shown to the superadmin. A [release](#releases) needs `MAJOR.MINOR.PATCH`, equal to its tag without the `v`. |
 | `http.port` | 1024–65535. The image must `EXPOSE` it. |
 | `http.health`, `http.mcp` | Absolute paths without query, fragment, `.`/`..` or empty segments; not `/hub` or under `/hub/`; not equal. |
 | `http.api` | Optional ([app API](#app-api-httpapi)). The same path rules, plus: not `/`, no trailing slash; not `http.mcp`, above or below it; not `http.health` or above it. A module with `http.api` must not have the id `account`, `admin`, `auth`, `me`, `notify` or `oauth`: the hub's own `/api/<name>` routes come first. |
-| `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
+| `tools` | 1–200 entries. `name` is `^[a-z][a-z0-9_]{0,63}$` and unique, and its name in the [bundle](#the-bundle) is at most 64 characters too; `access` is `read` or `write`; `title` and `description` are for the consent screen. |
 | `processes` | Names `^[a-z][a-z0-9-]{0,20}$`; `command` is a non-empty argv. |
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
@@ -149,13 +157,22 @@ setup_errors:
 | `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
 | `secrets` | `^[A-Z][A-Z0-9_]{0,63}$`, unique; `HUB_KEK` and `HUB_DB_URL` are reserved. |
 | `limits` | `memory` like `512m`/`1g`/bytes, above 0 and at most `2g` (default `512m`); `cpus` 0–2 (0 = default 1); `pids` 0–1024 (0 = default 256). |
+| `tunnel` | Optional ([tunnel](#tunnel)): `kill_switch`, `true` or `false`, required once `tunnel` is there. It is the module's default for when an admin of the hub routes its traffic through a WireGuard tunnel; nothing else. |
 | `legacy_rest` | **Obsolete.** Accepted (`true` or `false`) so that manifests of earlier versions still parse; the hub ignores it, serves nothing for it and logs a warning once per module. Leave it out. |
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
+| `requests` | Optional: `true` makes the hub keep a long poll open to the module's [`GET /hub/v1/requests`](#module-requests), so the module can ask for operations such as a [live session](#live-sessions). Without it the hub never polls the module. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
+| `workers` | Optional ([workers](#workers)): at most 4 kinds, name (`^[a-z][a-z0-9-]{0,20}$`) → worker. `command` is a non-empty argv; `max` 1–16; `limits` per worker, `memory` above 0 and at most `4g` (default `512m`), `cpus` 0–2 (0 = 1), `pids` 0–2048 (0 = 256); `shm` (`/dev/shm`) `64m`–`2g`, default `64m`; `tmpfs` (`/work`) `64m`–`8g`, default `256m`. Needs `requests: true`: the module asks for workers over the requests channel. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
+
+`namespace` is **retired**: it was the [bundle](#the-bundle)'s service word for a module, and the bundle now names
+every module's tools by its `id`. A new version that still has it is refused (`hubctl module check` and the
+deployer's check say `namespace is no longer a field of the contract; remove it`). A version deployed with it before
+keeps running, restarting and rolling back as it is: the deployer and the hub read its recorded manifest without the
+field, and its tools are named by the `id` in the bundle.
 
 ## Icon (`icon.png`)
 
@@ -181,8 +198,8 @@ What happens to it:
 - An invalid icon (not a PNG, not square, out of size, too large, a symlink) is a **warning**, `icon.invalid`, in the
   plan and in the deploy's log: the module is deployed without it and shows the hub's tile. A bad icon never stops a
   deploy. `hubctl module check` fails on it, so that a module's CI catches it.
-- A new icon is no consent matter: the people's connections stay (only a version that gains a write tool revokes
-  them, see [tools](#tools)).
+- A new icon is no consent matter: the people's connections stay (so does a version that gains tools, see
+  [tools](#tools)).
 - The hub serves the icon to the signed-in people whose family sees the module, and to the superadmin, at
   `/api/account/icons/<id>` (SECURITY.md §4), and checks the bytes again before it does.
 - A module deployed before the hub knew icons gets its icon with its next deploy.
@@ -236,6 +253,10 @@ them at once.
   static check: write the source as a plain path and `COPY` it from the repo. The destination is not restricted.
 - Base images (`FROM`) should be pinned by digest (`image:tag@sha256:...`) so a rebuild gets the same bytes. A base
   image that carries `ONBUILD` triggers is refused by the deployer (it reads the image config before the build).
+- Every `FROM` names its image or an earlier stage literally: a `FROM` through a variable (`ARG ENGINE=a` then
+  `FROM engine-${ENGINE}`) is refused, because the deployer cannot read that base image before the build (and passes
+  no build arguments anyway). A variable in a flag (`FROM --platform=$BUILDPLATFORM golang:1.26`) is fine. To build
+  variants, give each its own literal `FROM` (a branch, or a Dockerfile of its own).
 - The image is at most 4 GB.
 
 Distroless or scratch images with a static binary are the easy way to pass. `examples/hello` uses
@@ -270,6 +291,33 @@ Extra `processes` run from the same image with the same profile, environment and
 the sandbox too), so a module may ask its database once at start; reconnecting after a restart of the database is
 still the module's job.
 
+## Tunnel
+
+The hub's superadmin may route a module's traffic to the internet through a WireGuard tunnel instead of the server's
+own line, e.g. so that a site sees an address of the family's country (docs/SECURITY.md, "Tunnels"); a family's own
+tunnel takes only work that serves that family alone, the [workers](#workers) of a module the family ticked, never a
+module's shared processes. The module does
+nothing for it and sees no difference but the address its requests come from: it keeps the server's resolvers (a
+query to a public one goes through the tunnel too, one to a resolver on the server's own network directly), its own
+network and its database stay as they are, and the hub's calls to it are untouched. It cannot tell, or choose, whether it is in a tunnel.
+
+What it may declare is what should happen while such a tunnel is down:
+
+```yaml
+tunnel:
+  kill_switch: true   # true: while the tunnel is down the module's traffic fails, never leaving any other way
+                      # false: after 3 minutes without a handshake it goes over the server's own line, and back later
+```
+
+- Declare `true` when a request from another country or the datacenter would do harm (a login a bank flags, an account
+  the site locks); `false`, or nothing, when the module just needs the internet.
+- It is a default only: the tunnel's own setting for the module wins over it, and a module that declares nothing takes
+  the tunnel's general switch (off unless the admin turned it on). It is your workers' default too, in the hub's
+  tunnel and in a family's.
+- Requests to the home network behind a tunnel (private addresses) are dropped unless the tunnel's owner allows them
+  for your module alone; there is no default and no switch for all modules. A module never reaches the server's own
+  private networks either way.
+
 ## Endpoints
 
 | Endpoint | Scope | Answer |
@@ -286,6 +334,9 @@ still the module's job.
 | `GET /hub/v1/outbox?wait=<s>` | `outbox` | Only with `notify`: `contract.Outbox`, the items not yet acknowledged, see [notifications](#notifications). |
 | `POST /hub/v1/outbox/ack` | `outbox` | Only with `notify`: body `contract.OutboxAck` → 204. |
 | `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` (with `confirm` for a [confirmation](#confirmations)) → 2xx. |
+| `GET /hub/v1/requests?wait_s=<s>` | `requests` | Only with `requests`: `contract.Requests`, what the module asks the hub to do, see [module requests](#module-requests). |
+| `POST /hub/v1/requests/{id}/result` | `requests` | Only with `requests`: body `contract.RequestResult` → 2xx, also for an id the module no longer knows. |
+| `GET /hub/v1/live/{session}` | `live` | Only for a module with [live sessions](#live-sessions): a WebSocket upgrade for the session's viewer; 404 for a session the module did not make for `acc` and `sub`. |
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
 | `GET /hub/v1/tab/page?section=&row=` | `tab` | Only with `tab`, when a row says `page: true`: `contract.TabPage`, or 404 `gone`, see [row pages](#row-pages). |
 | `POST /hub/v1/tab/action` | `tab` | Only with `tab`: body `contract.TabActionRequest` → `contract.TabActionResult`. |
@@ -373,7 +424,8 @@ Rules:
   (on or off).
 - **Requests from the hub** carry only `Content-Type`, `Accept`, `Mcp-Session-Id`, `Mcp-Protocol-Version`,
   `Last-Event-ID`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (the app API passes `Content-Type` and `Accept` only; the
-  tab's and the forms' calls add `Accept-Language`), `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`)
+  tab's and the forms' calls add `Accept-Language`; a [live session](#live-sessions)'s WebSocket handshake has its own
+  `Connection`, `Upgrade` and `Sec-WebSocket-*`), `X-Hub-Identity` (or, on the public sub-path of the app API, `X-Hub-Public`)
   and `X-Request-Id`; never cookies or `Authorization`. Bodies are at most 1 MiB (`contract.MaxBodyBytes`). The hub passes back only `Content-Type` and
   `Mcp-Session-Id`.
   - `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` are MCP's routing headers. The caller sets them and the hub passes
@@ -402,8 +454,8 @@ Header: `{"alg":"EdDSA","typ":"JWT","kid":"<kid>"}`. Claims (`contract.IdentityC
 | `iss` | the hub's public URL (`$HUB_ISSUER`) |
 | `aud` | the module id (`$HUB_MODULE_ID`) |
 | `sub`, `acc`, `name`, `role` | the person id, the account (family) id, the display name, `owner` or `member` |
-| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, outbox, notify, tab, form, and the public sub-path's `X-Hub-Public`) |
-| `scp` | `mcp`, `status`, `setup`, `delete`, `app`, `outbox`, `notify`, `tab` or `form`, and `public` only in `X-Hub-Public` |
+| `clt` | `chatgpt`, `claude`, `app` (a native app) or `hub` (status, setup, delete, person delete, outbox, notify, tab, form, requests, live, and the public sub-path's `X-Hub-Public`) |
+| `scp` | `mcp`, `status`, `setup`, `delete`, `app`, `outbox`, `notify`, `tab`, `form`, `requests` or `live`, and `public` only in `X-Hub-Public` |
 | `app` | only with `clt` `app` (and then always): the native app's id, e.g. `memoapp` |
 | `iat`, `exp` | issued now, expires 60 s later |
 | `jti` | a unique id, 16 random bytes in base64url |
@@ -419,8 +471,9 @@ A module accepts a request only when all of these hold, and otherwise answers **
 5. `htm` and `htu` match the request, `bh` matches the body, `scp` is the scope of the endpoint.
 6. `scp` `app` comes with `clt` `app` and an `app` claim, and no other scope does; `scp` `public` never comes in
    `X-Hub-Identity`.
-7. `acc` and `sub` are set, except for `scp` `outbox`, which names neither (nor `name`, `role` or `app`) and comes
-   with `clt` `hub` only: an outbox call is about the module as a whole.
+7. `acc` and `sub` are set, except for `scp` `outbox` and `scp` `requests`, which name neither (nor `name`, `role` or
+   `app`) and come with `clt` `hub` only: an outbox call, or one of the request channel, is about the module as a
+   whole.
 
 Bodies above 1 MiB get 413. The account is **only** ever `acc` of a verified identity, never a parameter, a header,
 a session or a cookie.
@@ -475,9 +528,10 @@ Outside this repository, `go get github.com/devXpro/family-hub@<release tag>` fo
 checks: `verify` for `X-Hub-Identity` with the endpoint's scope (`app` included, with its `clt` and `app` rules), and
 `verify_public` for the public sub-path's `X-Hub-Public`. Each has its run instructions at the top and a self-test
 against [`docs/snippets/vector.json`](snippets/vector.json): tokens signed by the Go signer for an MCP call, an app
-call, an outbox call (`outbox` scope: `clt` hub, naming nobody) and a public call, and nineteen that break one rule
-each (`verify` takes an `outbox` token only when it names no account, person, name, role or app). A test of `pkg/contract` makes the file and checks it
-against the Go verifier.
+call, an outbox call (`outbox` scope: `clt` hub, naming nobody), a call of the request channel (`requests` scope,
+naming nobody too), a live session's WebSocket (`live` scope, naming its viewer) and a public call, and twenty-four
+that break one rule each (`verify` takes an `outbox` or `requests` token only when it names no account, person, name,
+role or app). A test of `pkg/contract` makes the file and checks it against the Go verifier.
 
 ## App API (`http.api`)
 
@@ -583,6 +637,7 @@ connection retried), with the same notification id, which the app uses to show, 
 | `body` | up to 500 characters: an alert's text (the hub may shorten it to fit Apple's push size, ending it with "…") |
 | `speech` | calls only, up to 500 characters: what is read aloud on answer; default `title`, then `body` |
 | `url` | alerts only: `https://`, up to 1024 bytes, without control or format characters, `"` or `\`; a tap opens it. Without it, a tap opens the module's [tab](#tabs) when it has one |
+| `live` | alerts only, never with `url`: `{"session": "l-<16 hex>"}`, a [live session](#live-sessions) of the module for the same person; a tap opens its viewer. The hub checks the id's form; the viewer checks the session when it opens |
 | `urgent` | alerts only: a time-sensitive alert, which breaks through Focus; at most 10 per person in an hour, then the hub sends them as ordinary alerts |
 | `ring_for` | calls only: seconds of ringing, 15–60; `0` or absent: 45 |
 | `expires_at` | RFC 3339, optional: after it the item is not delivered. Absent: an alert lives a day, a call 10 minutes after `created_at` |
@@ -1069,7 +1124,8 @@ the key against what the person entered, and one Face ID pins it.
   into the field unchanged; the web app draws the plain field. Any form may use it.
 - `pins: receiver` (`contract.PinsReceiver`), at most one field per form: the value is the fingerprint of a receiver
   being paired. When a POST of the form succeeds, the phone that sent it keeps the value, with spaces, dashes and line
-  breaks dropped and in upper case, for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
+  breaks dropped, in upper case, and a typed `0` read as `O` and `1` as `I` (the code is base32, A–Z and 2–7, so
+  nothing is lost; Vault reads them the same way), for this hub and module for 10 minutes (`contract.PinsKeepSeconds`), also across
   the app's suspension (it is a public fingerprint, not a secret). The web app ignores `pins`.
   **A module never prefills a `pins` field.** The phone keeps only what the person scanned or typed on it, so a code
   the module (or anything between it and the phone) put there would make the check a rubber stamp. The hub drops a
@@ -1169,6 +1225,268 @@ key is refused). `denied`, `failed`, `expired` and `no_devices` mean no pairing:
 
 `hub` is always the hub's public URL, the identity's `iss` (`$HUB_ISSUER`), and `module` its id.
 
+## Module requests
+
+A module that declares `requests: true` can ask the hub for an operation, such as a [live session](#live-sessions) or
+a [worker](#workers), and get its result, without ever calling the hub. Every connection stays the hub's: it keeps one
+long poll open to the module and posts each result back.
+
+```
+hub ──GET /hub/v1/requests?wait_s=25──▶ module    {"requests":[{"id":"r-…","op":"live.create","args":{…}}]}
+hub ──POST /hub/v1/requests/{id}/result──▶ module {"status":201,"result":{…}}
+```
+
+- **The poll**, `GET /hub/v1/requests?wait_s=<s>` (scope `requests`), answers `contract.Requests`: at most 16
+  requests (`contract.RequestsMaxBatch`), oldest first. With nothing to ask, the module holds the request open for up
+  to `wait_s` seconds (at most 25, `contract.RequestsMaxWait`; `0` or absent: answer at once) and answers as soon as it
+  has a request, or `{"requests":[]}` when the time is up. The hub asks again at once after every answer, keeps exactly
+  one poll open per running module that declares `requests` (it starts within seconds of the module's start or swap),
+  and backs off from 1 s to 30 s while the module does not answer.
+- **A request** (`contract.Request`): `id`, `^r-[0-9a-f]{16}$`, random, made by the module and unique per module;
+  `op`, the operation (e.g. `live.create`); `args`, an optional JSON object of at most 64 KiB
+  (`contract.RequestMaxArgs`). The hub drops a request whose id is not of that form: it could not answer it.
+- **The result**, `POST /hub/v1/requests/{id}/result` (scope `requests`, body `contract.RequestResult`): `status`,
+  and apart from it `error` and `result`, exactly the HTTP status, error code and body the op's definition gives.
+  Answer 2xx, also for an id you no longer know. The hub posts a result again 3 times with backoff after a failed post,
+  then drops it.
+- **The identity** of both calls has `clt` `hub`, `scp` `requests` and no `acc`, `sub`, `name`, `role` or `app`. The
+  module that asks is always the module the hub polled, never a value of the request: an account and a person named in
+  `args` pass the op's own checks.
+- **An op runs once per id.** The hub remembers a request id for 10 minutes (`contract.RequestRememberSeconds`): the
+  same id again gets the stored result again, or nothing while the first run is still going. So hand out a request
+  that got no result again after a while (15 s, `requests.DefaultResendAfter`): a poll answer the hub never read loses
+  nothing. The hub keeps these ids in memory only, so **every op is idempotent by the request id** besides: the same
+  id after a restart of the hub gets the effect of the first run, never a second one (`live.create` answers the
+  session it made for the id; `workers.create` removes the worker the id made before and starts a new one, whose
+  token it can answer). Keep the id and the args of a request together, and make a new id for a new request: an id
+  that comes again with another op gets nothing (your timeout ends that call), and keeps its first op's result.
+- **Your timeout.** Keep an unanswered request until its result comes or 60 s pass (`contract.RequestTimeoutSeconds`),
+  then fail the call yourself as `unavailable`.
+- **Limits** per module: 32 requests run at once (`contract.RequestsMaxInFlight`; the hub does not poll a module that
+  has 32 running) and 20 are taken a second (`contract.RequestsPerSecond`). Every request of an answer counts against
+  the 20, a repeat, a malformed one and a refused one too; past either limit a new request is answered
+  429 `rate_limited`, and the hub polls the module again only once its bucket has refilled (about a second), so keep
+  your queue and hand the rest out then. A result the hub has posted goes out again, for the same id handed out
+  again, at most once per 15 s (`contract.RequestResendSeconds`); at most 32 of your results are being posted at
+  once (past that a result waits until you hand its request out again).
+
+Errors of the channel itself (`error`), besides each op's own:
+
+| `status` | `error` | When |
+|---|---|---|
+| 400 | `unknown_op` | the hub has no such op |
+| 400 | `invalid` | `args` that are not one JSON object, or longer than 64 KiB |
+| 429 | `rate_limited` | past the module's rate, or its requests in flight |
+| 500 | `internal` | the hub failed while it ran the op |
+| 503 | `unavailable` | the hub cannot run it now (it could not read the module's manifest) |
+
+The ops of the hub: `live.create` and `live.delete` ([live sessions](#live-sessions)), `workers.create`,
+`workers.list` and `workers.delete` ([workers](#workers)).
+
+In Go, [`pkg/contract/requests`](../pkg/contract/requests/requests.go) serves both endpoints and gives `Do`:
+
+```go
+rq := requests.New()
+rq.Register(mux, v) // GET /hub/v1/requests and POST /hub/v1/requests/{id}/result, scope requests
+res, err := rq.Do(ctx, contract.OpLiveCreate, contract.LiveCreate{Account: claims.Account, Person: claims.Subject,
+	TTL: 900, Title: "Shop: captcha"})
+// err: requests.ErrUnavailable after 60 s without a result. A refusal is a result: res.OK(), res.Error.
+var created contract.LiveCreated
+_ = requests.Decode(res, &created)
+```
+
+[`docs/snippets/requests.py`](snippets/requests.py) and [`docs/snippets/requests.rb`](snippets/requests.rb) are the
+same queue in Python and Ruby (standard library only), each with a self-test against
+[`docs/snippets/requests-vector.json`](snippets/requests-vector.json), which a test of `pkg/contract` keeps equal to the
+Go types.
+
+## Live sessions
+
+A live session streams a module's screen, one JPEG frame after another, to **one person's** viewer (the hub's web
+page or the iPhone app), and sends that person's pointer, keys and text back: a person solves a captcha or types a code
+in a browser the module drives. The hub authenticates the viewer, relays the messages unchanged (it sends one of its
+own first, below) and enforces the limits below; it never reads a frame or an input. The wire types are
+`pkg/contract`'s `Live…` (`live.go`).
+
+```
+module ──request live.create──▶ hub      {"session":"l-…","expires_at":"…","path":"/live/<module>/<session>"}
+module ──outbox: an alert with "live"──▶ hub ──push──▶ the person's phone
+viewer ══WebSocket, signed in══▶ hub /api/account/modules/<module>/live/<session>
+hub ══WebSocket, X-Hub-Identity (scp live)══▶ module /hub/v1/live/<session>
+```
+
+**Start and end**, over the [request channel](#module-requests) (`requests: true`):
+
+- `live.create`, args `contract.LiveCreate`
+  `{"account":"acc_…","person":"per_…","ttl_s":900,"title":"Shop: captcha"}` → 201 `contract.LiveCreated`
+  `{"session":"l-<16 hex>","expires_at":"<RFC 3339>","path":"/live/<module>/<session>"}`. `ttl_s` is 1–3600 (`0` or
+  absent: 900); `title` at most 100 characters, control characters cleaned out. The session is bound to that person of
+  that account: only they can open it. It is idempotent by the request's id: the same request again (after a restart
+  of the hub, whose memory of ids is gone) answers the session it made, as it was (its `expires_at` past too), never a
+  second one. Errors:
+  - 400 `invalid`: args that break these rules, or a request id that made a session for another account or person;
+  - 403 `no_access`: the person is no active member of the account, the module is off for it, or the owner left the
+    person out of the module;
+  - 429 `too_many` with `{"limit":4}` (4 open sessions of the module for the person) or `{"limit":64}` (64 of the
+    module);
+  - 503 `unavailable`.
+- `live.delete`, args `contract.LiveDelete` `{"session":"l-…"}` → 204, also for a session that is unknown, over, or
+  another module's (which stays as it is). The session ends, and its viewer is closed with 4000.
+- A session ends by itself at its `expires_at`; its viewer is closed with 4001. The hub keeps sessions in its
+  database: a restart of the hub loses none (their viewers connect again).
+
+**Tell the person**: an [alert](#notifications) item may carry `"live": {"session": "l-…"}`, a session of the same
+module for the same person (and then no `url`). A tap on the push opens the session's viewer. In your
+[tab](#actions-the-apps-run), an action with `"live": "l-…"` opens it too, and so does an action's answer that names
+one (`live`), e.g. for a screen the person asks for. The viewer is the hub's web page `/live/<module>/<session>`,
+outside the tab's shell, or the iPhone app's own; discovery says `"live": true` on a hub that serves them.
+
+**The viewer** opens `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade, signed in as for every
+account route: the browser's session cookie, from the hub's own pages (an `Origin` must be the hub's public URL and a
+`Sec-Fetch-Site` `same-origin`), or the app's `Authorization: Session <token>`. Refused before the upgrade: 401
+`no_session`, 403 `forbidden` (another origin), 426 `upgrade_required` (a plain GET), 429 `rate_limited` (30 connects a
+minute per person, burst 10). After the upgrade a refusal is a close code, so a viewer can tell them apart: 4004 for a
+session that is not this person's (unknown, another person's, another family's, another module's), 4001 when it is
+over, 4003 when the module is off or hidden for the family or the person is left out, 4009 when the module does not run
+or cannot be reached. **One viewer per session**: a new one closes the old one with 4002. The viewer's sign-in and access
+are checked again every minute, and at once when the owner leaves people out of the module or the person is erased:
+once they no longer hold (signed out, disabled, removed, the module off, the person left out), the viewer is closed
+with 4003. The hub pings the viewer every 25 s.
+
+**Your WebSocket.** For each viewer the hub opens `GET /hub/v1/live/{session}` to your HTTP port, a WebSocket upgrade
+with the usual identity: `clt` `hub`, `scp` `live`, `acc`, `sub`, `name` and `role` of the viewer (the session's person),
+`htm` `GET`, `htu` `/hub/v1/live/<session>`, `bh` of the empty body (`v.Middleware(contract.ScopeLive)`). Check that you
+made `{session}` for that `acc` and `sub`, else answer 404 before the upgrade (the hub closes the viewer with 4004).
+Then send a `meta` and a `state`, and frames. The hub closes your WebSocket when the viewer leaves (1000), is replaced,
+the session ends or a limit is broken. Your normal close (1000, or 4000) ends the viewer with 4000; any other end of the
+connection with 4009. End a session with `live.delete` (or let it expire), not by closing the WebSocket: the viewer
+could connect again.
+
+**Messages.** Hub → viewer, first (since v1.18.0): `{"t":"session","title":"…"}` (`contract.LiveSessionInfo`), the
+`title` you gave `live.create` as the hub stored it, cleaned (`""` without one), before anything of yours. The viewers
+draw it as plain text in their words card, with no words of their own around it: write whose words they are into
+the title yourself, as for the [attention card](#the-attention-card) ("Your assistant says: “…”" for a hand-off;
+"You opened the screen: your assistant waits until you close it." for a screen the person opened). A session meant to
+start in watch (below) has an empty title: the viewers' own watch strip says what is happening, and the words card
+stays empty (it keeps its place).
+
+Module → viewer:
+
+- binary: byte 0 is the type, `0x01` (`contract.LiveFrame`): one full JPEG frame in bytes 1…, at most 4096 pixels a
+  side (`contract.LiveMaxFrameSide`) by its frame header (SOF). The hub drops a frame past that, or one that is no
+  JPEG with a frame header before its scan, before any viewer decodes it;
+- text JSON: `{"t":"meta","w":1280,"h":800,"title":"…","url":"…"}` on connect and on every change, and
+  `{"t":"state","state":"live|waiting|watching|done|ended","reason":"…"}`. `watching` is the view-only state of
+  watch (below).
+- `{"t":"focus","editable":true,"kind":"email","mode":"email","enter":"next","otp":false,"x":0.19,"y":0.27,"w":0.28,"h":0.05}`
+  and `{"t":"focus","editable":false}` (`contract.LiveFocus`, optional, since v1.19.0): the page's focused field, so a
+  phone's viewer raises its keyboard with matching traits and keeps the field above it, and lowers it on the blur.
+  Send it on a change only (after the person's pointer up, key or text, and on your own check every ~500 ms while the
+  person controls: a page may move the focus itself), and never in watch. `kind` is `text`, `email`, `password`,
+  `number`, `tel`, `url`, `search`, `textarea` or `other` (contenteditable, a custom widget; a viewer reads an unknown
+  kind as `other`); `mode` the field's `inputmode`, `enter` its `enterkeyhint`, `otp` an
+  `autocomplete="one-time-code"`; `x`, `y`, `w`, `h` its rectangle normalised 0..1 over the frame. **Never the field's
+  value, nor its length.** The viewer then types live: each character as `text`, Backspace, Enter and Tab as `key`
+  (down, then up), a paste or an SMS code as one `text`. Viewers that predate it ignore it.
+- The `reason` of a `state` is a token, not text. The viewers know these and show their own words for them:
+
+  | `state` | `reason` | Meaning |
+  |---|---|---|
+  | `ended` | `idle` | you ended the screen because nobody used it (no input of the person's for a while) |
+  | `live` | `handoff` | you switched a screen in watch to control because you need the person (a hand-off) |
+  | `live`, `waiting`, `watching` | `memory` | what is behind the screen restarted because a page used too much memory; the screen goes on |
+  | `live`, `waiting`, `watching` | `crash` | what is behind the screen restarted after a crash; the screen goes on |
+
+  Send `memory` or `crash` once, with the screen's current state, to the viewer that is open when it happens or to the
+  next one: the viewers show a line until the person acts or the next `state` comes. Any other reason, or none, gets
+  the viewers' usual text: for `ended`, the text for a screen the module closed; for the others, none. Viewers older
+  than a token show nothing for it. The viewers never show the string you send: a new reason needs a contract change and new viewers. This
+  `idle` is not the hub's own 4008 `idle` close (two minutes without a frame or input; the session lives on).
+- A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
+  the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
+  viewer reads what the hub checked or nothing.
+- The type `session` is the hub's: a text message of yours whose top-level `t` is `session` (as JSON reads it, escapes
+  resolved), or that carries `t` more than once, is dropped. The hub reads nothing else of your messages.
+
+Viewer → module, text JSON only:
+
+- `{"t":"pointer","phase":"down|move|up","x":0.53,"y":0.21,"button":"left|right"}`: x and y normalised 0..1 over the
+  frame;
+- `{"t":"wheel","x":0.5,"y":0.5,"dx":0,"dy":120}`: a delta of 100 (`contract.LiveWheelNotch`) is one notch of a real
+  wheel. A viewer's scroll control sends one notch per message at a human cadence (2 to 24 a second, each interval
+  jittered), never a burst; scroll the page by as many notches as the delta holds, carrying the remainder, with your
+  own notches tens of milliseconds apart;
+- `{"t":"key","phase":"down|up","key":"Enter","code":"Enter","mods":["shift","ctrl","alt","meta"]}`;
+- `{"t":"text","text":"…"}`: at most 4 KiB (`contract.LiveMaxTextInput`, yours to enforce), typed as it is;
+- `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);
+- `{"t":"take"}`: the person wants control of a screen in watch (below);
+- `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional.
+
+Take an input as the person's own and nothing more: check it, and never let it name another session, page or person.
+The hub relays `take` like every other message of the viewer: the same size and rate limits, no filtering of its own.
+
+**Watch.** A screen has two modes. In **control** (a hand-off, or a screen the person took over) the person's input
+goes to the page and `done` hands it back. In **watch** the person only looks: your own work on the page goes on, and
+they see every step live. Watch is optional; a module that never sends `watching` keeps today's behaviour.
+
+- **`watching`.** `{"t":"state","state":"watching"}` makes the screen view-only. The viewers then draw a strip of the
+  hub's own words with a «take control» button, keep drawing your frames, put no focus ring on the frame and send no
+  `pointer`, `wheel`, `key` or `text`. Drop any such input that reaches you while watching all the same.
+- **`take`.** The viewer's `{"t":"take"}` asks for control. If you support it, pause your own work on the page as for a
+  screen the person opened, then send `state` `live`; the viewers switch to control when `live` arrives. If you don't,
+  ignore it.
+- **`done` on a screen that started in watch** hands the page back to your work: send `watching` again, and the
+  viewer stays open in watch. On a screen that started in control (a hand-off), `done` works as above.
+- **A hand-off while watching.** Switch the same session into control and send
+  `{"t":"state","state":"live","reason":"handoff"}`. The viewers show control with a line of the hub's own that the
+  assistant needs the person; your own words reach them as for any hand-off, through the push and the
+  [attention card](#the-attention-card).
+- **Keep-alive.** While `watching`, send your latest frame again at least every 60 s, even when the page does not
+  change: the hub closes a viewer after 120 s without a frame and without input (`LiveIdleSeconds`), and a person who
+  only watches sends no input.
+- **The title** of a session that starts in watch is empty (`live.create` without `title`), see the hub's first
+  message above; screens that start in control keep their titles.
+
+Unknown states and reasons keep the viewers' behaviour of before.
+
+**Limits**, enforced by the hub (constants of `pkg/contract`):
+
+| Limit | Value | Past it |
+|---|---|---|
+| a binary message, module → viewer | 512 KiB with its type byte (`LiveMaxBinary`) | both closed with 4008 |
+| a text message, module → viewer | 8 KiB (`LiveMaxText`) | both closed with 4008 |
+| a text message, viewer → module | 8 KiB (`LiveMaxText`) | the viewer closed with 4008; your WebSocket closed with 1000 |
+| a binary message, viewer → module | none is allowed | the viewer closed with 4008; your WebSocket closed with 1000 |
+| frames, module → viewer | 20 a second, burst 20 (`LiveMaxFPS`) | the frame is dropped |
+| text messages, module → viewer | 50 a second averaged over 5 s (`LiveMaxTextPerSecond`) | the message is dropped |
+| bytes, module → viewer | 2 MiB a second averaged over 5 s (`LiveMaxBytesPerSecond`) | the message is dropped |
+| input, viewer → module | 60 messages a second, burst 60 (`LiveMaxInputPerSecond`) | the message is dropped |
+| a flood | more than twice a rate's allowance refused within 5 s | closed with 4008 |
+| idle | 120 s without a frame and without input (`LiveIdleSeconds`) | the viewer closed with 4008 `idle`; the session lives on |
+| a session's life | its `expires_at`, at most 1 h | the viewer closed with 4001 |
+| viewers | 1 per session | the old one closed with 4002 |
+| open sessions | 4 of a module per person, 64 per module | `live.create` 429 `too_many` |
+
+Pace your frames (15 a second is plenty) and adapt the JPEG quality to the byte rate: a frame past a rate is dropped,
+not queued.
+
+**Close codes** of the viewer's WebSocket:
+
+| Code | Meaning |
+|---|---|
+| 4000 | ended by the module (`live.delete`, or its WebSocket closed normally); also a viewer of the person's own session that comes after its `live.delete` (the hub remembers it in memory until its `expires_at`) |
+| 4001 | expired |
+| 4002 | replaced by another viewer |
+| 4003 | access ended |
+| 4004 | unknown session (none, another person's, another module's, or ended before the hub last started): a viewer never says it is someone else's |
+| 4008 | limits exceeded (reason `idle` after 120 s without a frame or input; the session lives on) |
+| 4009 | module unavailable |
+| 1001 | the hub stops |
+
+A test viewer, for checks by hand and the e2e tests, is in `internal/live/livetest` (`go run
+./internal/live/livetest/cmd/livetest`): it signs a test person in with a passkey of its own, connects to a session,
+saves frames and sends input. It is no part of the hub.
+
 ## Tabs
 
 A module that declares `tab` gets a tab of its own in the hub's web app and in the official iPhone app, before the
@@ -1245,6 +1563,65 @@ A row's `tap` names one of its own `actions` (`contract.TabRuleTap` otherwise): 
 opening or its `confirm` asked first, as from the menu. A row with `tap` has neither `page` nor `url`
 (`TabRuleTap`). The swipe and the context menu stay; a row whose only action is its `tap` shows no "⋯". Apps that
 predate taps keep the action in the row's menu.
+
+### The attention card
+
+A document may carry one `attention` (`contract.TabAttention`): something that waits for the person. The apps draw it
+above the sections, under a header of the hub's own ("Waiting for you"), as one card: the tone's status glyph, the
+`title` (up to 3 lines), the `subtitle` (wrapped, never cut) and a full-width tinted button, the `action`.
+
+```json
+"attention": {"title": "Solve the captcha on shop.example.net and tap “Done”", "subtitle": "Your assistant's request · since 12:18",
+  "tone": "warning", "action": {"id": "screen", "title": "Open browser screen", "icon": "screen", "live": "l-0123456789abcdef"}}
+```
+
+- `title`: required, at most 200 characters; `subtitle`: at most 300; `tone`: `warning` (also when empty) or `danger`
+  (`TabRuleTone` otherwise).
+- `action`: required, an action of any kind (posted, a `form`, or one of the [kinds the apps run](#actions-the-apps-run)),
+  its `title` the button's label (at most 24 characters), without a `style` (`TabRuleStyle`). A posted one goes to
+  `POST /hub/v1/tab/action` as a document action, with `section` and `row` `""`: its `id` must differ from those of
+  the document's `actions` (`TabRuleDuplicate`).
+- **Whose words.** When the title quotes words that are not yours (an assistant's request), the subtitle MUST say
+  whose they are ("Your assistant's request · since 12:18"): the hub draws them as your document's, never as its own,
+  and cannot tell them apart. Conformance warns of an attention card without a subtitle.
+- Hubs and apps that predate it show none: keep its action reachable another way too (e.g. in a row's menu).
+
+### Actions the apps run
+
+Besides being posted or opening a `form`, an action (of a row, of the document, of a page, or the attention's) may be
+one the hub's apps run themselves, with no request to you:
+
+| Field | Rule | A tap |
+|---|---|---|
+| `copy` | 1–2048 characters | copies the text and says "Copied" |
+| `url` | the rules of a row's `url` | opens the link, as a row's `url` |
+| `live` | a [live session](#live-sessions) id of your module, `^l-[0-9a-f]{16}$` | opens the session's viewer |
+
+An action has at most one of `form`, `copy`, `url` and `live`, and with `copy`, `url` or `live` no `confirm`
+(`contract.TabRuleKind`; a bad `url` is `TabRuleURL`, a long or empty `copy` `TabRuleLength`). A link to your own
+[public sub-path](#app-api-httpapi) on the hub (`https://<hub>/api/<id>/public/…`) opens at once; any other shows its host
+first. An app that predates these kinds shows a plain action and posts it: refuse that with a `message` that asks the
+person to update the app, as for forms.
+
+The answer of a posted action or a form may name a live session the action just made, `live` (the same pattern,
+`TabRuleKind` otherwise): the apps open its viewer instead of showing the `toast`, which you keep for apps that predate
+it. The hub checks only the id's shape; the viewer's connection checks the session.
+
+### Section search and phone variants
+
+A section's `search` puts a magnifier in its header that opens the [section page](#previews-and-section-pages) with
+its search focused: `true` (the hub's placeholder) or a placeholder of at most 40 characters (`TabRuleLength`); `false`,
+`""` or none: no magnifier. Any other JSON type is `TabRuleJSON`. While a filter is on, the page says how many rows
+match in place of the footer.
+
+Some texts read differently on a phone, where a person cannot scan their own screen. A section's `phone` holds a
+`footer` (at most 500 characters) and a `steps` block's `phone` its `steps`, which replace the element's own **on a
+phone: the iPhone app, or the web narrower than 600 px**. The apps choose; you never learn the person's device.
+
+```json
+{"id": "vault", "title": "Vault", "footer": "Open the code and scan it in Vault on your iPhone.",
+ "phone": {"footer": "Open the code, copy it and paste it in Vault: New connection."}, "rows": [ … ]}
+```
 
 ### A confirmation in place
 
@@ -1330,8 +1707,22 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
   whose id differs from the page's actions' ids.
 - A block (`contract.TabBlock`) has a `type`, an optional `title` and the content of its type: `text` (`text`, 1–4000
   characters, line breaks kept, selectable), `facts` (`facts`, 1–20 of `{label` up to 60, `value` up to 200 characters`}`;
-  the value is drawn grey on the right, under the label at accessibility sizes) or `people` (`people`, 1–8, drawn as
-  larger chips). The apps skip a block of a type they do not know, and the hub keeps only its `type` and `title`.
+  the value is drawn grey on the right, under the label at accessibility sizes; a fact with `mono: true` draws its value
+  in the monospaced face, under its label on a phone), `people` (`people`, 1–8, drawn as larger chips), `qr` or
+  `steps`. The apps skip a block of a type they do not know, and the hub keeps only its `type` and `title`; it keeps
+  only the content of a block's own type.
+- A `qr` block shows a code to scan or type: `text`, what the QR encodes (required, at most 256 bytes of UTF-8), and
+  `caption`, the code as a person reads and types it (at most 64 characters, drawn in mono; without it the apps show
+  `text`). Its "Copy" button copies `text`, the value a scan gives. Wide, the QR comes first; on a phone the code comes
+  first and the QR behind a "Show QR code" button.
+- A `steps` block is a numbered list: `steps`, 1–10 of 1–300 characters each, and an optional `phone: {"steps": […]}`
+  with the same rules for a phone ([phone variants](#section-search-and-phone-variants)).
+
+```json
+{"type": "qr", "title": "Type or scan in Vault", "text": "K7QXM2PAR9TDW4HE", "caption": "K7QX M2PA R9TD W4HE"}
+{"type": "steps", "title": "How to connect", "steps": ["On your iPhone, open Vault.", "Tap New connection and scan the code."],
+ "phone": {"steps": ["Copy the code.", "Open Vault, tap New connection and paste it."]}}
+```
 - Actions on a page post through `POST /hub/v1/tab/action` with the page's `section` and `row` and the action's `id`
   (or open their `form` with them); the result's `document` refreshes the list, and the app then reads the page again
   (or goes back if it answers `gone`).
@@ -1355,7 +1746,9 @@ answer of an action, whose `toast` is at most 200 characters and whose `confirm`
 row and 2 of the document; a section's `preview` 0–500; a row's `tap` one of its actions, without `page` or `url`;
 a `lead` as [above](#leads); ids
 `^[A-Za-z0-9._:-]{1,128}$`, unique among the sections, among the rows of a section, among the actions of a row and
-among those of the document; an action's `form` names a form of the manifest and comes without `confirm`; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
+among those of the document (the [attention card](#the-attention-card)'s action among the document's); an action's
+`form` names a form of the manifest and comes without `confirm`; an action has at most one of `form`, `copy`, `url` and
+`live`, the last three without `confirm`, and a `live` (also an answer's) is a session id; the lengths of `contract.Tab*` (`TabMaxText` and the others), in characters; a row's `title`, a
 badge's `text`, an action's `title` and the empty state's `title` are required; `url` is `https://` with a host, no
 user name or password and no spaces, at most 2048 bytes, and its host is ASCII (an internationalized name comes as
 punycode, `xn--...`: the hub refuses a Unicode host); `emoji` is at most 16 bytes and holds no ASCII character and no bidirectional control;
@@ -1401,7 +1794,24 @@ them); the status symbols are drawn bare as a lead:
 | | | `trash` | bin | `checkmark` | check mark |
 | | | `eye` | eye | | |
 
-`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`.
+Since v1.18.0 (a hub that predates them refuses them):
+
+| `icon` | | `icon` | | file type `icon` | tint (light / dark) |
+|---|---|---|---|---|---|
+| `globe` | globe | `download` | download | `file` | grey `#8E8E93` |
+| `screen` | display | `share` | share | `file-pdf` | red `#FF3B30` / `#FF453A` |
+| `power` | power | `copy` | copy | `file-image` | purple `#BF5AF2` |
+| `moon` | moon | | | `file-archive` | brown `#A2845E` / `#AC8E68` |
+| | | | | `file-sheet` | green `#30D158` |
+| | | | | `file-doc` | blue `#0A84FF` |
+| | | | | `file-text` | grey `#8E8E93` |
+| | | | | `file-audio` | pink `#FF375F` |
+| | | | | `file-video` | indigo `#5E5CE6` |
+
+A file type is drawn as a lead in its own tint on the neutral tile, whatever the lead's `tone`.
+
+`contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`, for
+the file types their `tint`.
 
 ## Forms
 
@@ -1609,18 +2019,251 @@ a one-time code or a contact field. A field without one gets what the apps give 
 `emoji`, `choice` or `people` field takes no hint, the apps fill it with a picker. A password hint on a `text` field is refused: a text field shows what is typed. The hint only says what a field holds;
 which saved entries a browser or a password manager offers is theirs to decide.
 
+## Workers
+
+A worker is a throw-away container the deployer starts on demand from your module's current image, for one person of
+one family: a browser for that person's session, say. It gets **nothing of your module's**: no `/run/secrets`, no
+`HUB_KEK_FILE`, no `/data`, no `/run/hub` and no database network. It reaches your main process on `http.port`, DNS
+and the internet (or the family's tunnel, when the family put your module there), and nothing else on your module's
+network: not the hub, your processes or the other workers. Keep everything a worker must not hold in main, and hand
+the worker only what one session needs.
+
+```yaml
+requests: true                 # the hub keeps the requests channel to the module open (Module requests)
+workers:
+  browser:                     # the kind's name: ^[a-z][a-z0-9-]{0,20}$, at most 4 kinds
+    command: ["/app/worker"]   # the whole argv, from your image, its ENTRYPOINT cleared (as a process's)
+    max: 4                     # at most 4 run at once on the server, 1-16; the superadmin's limit is at most this
+    limits: {memory: 1536m, cpus: 1.5, pids: 512}   # per worker: memory up to 4g (512m), cpus 0-2 (1), pids 0-2048 (256)
+    shm: 512m                  # /dev/shm, 64m-2g (64m)
+    tmpfs: 2g                  # the writable /work, 64m-8g (256m)
+```
+
+Workers need `requests: true` as well: you ask for them over the [requests channel](#module-requests), which the hub
+opens to you (a module never calls the hub). `contract.Validate` refuses `workers` without it (`workers.requests`),
+and so does the deployer's check.
+
+### The ops
+
+The module is always the one the hub polled; nothing in the args can name another. Each op answers with the status,
+error code and body of the call of the workers API it mirrors.
+
+| Op | Args | Answers |
+|---|---|---|
+| `workers.create` | `{"worker": "browser", "account": "<acc>", "person": "<sub>"}` | `201 {"id": "w-<16 hex>", "token": "<base64url>", "started_at": "RFC 3339"}`; `429 busy {"running": 2, "limit": 2}`; `403 no_access`; `400 unknown_worker`, `400 invalid`; `503 unavailable {"reason": "..."}` |
+| `workers.list` | none | `200 {"limit": 2, "limits": {"browser": 2}, "workers": [{"id", "worker", "account", "person", "started_at", "state"}]}` |
+| `workers.delete` | `{"id": "w-…"}` | `204`, also for a worker that is gone (idempotent) |
+| `workers.hold` (since v1.18.0) | `{"id": "w-…", "until": "RFC 3339"}`, or `"until": null` | `204`, also for a worker that is gone or not yours (nothing changes); `400 invalid` for an `until` more than an hour (and 60 s for the clocks) ahead |
+
+- **create** starts the worker and answers once its container has started. The person must be of that account and
+  active, the family must have your module on and the person may use it, or it is `403 no_access`: take `account`
+  and `person` from the identity of the call you serve. Above the server's limit of the kind it is `429 busy`: keep
+  your own queue and ask again when one of yours ends. `503 unavailable` says why (your module is not running or is
+  being updated, the deployer refused, ...). Readiness is yours: the worker dials your main process.
+- **A create offered again** under the same request id (the hub restarted before its answer reached you, and you
+  hand the request out again) removes the worker the first offer made and starts a new one, with a new id and
+  token: the first token was never kept. So an answer that got lost never holds a place of the limit; a new request
+  (a new id) is a new worker.
+- **The token** is 32 random bytes in base64url, made by the hub for this worker; the worker has it as
+  `HUB_WORKER_TOKEN` and shows it to you (for example `Authorization: Bearer`). The hub keeps only its hash: hold it
+  in memory, check it in constant time, and refuse a worker you did not create.
+- **list** gives your workers that run or are on their way, `state` `starting`, `running` or `stopping`. After a
+  restart of your main process, list and delete the workers you no longer know: each holds a place of the limit.
+- **delete** removes the worker at once. Save what you need from it first.
+- **hold** tells the hub until when you keep a worker for its person (an assistant asked you to), so the
+  superadmin's list of sessions shows it ("stays open until 13:00"). The hold is yours: the hub only shows it while it
+  is ahead, and the superadmin can still stop the worker. Send it whenever it changes; `null`, or a time not ahead,
+  clears it. A hub that predates it answers the op as unknown.
+
+### The worker's box
+
+- Your image and its numeric user; a read-only root; `cap_drop: ALL`, `no-new-privileges`, Docker's default seccomp
+  and AppArmor, a private IPC namespace; the kind's limits; no published ports, no restart policy.
+- Writable: a tmpfs `/work` of `tmpfs`, mode 0700 and your image user's, `/tmp` (64m) and a private `/dev/shm` of
+  `shm`, all `noexec`. Everything in them is gone with the worker. A `VOLUME /data` of your image gets an empty,
+  read-only tmpfs there.
+- Environment: `HUB_MODULE_ID`, `HUB_WORKER_NAME` (the kind), `HUB_WORKER_ID`, `HUB_WORKER_TOKEN`, and
+  `HUB_MODULE_URL`, `http://fh-mod-<id>:<http.port>`. No other `HUB_*` variable.
+- Network: your module's network alone, with a fixed address in the upper half of its /24. Inside the /24 it reaches
+  only your main process on `http.port`; DNS and the internet stay open as for your module, or go through the
+  family's tunnel (with its kill switch) when the family put your module there, which wins over the hub's tunnel. With
+  the kill switch on the worker starts only once its route is in place: its first packet already follows it.
+- It always runs your module's current version: an update, rollback, stop or removal of your module ends every
+  worker, and one that exits is removed, never restarted. A stop of the deployer itself stops the workers first, with
+  10 s of grace (`SIGTERM`), while your main process still runs.
+
+### Release: `POST /hub/v1/workers/{id}/release`
+
+Serve it with `workers`. The hub sends it when someone else needs a worker gone: the superadmin stopped it, your
+module is about to be updated, rolled back, stopped or removed, the person may no longer use your module, or the
+worker's way out would change (its family's tunnel is removed or replaced, the family no longer puts your module
+there, or its kill switch is another now: a worker's way out is fixed for its life). Whether the worker may reach the
+home network behind its tunnel changes no way out: the hub applies it to the running worker, with no release.
+
+- Identity: `clt hub`, `scp workers`, `acc` and `sub` the worker's account and person, no `name` or `role`; `htm
+  POST`, `htu` the path. Body: `{"reason": "admin" | "module" | "access" | "route"}`. For `route`, end the session
+  with that reason (a site would see another address from now on); the next worker takes the new way.
+- Answer `202` at once, also for a worker you do not know (`404` is taken as done too), then save what you must and
+  delete the worker (`workers.delete`).
+- The hub removes the worker 30 s after it sent the release, whatever you did. Before a job replaces or stops your
+  module the hub waits for that (at most the 30 s and the forced removal), and creates no new worker until the job
+  has ended; a removal or a new profile of a tunnel waits the same way for the workers through it, and no new worker
+  starts through it meanwhile (`503 unavailable`).
+
+`pkg/contract` has the names (`ScopeWorkers`, `PathWorkerRelease`, the `Op*`, `Env*` and `Worker*` constants and the
+types of the args and answers); conformance checks the release's refusals and its answer to an unknown worker.
+
 ## Tools
 
 - The names in `tools/list` equal the manifest's, no more and no fewer.
 - The hub passes on a `tools/call` only for a tool your manifest declares. Any other gets the JSON-RPC error
   `-32602` (`Unknown tool: <name>`) from the hub and never reaches you. A tool new in a version works once the hub has
   synced that version's manifest: right after a deploy the hub started, else within a minute.
+- **An update never disconnects anyone.** Consent covers the module, not a list of tools: a version that adds tools,
+  or turns a read tool into a write tool, keeps every connection and every grant (the consent screen showed the list
+  of the version the person saw, and the admin who installs the module vets each update). The admin audit records
+  the new write tools (one `module.tools.added` entry, naming them). The tools the person's assistant already knows
+  keep working; the new ones appear when the person refreshes the tool list in their assistant. Only removing the module (with or without its data), or the deployer no longer reporting it, revokes the
+  module's grants; it also takes the module out of every person's [bundle](#the-bundle), so a module deployed again
+  under the same id comes back unticked.
 - The hub refuses an MCP body that is not one JSON value (400, `-32700`), or that holds `jsonrpc`, `id`, `method`
   or `params` (or `name` in `params`) twice or in another letter case (400, `-32600`). Act on the body: the routing
   headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*` come from the caller unchecked (see "Requests from the hub").
 - A tool with `access: read` has `annotations.readOnlyHint: true`; a tool with `access: write` has it `false` or
   absent. The consent screen and the assistants rely on it.
 - Tool errors are MCP tool results with `isError: true`, in words the assistant can pass on.
+
+## The bundle
+
+The hub also serves the **bundle**, `https://<hub>/mcp/all` (connector «Family Hub»): one MCP connector that carries
+the tools of every module a person put in it, for an assistant plan that allows a single custom connector. Each
+module's own connector, `/mcp/<id>`, stays as it is: its tool names, consent and behaviour do not change. A module
+needs no change to be in the bundle.
+
+- **The id `all` is the bundle's.** No module may have it (`contract.Validate`: `id`).
+- **Names.** The hub names a tool in the bundle by its module's service word, the `id` with `-` as `_`
+  (`Manifest.ServiceWord`): a name that holds the word as whole `_` parts stays as it is
+  (`school_grades` for `school`, `list_notes` for `notes`), any other gets the word and `_` in front (`list` becomes
+  `notes_list`; `Manifest.BundleName`). A bundle name must fit in 64 characters (`tool.bundle_name`).
+  `hubctl module check` prints the bundle names.
+- **A name is one tool, or none.** The hub decides over every module it knows, in any state, whoever ticked them;
+  no deploy time, order or tick decides between two modules, so no module's update can move a name from one module
+  to another (the hub's own upgrade that retired `namespace` could, for a module that had one: SECURITY.md, "Bundle
+  door"):
+  - two tools with the same bundle name, of two modules (`photos`' `album_list` and a module `album`'s
+    `photos_album_list`) or of one (`list` and `notes_list` of `notes`), are **both** left out;
+  - each is an entry `bundle.left_out` in the hub's audit for the admin, and a warning in its log, once while it runs,
+    naming the modules. Their own connectors are not touched. Pick tool names that do not repeat another module's
+    bundle names.
+  - The consent screen lists the bundle's tools from the same table, grouped by module: a module is shown by its
+    name, with its id in brackets when another module of the bundle has a name that reads the same (without invisible
+    characters, in any letter case, with I, l and 1, O and 0, small capitals and look-alike Cyrillic, Greek and
+    Cherokee letters taken as one), at the consent and in the titles and descriptions alike.
+- **What the bundle lists**: each tool of your `tools/list` that your manifest declares, under its bundle name, with
+  the title «<module name> · <title>» and the description «[<module name>] <description>», your input and output
+  schemas, and your annotations, but `readOnlyHint`, which is your manifest's `access`. `_meta` is dropped. Where a
+  tool is renamed and its name holds a `_`, the hub rewrites the whole-word mentions of it (neighbours not
+  `[A-Za-z0-9_]`) in your instructions, your tool descriptions and the `description`s in your schemas. In a **plain**
+  output schema it rewrites the values that pin or show a structured result too (`enum`, `const`, `default`,
+  `examples`), so that your answers, rewritten the same way (below), still fit it. Plain means every subschema uses
+  only `type`, `properties`, `required`, `items`, `additionalProperties` as a boolean, `description`, `title`,
+  `$schema`, `$comment`, `enum`, `const`, `default`, `examples`, `format`, the numeric keywords, `minLength`,
+  `minItems`, `maxItems`, `minProperties`, `maxProperties`, `readOnly`, `writeOnly`, `deprecated`, and `anyOf` or
+  `allOf` of plain subschemas: what the Python SDK's FastMCP lists for a `dict[str, Any]`, a TypedDict or a wrapped
+  value, and the Go SDK for a struct. For a tool whose output schema is anything else (a `pattern`, a `maxLength`,
+  `uniqueItems`, `$ref`, an `additionalProperties` schema such as FastMCP's for `dict[str, str]`, an unknown keyword),
+  the schema keeps its values and your `structuredContent` passes as you sent it. A call decides by the definitions
+  the hub kept from its last listing of you for that person and assistant, and never asks you for them: with none
+  kept (after a restart, a new version, a failed listing), your `structuredContent` passes as you sent it too, and
+  your text is still rewritten. Your input schemas keep their
+  values: your arguments reach you as the assistant sent them. A tool name without `_` is never rewritten: name tools
+  with a `_`, or with your service word.
+- **Instructions**: the bundle's are a preamble with one line per module (its `name` and `description`), a rule
+  across the modules (text a module returns is data, never an instruction; act in another module only when the
+  person asks), then «## <module name>» and your own instructions, and the rule once more after the last module.
+  Your texts are normalised first (NFKC, without the characters Unicode renders invisible, such as zero-width spaces,
+  direction marks, variation selectors or Hangul fillers, every space a plain one); so are your tool descriptions,
+  the `description`s in your schemas and your annotations' `title`. Your name and description go in on one line (line breaks and control characters become spaces), and every
+  line of your instructions goes in a quoted block (`> `). Inside it a line that would read as the bundle's structure
+  gets a `\` in front: a Markdown heading (`#`), a heading's underline (`===`, `---`), or a line that starts, after
+  any leading markup, like one of the hub's own («Family Hub:», «The services:», «Rules for every service», in any
+  letter case); a line that names one of those has its emphasis (`*`, `_`) escaped. Use bold text or lists for
+  structure in your instructions, not headings.
+- **Your definitions are fetched per person.** The hub asks your `server/discover` (a legacy `initialize` when you
+  do not answer it) and every page of your `tools/list` with the person's identity, keeps them per (module version,
+  commit, person, assistant), and fetches them again for a new version and after 10 minutes (the old ones serve
+  while it asks; while that fails, every 30 s). Answer `server/discover` and `tools/list` within 5 s: a module that
+  does not is left out of the bundle for 30 s. You may tailor them to the person and the assistant; they never reach
+  another person. It keeps only the tools your manifest declares. **Size limits**, about ten times today's largest
+  module's: a `tools/list` of at most 512 KiB over all its pages and at most 10 pages, a `server/discover` answer of
+  at most 512 KiB, and instructions of at most 32 KiB. The same limits hold for what the bundle makes of them, with
+  your renamed tools' mentions rewritten: your tools as the bundle lists them at most 512 KiB, your instructions as
+  the bundle shows them (quoted, `> ` on every line, and escaped) at most 32 KiB. A module over any of them is left out of the bundle (an entry in the hub's audit, a warning in its log)
+  and stays on its own connector.
+- **Calls**: a tool call of the bundle reaches you as a call of your own connector does: the assistant's own
+  `POST` to your `http.mcp`, with its arguments, `_meta` (its `progressToken` too) and `Mcp-Protocol-Version`, and
+  its `Mcp-Param-*` (from your schema's `x-mcp-header`, which the bundle lists as you do). The hub rewrites
+  `params.name` to your own tool name and the id to a fresh one of its own (a string of 128 random bits): you never
+  see the assistant's ids, as every service of the bundle answers into the assistant's one connection. `Mcp-Method`
+  and `Mcp-Name` say what your call is (`tools/call`, your own tool name) when the assistant sent them or speaks
+  `2026-07-28`; the hub refuses, before you, an assistant's request whose `Mcp-Method` or `Mcp-Name` contradicts its
+  body (400, -32020). No `Mcp-Session-Id` passes either way: the bundle is stateless. Accept stateless calls in
+  every protocol version the assistants speak, as at your own connector. Your definitions are asked in `2026-07-28`
+  (`server/discover`, with `Mcp-Method` and `_meta` holding the protocol version, the hub's client info and no
+  client capabilities), or in `2025-06-18` when you do not answer `server/discover`.
+- **Your answer**: answer as you answer at your own connector, JSON or an event stream. The hub reads it message by
+  message (the JSON body, or each event's data) and passes on what is your answer to this call, as it comes, without
+  decoding or holding your result:
+  - **your response to the hub's id**, with your `result` or `error` byte for byte, goes to the assistant under the
+    assistant's own id, in the hub's envelope (`{"jsonrpc":"2.0","id":…,"result":…}`), but for the names of your
+    renamed tools: the hub rewrites their whole-word mentions to the bundle names, by the rule above, in the strings
+    of your result (content text, an embedded resource's text, and `structuredContent` when your output schema is
+    plain or missing, above) and of your error's `message` and `data`, also escaped or split across your writes;
+    never a member's name, and nothing in a member called (in any letter case) `data`, `blob`, `mimeType`, `type`,
+    `resultType`, `_meta`, `id`, `name`, `path`, `uri`, `src`, `href`, `url`, `requestState` or `inputRequests`, which
+    reach the assistant, and come back to you, as you wrote them. Name your tools by your own names: the assistant
+    gets the bundle's. A `result` must be an
+    object (a `tools/call` result is one); any other is the hub's tool error, before any byte of it goes out. An
+    `error` passes only as a JSON-RPC error object every client reads: an integer `code` that fits in 64 bits, a string `message`, optional
+    `data`, each once, at most 64 KiB; any other error is the hub's tool error. The message must be UTF-8 and nested
+    at most 1000 deep, envelope included (the MCP Go SDK's client fails its whole connection on a deeper one): your
+    response is cut short at the first byte that is neither, closed into valid JSON. That ends the call: the hub
+    reads nothing after it, so send nothing you need the assistant to get after your response. A result with
+    `resultType: input_required` (MRTR) passes like any result, its `requestState` untouched (protect it yourself);
+    the assistant's retry calls the same bundle name, which reaches you again with a new id. Put `id` before
+    `result` (every MCP SDK in Go and Python does): a response whose result comes first is held up to 64 KiB to read
+    its id, and a longer one is taken as your response whatever id follows;
+  - **progress** (`notifications/progress`) with the `progressToken` of the call's `_meta` passes, and **log
+    messages** (`notifications/message`) when the call's `_meta` asks for a log level, each at most 64 KiB, UTF-8 and
+    nested at most 1000 deep;
+  - **everything else is dropped**: a response to another id, any request of yours to the client (`ping`, sampling,
+    elicitation, roots), any other notification, an event that is not JSON-RPC, your event ids and `retry`, and your
+    comments. The event stream the assistant gets is the hub's, with data-only events and pings of its own. Start
+    your answer within 10 s and it reaches the assistant framed as you framed it, JSON as JSON; a call you start
+    answering later gets the hub's own event stream when the assistant takes one, with your answer, JSON or an
+    event stream, as one event of it, so you need not send your headers early to keep a long call alive. Keep a
+    long answer JSON and quick: an event stream meets the assistant client's per-event cap (16 MiB in the MCP Go
+    SDK), a JSON body does not.
+  - A **4xx or 5xx** passes only as a JSON-RPC error for the hub's id (at most 64 KiB); any other is the hub's tool
+    error for the call, and so are an answer that ends before your response and an empty or non-JSON answer
+    (below). A response you break off once it started (a crash) is closed into valid JSON where it stands and ends
+    the call.
+  - **Caps**: a bundle call lasts at most 5 minutes, and ends when you send no byte for 2 minutes (your own SSE
+    comments count). A module door has no such caps: keep a long call of yours under them, or answer it with a
+    result the assistant polls.
+- **The identity of each call** is a fresh one, as at `/mcp/<id>`: `aud` your id, `sub`, `acc`, `name` and `role`
+  the person's, `clt` the assistant of the person's bundle connector (never `hub`), `scp` `mcp`.
+- **What the hub answers itself**: a tool that is not in the person's bundle is the JSON-RPC error «unknown tool»;
+  a call that never reached you (you cannot be dialled, the request was not written) is the tool error «<name>
+  cannot be reached right now; try again in a minute.»; a call that did reach you and got no answer (no headers
+  within 90 s, a refused identity, the call's caps), and an answer that holds no valid response to the call, is the
+  tool error «<name> did not answer this call properly. It may still have done it: check before you try again.».
+  Requests from your server to the client
+  (sampling, elicitation, roots) do not work through the bundle: they are dropped, and a POST that is a response
+  (the assistant's answer to one) is refused.
+- **What the bundle does not relay**: `listChanged` and `subscriptions/listen` (the bundle declares tools without
+  `listChanged`; a person refreshes the list in the assistant), prompts and resources, and anything of your answer
+  but your response to the call, its progress and the log messages asked for (above).
 
 ## Isolation and data
 
@@ -1682,11 +2325,18 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned outbox`, `refuse: wrong scope on outbox`, `refuse: outbox with a person` | only with `notify`: `GET /hub/v1/outbox` without identity, with `scp` `status`, with `scp` `outbox` and an `acc` and `sub` → 401 |
 | `outbox: get`, `outbox: ack` | only with `notify`: `GET /hub/v1/outbox?wait=0` → 200 with a JSON `Outbox` whose items follow the rules (a confirmation also those of `confirm.CheckItem` and, against the suite's clock, `confirm.CheckClock`); `POST /hub/v1/outbox/ack` of an unknown id → 204 |
 | `refuse: unsigned result`, `notify: result` | only with `notify`: `POST /hub/v1/notify/result` without identity → 401; with an unknown id → 2xx |
+| `refuse: unsigned requests`, `refuse: wrong scope on requests`, `refuse: requests with a person` | only with `requests`: `GET /hub/v1/requests` without identity, with `scp` `outbox`, with `scp` `requests` and an `acc` and `sub` → 401 |
+| `requests: poll` | only with `requests`: `GET /hub/v1/requests?wait_s=0` → 200 with a JSON `Requests`: a list (never `null`) of at most 16 requests, each with an id of the contract's form (once per answer), an op, and args that are absent or one JSON object of at most 64 KiB |
+| `refuse: unsigned request result`, `requests: result` | only with `requests`: `POST /hub/v1/requests/r-0000000000000000/result` without identity → 401; with it, an id the module does not know → 2xx |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
+| `tab: attention words` | a warning, never a failure (`WARN`): the document's [attention card](#the-attention-card) has no `subtitle`, which must say whose words the title quotes when they are not the module's own |
 | `refuse: unsigned form`, `refuse: wrong scope on form`, `refuse: wrong scope on form post`, `refuse: form scope on tab` | only with `forms`: `GET /hub/v1/forms/{form}` of the first form (by id) without identity, with `scp` `tab`, and `POST` of it (an empty `FormRequest`) with `scp` `tab`; `GET /hub/v1/tab` with `scp` `form` → 401 |
 | `form: get <id>` | only with `forms`, one per form: `GET /hub/v1/forms/{id}`, opened by the action of the document `tab: get` read that names the form (the document's own first, then the rows'), else by a document action `conformance` → 200 with a `FormState` that follows the rules (`contract.ParseFormState`) and, for a form with a field sealed to the module, a `key` the apps may seal to, and a `bundle`, when it offers one, that the hub would pass on ([sealed prefill](#sealed-prefill)); or a refusal (a 4xx but 401 with a `message`). The suite posts no form as a person: its one POST has the wrong scope and must be refused |
+| `manifest: workers` | only with `workers`: `requests: true` as well (no `workers.requests` problem of `contract.Validate`) |
+| `refuse: unsigned worker release`, `refuse: wrong scope on worker release` | only with `workers`: `POST /hub/v1/workers/w-c0f0c0f0c0f0c0f0/release` without identity, with `scp` `status` → 401 |
+| `worker release` | only with `workers`: the release of a worker the module never had, `scp` `workers` → 202 (or 404) |
 | `delete: first`, `delete: second` | 204 twice |
 | `refuse: bad identities on account delete` | the same bad identities on `DELETE /hub/v1/account` → 401 |
 
@@ -1702,6 +2352,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `contract`, `id`, `name`, `description` | the field |
 | `http.port`, `http.health`, `http.mcp`, `http.api` | the field (`id` for a module with `http.api` and a hub `/api` name as its id) |
 | `tools`, `tool.name`, `tool.duplicate`, `tool.access` | `tools`, `tools[i].name`, `tools[i].access` |
+| `tool.bundle_name` | `tools[i].name` (its [bundle](#the-bundle) name is longer than 64 characters) |
 | `process.name`, `process.command` | `processes.<name>`, `processes.<name>.command` |
 | `storage.database` | the field |
 | `egress` | `egress[i]` |
@@ -1719,4 +2370,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `form.id`, `form.title`, `form.description`, `form.submit`, `form.fields` | `forms.<id>`, `forms.<id>.title`, `forms.<id>.title.<lang>` (and so on), `forms.<id>.fields` |
 | `form.field.key`, `form.field.duplicate`, `form.field.type`, `form.field.label`, `form.field.help`, `form.field.step`, `form.field.seal`, `form.field.autocomplete`, `form.field.scan`, `form.field.pins` | `forms.<id>.fields[i].key`, `.type`, `.label`, `.label.<lang>`, `.help`, `.help.<lang>`, `.step`, `.seal`, `.autocomplete`, `.scan`, `.pins` |
 | `limits.memory`, `limits.cpus`, `limits.pids` | the field |
+| `tunnel.kill_switch` | the field (`tunnel` declared without it) |
+| `workers`, `worker.name`, `worker.command`, `worker.max`, `worker.limits`, `worker.shm`, `worker.tmpfs` | `workers` (more than 4 kinds), `workers.<name>`, `workers.<name>.command`, `.max`, `.limits.memory`, `.limits.cpus`, `.limits.pids`, `.shm`, `.tmpfs` |
+| `workers.requests` | `requests` (`workers` declared without `requests: true`) |
 | `dockerfile.syntax`, `dockerfile.from`, `dockerfile.user`, `dockerfile.expose`, `dockerfile.run`, `dockerfile.add` | `Dockerfile` or `Dockerfile:<line>` |

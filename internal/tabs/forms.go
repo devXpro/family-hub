@@ -16,6 +16,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/gateway"
+	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/pkg/contract"
 	"github.com/devXpro/family-hub/pkg/contract/confirm"
 	"github.com/devXpro/family-hub/pkg/contract/sealed"
@@ -159,6 +160,9 @@ func (h *Handler) getForm(c *gin.Context) {
 		v := viewer(c)
 		kids, err := h.agreeKIDs(c.Request.Context(), v.Account.ID, v.Person.ID)
 		if err != nil {
+			if httpx.ClientGone(c, h.log, err) {
+				return
+			}
 			h.log.Error("tabs: cannot read the device keys", zap.String("module", string(m)), zap.Error(err))
 			fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 			return
@@ -283,6 +287,9 @@ func (h *Handler) postForm(c *gin.Context) {
 	if body.Bundle != "" {
 		msg, err := h.checkBundle(c.Request.Context(), viewer(c), form, body)
 		if err != nil {
+			if httpx.ClientGone(c, h.log, err) {
+				return
+			}
 			h.log.Error("tabs: cannot read the device keys", zap.String("module", string(m)), zap.Error(err))
 			fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 			return

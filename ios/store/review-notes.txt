@@ -1,35 +1,38 @@
-Family Hub AI is the iPhone and Apple Watch client of Family Hub, an open-source, self-hosted hub for families (MIT License, https://github.com/devXpro/family-hub). The app has no accounts and no server of its own: each family runs its own hub, and an account is created only when a family owner sends an invitation. There is no password anywhere. You can review it in two ways.
+Family Hub AI is the iPhone and Apple Watch app of Family Hub, an open-source, self-hosted hub for families (MIT, https://github.com/devXpro/family-hub). No accounts or server of its own: each family runs its own hub; people join by an owner's invitation. No passwords. Two ways to review:
 
 1. DEMO MODE (no hub, no sign-in)
 - Launch the app. On the first screen tap "Try the demo".
-- Everything now runs on a built-in sample family ("Our Family") on the iPhone. Nothing leaves the device.
-- Visit the tabs: Reminders, Diary, Services, Family and Admin. In Reminders, open a row, or tap "+" to add one.
-- The demo cannot connect Claude or send test alerts or calls (it says so); "Connect in ChatGPT" shows its steps. Use the demo hub for those.
+- A built-in sample family ("Our Family") runs on the iPhone; nothing leaves it.
+- Visit the tabs (Reminders, Diary, Services, Family, Admin); in Reminders open a row or tap "+" to add one.
+- The demo cannot connect Claude or send test alerts or calls (it says so): use the demo hub.
 - To leave: tap the "Demo" badge at the top left, then "Leave the demo".
 
 2. DEMO HUB (the real sign-in, notifications and calls)
-This is a real hub with made-up people and data, run for App Review. Sign-in is a one-time link you paste in the app: no passkey made on a web page, no password.
+A real hub (version 1.18.0) with made-up people and data for App Review. Sign-in: a one-time link pasted in the app.
 - Hub address: {{DEMO_HUB_URL}}
-- One-time sign-in links (each works once; copy exactly one): {{REVIEW_LINKS}}
-- Copy one link, open the app and on the first screen tap "Paste". (Or tap "I already have an account", paste the link into the address field and tap "Continue".)
-- Tap "Get started", then "Create passkey" and confirm with Face ID or the passcode. This makes the app's own key for this hub on the iPhone; there is no web page or system passkey sheet. Then tap "Open services".
+- Sign-in links (each works once; copy one; the last is the family owner): {{REVIEW_LINKS}}
+- In the app, tap "Paste" on the first screen (or "I already have an account", paste, "Continue").
+- Tap "Get started", "Create passkey" (the app's own key, no system passkey sheet), confirm with Face ID or the passcode, then "Open services".
 - When asked, tap "Allow" on "Notifications and calls".
-- Then Family > Notifications and calls: "Test notification" arrives in a few seconds; "Test call" rings the iPhone like an incoming call, and answering reads a sentence aloud.
+- Then Family > Notifications and calls: "Test notification" arrives in seconds; "Test call" rings the iPhone, and answering reads a sentence aloud.
 
 3. CALLS (guideline 2.5.4)
-Family Hub AI is not a calling app. There is no voice or video between people and no microphone use. The app uses PushKit (VoIP push) and CallKit for one thing: a service on the family's hub, such as reminders, can ring the person about something they asked to be called about, so it is not missed on a locked iPhone. Answering reads the reminder aloud with the iPhone's own speech voice. The call has no video and stays out of Recents.
+Family Hub AI is not a calling app. There is no voice or video between people and no microphone use. The app uses PushKit (VoIP push) and CallKit for one thing: a service on the family's hub, such as reminders, can ring the person about something they asked to be called about, so it is not missed on a locked iPhone. Answering reads the reminder aloud in the iPhone's own voice. The call stays out of Recents.
 - Every VoIP push is reported to CallKit as an incoming call at once, including one the app cannot open.
 - It is opt-in. Nothing rings until the person taps "Allow" after connecting a hub; "Not Now" registers nothing.
 - It can be switched off: Family > Notifications and calls has a switch for this iPhone, one for the Apple Watch, and a "Calls" switch for each service.
 
 4. DELETE MY ACCOUNT
-Family > "Delete my account" (the person's own account on the hub; it asks for Face ID). Members can delete themselves; an owner can while another owner remains.
+Family > "Delete my account" (the person's own account on the hub; Face ID). Members can delete themselves; an owner can while another owner remains.
 
 5. PERMISSIONS
-Camera: only to scan a hub's QR code. Face ID: only to unlock the app's own key on the iPhone. Notifications: alerts and calls from the person's own hub, asked once after a hub connects.
+Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face ID: only to unlock the app's own key on the iPhone. Notifications: alerts and calls from the person's own hub, asked once.
 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
-7. NEW IN 1.0.1
-Editing a saved login asks for Face ID and fills the fields on the iPhone. In the demo, password actions say "Not available in the demo": passwords live only on a real paired iPhone.
+7. NEW IN 1.2.0
+Not in Demo mode or on the demo hub (no public live browser, tunnels off): they need a family's own hub with the Browser module and a WireGuard router.
+- Live screen: a picture of a page the hub's browser opens for the person's assistant; watch, "Take control" to help (captcha, code, payment), "Done". No web view or address field.
+- On the iPhone: a scroll stick; a tap on a page's field raises the keyboard.
+- Tunnel cards: Family > "Family internet", Admin > "Hub tunnel" send a WireGuard profile to the hub (no VPN on the iPhone). On the demo hub (owner link): "Unavailable".

@@ -48,7 +48,9 @@ The address serves [`deploy/get.sh`](../deploy/get.sh) of the latest release. To
    stops the install at once; on arm64 one older than ARMv8.2-A is a warning), RAM and disk (a warning with the
    numbers), and ports 80 and 443 in Caddy mode;
 2. installs Docker Engine and its Compose plugin from Docker's own apt repository if Docker is missing (the
-   repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2;
+   repository's key is checked against Docker's published fingerprint), and refuses a Docker older than 28.0.2; then
+   loads the kernel's `wireguard` module, now and at every boot, when the kernel has it, and keeps systemd-networkd
+   from deleting the tunnels' rules ([WireGuard for tunnels](#wireguard-for-tunnels));
 3. downloads the hub's latest release tag `vX.Y.Z` into a fresh temporary folder and checks that it got the commit
    the repository names for that tag;
 4. runs `deploy/install.sh` with your answers ([Install by hand](#install-by-hand) says what it writes), so the stack lands in
@@ -154,7 +156,9 @@ open when Cloudflare Tunnel is the front door.
                                  admin.sock, mongo.uri
   data/mongo/, data/mongo-key/   the hub's MongoDB (replica set rs0) and its keyfile
   data/tunnel/                   cloudflared config.yml, credentials.json, tunnel.json, 0600
-  data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks)
+  data/deployer/                 state.json, allowlist.yaml, github-token, secrets/, jobs/, work/, jwks/ (the modules' copy of identity.jwks),
+                                 runtime.json, tunnels.json (the hub's tunnels without their keys, once it sent any),
+                                 tunnel/ (only with tunnels: their keys, 0600, and the tunnel daemon's files)
   data/modules/<id>/             each module's /data and its database
   data/caddy/                    Caddy mode: Caddy's certificates and ACME account (data/), its config/, root 0700
   data/official-modules          the official modules the installer asked about, and what became of each (root, 0600)
@@ -187,6 +191,50 @@ Both come from `.env` into `compose.yml`, so the hub's settings and the networks
 a clash with the host's own networks, before the first start, and keep them from overlapping each other (the hub
 refuses to start if they do). Docker keeps a network's address range, so after changing `FH_EDGE_SUBNET` on a running
 stack run `docker compose down` before `up -d`.
+
+## WireGuard for tunnels
+
+The hub can send a module's traffic out through a WireGuard tunnel, for example through a family's home router
+(docs/SECURITY.md §5, "Tunnels"). The server needs the kernel's `wireguard` module for that (Linux 5.6 and later have
+it; Ubuntu 22.04 and 24.04 and Debian 12 and 13 ship it). The one-command installer loads it now and at every boot when
+the kernel has it, writing `/etc/modules-load.d/family-hub-wireguard.conf`; a kernel with WireGuard built in needs
+nothing. For an install by hand:
+
+```sh
+modinfo wireguard >/dev/null && echo wireguard | sudo tee /etc/modules-load.d/family-hub-wireguard.conf && sudo modprobe wireguard
+```
+
+Without the module nothing changes: the hub shows tunnels as not available on this server.
+
+Nothing of the tunnels runs until the hub has one: no container, no file, no rule. With one, the deployer runs a small
+daemon in a container of its own, `fh-tunnel-<stack id>`, from the deployer's image: the host's network namespace,
+`NET_ADMIN` and `NET_RAW`, a read-only root, no Docker socket and only `data/deployer/tunnel` mounted (the keys,
+0600, and the daemon's config and status). It uses, on the host, the interfaces `fhwg-1` to `fhwg-64`, the routing
+tables 47001 to 47065 (the last one a blackhole that holds kill-switch traffic whose tunnel is gone), ip rules at
+priorities 9000, 9100 and 9200 (protocol 70), and a chain `FAMILY-HUB-TUN` in the filter, mangle and nat tables;
+keep these free on a host that runs other VPNs. When the hub removes its last tunnel, all of it goes again (once
+nothing is held in the blackhole). `FD_TUNNEL_IMAGE` runs the daemon from another image (development only).
+
+systemd-networkd, where it manages the server's network (Ubuntu's netplan default), deletes when it starts the ip rules
+and routes its `.network` files do not name, the daemon's among them. The installer writes
+`/etc/systemd/networkd.conf.d/family-hub.conf` so that it keeps them (systemd 249 or later; 246 to 248 keep the routes
+only); networkd reads it at its next start, which is when it would delete them, so nothing is restarted. For an install
+by hand:
+
+```sh
+sudo mkdir -p /etc/systemd/networkd.conf.d && printf '[Network]\nManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no\n' | sudo tee /etc/systemd/networkd.conf.d/family-hub.conf
+```
+
+Without it the daemon still puts back what networkd deleted within 15 seconds.
+
+## Workers
+
+A module may declare workers: throw-away containers of its image, one per person (CONTRACT.md, "Workers"). They need
+nothing of the install but the kernel's bridge netfilter: the firewall keeps a worker from the rest of its module's
+network with rules that see the traffic inside a bridge only while `net.bridge.bridge-nf-call-iptables` is 1 (the
+`br_netfilter` module, which the firewall's own rules load). The deployer starts no worker while it is off, and says
+so; `sysctl net.bridge.bridge-nf-call-iptables` shows it. A worker of a module that a family put through its tunnel
+leaves through that tunnel ([WireGuard for tunnels](#wireguard-for-tunnels)), with the tunnel's kill switch.
 
 ## Install by hand
 
@@ -420,8 +468,9 @@ last line, the one your proxy appends itself, and ignores anything the client se
 an IP address counts as the proxy. Your proxy terminates TLS for the host, forwards to `127.0.0.1:8080` and must put
 the client's address last in `X-Forwarded-For`: a proxy that passes the client's own header on unchanged lets every
 client choose its address for the rate limits and the audit. It must not buffer or compress `/mcp/*` (server-sent
-events), must allow requests and answers of up to an hour (tools may stream for minutes) and bodies of 2 MB (the
-hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
+events), must pass WebSocket upgrades through (the `Upgrade` and `Connection` headers: the viewers of live sessions,
+docs/CONTRACT.md "Live sessions"), must allow requests and answers of up to an hour (tools may stream for minutes; a
+live session lives at most an hour) and bodies of 2 MB (the hub's own limit). Without the header every client shares the proxy's address, and the hub logs a warning once.
 
 The one-command installer prints these requirements with the two configurations below, your host and port filled in, and
 then asks your proxy for `https://<host>/healthz` on this server, as a browser would (your certificate checked against
@@ -443,10 +492,15 @@ hub.example.com {
 }
 ```
 
-nginx, a complete `server` block of its own (e.g. `/etc/nginx/conf.d/family-hub.conf`), with the paths of a
-certificate issued for the host (here certbot's):
+nginx, a `map` and a complete `server` block of their own (e.g. `/etc/nginx/conf.d/family-hub.conf`, which nginx
+reads inside its `http` block), with the paths of a certificate issued for the host (here certbot's):
 
 ```
+map $http_upgrade $connection_upgrade {
+	default upgrade;
+	''      close;
+}
+
 server {
 	listen 443 ssl;
 	listen [::]:443 ssl;
@@ -459,6 +513,8 @@ server {
 		proxy_pass http://127.0.0.1:8080;
 		proxy_http_version 1.1;
 		proxy_set_header Host $host;
+		proxy_set_header Upgrade $http_upgrade;
+		proxy_set_header Connection $connection_upgrade;
 		proxy_set_header X-Forwarded-For $remote_addr;
 		proxy_set_header X-Forwarded-Proto $scheme;
 		proxy_buffering off;
@@ -470,7 +526,10 @@ server {
 }
 ```
 
-`$remote_addr` replaces whatever `X-Forwarded-For` the client sent. Add a `server` on port 80 that redirects to
+`$remote_addr` replaces whatever `X-Forwarded-For` the client sent. The `map` and the `Upgrade` and `Connection` lines
+pass a live session's WebSocket upgrade on (nginx drops both headers otherwise), and a plain request goes on as before
+(`Connection: close`, nginx's default); the hour of `proxy_read_timeout` covers a live session, which the hub pings
+every 25 s. Add a `server` on port 80 that redirects to
 `https://` if you want plain HTTP to land somewhere.
 
 HAProxy (`option forwardfor` adds the client's address as a line of its own, after whatever the client sent):

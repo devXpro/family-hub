@@ -497,3 +497,51 @@ describe('a section’s own page', () => {
     expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores')
   })
 })
+
+describe('live sessions: the screen viewer', () => {
+  const SESSION = 'l-0123456789abcdef'
+  const withLive = (): TabDocument =>
+    doc({
+      actions: [{ id: 'screen', title: 'Open the screen', live: SESSION }],
+      sections: [{ id: 'today', title: 'Today', rows: [{ id: 'run', title: 'Running', actions: [{ id: 'open', title: 'Open the screen' }, { id: 'stop', title: 'Stop' }] }] }],
+    })
+  const answer =
+    (discovery: object, result: object = {}) =>
+    (url: string, init?: RequestInit) =>
+      url === '/.well-known/family-hub' ? json(discovery) : init?.method === 'POST' ? json(result) : json(withLive())
+
+  it('opens the viewer of a `live` action in the same tab, posting nothing, on a hub that serves it', async () => {
+    const user = userEvent.setup()
+    const fetch = page(answer({ live: true }))
+    await user.click(await screen.findByRole('button', { name: 'Open the screen' }))
+    await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent(`/live/chores/${SESSION}`))
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toEqual([])
+  })
+
+  it('stays on the module’s tab on a hub whose discovery does not say `live`', async () => {
+    const user = userEvent.setup()
+    const fetch = page(answer({ tab_pages: true }))
+    await user.click(await screen.findByRole('button', { name: 'Open the screen' }))
+    await waitFor(() => expect(calls(fetch)).toContain('GET /.well-known/family-hub'))
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores')
+    expect(calls(fetch).filter((c) => c.startsWith('POST'))).toEqual([])
+  })
+
+  it('opens the session an action’s answer names, instead of its toast', async () => {
+    const user = userEvent.setup()
+    page(answer({ live: true }, { live: SESSION, toast: 'Update the app' }))
+    await user.click(await screen.findByRole('button', { name: 'Actions for Running' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Open the screen' }))
+    await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent(`/live/chores/${SESSION}`))
+    expect(screen.queryByText('Update the app')).toBeNull()
+  })
+
+  it('shows the toast of an answer whose session is of the wrong form, and opens nothing', async () => {
+    const user = userEvent.setup()
+    page(answer({ live: true }, { live: '../../admin', toast: 'Update the app' }))
+    await user.click(await screen.findByRole('button', { name: 'Actions for Running' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Open the screen' }))
+    expect(await screen.findAllByText('Update the app')).not.toHaveLength(0)
+    expect(screen.getByLabelText('path')).toHaveTextContent('/tab/chores')
+  })
+})

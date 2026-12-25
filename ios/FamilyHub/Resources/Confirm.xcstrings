@@ -2522,7 +2522,7 @@
       }
     },
     "confirm.from" : {
-      "comment" : "Small line above a confirmation's title: which service asks. Placeholder: the service's name as the hub knows it, e.g. \"Vault\".",
+      "comment" : "Small line above a confirmation's title: which service asks. Placeholder: the service's name as the hub knows it, e.g. \"Vault\", followed by its id. Write it so the name stays in its plain form (no case ending), e.g. Russian «Запрос: %@».",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
@@ -2570,7 +2570,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prośba od %@"
+            "value" : "Prośba: %@"
           }
         },
         "pt-BR" : {
@@ -2582,7 +2582,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запрос от %@"
+            "value" : "Запрос: %@"
           }
         },
         "tr" : {
@@ -2594,7 +2594,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запит від %@"
+            "value" : "Запит: %@"
           }
         },
         "zh-Hans" : {

@@ -1,7 +1,7 @@
 import { cn } from '@devxpro/mcp-gatekeeper-ui'
-import { useId, type CSSProperties } from 'react'
+import { createElement, useId, type CSSProperties } from 'react'
 import { monogramColorVars } from '@/lib/people'
-import { DEFAULT_TAB_ICON, isStatusIcon, monogramOf, TAB_ICONS, toneText, type TabLead } from '@/lib/tabs'
+import { DEFAULT_TAB_ICON, isStatusIcon, tabIcon, monogramOf, TAB_ICONS, TAB_TINTS, toneText, type TabLead } from '@/lib/tabs'
 
 // What a row or a page draws in its leading slot (docs/CONTRACT.md "Tabs", `lead`; DESIGN.md §8.9): an emoji tile, a
 // monogram tile tinted with its colour, an object symbol in its tone on the neutral tile, or a status symbol drawn bare
@@ -46,11 +46,18 @@ export function LeadTile({ lead, fallbackKey, size = 'row' }: { lead: TabLead; f
   const name = lead.symbol ?? ''
   if (isStatusIcon(name) && !page) return <StatusGlyph name={name} className={toneText(lead.tone)} />
   const Icon = TAB_ICONS[name] ?? DEFAULT_TAB_ICON
+  // A symbol with its own colour (a file type) is drawn in it on the neutral tile, whatever the lead's tone.
+  const tint = TAB_TINTS[name]
   return (
     <span
       aria-hidden
       data-lead="symbol"
-      className={cn('grid shrink-0 place-items-center bg-fill', toneText(lead.tone), page ? 'size-16 rounded-2xl' : 'size-[30px] rounded-[7.5px]')}
+      style={tint && ({ '--tint-light': tint.light, '--tint-dark': tint.dark } as CSSProperties)}
+      className={cn(
+        'grid shrink-0 place-items-center bg-fill',
+        tint ? 'text-[var(--tint-light)] dark:text-[var(--tint-dark)]' : toneText(lead.tone),
+        page ? 'size-16 rounded-2xl' : 'size-[30px] rounded-[7.5px]',
+      )}
     >
       <Icon className={page ? 'size-[30px]' : 'size-5'} strokeWidth={page ? 1.8 : 2} />
     </span>
@@ -67,6 +74,10 @@ const GLYPH: Record<string, string> = {
   skipped: 'M7.6 12h8.8',
   attention: 'M12 8.8v5M12 17.2v.1',
   waiting: 'M8.8 7.2h6.4M8.8 16.8h6.4M9.2 7.2c0 3.2 2.8 3.4 2.8 4.8s-2.8 1.6-2.8 4.8M14.8 7.2c0 3.2-2.8 3.4-2.8 4.8s2.8 1.6 2.8 4.8',
+  // Not a contract symbol: the attention card's danger glyph, «!» in a filled circle (exclamationmark.circle.fill).
+  alert: 'M12 7.2v5.6M12 16.6v.1',
+  // Not a contract symbol: a document, the tunnel's event «Profile uploaded» (a grey filled circle) and its profile tile.
+  doc: 'M9 6.6h4.2l2.8 2.8v8H9zM13.2 6.6v2.8H16M10.8 12.6h3.4M10.8 15h3.4',
 }
 
 /** StatusGlyph is a status symbol bare: no tile, filled, 23 px centred in the 30 px slot. */
@@ -85,4 +96,34 @@ export function StatusGlyph({ name, className }: { name: string; className?: str
       </svg>
     </span>
   )
+}
+
+/** DocTile is a grey 30 px tile with the white document glyph: the lead of a row about a file (the tunnel's «Profile»). */
+export function DocTile() {
+  return (
+    <span aria-hidden className="inline-grid size-[30px] shrink-0 place-items-center rounded-sm bg-tile-gray text-white">
+      <svg viewBox="0 0 24 24" className="size-[22px]">
+        <path d={GLYPH.doc} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  )
+}
+
+/** WarningMark is the filled warning triangle at a footnote's size, in currentColor, so a warning line does not ride on its hue alone. */
+export function WarningMark({ className }: { className?: string }) {
+  const id = useId()
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className={cn('inline-block size-[14px] shrink-0', className)}>
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <rect width="24" height="24" fill="#fff" />
+        <path d={GLYPH.attention} fill="none" stroke="#000" strokeWidth="2.4" strokeLinecap="round" />
+      </mask>
+      <path d={SHAPE.attention} fill="currentColor" mask={`url(#${id})`} />
+    </svg>
+  )
+}
+
+/** TabSymbol is a contract symbol by name in the current colour (an unknown name: the default icon), for buttons and menus. */
+export function TabSymbol({ name, className, strokeWidth = 2 }: { name: string; className?: string; strokeWidth?: number }) {
+  return createElement(tabIcon(name), { 'aria-hidden': true, className, strokeWidth })
 }

@@ -1,0 +1,1 @@
+Neu: der Bereich „Alles in einem“ unter Dienste – ein einziger Connector für Assistenten, die nur einen erlauben. Wähle die Dienste aus; beim Hinzufügen eines Dienstes fragt die App nach Face ID. Verbesserungen und Fehlerbehebungen.

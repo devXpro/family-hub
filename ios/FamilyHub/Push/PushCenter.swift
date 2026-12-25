@@ -277,8 +277,8 @@ final class PushCenter {
 
     /// A tap on an alert. Its sealed payload (`r`, `s`) is opened again with the device entry, and only what it says
     /// is used: no other key of `userInfo` is trusted, so a push that does not open, a test alert, or one already acted
-    /// on (`PushSeen`, the list `taps`) just opens the app. Then its link opens (at once on its own hub, else after the
-    /// person saw the host); else the module's service on its hub (switching hubs when it is another saved one).
+    /// on (`PushSeen`, the list `taps`) just opens the app. Then its link opens (at once under the module's own public
+    /// path on its hub, else after the person saw the host); else the module's service on its hub (switching hubs when it is another saved one).
     func openNotification(_ userInfo: [AnyHashable: Any]) async {
         guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
               opened.payload.kind != .test
@@ -291,9 +291,19 @@ final class PushCenter {
             confirms.open(confirm)
             return
         }
+        // A live session of the module («Браузер ждёт вас»): its viewer, on its hub (docs/PUSH.md: `live`, else
+        // `url`, else the module's tab). On a hub without the viewer the module's tab opens.
+        if let live = opened.payload.live, let module = opened.payload.module, opened.payload.kind == .alert,
+           let model, let saved = model.hubs.first(where: { $0.origin == opened.origin }) {
+            if model.active?.origin != opened.origin { await model.activate(saved) }
+            await model.openLive(module: module, session: live, moduleName: opened.payload.moduleName)
+            return
+        }
         if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",
            let host = LinkHost.ascii(url) {
-            if LinkHost.isOrigin(url, opened.origin) {
+            // Only the module's own public sub-path on its hub opens at once (R9); any other link, the hub's own
+            // other paths included, shows its host first.
+            if let module = opened.payload.module, TabLinks.opensAtOnce(url, origin: opened.origin, module: module) {
                 parts.openURL(url)
             } else {
                 linking = PendingLink(host: host, url: url)

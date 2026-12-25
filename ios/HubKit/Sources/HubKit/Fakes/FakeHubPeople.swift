@@ -126,6 +126,7 @@ extension FakeHub {
         try await gate()
         let v = try viewer()
         _ = try tabModule(v, moduleID)
+        if let page = elementsPage(moduleID, section: section, row: row) { return page }
         if moduleID != db.push.tasksModule || db.push.tasks == nil {
             // A catalogue module's page: while its row is still in the tab and says `page`.
             guard tabSections(v, moduleID).first(where: { $0.id == section })?.rows.contains(where: { $0.id == row && $0.page })

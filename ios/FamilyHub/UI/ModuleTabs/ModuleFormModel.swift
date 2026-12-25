@@ -340,6 +340,10 @@ final class ModuleFormModel: Identifiable {
                 initialValues = values
             }
             let first = form == nil
+            // The fields' labels, for a confirmation of this form's bundle (`FormLabels`).
+            FormLabels.keep(Dictionary(fresh.fields.map { ($0.key, Self.text($0.label, language)) },
+                                       uniquingKeysWith: { a, _ in a }),
+                            origin: hub.origin.string, module: moduleID, form: formID)
             // A later read never prefills (A1); in prefilled mode it must keep the form's schema (SR1 P-M4).
             if !first { checkFrozen(fresh) }
             if first, fresh.bundle != nil { sealedMode = .opening }
@@ -1061,7 +1065,8 @@ extension ModuleFormModel {
     /// A code being typed, as the field shows it: only A–Z and 2–7 (small letters made capital), at most 16, in groups
     /// of four.
     static func typedCode(_ text: String) -> String {
-        let kept = text.uppercased().filter(codeAlphabet.contains).prefix(codeLength)
+        // A typed 0 or 1 is the O or the I it looks like, as `ReceiverCode.normalized` reads it.
+        let kept = ReceiverCode.lookalikes(text.uppercased()).filter(codeAlphabet.contains).prefix(codeLength)
         return ReceiverCode.grouped(String(kept))
     }
 

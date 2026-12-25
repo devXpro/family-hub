@@ -148,6 +148,6 @@ struct AccountPeopleColorsTests {
     @Test func theFakeHubOrdersTheFamilyByJoining() async throws {
         let account = try await FakeHubDemoTests.hub().account()
         let colors = try #require(account.peopleColors)
-        #expect(["per_alice", "per_sam", "per_bella", "per_riley", "per_dana"].map { colors[$0] } == [1, 4, 2, 3, 5])
+        #expect(["per_alice", "per_bob", "per_bella", "per_riley", "per_dana"].map { colors[$0] } == [1, 4, 2, 3, 5])
     }
 }

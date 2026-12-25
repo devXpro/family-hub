@@ -1148,3 +1148,107 @@ extension L {
         }
     }
 }
+
+// MARK: The sessions admin (a module's workers, UI0 §2.2)
+
+extension L.Admin {
+    static var sessionsHeader: LocalizedStringResource {
+        .init("sessions.header", defaultValue: "Sessions", table: "Admin",
+              comment: "Section header on a module's admin page: the module's sessions (one per person, e.g. a browser) when none runs. Short.")
+    }
+
+    static func sessionsHeaderRunning(_ count: Int) -> LocalizedStringResource {
+        .init("sessions.header.running", defaultValue: "Sessions · \(count) running", table: "Admin",
+              comment: "Section header on a module's admin page: its sessions and how many run now, e.g. \"Sessions · 2 running\". Keep the « · ». Short.")
+    }
+
+    static var sessionsLimitRow: LocalizedStringResource {
+        .init("sessions.limit.row", defaultValue: "Sessions at once", table: "Admin",
+              comment: "A row of the sessions section (its value is \"up to 3\"), and the title of the sheet that changes it: how many sessions of the module may run at the same time. Short.")
+    }
+
+    static func sessionsUpTo(_ count: Int) -> LocalizedStringResource {
+        .init("sessions.upto", defaultValue: "up to \(count)", table: "Admin",
+              comment: "The value at the end of the row \"Sessions at once\", e.g. \"up to 3\". Very short.")
+    }
+
+    static func sessionsFooter(_ max: Int) -> LocalizedStringResource {
+        .init("sessions.footer",
+              defaultValue: "Each session runs on its own and for one person only. When all are busy, others wait in a queue. Running sessions keep going. The module allows at most \(max).",
+              table: "Admin",
+              comment: "Under the sessions section of a module's admin page. The placeholder is the most sessions the module allows, e.g. 4.")
+    }
+
+    static var sessionsEmpty: LocalizedStringResource {
+        .init("sessions.empty", defaultValue: "No sessions now", table: "Admin",
+              comment: "The sessions section of a module's admin page when no session runs. Short.")
+    }
+
+    static func sessionSince(_ time: String) -> LocalizedStringResource {
+        .init("session.since", defaultValue: "since\u{00A0}\(time)", table: "Admin",
+              comment: "Part of a session's line: since when it runs, e.g. \"since 12:10\". The placeholder is a clock time; keep the no-break space before it. Short.")
+    }
+
+    static func sessionHold(_ time: String) -> LocalizedStringResource {
+        .init("session.hold", defaultValue: "stays open until\u{00A0}\(time)", table: "Admin",
+              comment: "Part of a session's line: the service keeps the session open until then, e.g. \"stays open until 13:00\". The placeholder is a clock time; keep the no-break space before it. Short.")
+    }
+
+    static var sessionStopping: LocalizedStringResource {
+        .init("session.stopping", defaultValue: "stopping…", table: "Admin",
+              comment: "Part of a session's line while it stops. Lowercase, short.")
+    }
+
+    static var sessionStarting: LocalizedStringResource {
+        .init("session.starting", defaultValue: "starting…", table: "Admin",
+              comment: "Part of a session's line while it starts. Lowercase, short.")
+    }
+
+    static func sessionStopTitle(_ name: String) -> LocalizedStringResource {
+        .init("session.stop.title", defaultValue: "Stop \(name)'s session?", table: "Admin",
+              comment: "Question before the superadmin stops a person's session of a module. The placeholder is the person's name, e.g. Alice.")
+    }
+
+    static var sessionStopText: LocalizedStringResource {
+        .init("session.stop.text",
+              defaultValue: "Your assistant will know an administrator stopped it.",
+              table: "Admin",
+              comment: "Under the question «Stop Alice's session?»: who learns of the stop. \"It\" is the session.")
+    }
+
+    static var sessionStopButton: LocalizedStringResource {
+        .init("session.stop.button", defaultValue: "Stop session", table: "Admin",
+              comment: "The button of the question that stops a person's session. Short.")
+    }
+
+    static func sessionStopLabel(_ name: String) -> LocalizedStringResource {
+        .init("session.stop.label", defaultValue: "Stop \(name)'s session", table: "Admin",
+              comment: "VoiceOver label of the stop button at the end of a session's row. The placeholder is the person's name.")
+    }
+
+    static var sessionStopToast: LocalizedStringResource {
+        .init("session.stop.toast", defaultValue: "The session stops within 30 seconds", table: "Admin",
+              comment: "Short confirmation after the superadmin stopped a session.")
+    }
+
+    static func sessionsCount(_ count: Int) -> LocalizedStringResource {
+        .init("sessions.count", defaultValue: "\(count) sessions", table: "Admin",
+              comment: "An option of the sheet «Sessions at once»: \"1 session\", \"2 sessions\"… Short.")
+    }
+
+    static func sessionsSheetFooter(_ max: Int) -> LocalizedStringResource {
+        .init("sessions.sheet.footer", defaultValue: "The module allows at most \(max). Running sessions keep going.",
+              table: "Admin",
+              comment: "Under the options of the sheet «Sessions at once». The placeholder is the most the module allows, e.g. 4.")
+    }
+
+    static func stepUpStopSession(_ name: String) -> LocalizedStringResource {
+        .init("stepup.action.session.stop", defaultValue: "stop \(name)'s session", table: "Admin",
+              comment: "Words after \"To\" in the Face ID prompt. The placeholder is the person's name. Lowercase.")
+    }
+
+    static var stepUpSessionLimit: LocalizedStringResource {
+        .init("stepup.action.session.limit", defaultValue: "change the number of sessions", table: "Admin",
+              comment: "Words after \"To\" in the Face ID prompt. Lowercase.")
+    }
+}

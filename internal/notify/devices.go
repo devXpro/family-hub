@@ -57,6 +57,8 @@ type deviceJSON struct {
 	Keys       *deviceKeysJSON `json:"keys,omitempty"`
 	// ConfirmFeatures are the features of Device.ConfirmFeatures; left out when there are none.
 	ConfirmFeatures []string `json:"confirm_features,omitempty"`
+	// Lang is Device.Lang; left out when the app said none.
+	Lang string `json:"lang,omitempty"`
 }
 
 // deviceKeysJSON is a device's keys as the device API shows them: their fingerprints (confirm.Fingerprint) and when
@@ -69,7 +71,8 @@ type deviceKeysJSON struct {
 
 func deviceOut(d Device) deviceJSON {
 	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.AlertToken != "",
-		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures}
+		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures,
+		Lang: d.Lang}
 	if k := d.Keys; k != nil {
 		out.Keys = &deviceKeysJSON{Sign: confirm.Fingerprint(k.Sign), Agree: confirm.Fingerprint(k.Agree),
 			SetAt: rfc3339(k.SetAt)}
@@ -93,7 +96,15 @@ type putDeviceBody struct {
 	// ConfirmFeatures are the kinds of confirmation beyond the basic ones the app can approve: given, the known ones
 	// replace the stored ones; unknown ones are ignored.
 	ConfirmFeatures *[]string `json:"confirm_features"`
+	// Lang is the BCP 47 tag of the language the app shows the hub in (the one it passes as ?lang=), at most
+	// maxLangLen characters (langPattern); "" clears it.
+	Lang *string `json:"lang"`
 }
+
+// The language of a device (putDeviceBody.Lang): a BCP 47 language with up to three subtags of 1-8 letters or digits.
+var langPattern = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`)
+
+const maxLangLen = 35
 
 // putDevice registers a device of the viewer, or updates one (docs/PUSH.md, PUT /api/me/devices/{device}). Only the
 // app's own session registers: a browser session gets 403. Device keys are set only here, with a session, never by the
@@ -250,6 +261,12 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	}
 	if b.ConfirmFeatures != nil {
 		d.ConfirmFeatures = knownConfirmFeatures(*b.ConfirmFeatures)
+	}
+	if l := b.Lang; l != nil {
+		if *l != "" && (len(*l) > maxLangLen || !langPattern.MatchString(*l)) {
+			return invalid("lang must be a BCP 47 language tag such as en, ru or pt-BR, at most 35 characters")
+		}
+		d.Lang = *l
 	}
 	if b.SealKey != nil {
 		key, err := base64.StdEncoding.DecodeString(*b.SealKey)

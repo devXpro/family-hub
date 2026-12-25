@@ -30,6 +30,12 @@ func collections() map[string][]mongo.IndexModel {
 		colPersonSetups: {asc("account_id"), asc("module_id"), asc("person_id")},
 		// tab_pins is made the same way, on a database that lacks it.
 		colTabPins: {asc("account_id"), asc("person_id"), asc("module_id")},
+		// bundle_choices is made the same way, on a database that lacks it: one document per person.
+		colBundleChoices: {
+			{Keys: bson.D{{Key: "account_id", Value: 1}, {Key: "person_id", Value: 1}},
+				Options: options.Index().SetUnique(true)},
+			asc("person_id"),
+		},
 		// The notification service's (notify.go), also made on a database that lacks them.
 		colNotifyDevices: {asc("account_id"), asc("person_id"), asc("voip_token"), asc("alert_token"),
 			// A person's devices hold distinct slots, so parallel registrations cannot pass the limit.
@@ -48,6 +54,21 @@ func collections() map[string][]mongo.IndexModel {
 			asc("account_id"), asc("person_id"), asc("caps_until"),
 			{Keys: bson.D{{Key: "forget_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		},
+		// The live sessions (live.go), made on a database that lacks them: the open ones of a module and of a
+		// person, and the expiry.
+		colLiveSessions: {
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "person_id", Value: 1}, {Key: "expires_at", Value: 1}}},
+			asc("account_id"), asc("person_id"),
+			{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+			// A module's request makes one session at most (live.create is idempotent by the request's id).
+			{Keys: bson.D{{Key: "module_id", Value: 1}, {Key: "request_id", Value: 1}}, Options: options.Index().
+				SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "request_id", Value: bson.D{{Key: "$exists", Value: true}}}})},
+		},
+		// The tunnels' (tunnels.go), made on a database that lacks it: one document per tunnel.
+		colTunnels: {asc("account_id")},
+		// The workers' (workers.go), also made on a database that lacks them.
+		colWorkers:      {asc("module_id"), asc("account_id"), asc("person_id")},
+		colWorkerLimits: {asc("module_id")},
 	}
 }
 

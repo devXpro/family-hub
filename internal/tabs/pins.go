@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/modules"
 )
 
@@ -49,6 +50,9 @@ func (h *Handler) seenTabs(c *gin.Context) ([]core.Module, bool) {
 }
 
 func (h *Handler) failInternal(c *gin.Context, err error) {
+	if httpx.ClientGone(c, h.log, err) {
+		return
+	}
 	h.log.Error("tabs: request failed", zap.String("route", c.FullPath()), zap.Error(err))
 	fail(c, http.StatusInternalServerError, codeInternal, "internal error")
 }

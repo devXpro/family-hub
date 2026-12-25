@@ -82,7 +82,7 @@ struct NotifySettingsView: View {
                 Section {
                     AdaptiveHStack(spacing: 12) {
                         ModuleTileView(id: module.id, size: .list)
-                        Text(verbatim: module.name).font(.headline).nameText()
+                        Text(verbatim: hub.moduleName(module.id, fallback: module.name)).font(.headline).nameText()
                         Spacer(minLength: 0)
                     }
                     .accessibilityElement(children: .combine)

@@ -113,7 +113,7 @@ function page(role: 'owner' | 'member') {
       <MemoryRouter>
         <StepUpProvider>
           <AppProvider
-            resources={(a) => serviceCards(a as FHAccount)}
+            resources={(a) => serviceCards(a as FHAccount, 'en')}
             ResourceTile={ModuleTile}
             connect={{ Badge: ServiceStatus, Note: ServiceDetail, BodyEnd: ServiceSetup, End: ServiceEnd, collapsible: true }}
           >
@@ -136,24 +136,32 @@ const toasts = () => toastStore.getSnapshot().map((t) => t.text)
 
 describe('serviceCards', () => {
   it('lays leaving on the owner’s card of the module, and gives what the account does not list a bare card', () => {
-    const [d, n] = serviceCards(family([diary, notes], [off]))
+    const [d, n] = serviceCards(family([diary, notes], [off]), 'en')
     expect(d).toEqual(diary)
     expect(n).toEqual({ ...notes, leaving: off })
     const bare: BareCard = { bare: true, id: 'notes', name: 'Notes', mcp_url: '', enabled: false, listed: true, setup_scope: 'person', leaving: hidden }
-    expect(serviceCards(family([diary], [hidden]))).toEqual([diary, bare])
+    expect(serviceCards(family([diary], [hidden]), 'en')).toEqual([diary, bare])
   })
 
   it('gives a member who is not signed in to a switched-off service no card of it', () => {
     // A member's modules are the ones that are on; with nothing to leave, nothing more.
-    expect(serviceCards(family([diary]))).toEqual([diary])
-    expect(serviceCards({ ...family([diary]), leaving: undefined })).toEqual([diary])
+    expect(serviceCards(family([diary]), 'en')).toEqual([diary])
+    expect(serviceCards({ ...family([diary]), leaving: undefined }, 'en')).toEqual([diary])
+  })
+
+  it('names a module with a tab as its tab does, in the viewer’s language, and keeps the name of one without', () => {
+    const browser: AccountModule = { ...diary, id: 'browser', name: 'Browser', tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe' } }
+    const [b, d] = serviceCards(family([browser, diary]), 'ru')
+    expect(b.name).toBe('Браузер')
+    expect(d.name).toBe('Diary')
+    expect(serviceCards(family([browser]), 'pl')[0].name).toBe('Browser')
   })
 })
 
 describe('a bare card', () => {
   /** bare renders Family Hub's parts of a bare card as the page does for a card that is off: no BodyEnd. */
   function bare(leaving: LeavingModule, owner: boolean) {
-    const [card] = serviceCards(family([], [leaving]))
+    const [card] = serviceCards(family([], [leaving]), 'en')
     const props: CardSlotProps = { resource: card, owner }
     hub(owner ? 'owner' : 'member', [family([], [leaving])])
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })

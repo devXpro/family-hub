@@ -81,3 +81,79 @@ func TestFirewallDNSFromArgs(t *testing.T) {
 		assert.Contains(t, errOut, "fh-firewall: not CIDR=IP (IPv4): "+bad, bad)
 	}
 }
+
+// --tun adds exactly one jump to FAMILY-HUB-TUN, the tunnel daemon's chain, after the replies and the workers' jump and
+// before every source's rules, in IPv4 only; without it the rules are exactly what they are without tunnels.
+func TestFirewallTunJump(t *testing.T) {
+	const setup = `SOURCES4=(10.231.0.0/16 172.17.0.0/16); SOURCES6=(fd00::/64); DNS=(192.168.65.7)
+IFACES4=(docker0=172.17.0.0/16); IFACES6=(docker0=fd00::/64)
+`
+	plain, errOut, code := firewall(t, setup+`fwd_rules 4; fwd_rules 6`)
+	require.Equal(t, 0, code, errOut)
+	assert.NotContains(t, plain, "FAMILY-HUB-TUN")
+
+	tun, errOut, code := firewall(t, setup+`TUNNELS=1; fwd_rules 4; fwd_rules 6`)
+	require.Equal(t, 0, code, errOut)
+	jump := "-A FAMILY-HUB -j FAMILY-HUB-TUN\n"
+	assert.Equal(t, 1, strings.Count(tun, jump), "one jump, and none in IPv6")
+	assert.Equal(t, plain, strings.Replace(tun, jump, "", 1), "nothing else changes")
+	replies := "-A FAMILY-HUB -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -j RETURN\n"
+	workers := "-A FAMILY-HUB -j FAMILY-HUB-WRK\n"
+	assert.Equal(t, strings.Index(tun, replies)+len(replies), strings.Index(tun, workers), "the workers' jump first")
+	assert.Equal(t, strings.Index(tun, workers)+len(workers), strings.Index(tun, jump), "right after the workers' jump")
+	assert.Less(t, strings.Index(tun, jump), strings.Index(tun, "-A FAMILY-HUB -s 10.231.0.0/16"))
+}
+
+// apply --tun makes the empty chain before FAMILY-HUB jumps to it and never empties it; apply without --tun deletes
+// it once FAMILY-HUB no longer jumps there; remove deletes it too. iptables is a stub that logs its calls.
+func TestFirewallTunChain(t *testing.T) {
+	const stub = `LOG=$(mktemp); CHAINS=" DOCKER-USER INPUT FORWARD "
+iptables-nft-save() { printf '*filter\n:DOCKER-USER - [0:0]\nCOMMIT\n'; }
+ip6tables-nft-save() { return 1; }
+ip6tables-legacy-save() { return 1; }
+iptables-nft() {
+  echo "ipt $*" >>"$LOG"
+  case $1 in
+    -S) [[ $CHAINS == *" $2 "* ]] || return 1; [[ $2 != FORWARD ]] || echo "-A FORWARD -j DOCKER-USER" ;;
+    -N) CHAINS+="$2 " ;;
+    -X) CHAINS=${CHAINS/ $2 / } ;;
+    -C) return 1 ;;
+  esac
+  return 0
+}
+iptables-nft-restore() { echo "restore $*" >>"$LOG"; cat >>"$LOG"; }
+`
+	out, errOut, code := firewall(t, stub+`apply --source 10.231.0.0/16 --tun; cat "$LOG"`)
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "fh-firewall: note: made the empty chain FAMILY-HUB-TUN; the tunnel daemon fills it")
+	assert.Contains(t, out, "with the tunnels chain FAMILY-HUB-TUN")
+	assert.Less(t, strings.Index(out, "ipt -N FAMILY-HUB-TUN"), strings.Index(out, "restore --noflush"),
+		"the chain exists before FAMILY-HUB jumps to it")
+	assert.Contains(t, out, "-A FAMILY-HUB -j FAMILY-HUB-TUN\n")
+	assert.NotContains(t, out, ":FAMILY-HUB-TUN", "the restore never declares it: that would empty the daemon's rules")
+	assert.NotContains(t, out, "ipt -F FAMILY-HUB-TUN")
+
+	// The chain is there already: nothing touches it.
+	out, errOut, code = firewall(t, stub+`CHAINS+="FAMILY-HUB-TUN "; apply --source 10.231.0.0/16 --tun; cat "$LOG"`)
+	require.Equal(t, 0, code, errOut)
+	assert.NotContains(t, out, "ipt -N FAMILY-HUB-TUN")
+	assert.NotContains(t, out, "ipt -F FAMILY-HUB-TUN")
+
+	// Without --tun: no jump, and a leftover chain goes after FAMILY-HUB was written.
+	out, errOut, code = firewall(t, stub+`CHAINS+="FAMILY-HUB-TUN "; apply --source 10.231.0.0/16; cat "$LOG"`)
+	require.Equal(t, 0, code, errOut)
+	assert.NotContains(t, out, "-A FAMILY-HUB -j FAMILY-HUB-TUN")
+	assert.Contains(t, out, "fh-firewall: note: no tunnels any more: the chain FAMILY-HUB-TUN is removed")
+	assert.Less(t, strings.Index(out, "restore --noflush"), strings.Index(out, "ipt -X FAMILY-HUB-TUN"))
+	assert.NotContains(t, out, "with the tunnels chain")
+
+	// Without --tun and without the chain: not a word about it.
+	out, errOut, code = firewall(t, stub+`apply --source 10.231.0.0/16; cat "$LOG"`)
+	require.Equal(t, 0, code, errOut)
+	assert.NotContains(t, out, "FAMILY-HUB-TUN -")
+	assert.NotContains(t, out, "note: no tunnels")
+
+	out, errOut, code = firewall(t, stub+`CHAINS+="FAMILY-HUB-TUN "; remove; cat "$LOG"`)
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "ipt -X FAMILY-HUB-TUN")
+}

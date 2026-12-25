@@ -141,7 +141,8 @@ func TestDiscovery(t *testing.T) {
 		"tab_pins": true,
 		"tab_pages": true,
 		"form_fields": ["textarea", "emoji", "choice", "people"],
-		"confirm": true
+		"confirm": true,
+		"live": true
 	}`, rec.Body.String())
 
 	// GET only.
@@ -272,6 +273,7 @@ func TestDiscoveryTabPagesAndFormFields(t *testing.T) {
 		var doc map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		assert.JSONEq(t, `true`, string(doc["tab_pages"]))
+		assert.JSONEq(t, `true`, string(doc["live"]), "live sessions, with or without pushes")
 		assert.JSONEq(t, `["textarea","emoji","choice","people"]`, string(doc["form_fields"]))
 	}
 }

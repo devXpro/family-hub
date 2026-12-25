@@ -65,6 +65,14 @@ struct TabPinTests {
         #expect(app.model.tab == .services && app.model.leftmostTab == .services)
     }
 
+    @Test func aModuleIsNamedAsItsTabWhereverItIsListed() async throws {
+        let (_, hub, _, _) = try await ready(.startsOff)
+        let label = try #require(hub.moduleScreens?.first { $0.id == "school" }?.label)
+        #expect(label != "Школьный дневник", "the tab's title, not the manifest's name")
+        #expect(hub.moduleName("school", fallback: "Школьный дневник") == label)
+        #expect(hub.moduleName("photos", fallback: "Фотоальбом") == "Фотоальбом", "no tab: the name it came with")
+    }
+
     @Test func aHubWithoutPinsKeepsEveryTabInTheBar() async throws {
         let (app, hub, _, _) = try await ready(.unsupported)
         #expect(!hub.hasTabPins)

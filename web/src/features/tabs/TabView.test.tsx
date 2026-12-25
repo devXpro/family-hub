@@ -44,7 +44,9 @@ describe('the document renderer', () => {
     const first = screen.getByRole('region', { name: 'Today' })
     expect(within(first).getByText('Dishes')).toBeInTheDocument()
     expect(within(first).getByText('🍽️')).toBeInTheDocument()
-    expect(within(first).getByText('Alice · by 7 pm')).toBeInTheDocument()
+    // The subtitle's parts are parts of the meta line: its «·» are drawn by CSS, never at a line's start (R3).
+    expect(within(first).getByText('Alice')).toBeInTheDocument()
+    expect(within(first).getByText('by 7 pm')).toBeInTheDocument()
     expect(within(first).getByText('in 2 h')).toBeInTheDocument()
     expect(screen.getByText('Once a minute.')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'List' })).toHaveTextContent('A section without a title')
@@ -157,7 +159,8 @@ describe('the A3 row', () => {
       sections: [{ id: 's', rows: [{ id: 'r', emoji: '🔧', title: 'Check the reply', detail: '09:00', subtitle: 'Mon, 14 Dec', badge: { text: 'snoozed', tone: 'warning' }, people: [ALICE] }] }],
     })
     const row = screen.getByText('Check the reply').closest('.fh-row') as HTMLElement
-    expect(row.textContent).toBe('🔧Check the reply09:00 · Mon, 14 Decsnoozed' + 'AAlice')
+    // The «·» between the parts is the part's ::before (R3), so it is no text.
+    expect(row.textContent).toBe('🔧Check the reply09:00Mon, 14 Decsnoozed' + 'AAlice')
     // The detail is medium and tabular in the secondary colour; the badge is a full capsule.
     expect(within(row).getByText('09:00').className).toContain('font-medium')
     expect(within(row).getByText('09:00').className).toContain('tabular-nums')

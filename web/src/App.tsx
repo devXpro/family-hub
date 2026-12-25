@@ -1,15 +1,18 @@
-import { api, DEFAULT_TABS, GatekeeperApp, useAccount, useLang, useNow, type ConnectSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { api, DEFAULT_TABS, GatekeeperApp, i18n, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
-import { useMemo, type ComponentType } from 'react'
+import { useCallback, useMemo, type ComponentType } from 'react'
 import type { RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { InstallModule, ServiceBody, ServiceDetail, ServiceEnd, ServiceStatus } from '@/features/connect/slots'
+import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
+import { InstallModule } from '@/features/connect/slots'
 import { ConfirmsSection } from '@/features/confirms/ConfirmsSection'
 import { NotifySection } from '@/features/notify/NotifySection'
 import { adminBadge } from '@/lib/alerts'
+import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/bundle'
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
+import { personColorOf } from '@/lib/people'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
@@ -53,6 +56,9 @@ const routes: RouteObject[] = [
   lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   lazyPage('account/confirmations', { page: 'account/confirmations', tab: 'account', depth: 1 }, async () => (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage),
+  // The tunnel card (FORKS.md Part T): a family owner's «Family internet» and the superadmin's «Hub tunnel».
+  lazyPage('account/internet', { page: 'account/internet', tab: 'account', depth: 1 }, async () => (await import('@/features/tunnel/pages')).FamilyTunnelPage),
+  lazyPage('admin/tunnel', { page: 'admin/tunnel', tab: 'admin', depth: 1 }, async () => (await import('@/features/tunnel/pages')).HubTunnelPage),
   admin('admin', 'AdminHome', { page: 'admin', tab: 'admin', depth: 0 }),
   admin('admin/deploy', 'AdminDeploy', { page: 'admin/deploy', tab: 'admin', depth: 1 }),
   admin('admin/modules/:id', 'AdminModule', { page: 'admin/module', tab: 'admin', depth: 1 }),
@@ -61,6 +67,10 @@ const routes: RouteObject[] = [
   admin('admin/alerts', 'AdminAlerts', { page: 'admin/alerts', tab: 'admin', depth: 1 }),
 ]
 
+// The screen viewer of a module's live session, outside the shell: a focused full-screen task (FORKS.md Part L). It
+// checks the sign-in itself; the hub answers index.html on /live/* (internal/web.SPARoutes).
+const publicRoutes: RouteObject[] = [{ path: '/live/:module/:session', HydrateFallback: Splash, lazy: async () => ({ Component: (await import('@/features/live/LivePage')).LivePage }) }]
+
 // The iPhone app's settings, from the meta tags the hub writes into index.html; none without the app (and in the mock
 // build), and then the package shows nothing about an app.
 const appLinks = readAppLinks()
@@ -68,10 +78,15 @@ const appLinks = readAppLinks()
 // Exported for its test (App.test.tsx): the gatekeeper's options are what the hub's /connect looks like.
 // eslint-disable-next-line react-refresh/only-export-components
 export const connect: ConnectSlots = {
-  Badge: ServiceStatus,
-  Note: ServiceDetail,
-  BodyEnd: ServiceBody,
-  End: ServiceEnd,
+  Badge: CardBadge,
+  Note: CardNote,
+  BodyStart: CardBodyStart,
+  BodyEnd: CardBodyEnd,
+  End: CardEnd,
+  // The card «All in one» (the one connector «Family Hub») after the services, from two services on; its connections
+  // are named «Family Hub» wherever they are listed.
+  useExtra: useBundleExtra,
+  resourceName: bundleResourceName,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
   hintKey: (m, owner) =>
@@ -83,6 +98,11 @@ export const connect: ConnectSlots = {
   // a connect flow that returns to /connect?connected#<id> opens it.
   collapsibleConnect: true,
 }
+
+// Exported for its test, like `connect`. The bundle's consent: a tile for each service's section, a way to the services
+// when nothing is ticked, and the hub's own localised sentence under the title (any other resource keeps the server's).
+// eslint-disable-next-line react-refresh/only-export-components
+export const consent: ConsentSlots = { GroupTile, emptyTo: '/connect#all', Description: useBundleDescription }
 
 /** AccountSections are the hub's own sections of "Family": the confirmations that wait (only while there are any), then
  * "Notifications and calls". */
@@ -129,18 +149,30 @@ function useModuleTabs(): TabDef[] {
   }, [modules, lang])
 }
 
+/**
+ * usePersonColor is the gatekeeper's avatar slot: a person's colour from the hub's `people_colors` palette indices, the
+ * same circle colour as on tabs, in the sessions admin and in the iPhone app.
+ */
+function usePersonColor() {
+  const colors = useAccount<FHAccount>().data?.people_colors
+  return useCallback((id: string) => personColorOf(colors, id), [colors])
+}
+
 export function App() {
   return (
     <GatekeeperApp
       tabs={tabs}
       routes={routes}
-      resources={(a) => serviceCards(a as FHAccount)}
+      publicRoutes={publicRoutes}
+      resources={(a) => serviceCards(a as FHAccount, i18n.language)}
       ResourceTile={ModuleTile}
       useBadges={useBadges}
       useTabs={useModuleTabs}
       AccountSection={AccountSections}
       connect={connect}
+      consent={consent}
       setupDoneTo="/admin"
+      usePersonColor={usePersonColor}
       {...(appLinks && { appLinks })}
     />
   )

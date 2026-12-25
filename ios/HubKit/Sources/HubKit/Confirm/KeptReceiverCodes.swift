@@ -7,13 +7,19 @@ import Foundation
 // nobody compares fingerprints by eye. A fingerprint is public: it is kept in UserDefaults, not the Keychain.
 
 /// A receiver's code as people type or scan it, made comparable (Go's `wire.NormCode` in the vault module): spaces,
-/// tabs, dashes and line breaks dropped, upper case.
+/// tabs, dashes and line breaks dropped, upper case, and a typed `0` read as `O` and `1` as `I`, as Vault reads them
+/// (the code is base32, A–Z and 2–7: neither digit is in it, so nothing is lost).
 public enum ReceiverCode {
     public static func normalized(_ text: String) -> String {
         let dropped: Set<Unicode.Scalar> = [" ", "-", "\t", "\n", "\r"]
         var out = String.UnicodeScalarView()
         out.append(contentsOf: text.unicodeScalars.filter { !dropped.contains($0) })
-        return String(out).uppercased()
+        return lookalikes(String(out).uppercased())
+    }
+
+    /// `0` → `O` and `1` → `I`.
+    public static func lookalikes(_ text: String) -> String {
+        String(text.map { $0 == "0" ? "O" : $0 == "1" ? "I" : $0 })
     }
 
     /// The code of an identity key (base64url of 65 bytes): its fingerprint, normalised. Nil for a key that does not

@@ -28,8 +28,12 @@ import (
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/live"
+	"github.com/devXpro/family-hub/internal/modreq"
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/internal/tunnels"
+	"github.com/devXpro/family-hub/internal/workers"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -356,7 +360,7 @@ func TestGatekeeperGetsTheStampedStore(t *testing.T) {
 }
 
 // TestNotifyHearsAccessChanges: the graph's core.AccessWatcher, which the admin API calls after a change of module
-// access, is the notification service.
+// access, is the notification service and the live relay.
 func TestNotifyHearsAccessChanges(t *testing.T) {
 	cfg := testConfig(t)
 	uri := filepath.Join(t.TempDir(), "mongo.uri")
@@ -367,11 +371,37 @@ func TestNotifyHearsAccessChanges(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
 	var (
-		w   core.AccessWatcher
-		svc *notify.Service
+		w     core.AccessWatcher
+		svc   *notify.Service
+		relay *live.Service
 	)
-	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc), fx.NopLogger)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc, &relay), fx.NopLogger)
 	require.NoError(t, app.Err())
 	require.NotNil(t, svc)
-	assert.Same(t, svc, w)
+	require.NotNil(t, relay)
+	assert.Equal(t, live.WithAccessWatcher(svc, relay), w)
+}
+
+// TestWorkersWiring: the request channel serves the workers' ops besides the live relay's, the tunnels' desired
+// state takes the routes of the workers, and a change of the tunnels reaches the workers.
+func TestWorkersWiring(t *testing.T) {
+	cfg := testConfig(t)
+	uri := filepath.Join(t.TempDir(), "mongo.uri")
+	require.NoError(t, os.WriteFile(uri, []byte("mongodb://127.0.0.1:1/"), 0o600))
+	cfg.Store.URIFile = uri
+	dir, err := os.MkdirTemp("/tmp", "fh-app-") // the admin socket's path must fit in 103 bytes
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
+	var (
+		req *modreq.Service
+		ws  *workers.Service
+		ts  *tunnels.Service
+	)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&req, &ws, &ts), fx.NopLogger)
+	require.NoError(t, app.Err())
+	assert.Subset(t, req.Ops(), []string{contract.OpWorkersCreate, contract.OpWorkersList, contract.OpWorkersDelete,
+		contract.OpWorkersHold, contract.OpLiveCreate, contract.OpLiveDelete})
+	assert.Same(t, ws, ts.Extra)
+	assert.Same(t, ws, ts.Workers)
 }

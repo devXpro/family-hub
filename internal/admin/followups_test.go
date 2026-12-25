@@ -13,6 +13,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/pkg/contract"
 )
 
 // The API follow-ups the SPA asked for.
@@ -189,4 +190,26 @@ func TestAdminModulesSecretNames(t *testing.T) {
 	w = e.do(http.MethodPut, "/api/admin/modules/tokens/visibility", map[string]any{"all": true}, tok)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, []string{"API_TOKEN", "OTHER_KEY"}, decodeJSON[adminModuleResp](t, w).Secrets)
+}
+
+// A module row says whether its manifest declares workers: the apps ask for the sessions of those modules only
+// (L1: the admin page asked every module and got 404s).
+func TestAdminModulesSayWhichDeclareWorkers(t *testing.T) {
+	e := newEnv(t)
+	_, root := e.account("Admins", "Root", true)
+	e.module("plain", core.Visibility{All: true})
+	man := manifest("browser")
+	man.Workers = map[string]contract.Worker{"browser": {Command: []string{"/app/worker"}, Max: 4}}
+	e.moduleWith("browser", core.Visibility{All: true}, man)
+	tok := e.session(root, true)
+
+	w := e.do(http.MethodGet, "/api/admin/modules", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	byID := map[string]adminModuleResp{}
+	for _, m := range decodeJSON[[]adminModuleResp](t, w) {
+		byID[m.ID] = m
+	}
+	assert.True(t, byID["browser"].Workers)
+	assert.False(t, byID["plain"].Workers)
+	assert.Contains(t, w.Body.String(), `"workers":false`)
 }

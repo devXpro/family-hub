@@ -23,7 +23,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "1.0.1"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: V79UBK43S9
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -79,7 +79,9 @@ targets:
         NSCameraUsageDescription: Family Hub uses the camera to scan QR codes, such as a hub's code or a pairing code.
         UILaunchScreen:
           UIColorName: LaunchBackground
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Landscape only on the screen viewer: the app delegate allows it while the viewer is up (OrientationLock).
+        UISupportedInterfaceOrientations:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # PushKit: a hub's call wakes the app, which reports it to CallKit at once.
         UIBackgroundModes: [voip]
         # The Keychain group of the push device entries, shared with the Notification Service Extension.

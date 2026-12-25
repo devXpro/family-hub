@@ -6,7 +6,7 @@ import XCTest
 /// Screenshots go to `$FH_SHOTS_DIR` when the runner has it.
 @MainActor
 final class PeoplePagesUITests: XCTestCase {
-    override func setUp() async throws {
+    override func setUp() {
         continueAfterFailure = false
     }
 
@@ -70,14 +70,21 @@ final class PeoplePagesUITests: XCTestCase {
     }
 
     func testEditAndSaveSendTheValues() throws {
-        let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES", "-fakeTabPage", "school:today:t1"])
+        // The row's page is opened by a tap, as a person opens it. `-fakeTabPage` pushes it on fixed timers once the
+        // tab shows (up to 5 s for its document, then four pushes 0.6 s apart), and on the CI runner it never showed.
+        let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES"])
         openDiary(app)
-        if !app.staticTexts.matching(identifier: "page.title").firstMatch.waitForExistence(timeout: 15) { shoot(app, "debug-no-page") }
-        XCTAssertTrue(app.staticTexts.matching(identifier: "page.title").firstMatch.exists)
-        app.buttons["page.edit"].tap()
-        XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 10), "the form's title")
+        let row = element(app, "row.today.t1")
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the row")
+        row.tap()
+        if !app.staticTexts.matching(identifier: "page.title").firstMatch.waitForExistence(timeout: 30) { shoot(app, "debug-no-page") }
+        XCTAssertTrue(app.staticTexts.matching(identifier: "page.title").firstMatch.exists, "the page opens")
+        let edit = app.buttons["page.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15), "its Edit button")
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Task"].waitForExistence(timeout: 30), "the form's title")
         let save = app.buttons["form.submit"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
         XCTAssertFalse(save.isEnabled, "an edit form's ✓ waits until something changed")
         XCTAssertTrue(element(app, "field.emoji").exists, "the emoji tile")
         XCTAssertEqual(element(app, "field.title").value as? String, "Check Bella's homework", "beside it, the title")
@@ -87,16 +94,17 @@ final class PeoplePagesUITests: XCTestCase {
         // Add Carlos, switch the alert to the list only, and save.
         app.buttons["people.people.carlos"].tap()
         let list = app.buttons["🔕 List only"]
-        XCTAssertTrue(list.exists)
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
         list.tap()
-        XCTAssertTrue(app.buttons["form.submit"].isEnabled, "changed: ✓ is on")
-        app.buttons["form.submit"].tap()
-        XCTAssertTrue(UITestLaunch.waitFor(log, ["form:task:today:t1:edit"]), "sent once, with its opener")
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: save)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 15), .completed, "changed: ✓ is on")
+        save.tap()
+        XCTAssertTrue(UITestLaunch.waitFor(log, ["form:task:today:t1:edit"], timeout: 30), "sent once, with its opener")
         let sent = try XCTUnwrap(UITestLaunch.receivedValues(log).first)
         XCTAssertTrue(sent.hasPrefix("task:alert=none;emoji=👧;people=alice,bella,carlos;repeat=none;text=See whether"), sent)
         XCTAssertTrue(sent.contains(";title=Check Bella's homework;when=2026-12-12T21:15:00+01:00"), sent)
-        XCTAssertTrue(app.navigationBars["Task"].waitForNonExistence(timeout: 5), "the sheet closes")
-        XCTAssertTrue(onPage(app, "Carlos").waitForExistence(timeout: 5), "the page shows the new person")
+        XCTAssertTrue(app.navigationBars["Task"].waitForNonExistence(timeout: 30), "the sheet closes")
+        XCTAssertTrue(onPage(app, "Carlos").waitForExistence(timeout: 30), "the page shows the new person")
     }
 
     func testTheAccessibilityTextSizeStacksTheRows() throws {

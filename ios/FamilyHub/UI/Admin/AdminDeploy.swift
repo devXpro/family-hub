@@ -237,7 +237,7 @@ struct DeployView: View {
 
     private var title: Text {
         if let current = model?.current ?? start.module.flatMap({ store.module($0) }) {
-            return Text(L.Admin.deployUpdateTitle(quoted(current.name)))
+            return Text(L.Admin.deployUpdateTitle(quoted(current.shownName)))
         }
         return Text(L.Admin.deployTitle)
     }

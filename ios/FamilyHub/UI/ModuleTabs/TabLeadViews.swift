@@ -37,7 +37,7 @@ extension TabTone {
         case .accent: Color.accentColor
         case .success: Color(.systemGreen)
         case .warning: Color(.systemOrange)
-        case .danger: Color(.systemRed)
+        case .danger: Color.danger
         }
     }
 }
@@ -119,14 +119,22 @@ struct LeadTile: View {
                 .minimumScaleFactor(0.5)
                 .frame(width: side, height: side)
                 .background { tile(entry.tintColor.opacity(scheme == .dark ? 0.22 : 0.16)) }
+        case let .tinted(name, tint):
+            // A file type (BC1): the glyph in its own colour on the neutral tile, whatever the lead's tone.
+            Image(systemName: name)
+                .font(.system(size: side * 0.5, weight: .medium))
+                .foregroundStyle(Color.tint(tint))
+                .frame(width: side, height: side)
+                .background { tile(Color(.tertiarySystemFill)) }
         case let .symbol(name, tone, status):
-            if status {
+            // A status is bare in a row; on a page (64 pt) it is a tile with the glyph in its tone, as the web draws it.
+            if status, side < 60 {
                 Image(systemName: name)
                     .font(.system(size: side * 0.7))
                     .foregroundStyle(tone.symbolColor)
                     .frame(width: side, height: side)
             } else {
-                Image(systemName: name)
+                Image(systemName: status ? name.replacingOccurrences(of: ".fill", with: "") : name)
                     .font(.system(size: side * 0.5, weight: .medium))
                     .foregroundStyle(tone.symbolColor)
                     .frame(width: side, height: side)

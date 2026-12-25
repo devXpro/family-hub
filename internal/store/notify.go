@@ -61,6 +61,8 @@ type notifyDeviceDoc struct {
 	// ConfirmFeatures are the confirmation features the device's app listed (docs/PUSH.md, "confirm_features"); left
 	// out when there are none.
 	ConfirmFeatures []string `bson:"confirm_features,omitempty"`
+	// Lang is the language the device's app shows the hub in; left out when it said none.
+	Lang string `bson:"lang,omitempty"`
 }
 
 // notifyDeviceKeys are a device's public keys, each the 65-byte P-256 point.
@@ -82,7 +84,7 @@ func (n notifyStore) deviceDoc(d notify.Device) (notifyDeviceDoc, error) {
 	doc := notifyDeviceDoc{ID: d.ID, Account: string(d.Account), Person: string(d.Person), Platform: d.Platform,
 		Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken, SealKey: sealed, Name: d.Name,
 		Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID, CreatedAt: d.CreatedAt,
-		LastUsedAt: d.LastUsedAt, ConfirmFeatures: d.ConfirmFeatures}
+		LastUsedAt: d.LastUsedAt, ConfirmFeatures: d.ConfirmFeatures, Lang: d.Lang}
 	if k := d.Keys; k != nil {
 		doc.Keys = &notifyDeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: k.SetAt}
 	}
@@ -108,7 +110,7 @@ func (n notifyStore) PutDevice(ctx context.Context, d notify.Device) error {
 	set = slices.DeleteFunc(set, func(e bson.E) bool { return e.Key == "_id" })
 	// Fields that are empty are left out of the document; unset them so that a replace is a replace.
 	var unset bson.D
-	for _, f := range []string{"credential_id", "keys", "confirm_features"} {
+	for _, f := range []string{"credential_id", "keys", "confirm_features", "lang"} {
 		if !slices.ContainsFunc(set, func(e bson.E) bool { return e.Key == f }) {
 			unset = append(unset, bson.E{Key: f, Value: ""})
 		}
@@ -176,7 +178,7 @@ func (n notifyStore) device(d notifyDeviceDoc) notify.Device {
 	out := notify.Device{ID: d.ID, Account: core.AccountID(d.Account), Person: core.PersonID(d.Person),
 		Platform: d.Platform, Bundle: d.Bundle, Env: d.Env, VoIPToken: d.VoIPToken, AlertToken: d.AlertToken,
 		SealKey: key, Name: d.Name, Ring: d.Ring, SecretHash: d.SecretHash, CredentialID: d.CredentialID,
-		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures}
+		CreatedAt: utc(d.CreatedAt), LastUsedAt: utc(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures, Lang: d.Lang}
 	if k := d.Keys; k != nil {
 		out.Keys = &notify.DeviceKeys{Sign: k.Sign, Agree: k.Agree, SetAt: utc(k.SetAt)}
 	}
@@ -308,6 +310,7 @@ type notifyItemDoc struct {
 	Body           string           `bson:"body,omitempty"`
 	Speech         string           `bson:"speech,omitempty"`
 	URL            string           `bson:"url,omitempty"`
+	Live           string           `bson:"live,omitempty"`
 	Urgent         bool             `bson:"urgent,omitempty"`
 	RingFor        int              `bson:"ring_for,omitempty"`
 	CreatedAt      time.Time        `bson:"created_at"`
@@ -326,6 +329,13 @@ type notifyItemDoc struct {
 	CapsUntil      *time.Time       `bson:"caps_until,omitempty"`
 	ForgetAt       time.Time        `bson:"forget_at"` // a TTL index removes the item then
 	Version        int              `bson:"version"`
+	// Hub, Quiet and OwnersOnly: an alert of the hub's own (notify.SendHubAlert), one without a sound, one for the
+	// account's owners only.
+	Hub        bool `bson:"hub,omitempty"`
+	Quiet      bool `bson:"quiet,omitempty"`
+	OwnersOnly bool `bson:"owners_only,omitempty"`
+	// Collapse is a hub alert's apns-collapse-id of its group; left out for none.
+	Collapse string `bson:"collapse,omitempty"`
 }
 
 type notifyTarget struct {
@@ -399,11 +409,13 @@ func (d *notifyConfirm) toConfirm() *notify.Confirm {
 func itemDoc(it notify.Item) notifyItemDoc {
 	d := notifyItemDoc{ID: it.ID, Module: string(it.Module), ItemID: it.ItemID, Account: string(it.Account),
 		Person: string(it.Person), Kind: it.Kind, Test: it.Test, Device: it.Device, Title: it.Title,
-		Subtitle: it.Subtitle, Body: it.Body, Speech: it.Speech, URL: it.URL, Urgent: it.Urgent, RingFor: it.RingFor,
-		CreatedAt: it.CreatedAt, ExpiresAt: it.ExpiresAt, TakenAt: it.TakenAt, State: it.State, NextAt: it.NextAt,
+		Subtitle: it.Subtitle, Body: it.Body, Speech: it.Speech, URL: it.URL, Live: it.Live, Urgent: it.Urgent,
+		RingFor: it.RingFor, CreatedAt: it.CreatedAt, ExpiresAt: it.ExpiresAt, TakenAt: it.TakenAt, State: it.State,
+		NextAt:   it.NextAt,
 		Attempts: it.Attempts, ResultPending: it.ResultPending, ResultNextAt: it.ResultNextAt,
 		ResultAttempts: it.ResultAttempts, CapsUntil: optTime(it.CapsUntil), ForgetAt: it.ForgetAt,
-		Version: it.Version, Confirm: confirmDoc(it.Confirm)}
+		Version: it.Version, Confirm: confirmDoc(it.Confirm), Hub: it.Hub, Quiet: it.Quiet, OwnersOnly: it.OwnersOnly,
+		Collapse: it.Collapse}
 	for _, t := range it.Targets {
 		d.Targets = append(d.Targets, notifyTarget{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})
@@ -424,11 +436,13 @@ func itemDoc(it notify.Item) notifyItemDoc {
 func (d notifyItemDoc) toItem() notify.Item {
 	it := notify.Item{ID: d.ID, Module: core.ModuleID(d.Module), ItemID: d.ItemID, Account: core.AccountID(d.Account),
 		Person: core.PersonID(d.Person), Kind: d.Kind, Test: d.Test, Device: d.Device, Title: d.Title,
-		Subtitle: d.Subtitle, Body: d.Body, Speech: d.Speech, URL: d.URL, Urgent: d.Urgent, RingFor: d.RingFor,
-		CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt), TakenAt: utc(d.TakenAt), State: d.State,
+		Subtitle: d.Subtitle, Body: d.Body, Speech: d.Speech, URL: d.URL, Live: d.Live, Urgent: d.Urgent,
+		RingFor: d.RingFor, CreatedAt: utc(d.CreatedAt), ExpiresAt: utc(d.ExpiresAt), TakenAt: utc(d.TakenAt),
+		State:  d.State,
 		NextAt: utc(d.NextAt), Attempts: d.Attempts, ResultPending: d.ResultPending,
 		ResultNextAt: utc(d.ResultNextAt), ResultAttempts: d.ResultAttempts, CapsUntil: optTime(d.CapsUntil),
-		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm()}
+		ForgetAt: utc(d.ForgetAt), Version: d.Version, Confirm: d.Confirm.toConfirm(), Hub: d.Hub, Quiet: d.Quiet,
+		OwnersOnly: d.OwnersOnly, Collapse: d.Collapse}
 	for _, t := range d.Targets {
 		it.Targets = append(it.Targets, notify.Target{Device: t.Device, Name: t.Name, Status: t.Status,
 			CapHash: t.CapHash})

@@ -130,10 +130,25 @@ func (c *checker) static(dir string) (contract.Manifest, bool, error) {
 		return m, false, nil
 	}
 	c.printf("PASS %s and %s\n", contract.ManifestFile, contract.DockerfileName)
+	c.bundleNames(m)
 	if len(m.Processes) > 0 {
 		c.printf("NOTE processes are not started by hubctl; only the main process is checked\n")
 	}
 	return m, true, nil
+}
+
+// bundleNames prints the names m's tools have in the hub's bundle (one connector for several modules, /mcp/all),
+// marking those that get the service word in front.
+func (c *checker) bundleNames(m contract.Manifest) {
+	names := make([]string, 0, len(m.Tools))
+	for _, t := range m.Tools {
+		if n := m.BundleName(t.Name); n != t.Name {
+			names = append(names, t.Name+" -> "+n)
+		} else {
+			names = append(names, n)
+		}
+	}
+	c.printf("NOTE in the hub's bundle (service word %q): %s\n", m.ServiceWord(), strings.Join(names, ", "))
 }
 
 // icon checks the optional icon.png next to the manifest as the deployer does (a regular file, contract.ValidateIcon).

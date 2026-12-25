@@ -924,6 +924,72 @@ ensure_docker() {
 	say "Docker $v"
 }
 
+# --- the kernel ---
+
+# Where systemd-modules-load reads the modules to load at boot; the tests point it elsewhere.
+MODULES_LOAD=/etc/modules-load.d
+
+# load_wireguard has the kernel load WireGuard now and at every boot, for the hub's tunnels (docs/INSTALL.md,
+# "WireGuard for tunnels"): one line in modules-load.d and a modprobe. A kernel without the module changes nothing and
+# only says so: the hub then shows tunnels as not available on this server. A module built into the kernel needs no
+# line.
+load_wireguard() {
+	local conf=$MODULES_LOAD/family-hub-wireguard.conf info
+	if ! info=$(modinfo wireguard 2>/dev/null); then
+		say "WireGuard: this kernel has no wireguard module; the hub's tunnels will not be available on this server"
+		return 0
+	fi
+	if grep -q '^filename:[[:space:]]*(builtin)' <<<"$info"; then
+		say "WireGuard: built into the kernel"
+		return 0
+	fi
+	if [ ! -e "$conf" ]; then
+		mkdir -p "$MODULES_LOAD"
+		printf '# Family Hub: WireGuard for the tunnels (docs/INSTALL.md)\nwireguard\n' >"$conf"
+	fi
+	if ! modprobe wireguard 2>/dev/null; then
+		warn "modprobe wireguard failed; it is loaded at the next boot ($conf)"
+		return 0
+	fi
+	say "WireGuard: loaded, and at every boot ($conf)"
+}
+
+# Where systemd-networkd reads drop-ins of its own configuration; the tests point it elsewhere.
+NETWORKD_CONF=/etc/systemd/networkd.conf.d
+
+# networkd_keep_foreign keeps systemd-networkd, when it manages this server's network, from deleting the tunnel
+# daemon's ip rules and routes (ManageForeignRoutingPolicyRules= since systemd 249 and ManageForeignRoutes= since 246
+# default to yes): a drop-in that networkd reads when it starts, which is when it deletes what it does not know. A
+# reload does not read networkd.conf, and the installer never restarts networkd under a remote session; the daemon
+# also puts back within 15 s whatever was deleted (docs/SECURITY.md, "Tunnels").
+networkd_keep_foreign() {
+	local v keys conf=$NETWORKD_CONF/family-hub.conf want
+	command -v systemctl >/dev/null || return 0
+	systemctl is-active --quiet systemd-networkd 2>/dev/null || return 0
+	v=$(systemctl --version 2>/dev/null | sed -n '1s/^systemd \([0-9][0-9]*\).*/\1/p')
+	if [[ ! $v =~ ^[0-9]+$ ]]; then
+		warn "cannot read systemd's version: systemd-networkd may delete the tunnels' rules when it starts"
+		return 0
+	fi
+	if ((v >= 249)); then
+		keys=$'ManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no'
+	elif ((v >= 246)); then
+		keys='ManageForeignRoutes=no'
+	else
+		say "systemd-networkd $v keeps no foreign rules apart: the tunnel daemon puts back what it deletes"
+		return 0
+	fi
+	want="# Family Hub: the tunnel daemon's ip rules and routes are not networkd's to delete (docs/INSTALL.md)
+[Network]
+$keys"
+	if [ -f "$conf" ] && [ "$(cat "$conf")" = "$want" ]; then
+		return 0
+	fi
+	mkdir -p "$NETWORKD_CONF"
+	printf '%s\n' "$want" >"$conf"
+	say "systemd-networkd: keeps the tunnels' rules and routes from its next start ($conf)"
+}
+
 # --- the hub's code ---
 
 # remote_commit prints the commit REF names in REPO (a tag, peeled, or a branch), nothing when it names neither.
@@ -1372,9 +1438,15 @@ Your reverse proxy on this server serves $origin and forwards everything to the 
   - it sets X-Forwarded-For to the client's own address, replacing whatever the client sent, and
     X-Forwarded-Proto to https;
   - it neither buffers nor compresses /mcp/ (the assistants' event streams);
+  - it passes WebSocket upgrades through (the Upgrade and Connection headers: live sessions' viewers);
   - it allows a request and its answer to run for up to 1 hour (tools may stream for minutes), and bodies of 2 MB.
 
-nginx: a server block of its own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
+nginx: a map and a server block of their own, e.g. /etc/nginx/conf.d/family-hub.conf (put your certificate's paths in):
+
+map \$http_upgrade \$connection_upgrade {
+    default upgrade;
+    ''      close;
+}
 
 server {
     listen $pport ssl;
@@ -1388,6 +1460,8 @@ server {
         proxy_pass http://127.0.0.1:$port;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$connection_upgrade;
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_buffering off;
@@ -1644,6 +1718,8 @@ main() {
 	preflight_ports
 	check_dns
 	ensure_docker
+	load_wireguard
+	networkd_keep_foreign
 	fetch_hub
 	run_install
 	open_firewall

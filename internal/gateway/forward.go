@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -36,6 +38,22 @@ type target struct {
 	request, response func(dst, src http.Header)
 	// watch is the caller's access, re-checked while the answer is open; nil on the public sub-path.
 	watch *streamAccess
+	// failed answers a call the module did not answer (it cannot be reached, did not answer in time, or refused the
+	// hub's identity) with the HTTP status the door logs for it, before any byte went out; nil answers that status
+	// with the gateway's own error body, as the module doors do.
+	failed func(status int)
+	// relay passes the module's answer on to w in place of the module doors' header policy (response) and
+	// mcpguard.Relay, and returns as Relay does; nil is the module doors' way. The bundle frames its answers itself
+	// (bundleRelay).
+	relay func(ctx context.Context, w http.ResponseWriter, resp *http.Response) error
+	// wait, when set, runs on forward's goroutine from the moment the call is sent until the module's answer starts
+	// or the call fails, which answered's closing tells, and returns then; nil is the module doors' way. The bundle
+	// opens its event stream to the client there (bundleRelay.await).
+	wait func(answered <-chan struct{})
+	// reached, when set, is set once the request was written to the module whole (httptrace's WroteRequest without
+	// an error), so that failed and the caller tell a call that never reached the module from one that may have run;
+	// nil is the module doors' way, untraced.
+	reached *atomic.Bool
 }
 
 // forward sends the call to the module with a fresh identity token and streams the answer back. The request's
@@ -44,11 +62,18 @@ type target struct {
 func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 	ctx, cut := context.WithCancelCause(c.Request.Context())
 	defer cut(nil)
+	fail := func(status int, msg string) {
+		if t.failed != nil {
+			t.failed(status)
+			return
+		}
+		writeError(c, status, codeUpstream, msg)
+	}
 	u, err := upstreamURL(t.module, t.path, c.Request.URL.RawQuery)
 	if err != nil {
 		g.log.Error("module address", append(callFields(c, e), zap.Int("status", http.StatusBadGateway),
 			zap.Error(err))...)
-		writeError(c, http.StatusBadGateway, codeUpstream, "the module cannot be reached")
+		fail(http.StatusBadGateway, "the module cannot be reached")
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, c.Request.Method, u.String(), bytes.NewReader(body))
@@ -71,8 +96,17 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 	}
 	t.request(req.Header, c.Request.Header)
 	setHubHeaders(req, header, token, e.requestID)
+	if t.reached != nil {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			WroteRequest: func(info httptrace.WroteRequestInfo) {
+				if info.Err == nil {
+					t.reached.Store(true)
+				}
+			},
+		}))
+	}
 
-	resp, err := g.proxied.client.Do(req)
+	resp, err := g.send(req, t.wait)
 	if err != nil {
 		if ctx.Err() != nil {
 			e.clientGone = true
@@ -85,7 +119,7 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 		}
 		g.log.Warn("module call failed", append(callFields(c, e), zap.Int("status", status),
 			zap.Error(withoutURL(err)))...)
-		writeError(c, status, codeUpstream, msg)
+		fail(status, msg)
 		return
 	}
 	defer resp.Body.Close()
@@ -94,19 +128,25 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 		// OAuth round that cannot help.
 		g.log.Error("the module refused the identity token", append(callFields(c, e),
 			zap.Int("status", http.StatusBadGateway))...)
-		writeError(c, http.StatusBadGateway, codeUpstream, "the module refused the hub's identity")
+		fail(http.StatusBadGateway, "the module refused the hub's identity")
 		return
 	}
-	t.response(c.Writer.Header(), resp.Header)
-	g.wrapSessions(c.Writer.Header(), t)
-	if was, changed := passiveAnswer(c.Writer.Header(), resp.StatusCode, resp.ContentLength); changed {
-		g.log.Warn("a module's answer goes out as a download: a browser would render or run its type",
-			append(callFields(c, e), zap.Int("status", resp.StatusCode), zap.String("type", was))...)
+	relay := t.relay
+	if relay == nil {
+		t.response(c.Writer.Header(), resp.Header)
+		g.wrapSessions(c.Writer.Header(), t)
+		if was, changed := passiveAnswer(c.Writer.Header(), resp.StatusCode, resp.ContentLength); changed {
+			g.log.Warn("a module's answer goes out as a download: a browser would render or run its type",
+				append(callFields(c, e), zap.Int("status", resp.StatusCode), zap.String("type", was))...)
+		}
+		relay = func(ctx context.Context, w http.ResponseWriter, resp *http.Response) error {
+			return g.guard.Relay(ctx, w, resp.StatusCode, resp.Body)
+		}
 	}
 	if t.watch != nil {
 		defer g.watchAccess(ctx, cut, t.watch, callFields(c, e))()
 	}
-	if err := g.guard.Relay(ctx, c.Writer, resp.StatusCode, resp.Body); err != nil {
+	if err := relay(ctx, c.Writer, resp); err != nil {
 		var ended accessEnded
 		switch {
 		case errors.As(context.Cause(ctx), &ended):
@@ -118,6 +158,31 @@ func (g *Gateway) forward(c *gin.Context, e *logEntry, t target, body []byte) {
 				zap.Error(withoutURL(err)))...)
 		}
 	}
+}
+
+// send sends req to its module through the gateway's transport. With wait (target.wait), the request runs on a
+// goroutine of its own while wait runs on the caller's, until the answer's headers came or the request failed; a
+// panic there is that request's error, logged, as net/http's recover makes one on the caller's goroutine.
+func (g *Gateway) send(req *http.Request, wait func(answered <-chan struct{})) (*http.Response, error) {
+	if wait == nil {
+		return g.proxied.client.Do(req)
+	}
+	var resp *http.Response
+	var err error
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		defer func() { // net/http's own recover covers the caller's goroutine, not this one
+			if p := recover(); p != nil {
+				resp, err = nil, fmt.Errorf("the module request panicked: %v", p)
+				g.log.Error("a module request panicked", zap.String("panic", fmt.Sprint(p)), zap.Stack("stack"))
+			}
+		}()
+		resp, err = g.proxied.client.Do(req)
+	}()
+	wait(answered)
+	<-answered
+	return resp, err
 }
 
 // callFields are the log fields that name a module call beside its "module call" line: the route's template

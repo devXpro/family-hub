@@ -9,14 +9,18 @@ import UIKit
 final class ChatGPTSheetModel: Identifiable {
     /// The service's address, to paste into ChatGPT's "Add custom MCP server".
     let address: String
+    /// The connector's name, for a sheet that asks to enter one (the bundle's «Family Hub»); nil for a service, which
+    /// ChatGPT names by itself.
+    let name: String?
     /// Grows on each Copy (the haptic's trigger).
     private(set) var copies = 0
     /// The Copy button shows "Copied" until `resetCopied`.
     private(set) var copied = false
     private let write: (String) -> Void
 
-    init(address: String, copy: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }) {
+    init(address: String, name: String? = nil, copy: @escaping (String) -> Void = { UIPasteboard.general.string = $0 }) {
         self.address = address
+        self.name = name
         self.write = copy
     }
 
@@ -51,7 +55,11 @@ struct ChatGPTSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 20) {
                         step(1, L.Services.chatGPTSheetStep1)
-                        step(2, L.Services.chatGPTSheetStep2) { AddressBox(model: model) }
+                        if let name = model.name {
+                            step(2, L.Services.bundleChatGPTStep2(ServicesFormat.quote(name))) { AddressBox(model: model) }
+                        } else {
+                            step(2, L.Services.chatGPTSheetStep2) { AddressBox(model: model) }
+                        }
                         step(3, L.Services.chatGPTSheetStep3)
                     }
                 }
@@ -128,8 +136,18 @@ private struct AddressBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: model.address.replacingOccurrences(of: "/", with: "/\u{200B}"))
-                .font(.callout.monospaced())
+            if let name = model.name {
+                Text(L.Services.bundleChatGPTName)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                NameCopyRow(name: name)
+                Divider()
+                Text(L.Services.address)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: breakableAddress(model.address))
+                .font(.footnote.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.layoutDirection, .leftToRight)
@@ -152,5 +170,87 @@ private struct AddressBox: View {
             try? await Task.sleep(for: .seconds(2))
             model.resetCopied()
         }
+    }
+}
+
+/// The connector's name with its own copy button: the person types or pastes it into ChatGPT's «Name» field.
+private struct NameCopyRow: View {
+    let name: String
+    @State private var copies = 0
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: name)
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityIdentifier("chatgpt.sheet.name")
+            Button {
+                UIPasteboard.general.string = name
+                copies += 1
+                copied = true
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(copied ? L.copied : L.copy))
+            .accessibilityIdentifier("chatgpt.sheet.name.copy")
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: copies)
+        .task(id: copies) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
+    }
+}
+
+/// One break rule for an address: it may wrap after any `/` but the last, so the last segment never hangs alone
+/// («…/mcp/» and «all»). In the footnote's monospaced size the bundle's address is one line on a phone; a longer one
+/// wraps before `mcp/<id>`.
+func breakableAddress(_ url: String) -> String {
+    guard let last = url.lastIndex(of: "/") else { return url }
+    let head = url[..<last].replacingOccurrences(of: "/", with: "/\u{200B}")
+    // A word joiner after the last "/" keeps «mcp/<id>» together: the line breaker would otherwise break there.
+    return head + "/\u{2060}" + url[url.index(after: last)...]
+}
+
+/// A text that wraps at word boundaries only. SwiftUI's `Text` and `UILabel` hyphenate long words on their own and
+/// have no switch for it, which splits a service's name across two lines; a TextKit 1 layout manager with
+/// `hyphenationFactor` 0 does not.
+struct UnhyphenatedText: UIViewRepresentable {
+    let text: String
+    var style: UIFont.TextStyle = .subheadline
+    var color: UIColor = .label
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isSelectable = false
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.isAccessibilityElement = true
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.hyphenationFactor = 0
+        paragraph.usesDefaultHyphenation = false
+        view.attributedText = NSAttributedString(string: text, attributes: [
+            .font: UIFont.preferredFont(forTextStyle: style), .foregroundColor: color, .paragraphStyle: paragraph])
+        view.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 10_000
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
     }
 }

@@ -120,6 +120,16 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/icons/{id}?v=<hash>`: the PNG's bytes, unchecked (see `ModuleIcons`).
     func moduleIcon(id: String, hash: String) async throws -> Data
 
+    // MARK: The bundle (hubs that offer «all in one»)
+
+    /// `GET /api/account/bundle`: the person's «all in one» connector and the services on its card. A hub without it
+    /// answers 404 (`HubError.code == .notFound`).
+    func bundle() async throws -> BundleCard
+    /// `PUT /api/account/bundle` with the complete list of ticked ids: answers the card after the save. Adding a
+    /// service needs a fresh step-up (`403 step_up_required`); removing one does not. A service that is not on the
+    /// card is `400 invalid`.
+    func setBundle(modules: [String]) async throws -> BundleCard
+
     // MARK: Devices and switches (docs/PUSH.md)
 
     /// `PUT /api/me/devices/{device}` (an app session only): registers a device entry, or replaces the values of one
@@ -183,6 +193,13 @@ public protocol HubAPI: Sendable {
     func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult
 
+    // MARK: Live sessions (docs/CONTRACT.md, "Live sessions"; hubs whose discovery says `live`)
+
+    /// `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade: the viewer of one of the person's live
+    /// sessions, open once the upgrade is done. Before it: `noSession` (401), `forbidden` (403), `rateLimited` (429),
+    /// `offline` or `unreachable`; after it, a refusal comes as the connection's close code (`LiveClose`).
+    func openLive(moduleID: String, session: String) async throws -> any LiveConnection
+
     // MARK: Superadmin: families (gatekeeper `people`)
 
     /// `GET /api/admin/accounts`.
@@ -235,12 +252,65 @@ public protocol HubAPI: Sendable {
     func updateTelegramSettings(_ update: TelegramUpdate) async throws -> TelegramSettings
     /// `POST /api/admin/alerts/telegram/test`.
     func testTelegram() async throws
+
+    // MARK: Superadmin: a module's workers (the hub's `internal/workers`)
+
+    /// `GET /api/admin/modules/{id}/workers`; 404 for a module that declares none.
+    func adminWorkers(moduleID: String) async throws -> AdminWorkers
+    /// `PUT /api/admin/modules/{id}/workers` (step-up): how many run at once, 1...max.
+    func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers
+    /// `POST /api/admin/modules/{id}/workers/{wid}/stop` (step-up): the worker stops within the grace (202).
+    func stopWorker(moduleID: String, id: String) async throws
+
+    // MARK: Tunnels (DESIGN.md §8.12): the family owner's (`.family`) and the superadmin's hub tunnel (`.hub`)
+
+    /// `GET …/tunnel`.
+    func tunnel(_ scope: TunnelScope) async throws -> TunnelState
+    /// `PUT …/tunnel/profile` (step-up) with the .conf text (from a file or a QR code); `400 invalid_profile` carries
+    /// the problems (`TunnelProblem.of`).
+    func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState
+    /// `DELETE …/tunnel` (step-up).
+    func removeTunnel(_ scope: TunnelScope) async throws
+    /// `PUT …/tunnel/settings`: the general kill switch (the only general setting).
+    func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState
+    /// `PUT …/tunnel/modules/{id}`: the row, whole; `403 step_up_required` when it opens the home network.
+    func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState
+    /// `POST …/tunnel/check`: the exit check, kept as the state's `check`.
+    func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck
+    /// `DELETE /api/admin/tunnel/families/{account}` (superadmin, step-up): a family's broken tunnel, unread.
+    func removeBrokenTunnel(account: String) async throws
 }
 
 extension HubAPI {
     // The calls of pushes and tabs answer `notFound` unless an implementation has them, as a hub without them does.
     // `HubClient` and `FakeHub` implement every one; a wrapper that forwards calls (a test's) should forward these too.
 
+    public func bundle() async throws -> BundleCard { throw HubError.notImplemented("bundle") }
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        throw HubError.notImplemented("adminWorkers")
+    }
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        throw HubError.notImplemented("setWorkerLimit")
+    }
+    public func stopWorker(moduleID: String, id: String) async throws { throw HubError.notImplemented("stopWorker") }
+    public func tunnel(_ scope: TunnelScope) async throws -> TunnelState { throw HubError.notImplemented("tunnel") }
+    public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
+        throw HubError.notImplemented("uploadTunnelProfile")
+    }
+    public func removeTunnel(_ scope: TunnelScope) async throws { throw HubError.notImplemented("removeTunnel") }
+    public func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState {
+        throw HubError.notImplemented("setTunnelKillSwitch")
+    }
+    public func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState {
+        throw HubError.notImplemented("setTunnelModule")
+    }
+    public func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck {
+        throw HubError.notImplemented("checkTunnel")
+    }
+    public func removeBrokenTunnel(account: String) async throws { throw HubError.notImplemented("removeBrokenTunnel") }
+    public func setBundle(modules: [String]) async throws -> BundleCard { throw HubError.notImplemented("setBundle") }
     public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         throw HubError.notImplemented("registerDevice")
     }
@@ -286,6 +356,9 @@ extension HubAPI {
     public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("submitForm")
+    }
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        throw HubError.notImplemented("openLive")
     }
 
     /// The exchange of a hub without App Attest.

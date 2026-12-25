@@ -96,9 +96,12 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
     /// What kinds of confirmation this iPhone can approve beyond the plain ones (`confirm_features`, e.g.
     /// `ConfirmTrust.feature`): sent with the keys. Nil sends none; a hub that predates it ignores it.
     public var confirmFeatures: [String]?
+    /// The BCP 47 tag of the language the app shows the hub in (the tag it passes as `?lang=`): the hub writes its own
+    /// alerts (the tunnel's) in it (UI0 §2.4). Nil leaves the hub's value; a hub that predates it ignores it.
+    public var lang: String?
 
     enum CodingKeys: String, CodingKey {
-        case platform, bundle, env, name, ring, keys
+        case platform, bundle, env, name, ring, keys, lang
         case confirmFeatures = "confirm_features"
         case voipToken = "voip_token"
         case alertToken = "alert_token"
@@ -137,6 +140,19 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
         try c.encodeIfPresent(ring, forKey: .ring)
         try c.encodeIfPresent(keys, forKey: .keys)
         try c.encodeIfPresent(confirmFeatures, forKey: .confirmFeatures)
+        try c.encodeIfPresent(lang, forKey: .lang)
+    }
+
+    /// `tag` when the hub takes it as a device's `lang`: `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`, at most 35
+    /// characters; nil otherwise.
+    public static func languageTag(_ tag: String) -> String? {
+        guard tag.count <= 35 else { return nil }
+        let parts = tag.split(separator: "-", omittingEmptySubsequences: false)
+        guard let first = parts.first, (2...3).contains(first.count), first.allSatisfy({ $0.isASCII && $0.isLetter }),
+              parts.count <= 4,
+              parts.dropFirst().allSatisfy({ (1...8).contains($0.count) && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } })
+        else { return nil }
+        return tag
     }
 }
 

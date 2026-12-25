@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"path/filepath"
@@ -8,14 +9,24 @@ import (
 	"github.com/caarlos0/env/v11"
 	"go.uber.org/fx"
 
+	"github.com/devXpro/family-hub/internal/deployer/api"
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/runtime"
 )
 
-// runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment.
+// runtimeModule provides the module runtime (internal/deployer/runtime) with its part of the FD_* environment, and
+// the runtime as the API's tunnel service and its workers to the API.
 var runtimeModule = fx.Options(
 	fx.Provide(func(jc jobs.Config) (runtime.Config, error) { return runtimeConfig(jc, nil) }),
 	runtime.Module,
+	fx.Provide(func(rt jobs.Runtime) (api.TunnelService, error) {
+		ts, ok := rt.(api.TunnelService)
+		if !ok {
+			return nil, errors.New("the runtime serves no tunnels")
+		}
+		return ts, nil
+	}),
+	fx.Provide(func(r *runtime.Runtime) api.Workers { return r }),
 )
 
 // runtimeEnv is the runtime's part of the deployer's environment, prefix FD_.
@@ -27,6 +38,7 @@ type runtimeEnv struct {
 	DNS           []string `env:"DNS" envSeparator:","`
 	Self          string   `env:"SELF"`          // the deployer's own container; found by itself when empty
 	BuildNetwork  string   `env:"BUILD_NETWORK"` // the module builder's network; fh-build when empty, here and in build
+	TunnelImage   string   `env:"TUNNEL_IMAGE"`  // the tunnel daemon's image; the firewall helper's when empty
 }
 
 // runtimeConfig reads the runtime's settings; environ replaces the process environment in tests. The stack folder
@@ -61,5 +73,6 @@ func runtimeConfig(jc jobs.Config, environ map[string]string) (runtime.Config, e
 		FirewallImage: e.FirewallImage,
 		DNS:           dns,
 		BuildNetwork:  e.BuildNetwork,
+		Tunnels:       runtime.TunnelOptions{Image: e.TunnelImage},
 	}, nil
 }

@@ -8,7 +8,10 @@ struct ModuleView: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
+    @Environment(AppModel.self) private var app
     let id: String
+    /// The module's sessions (its workers), when it declares any.
+    @State private var workers: WorkersModel?
 
     @State private var confirming: AdminStore.Action?
     @State private var removing = false
@@ -38,6 +41,11 @@ struct ModuleView: View {
         .navigationBarTitleDisplayMode(.inline)
         .errorAlert($error)
         .task { await store.loadRelease(id) }
+        .task(id: id) {
+            if workers?.moduleID != id { workers = WorkersModel(moduleID: id, hub: hub, app: app) }
+            await workers?.load()
+        }
+        .errorAlert(Binding(get: { workers?.error }, set: { workers?.error = $0 }))
         .debugOpen("secrets") { editingSecrets = true }
         .debugOpen("visibility") { editingVisibility = true }
         .debugOpen("remove") { removing = true }
@@ -46,9 +54,9 @@ struct ModuleView: View {
     }
 
     private func page(_ module: AdminModule) -> some View {
-        let name = quoted(module.name)
+        let name = quoted(module.shownName)
         let alerts = store.alerts(of: module.id)
-        return List {
+        return ScrollViewReader { proxy in List {
             Section { header(module) }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -56,19 +64,42 @@ struct ModuleView: View {
             if !alerts.isEmpty { alertsSection(alerts) }
             sourceSection(module)
             accessSection(module)
+            if let workers { WorkersSection(model: workers) }
             manageSection(module)
             Section {
                 Button(role: .destructive) { removing = true } label: {
                     AdaptiveHStack(spacing: 12) {
                         IconTile(symbol: "trash.fill", color: .red)
-                        Text(L.Admin.moduleRemove(module.name))
+                        Text(L.Admin.moduleRemove(module.shownName))
                     }
                 }
             } footer: {
                 Text(L.Admin.moduleRemoveFooter)
             }
         }
+        .debugOpen("workers-scroll") { proxy.scrollTo("workers", anchor: .top) }
+        .debugOpen("workers-limit") {
+            Task { @MainActor in
+                for _ in 0..<40 where workers?.workers == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                workers?.editingLimit = true
+            }
+        }
+        .sheet(isPresented: Binding(get: { workers?.editingLimit == true }, set: { workers?.editingLimit = $0 })) {
+            if let workers, let state = workers.workers {
+                WorkersLimitSheet(current: state.limit, max: state.max) { await workers.setLimit($0) }
+            }
+        }
+        .debugOpen("workers-stop") {
+            Task { @MainActor in
+                guard let first = workers?.workers?.workers.first else { return }
+                proxy.scrollTo("workers", anchor: .top)
+                try? await Task.sleep(for: .milliseconds(700))
+                workers?.asking = first.id
+            }
+        }
+        }
         .refreshable {
+            await workers?.load()
             await store.refreshModules()
             await store.refreshAlerts()
             try? await store.refreshRelease(module.id)
@@ -86,7 +117,7 @@ struct ModuleView: View {
         .sheet(isPresented: $editingSecrets) { SecretsSheet(module: module) }
         .sheet(isPresented: $editingVisibility) { VisibilitySheet(module: module) }
         .sheet(item: $job) { run in
-            JobSheet(run: run, moduleName: module.name) { nav.popToRoot() }
+            JobSheet(run: run, moduleName: module.shownName) { nav.popToRoot() }
         }
     }
 
@@ -95,7 +126,7 @@ struct ModuleView: View {
     private func header(_ module: AdminModule) -> some View {
         VStack(spacing: 8) {
             ModuleTileView(id: module.id, size: .header)
-            Text(verbatim: module.name).font(.title2.bold()).nameText()
+            Text(verbatim: module.shownName).font(.title2.bold()).nameText()
             AdminStatusCapsule(words: module.state.words, color: module.state.tone, textColor: module.state.toneText)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
                  + String(localized: L.Admin.moduleSince(AppFormat.day(module.deployedAt))))
@@ -351,10 +382,10 @@ struct RemoveSheet: View {
     @State private var wipe: Bool?
 
     var body: some View {
-        SheetFrame(title: Text(L.Admin.moduleRemove(module.name))) {
+        SheetFrame(title: Text(L.Admin.moduleRemove(module.shownName))) {
             List {
                 Section {
-                    Text(L.Admin.moduleRemoveText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.moduleRemoveText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 Section {
@@ -500,7 +531,7 @@ struct SecretsSheet: View {
         SheetFrame(title: Text(L.Admin.secretsTitle)) {
             List {
                 Section {
-                    Text(L.Admin.secretsText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.secretsText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 if !free {

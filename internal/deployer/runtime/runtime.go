@@ -31,6 +31,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/sandbox"
+	"github.com/devXpro/family-hub/internal/deployer/tunnel"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -50,6 +51,12 @@ type Runtime struct {
 	now func() time.Time // the supervisor's clock; tests move it
 
 	fwDown atomic.Bool // the firewall could not be applied again: the modules are paused (fwdown.go)
+	// ready: Reconcile removed the workers a deployer before this one left; until then no firewall is applied, since
+	// it would hold none of their rules (applyFirewall).
+	ready atomic.Bool
+
+	tun    *tunnels     // the hub's WireGuard tunnels (tunnels.go)
+	egress WorkerEgress // the tunnel code's part in the workers' lives (workers.go); direct only without tunnels
 }
 
 var (
@@ -63,11 +70,15 @@ func New(h *Host, log *zap.Logger) *Runtime {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	return &Runtime{
+	r := &Runtime{
 		h: h, log: log, sandbox: sandbox.New(h, log.Named("sandbox")),
 		locks: map[string]chan struct{}{}, want: map[string]jobs.Spec{},
 		sup: supervisor{backoff: map[string]*restarts{}, crashes: map[string]*crashes{}}, now: time.Now,
 	}
+	r.tun = newTunnels(r)
+	r.egress = tunnelEgress{t: r.tun} // the workers' routes (tunnels_workers.go)
+	r.SetWorkerLookup(h)              // the tunnels find a worker's /32 by its id
+	return r
 }
 
 // lock takes the module's slot, or gives up with ctx.
@@ -141,8 +152,22 @@ func validSpec(m jobs.Spec) error {
 	return nil
 }
 
-// Reconcile makes the build network, applies the firewall, removes what a crashed run or a removed module left
-// behind, and makes sure every module's networks exist with the hub on them. It is idempotent.
+// errNotReconciled refuses a firewall apply before Reconcile removed the workers a deployer before this one left.
+var errNotReconciled = errors.New("the firewall is not applied before the runtime's reconcile: workers a deployer " +
+	"before this one left may still run")
+
+// applyFirewall applies the firewall (Host.applyFirewall) once the runtime is ready (Reconcile): before that, workers
+// a crashed deployer left may still run, and the firewall would hold none of their rules.
+func (r *Runtime) applyFirewall(ctx context.Context, recheck bool) error {
+	if !r.ready.Load() {
+		return errNotReconciled
+	}
+	return r.h.applyFirewall(ctx, recheck)
+}
+
+// Reconcile removes the workers a deployer before this one left, makes the build network, applies the firewall,
+// removes what else a crashed run or a removed module left behind, and makes sure every module's networks exist with
+// the hub on them. It is idempotent.
 func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	for _, m := range modules {
 		if err := validSpec(m); err != nil {
@@ -152,12 +177,17 @@ func (r *Runtime) Reconcile(ctx context.Context, modules []jobs.Spec) error {
 	if err := r.h.prepare(ctx); err != nil {
 		return err
 	}
+	if err := r.removeLeftoverWorkers(ctx); err != nil {
+		return err // the rules the deployer before this one applied stay as they are
+	}
+	r.ready.Store(true)
 	if err := r.h.ensureNetwork(ctx, r.h.buildNet()); err != nil {
 		return err
 	}
-	if err := r.h.applyFirewall(ctx, false); err != nil {
+	if err := r.applyFirewall(ctx, false); err != nil {
 		return err
 	}
+	r.tun.boot(ctx)      // the persisted tunnels before any module starts; nothing without tunnels
 	r.resumeModules(ctx) // what a deployer before this one paused while the firewall was down
 	known := map[string]jobs.Spec{}
 	for _, m := range modules {
@@ -190,8 +220,13 @@ func (r *Runtime) cleanup(ctx context.Context, known map[string]jobs.Spec) error
 	var errs []error
 	for _, c := range cs {
 		l := c.Labels
+		if l[LabelRole] == RoleTunnel {
+			continue // the tunnel daemon is no module's: tunnels.go keeps it
+		}
 		m, isKnown := known[l[LabelModule]]
+		_, ownWorker := r.h.workers.get(l[LabelWorkerID])
 		stale := l[LabelSandbox] != "" || l[LabelRole] == RoleFirewall || !isKnown ||
+			(l[LabelRole] == RoleWorker && !ownWorker) || // at the deployer's start: every worker
 			(l[LabelRole] != RoleDB && l[LabelCommit] != m.Commit)
 		if !stale {
 			continue
@@ -380,6 +415,9 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 	if err := r.h.attachHub(ctx, m.ID); err != nil {
 		return err
 	}
+	if err := r.tun.gate(ctx, tunnel.ModuleSource(m.ID)); err != nil {
+		return err // its network has its /24 now; with the kill switch on nothing starts before its rules
+	}
 	if db {
 		if err := r.upDatabase(ctx, m); err != nil {
 			return err
@@ -401,9 +439,17 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 		wanted[b.name] = true
 	}
 	var stale []string
+	var staleWorkers []container.Summary
 	for _, c := range have {
 		name := strings.TrimPrefix(firstName(c.Names), "/")
 		if c.Labels[LabelRole] == RoleDB || c.Labels[LabelSandbox] != "" {
+			continue
+		}
+		if c.Labels[LabelRole] == RoleWorker {
+			// A worker always runs the module's current image: one of another version goes, one of this stays.
+			if c.Labels[LabelCommit] != m.Commit {
+				staleWorkers = append(staleWorkers, c)
+			}
 			continue
 		}
 		if wanted[name] && c.Labels[LabelCommit] == m.Commit && c.State == container.StateRunning && mountsHubDir(c) {
@@ -411,6 +457,9 @@ func (r *Runtime) up(ctx context.Context, m jobs.Spec, log jobs.Log) error {
 			continue
 		}
 		stale = append(stale, c.ID)
+	}
+	if err := r.retireWorkers(ctx, staleWorkers, WorkerStopGrace); err != nil {
+		return err
 	}
 	if err := r.h.retire(ctx, stale); err != nil {
 		return err
@@ -514,16 +563,24 @@ func (r *Runtime) down(ctx context.Context, id string, withDB bool) error {
 		return err
 	}
 	var apps, dbs []string
+	var workers []container.Summary
 	paused := map[string]bool{}
 	for _, c := range cs {
 		switch {
 		case c.Labels[LabelSandbox] != "":
 		case c.Labels[LabelRole] == RoleDB:
 			dbs = append(dbs, c.ID)
+		case c.Labels[LabelRole] == RoleWorker:
+			workers = append(workers, c)
 		default:
 			apps = append(apps, c.ID)
 			paused[c.ID] = c.State == container.StatePaused
 		}
+	}
+	// The workers go first, each with its grace, while the main process still runs and can take what it needs from
+	// them; a worker is never kept, stopped or not.
+	if err := r.retireWorkers(ctx, workers, WorkerStopGrace); err != nil {
+		return err
 	}
 	for _, c := range apps {
 		if paused[c] {

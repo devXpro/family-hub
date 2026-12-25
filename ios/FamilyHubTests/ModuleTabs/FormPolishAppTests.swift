@@ -69,9 +69,11 @@ struct FormPolishAppTests {
         #expect(ModuleFormModel.isReceiverCode(FakeHub.pairingCode))
         #expect(ModuleFormModel.isReceiverCode(ReceiverCode.grouped(FakeHub.pairingCode).lowercased()))
         #expect(!ModuleFormModel.isReceiverCode("https://example.com/pair"), "another QR: ignored with a hint")
-        #expect(!ModuleFormModel.isReceiverCode("ABCD EFGH IJKL MNO1"), "1 is not base32")
+        #expect(!ModuleFormModel.isReceiverCode("ABCD EFGH IJKL MNO9"), "9 is not base32")
+        #expect(ModuleFormModel.isReceiverCode("ABCD EFGH 1JKL MN0P"), "a 1 or a 0 reads as I or O (R6 #27)")
         #expect(!ModuleFormModel.isReceiverCode("ABCDEFGH"))
-        #expect(ModuleFormModel.typedCode("ywkm-ktlr 0189 hzn7pwc2xyz") == "YWKM KTLR HZN7 PWC2", "only A–Z and 2–7, 16")
+        #expect(ModuleFormModel.typedCode("ywkm-ktlr 89 hzn7pwc2xyz") == "YWKM KTLR HZN7 PWC2", "only A–Z and 2–7, 16")
+        #expect(ModuleFormModel.typedCode("y0km 1tlr") == "YOKM ITLR", "a typed 0 or 1 is the O or the I (R6 #27)")
         #expect(ModuleFormModel.codeCount("YWKM KTLR") == 8)
     }
 

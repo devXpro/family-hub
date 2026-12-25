@@ -13,13 +13,16 @@ import {
   SkeletonRows,
   StatusDot,
   useDelayed,
+  useLang,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { Bell, History, ListChecks, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
+import { HubTunnelRow } from '@/features/tunnel/entry'
 import { alertsOf } from '@/lib/alerts'
 import { useAdminModules, useAlerts, useAllowlist } from '@/lib/queries'
 import { moduleTone } from '@/lib/status'
+import { adminName } from '@/lib/tabs'
 import { KeptModules } from './KeptModules'
 
 // "Admin" (/admin, DESIGN.md §8.7): the superadmin's families (the gatekeeper's FamiliesSection: no data of theirs,
@@ -28,6 +31,7 @@ import { KeptModules } from './KeptModules'
 
 export function AdminPage() {
   const { t } = useTranslation()
+  const lang = useLang()
   const modules = useAdminModules()
   const allowlist = useAllowlist()
   const alerts = useAlerts()
@@ -64,7 +68,7 @@ export function AdminPage() {
                 to={`/admin/modules/${encodeURIComponent(m.id)}`}
                 className="min-h-[68px] [--row-inset:72px]"
                 leading={<ModuleTile id={m.id} size="md" />}
-                title={m.name}
+                title={adminName(m, lang)}
                 subtitle={
                   <span className="inline-flex items-center gap-1.5">
                     <StatusDot tone={alert ? 'danger' : moduleTone(m.state)} />
@@ -118,6 +122,7 @@ export function AdminPage() {
           trailing={<RowValue className="tabular-nums">{allowlist.data?.patterns?.length}</RowValue>}
           chevron
         />
+        <HubTunnelRow />
         <Row to="/admin/audit" iconInset leading={<IconTile icon={History} color="teal" />} title={t('audit.admin.title')} chevron />
       </Section>
     </Page>

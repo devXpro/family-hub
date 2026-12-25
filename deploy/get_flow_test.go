@@ -549,6 +549,10 @@ func TestCheckProxy(t *testing.T) {
 		"    ssl_certificate     /etc/letsencrypt/live/hub.example.com/fullchain.pem;\n",
 		"        proxy_pass http://127.0.0.1:8081;\n",
 		"        proxy_set_header X-Forwarded-For $remote_addr;\n",
+		"passes WebSocket upgrades through",
+		"map $http_upgrade $connection_upgrade {\n    default upgrade;\n    ''      close;\n}\n",
+		"        proxy_set_header Upgrade $http_upgrade;\n",
+		"        proxy_set_header Connection $connection_upgrade;\n",
 		"        proxy_buffering off;\n", "        proxy_read_timeout 1h;\n",
 		"hub.example.com {\n\treverse_proxy 127.0.0.1:8081 {\n\t\tflush_interval -1\n\t}\n}\n",
 		"https://hub.example.com does not answer through your reverse proxy yet: nothing listens on port 443",
@@ -922,4 +926,100 @@ echo "read returned"`
 	assert.Contains(t, out.String(), "Family Hub runs on this server, but it is not reachable from outside: the "+
 		"Cloudflare Tunnel of hub.example.com is not connected.")
 	assert.Contains(t, out.String(), "  curl -fsSL https://familyhub.devxpro.net/install.sh | sudo bash\n")
+}
+
+// The installer has the kernel load WireGuard now and at every boot when the module exists, for the hub's tunnels;
+// a kernel without it, or with it built in, gets no line, and a failed modprobe is only a warning.
+func TestLoadWireGuard(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "modules-load.d", "family-hub-wireguard.conf")
+	stub := `MODULES_LOAD=` + filepath.Join(dir, "modules-load.d") + `
+modprobe() { echo "MODPROBE $*"; }
+`
+	out, errOut, code := sh(t, stub+`modinfo() { printf 'filename: /lib/modules/6.8.0/kernel/drivers/net/wireguard/wireguard.ko.zst\n'; }
+load_wireguard`)
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "MODPROBE wireguard")
+	assert.Contains(t, out, "WireGuard: loaded, and at every boot ("+conf+")")
+	raw, err := os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "# Family Hub: WireGuard for the tunnels (docs/INSTALL.md)\nwireguard\n", string(raw))
+
+	// Again: the line stays as it is.
+	require.NoError(t, os.WriteFile(conf, []byte("wireguard\n"), 0o600))
+	out, _, code = sh(t, stub+`modinfo() { echo "filename: /x/wireguard.ko"; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, out, "MODPROBE wireguard")
+	raw, err = os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "wireguard\n", string(raw))
+
+	// No module: nothing is written or loaded.
+	none := t.TempDir()
+	out, _, code = sh(t, `MODULES_LOAD=`+none+`; modprobe() { echo "MODPROBE $*"; }; modinfo() { return 1; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, out, "MODPROBE")
+	assert.Contains(t, out, "the hub's tunnels will not be available on this server")
+	entries, err := os.ReadDir(none)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+
+	// Built in: nothing to load.
+	out, _, code = sh(t, `MODULES_LOAD=`+none+`; modprobe() { echo "MODPROBE $*"; }
+modinfo() { printf 'name: wireguard\nfilename:       (builtin)\n'; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.NotContains(t, out, "MODPROBE")
+	assert.Contains(t, out, "WireGuard: built into the kernel")
+
+	// modprobe fails: a warning, and the boot loads it.
+	out, errOut, code = sh(t, `MODULES_LOAD=`+t.TempDir()+`; modprobe() { return 1; }; modinfo() { echo ok; }; load_wireguard`)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, out)
+	assert.Contains(t, errOut, "modprobe wireguard failed; it is loaded at the next boot")
+}
+
+// Where systemd-networkd manages the network, the installer keeps it from deleting the tunnel daemon's ip rules and
+// routes: a drop-in with the keys this systemd knows, written once.
+func TestNetworkdKeepForeign(t *testing.T) {
+	stub := func(dir, version, active string) string {
+		return `NETWORKD_CONF=` + dir + `
+systemctl() {
+  case $1 in
+    is-active) [ "` + active + `" = yes ] ;;
+    --version) printf 'systemd ` + version + `\n+PAM +AUDIT -APPARMOR\n' ;;
+  esac
+}
+networkd_keep_foreign`
+	}
+	dir := filepath.Join(t.TempDir(), "networkd.conf.d")
+	conf := filepath.Join(dir, "family-hub.conf")
+	out, errOut, code := sh(t, stub(dir, "255 (255.4-1ubuntu8)", "yes"))
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "systemd-networkd: keeps the tunnels' rules and routes from its next start ("+conf+")")
+	raw, err := os.ReadFile(conf) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Equal(t, "# Family Hub: the tunnel daemon's ip rules and routes are not networkd's to delete (docs/INSTALL.md)\n"+
+		"[Network]\nManageForeignRoutingPolicyRules=no\nManageForeignRoutes=no\n", string(raw))
+
+	// Run again: nothing to write, nothing said.
+	out, _, code = sh(t, stub(dir, "255 (255.4-1ubuntu8)", "yes"))
+	assert.Equal(t, 0, code)
+	assert.Empty(t, out)
+
+	// systemd 246 to 248 knows only ManageForeignRoutes=.
+	old := filepath.Join(t.TempDir(), "d")
+	_, _, code = sh(t, stub(old, "247 (247.3-7+deb11u4)", "yes"))
+	assert.Equal(t, 0, code)
+	raw, err = os.ReadFile(filepath.Join(old, "family-hub.conf")) //nolint:gosec // G304: the test's own file
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "[Network]\nManageForeignRoutes=no\n")
+	assert.NotContains(t, string(raw), "RoutingPolicyRules")
+
+	// Older still, or networkd not running: no drop-in.
+	for _, c := range []struct{ version, active string }{{"245 (245.4)", "yes"}, {"255 (255.4)", "no"}} {
+		none := filepath.Join(t.TempDir(), "d")
+		_, _, code = sh(t, stub(none, c.version, c.active))
+		assert.Equal(t, 0, code)
+		assert.NoDirExists(t, none, "%v", c)
+	}
 }

@@ -18,6 +18,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// Portrait, and landscape too while the screen viewer is up (`OrientationLock`).
+    @MainActor
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationLock.mask
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Self.alertToken = deviceToken
         Self.onAlertToken?(deviceToken)

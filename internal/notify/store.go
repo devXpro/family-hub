@@ -37,6 +37,9 @@ type Device struct {
 	// (docs/PUSH.md, "confirm_features"), only those the hub knows (confirmFeatures), sorted, without repeats; nil:
 	// none.
 	ConfirmFeatures []string
+	// Lang is the BCP 47 tag of the language the device's app shows the hub in ("" when it said none): the hub's own
+	// alerts (SendHubAlert) are written in it.
+	Lang string
 }
 
 // DeviceKeys are a device's two public keys, each the 65-byte uncompressed P-256 point, and when they were set.
@@ -91,6 +94,7 @@ type Item struct {
 	Body     string
 	Speech   string
 	URL      string
+	Live     string // an alert's live session (contract.OutboxItem.Live), its id
 	Urgent   bool
 	RingFor  int // seconds; 0 is contract.ItemRingDefault
 	// CreatedAt is the module's; ExpiresAt is when the item stops being worth delivering; TakenAt is when the hub
@@ -115,6 +119,15 @@ type Item struct {
 	ForgetAt time.Time
 	// Version counts the item's writes: UpdateItem writes only over the version it read.
 	Version int
+	// Hub is an alert of the hub's own (SendHubAlert): no Module, no switch, no result.
+	Hub bool
+	// Quiet is a hub alert that comes without a sound.
+	Quiet bool
+	// OwnersOnly is a hub alert for the account's owners only: a person who is no longer one when a round delivers it
+	// gets nothing (refused person).
+	OwnersOnly bool
+	// Collapse is the apns-collapse-id of a hub alert of a group (HubAlert.Group); "": its own id.
+	Collapse string
 }
 
 // Target is one device of an item.

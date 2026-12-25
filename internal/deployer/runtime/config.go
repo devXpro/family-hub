@@ -64,6 +64,8 @@ type Config struct {
 	// DBReadyTimeout bounds the wait for a started database to accept connections; DBReadyTimeout when zero. Tests
 	// shorten it.
 	DBReadyTimeout time.Duration
+	// Tunnels configures the hub's WireGuard tunnels (tunnels.go).
+	Tunnels TunnelOptions
 }
 
 func (c Config) withDefaults() (Config, error) {

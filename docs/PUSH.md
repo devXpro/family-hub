@@ -17,9 +17,9 @@ official app sends through the relay of that team. The relay sees device tokens 
 hub seals every payload with a key the device made and sent only to the hub.
 
 Contents: [configuration](#configuration) · [devices](#devices) · [device keys](#device-keys) ·
-[Android](#android) · [switches](#switches) · [delivery](#delivery) · [the sealed payload](#the-sealed-payload) ·
-[calls](#calls) · [confirmations](#confirmations) · [the relay](#the-relay) · [lifecycle](#lifecycle) ·
-[threats](#threats).
+[Android](#android) · [switches](#switches) · [delivery](#delivery) · [hub alerts](#hub-alerts) ·
+[the sealed payload](#the-sealed-payload) · [calls](#calls) · [confirmations](#confirmations) · [the relay](#the-relay) ·
+[lifecycle](#lifecycle) · [threats](#threats).
 
 ## Configuration
 
@@ -44,7 +44,9 @@ hub takes an `alert_token` from a `watchos` device and sends alerts to it too. A
 (read it as false) and answers 400 to a watch's `alert_token`, so the app sends the watch's alert token only to a hub
 that says so. It says `"confirm": true` when the hub takes [device keys](#device-keys) and delivers
 [confirmations](#confirmations) (whenever `push` is true); a hub without the key (read it as false) ignores a device's
-`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so.
+`keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so. It says
+`"live": true` (since v1.18.0, with or without pushes) when it serves modules' [live sessions](CONTRACT.md#live-sessions):
+the app opens an alert's `live` in its viewer only then, and the module's tab otherwise.
 
 ## Devices
 
@@ -67,7 +69,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   "name": "iPhone",
   "ring": true,
   "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"},
-  "confirm_features": ["trust"]
+  "confirm_features": ["trust"],
+  "lang": "ru"
 }
 ```
 
@@ -83,6 +86,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `ring` | optional, default `true` on creation: "Ring this device" |
 | `keys` | optional, `ios` or `android` and only on a hub whose discovery says `confirm`: the public parts of the phone's two hardware keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
 | `confirm_features` | optional, a list of strings: the kinds of [confirmation](#confirmations) beyond the basic ones that this app can approve. The hub keeps those it knows, today only `trust` (`contract.ConfirmFeatureTrust`: a confirmation that pairs a receiver, CONTRACT.md "Pairing a receiver"), and ignores the rest, so an app may list features of a newer hub. Given, it replaces the stored list (`[]` clears it); left out, the stored list stays. The app sends it with every registration that sends `keys`, listing what its version can do. Only a session sets it, never the device's own updates. A hub that predates the field ignores it, as any unknown field |
+| `lang` | optional (since v1.18.0): the BCP 47 tag of the language the app shows the hub in, the one it passes as `?lang=` (`ru`, `pt-BR`; `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`, at most 35 characters, else 400 `invalid`). Given, it replaces the stored one (`""` clears it); left out, it stays. The app sends it with every registration and whenever its language changes. The hub's own alerts ([hub alerts](#hub-alerts)) are written in the language of the person's device that takes alerts and was used last. Only a session sets it. A hub that predates the field ignores it |
 
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
@@ -115,7 +119,7 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 ```
 
 `alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it; a device
-that registered `confirm_features` the hub knows has `"confirm_features": ["trust"]`. A device
+that registered `confirm_features` the hub knows has `"confirm_features": ["trust"]`, and one that sent a `lang` has it. A device
 with [device keys](#device-keys) also has `"keys": {"sign": "B3DF 6SAX B3X2 OPHT", "agree": "H3CZ ZIXI XBQF BK27",
 "set_at": "2026-12-10T09:00:00.000Z"}`: the keys' fingerprints and when they were set; a device without them has no
 `keys` and cannot confirm.
@@ -312,7 +316,7 @@ It writes nothing into `userInfo`. When it cannot open the payload, the app's ow
 stay ("Family Hub", "New notification").
 
 A tap opens the payload again and acts only on what it opened, never on another key of the notification. It opens
-`url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
+`live` (the session's viewer), else `url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
 its host, in ASCII, and confirmed. Delivery is at least once, so the app shows each notification `id` loudly once (a
 repeat comes quietly) and acts on a tap of it once.
 
@@ -365,6 +369,41 @@ it does not acknowledge: it stays in the module's outbox), and does not ask a mo
 the hub until they are fewer. Each module's results go back through a loop of its own, and the modules take turns in
 the queue of due items: one module's flood or slowness does not hold back another's calls.
 
+## Hub alerts
+
+Alerts of the hub's own to a family, not a module's: the first is the [tunnel](SECURITY.md#tunnels) alert, when a
+family's tunnel is down while traffic should go through it (and, quietly, when it is back). Internally
+`notify.Service.SendHubAlert` queues them; the sources pick the people (the tunnels: the family's active owners).
+
+- One item per person, delivered as a module's `alert` is: to every device of the person with an `alert_token`, the
+  watch's own included, with the retries and the deadline of an alert; the relay and Apple see nothing new.
+- The payload is `kind` `alert` with a `title` and a `body` and **no `module`**: the app shows the title, "Family Hub"
+  as the sender and the body, and a tap opens the app. No `url`, `subtitle` or `urgent`.
+- A quiet one (a "restored") has no `sound` in `aps` and asks for `interruption-level` `passive`; the sealed payload is
+  the same as a loud one's. The app's extension sets the level again when it opens the payload, so the banner shows,
+  without a sound.
+- No switch, no module checks, no result: a round that sends checks only that the person is still an active member of
+  the family, and still an owner of it for an alert to owners only (the tunnels' are), else the item ends
+  `refused`/`person`; nobody hears what became of it.
+- Each source names its alert with a key; a key is queued once per person (the item, its id `hub|<key>|<person>`, stays
+  for a week), so a source that sends it again after a restart sends nothing twice. With pushes off
+  (`FH_PUSH_RELAY=off`) nothing is queued.
+- The texts are the hub's, with times and no names, ids or addresses, in the person's language: the `lang` of their
+  device that takes alerts and was used last, matched to the hub's languages (the same tag, a shorter one, then the same
+  language: `pt` reads `pt-BR`), else English. They are chosen when the alert is queued. The tunnels' are in the web
+  app's 14 languages, their times on the Europe/Warsaw clock joined to their word by a no-break space: "The tunnel is
+  down" / "Your router hasn't answered since 12:12. Services wait for the tunnel to come back.", "The tunnel works
+  again" / "Traffic goes through your router again since 12:31."; «Туннель не работает» / «Роутер не отвечает
+  с 12:12. Сервисы ждут, пока туннель вернётся.». Like every item's they are forgotten when it ends.
+- **Replaced in place.** The alerts of one group share their pushes' `apns-collapse-id` (32 hex digits of a hash of the
+  group and the person: Apple reads nothing of the group and cannot link two people), so a later one takes the place
+  of the earlier on the device. A tunnel's incident is a group: its quiet "restored" replaces its "down" on the lock
+  screen and in Notification Center, so no stale "down" stays there. An alert without a group keeps the collapse id of
+  its own (its id).
+- How often is the source's business. The tunnels send one alert per incident, a "restored" only once the tunnel has
+  been back for 10 minutes, and at most 6 a day (Europe/Warsaw) per tunnel, the 6th saying that the rest of the day is
+  muted ([SECURITY.md](SECURITY.md#tunnels)).
+
 ## The sealed payload
 
 - AEAD: ChaCha20-Poly1305 (RFC 8439) with the device's `seal_key`, a random 12-byte nonce, and the associated data
@@ -384,7 +423,7 @@ the queue of due items: one module's flood or slowness does not hold back anothe
   "id": "ntf_k3v7…",
   "module": "notes",
   "module_name": "Hello notes",
-  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…",
+  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…", "live": "l-…",
   "urgent": false,
   "t0": 1765357200000,
   "exp": 1765357245000,
@@ -394,13 +433,18 @@ the queue of due items: one module's flood or slowness does not hold back anothe
 ```
 
 - `kind` is `call`, `alert`, `confirm` or `test` (a [test](#post-apimedevicesdevicetest) call or alert: no module, no
-  title; the app shows and says its own words). Empty fields are left out.
+  title; the app shows and says its own words). An `alert` without `module` is a [hub alert](#hub-alerts). Empty
+  fields are left out.
 - `hub` is the hub's public URL; the app checks that it is the hub of the device `r`, and that `api` is `hub` +
   `/api/notify/public/v1`.
 - Calls carry `t0` (when the hub sent the push, Unix milliseconds), `exp` (when it stops ringing, `t0` + `ring_for`),
   the device's own capability `cap` and `api`. The app does not ring a call whose `exp` has passed.
 - Alerts carry `t0` too: when the hub took the item, the same in every push of it. An alert has no `exp`, `cap` or
   `api`, so `t0` alone does not make a payload a call (the app tells them apart by `kind` and `exp`).
+- An alert may carry `live`, the id of a [live session](CONTRACT.md#live-sessions) of `module` for the same person
+  (never with `url`): a tap opens its viewer at `/live/<module>/<live>`, which checks the session when it connects.
+  The id is no secret on its own (only the person's own sign-in opens the session), but it travels sealed like
+  everything else.
 - A [confirmation](#confirmations) (`kind` `confirm`) carries `id`, `module`, `module_name`, `title`, `code`, `t0`,
   `exp` (its `expires_at`, Unix milliseconds), the device's own `cap` and `api`; never its lines, its bundle
   or anything sealed. The app fetches the rest with `cap`.

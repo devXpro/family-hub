@@ -1,6 +1,5 @@
 import {
   api,
-  Button,
   ErrorState,
   errorText,
   isApiError,
@@ -16,7 +15,7 @@ import { CircleAlert, Info } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceOnly, UpdateNeeded } from '@/components/ui/field-input'
-import { ModalSheet, SheetPrimary } from '@/components/ui/modal-sheet'
+import { ModalSheet, SheetSubmit } from '@/components/ui/modal-sheet'
 import { ChoiceField, EmojiField, FormCard, HeaderRow, PeopleField, TextareaField, TextRow } from '@/components/ui/form-fields'
 import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
@@ -254,11 +253,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
           )
         })}
       </FormCard>
-      <SheetPrimary>
-        <Button type="submit" form="module-form" variant="filled" size="sm" loading={pending} disabled={!ready}>
-          {(form.submit && label(form.submit, lang)) || t('common.save')}
-        </Button>
-      </SheetPrimary>
+      <SheetSubmit form="module-form" label={(form.submit && label(form.submit, lang)) || t('common.save')} loading={pending} disabled={!ready} />
     </form>
   )
 }

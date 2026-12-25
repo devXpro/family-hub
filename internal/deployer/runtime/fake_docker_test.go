@@ -41,6 +41,8 @@ type fakeDocker struct {
 	events     chan events.Message
 	// onStart, when set, runs after a container started, e.g. to let it die at once.
 	onStart func(f *fakeDocker, c *fakeContainer)
+	// onRemove, when set, runs after a container was removed, with its name.
+	onRemove func(name string)
 	// output is what a container prints, by name prefix: the firewall helper's report.
 	output   map[string]string
 	exitCode map[string]int64 // by name prefix: how a one-shot container exits
@@ -428,9 +430,9 @@ func (f *fakeDocker) ContainerUnpause(_ context.Context, ref string, _ client.Co
 
 func (f *fakeDocker) ContainerRemove(_ context.Context, ref string, _ client.ContainerRemoveOptions) (client.ContainerRemoveResult, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	c := f.containerLocked(ref)
 	if c == nil {
+		f.mu.Unlock()
 		return client.ContainerRemoveResult{}, notFound("container " + ref)
 	}
 	f.call("remove %s", c.name)
@@ -443,6 +445,11 @@ func (f *fakeDocker) ContainerRemove(_ context.Context, ref string, _ client.Con
 		}
 	}
 	delete(f.containers, c.id)
+	hook := f.onRemove
+	f.mu.Unlock()
+	if hook != nil {
+		hook(c.name)
+	}
 	return client.ContainerRemoveResult{}, nil
 }
 
@@ -559,7 +566,11 @@ func (f *fakeDocker) NetworkInspect(_ context.Context, ref string, _ client.Netw
 	}
 	eps := map[string]network.EndpointResource{}
 	for id := range n.containers {
-		eps[id] = network.EndpointResource{Name: f.containers[id].name}
+		ep := network.EndpointResource{Name: f.containers[id].name}
+		if es := f.containers[id].nets[n.name]; es != nil && es.IPAMConfig != nil && es.IPAMConfig.IPv4Address.IsValid() {
+			ep.IPv4Address = netip.PrefixFrom(es.IPAMConfig.IPv4Address, n.subnet.Bits()) // a fixed address
+		}
+		eps[id] = ep
 	}
 	return client.NetworkInspectResult{Network: network.Inspect{Network: f.netLocked(n), Containers: eps}}, nil
 }

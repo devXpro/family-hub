@@ -4,7 +4,7 @@ import HubKit
 /// DEBUG launch argument `-familyScreen <name>` for screenshots and UI checks of the Family tab (used with
 /// `-fakeHub <scenario> -screen family`). Release builds ignore it.
 ///
-/// Pushed pages: `passkeys`, `sessions`, `appearance`, `audit`, `delete`, `hub`, `notify`. Sheets and states on them:
+/// Pushed pages: `passkeys`, `sessions`, `appearance`, `audit`, `delete`, `hub`, `notify`, `internet` (the tunnel card, `TunnelDebug`). Sheets and states on them:
 /// `f1-bottom` (F1 scrolled to its end), `f1-about` (F1 scrolled to About), `invite`, `invite-link`, `person`, `recovery`, `recovery-link`, `recovery-live`, `passkey`, `device-link`,
 /// `device-link-expired`, `audit-entry`, `session-signout`, `delete-typed`, `delete-error`, `notice`, `farewell`, `leave`
 /// («Delete my account» sheet open) and `leave-typed` (the same, the person's name already typed);
@@ -31,6 +31,7 @@ enum FamilyDebug {
         case "delete", "delete-typed", "delete-error": [.delete]
         case "hub": [.hub]
         case "notify", "notify-remove": [.notify]
+        case "internet": [.internet]
         default: []
         }
     }

@@ -281,7 +281,7 @@ describe('the access sheet', () => {
     await user.click(await within(dialog).findByRole('checkbox', { name: 'Bob' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     const confirm = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(confirm).toHaveTextContent('To change who can use “Diary”, confirm with Face ID or Touch ID.')
+    expect(confirm).toHaveTextContent('To change who can use “Diary”, confirm with your passkey.')
     expect(puts).toHaveLength(1)
     expect(stored(qc)).toEqual({ mode: 'all' })
   })

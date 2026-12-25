@@ -43,13 +43,16 @@ struct ServiceCard: Identifiable, Hashable, Sendable {
     var leaving: LeavingModule?
 
     var id: String { module?.id ?? leaving?.id ?? "" }
-    var name: String { module?.name ?? leaving?.name ?? "" }
+    /// The name shown: a module's as its tab shows it, in the app's language (the admin pages' `shownName`).
+    var name: String { module?.displayName(AppLanguage.tag) ?? leaving?.name ?? "" }
     var description: String { module?.description ?? "" }
     var isBare: Bool { module == nil }
     var enabled: Bool { module?.enabled ?? false }
     /// Every person has their own setup of it (a bare card is always a personal service).
     var isPersonal: Bool { module?.isPersonal ?? true }
     var mcpURL: String { module?.mcpURL ?? "" }
+    /// The bundle's card («Family Hub» at `/mcp/all`), not a service.
+    var isBundle: Bool { id == BundleCard.resourceID }
     /// The viewer can only sign out of it: a personal service switched off or hidden that they are still signed in to.
     var canOnlyLeave: Bool { leaving != nil && !enabled }
 
@@ -187,6 +190,14 @@ final class ServicesModel {
     private(set) var switching: Set<String> = []
     /// The services whose tab-bar pin is being written.
     private(set) var pinning: Set<String> = []
+    /// The person's «all in one» card (`GET /api/account/bundle`); nil while it loads, and for a hub that has none.
+    private(set) var bundle: BundleCard?
+    /// The bundle's services whose switch is waiting for the hub: the row shows the old value until it answers.
+    private(set) var bundlePending: Set<String> = []
+    /// The hub answered 404: it has no bundle, and is not asked again.
+    private var bundleMissing = false
+    /// The bundle's writes run one after the other: each sends the complete list on top of the one before.
+    private var bundleWrites: Task<Void, Never>?
     /// An action's error, for `errorAlert`.
     var error: (any Error)?
 
@@ -307,6 +318,80 @@ final class ServicesModel {
     /// The connection is someone else's (the owner sees everyone's).
     func isOthers(_ c: Connection) -> Bool { c.person.id != viewerID }
 
+    // MARK: The bundle
+
+    /// The card the Services list and its page draw: only for a person who has at least two services on it.
+    var bundleCard: BundleCard? {
+        guard let bundle, bundle.modules.count >= 2 else { return nil }
+        return bundle
+    }
+
+    /// The bundle's services in the order of the Services list (a service that list does not have comes last).
+    var bundleModules: [BundleModule] {
+        let order = Dictionary(cards.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (bundle?.modules ?? []).sorted { (order[$0.id] ?? .max, $0.name) < (order[$1.id] ?? .max, $1.name) }
+    }
+
+    /// A service of the bundle named as its card is (by its tab), else by the name the bundle sent.
+    func bundleName(_ module: BundleModule) -> String {
+        cards.first { $0.id == module.id && !$0.isBare }?.name ?? module.name
+    }
+
+    /// The bundle as a card the connect section draws (its address, its name).
+    var bundleServiceCard: ServiceCard? {
+        guard let bundle else { return nil }
+        return ServiceCard(module: AccountModule(id: BundleCard.resourceID, name: bundle.name, description: "",
+                                                 enabled: true, configured: true, healthy: true, mcpURL: bundle.mcpURL))
+    }
+
+    /// The services that are in the bundle and that the viewer also connected on their own: in one chat both would
+    /// bring the same tools, so the page says so once. Named in the order of the list.
+    var bundleDuplicates: [String] {
+        guard let bundle else { return [] }
+        let separate = Set((connections ?? []).filter { !$0.isSite && $0.person.id == viewerID && !$0.resource.isBundle }
+            .map(\.resource.id))
+        let ticked = Set(bundle.selectedIDs)
+        return cards.filter { ticked.contains($0.id) && separate.contains($0.id) }.map(\.name)
+    }
+
+    /// The row's switch. It changes only when the hub has answered: adding a service asks for Face ID first (the
+    /// step-up, then the same write again), removing one asks nothing. A cancelled step-up changes nothing and says
+    /// nothing.
+    func setBundle(_ id: String, on: Bool) async {
+        guard bundle != nil, !bundlePending.contains(id) else { return }
+        bundlePending.insert(id)
+        let before = bundleWrites
+        let write = Task { [weak self] in
+            await before?.value
+            await self?.writeBundle(id, on: on)
+        }
+        bundleWrites = write
+        await write.value
+        if bundleWrites == write { bundleWrites = nil }
+    }
+
+    private func writeBundle(_ id: String, on: Bool) async {
+        defer { bundlePending.remove(id) }
+        guard let current = bundle, let module = current.modules.first(where: { $0.id == id }),
+              module.selected != on else { return }
+        var ticked = Set(current.selectedIDs)
+        if on { ticked.insert(id) } else { ticked.remove(id) }
+        let ids = current.modules.map(\.id).filter(ticked.contains)
+        do {
+            let action = on ? L.Services.stepUpBundleAdd(ServicesFormat.quote(bundleName(module))) : nil
+            let fresh = try await hub.call(stepUp: action) { try await $0.setBundle(modules: ids) }
+            bundle = fresh
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error
+            // A service that left the card, or a card that changed: read it again.
+            if (error as? HubError)?.code == .invalid, let fresh = try? await hub.call({ try await $0.bundle() }) {
+                bundle = fresh
+            }
+        }
+    }
+
     // MARK: Reading
 
     /// Reads everything again, unless the last read is under 10 s old (IA §1.3) and `force` is off.
@@ -314,7 +399,24 @@ final class ServicesModel {
         if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 10, account != nil { return }
         async let readAccount: Void = loadAccount()
         async let readConnections: Void = loadConnections()
-        _ = await (readAccount, readConnections)
+        async let readBundle: Void = loadBundle()
+        _ = await (readAccount, readConnections, readBundle)
+    }
+
+    /// The bundle's card. It is an extra: a hub without it (404) shows none, and any other failure leaves what is
+    /// drawn (the banner says a connectivity problem).
+    private func loadBundle() async {
+        guard !bundleMissing else { return }
+        do {
+            let fresh = try await hub.call { try await $0.bundle() }
+            guard bundleWrites == nil else { return }
+            if fresh != bundle { bundle = fresh }
+        } catch let error as HubError where error.code == .notFound {
+            bundleMissing = true
+            bundle = nil
+        } catch {
+            return
+        }
     }
 
     private func loadAccount() async {

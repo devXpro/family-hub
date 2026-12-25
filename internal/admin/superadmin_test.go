@@ -148,6 +148,7 @@ type adminModuleResp struct {
 	} `json:"visibility"`
 	EnabledIn int      `json:"enabled_in"`
 	Secrets   []string `json:"secrets"`
+	Workers   bool     `json:"workers"`
 }
 
 func TestAdminModules(t *testing.T) {
@@ -419,4 +420,30 @@ func TestNoDataPath(t *testing.T) {
 	invs, err := e.st.Invites().ListByAccount(t.Context(), acc.ID)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusNotFound, e.do(http.MethodDelete, "/api/account/invites/"+invs[0].ID, nil, tok).Code)
+}
+
+// TestAdminModuleTitle: an admin module carries its manifest's tab title per language, so the admin pages name it as
+// the tab does; a module without a tab has none and is named by its manifest name.
+func TestAdminModuleTitle(t *testing.T) {
+	e := newEnv(t)
+	_, root := e.account("Admins", "Root", true)
+	man := manifest("school")
+	man.Tab = &contract.Tab{Title: map[string]string{"en": "School", "ru": "Школа"}, Icon: "globe"}
+	e.moduleWith("school", core.Visibility{All: true}, man)
+	e.module("photos", core.Visibility{All: true})
+	tok := e.session(root, true)
+
+	type titled struct {
+		ID    string            `json:"id"`
+		Name  string            `json:"name"`
+		Title map[string]string `json:"title"`
+	}
+	w := e.do(http.MethodGet, "/api/admin/modules", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	mods := decodeJSON[[]titled](t, w)
+	require.Len(t, mods, 2)
+	assert.Equal(t, "photos", mods[0].ID)
+	assert.Nil(t, mods[0].Title)
+	assert.NotContains(t, w.Body.String(), `"title":null`)
+	assert.Equal(t, map[string]string{"en": "School", "ru": "Школа"}, mods[1].Title)
 }

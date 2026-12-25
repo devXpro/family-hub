@@ -1,0 +1,5 @@
+New: watch what your assistant does in the browser. Tap “Take control” to help, and “Done” when you’re finished.
+If it needs you for a captcha, a code or a payment, it asks you to step in. Zoom in, turn your iPhone sideways, or switch on “Dark screen”.
+Easy from your phone: a small stick scrolls the page, and tapping a field on the site brings up your keyboard.
+New: “Family internet” — the services you pick go online through your home router, and you decide which of them may reach your home network.
+Improvements and fixes.

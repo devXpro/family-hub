@@ -103,9 +103,9 @@ struct SelfDeleteTests {
         try await hub.deleteMe(confirm: "Bella")
         #expect(await hub.currentSession() == nil)
         // The family stays: another person of it reads it.
-        let sam = FakeHub(scenario: .leaveOwner, stepUpFresh: true)
-        try await sam.deleteMe(confirm: "Sam")
-        #expect(await code { _ = try await sam.account() } == .noSession)
+        let bob = FakeHub(scenario: .leaveOwner, stepUpFresh: true)
+        try await bob.deleteMe(confirm: "Bob")
+        #expect(await code { _ = try await bob.account() } == .noSession)
     }
 
     @Test func theRefusalsComeBeforeTheStepUp() async throws {

@@ -33,7 +33,9 @@ test('the tab of a module comes first in the sidebar, "/" lands on it, and the d
 
   const today = page.getByRole('region', { name: 'Today' })
   await expect(today.getByText('Dishes')).toBeVisible()
-  await expect(today.getByText('Alice · by 7 pm')).toBeVisible()
+  // The subtitle's parts are parts of the meta line; its «·» are drawn by CSS (R3).
+  await expect(today.getByText('Alice', { exact: true })).toBeVisible()
+  await expect(today.getByText('by 7 pm')).toBeVisible()
   await expect(today.getByText('in 2 h')).toBeVisible()
   await expect(today.getByText('🍽️')).toBeVisible()
   await expect(today.getByText('Soon')).toBeVisible()
@@ -194,7 +196,7 @@ test('a module the person has not pinned has no tab; "/" lands on "Services"', a
 test('"Open" shows the screen of an unpinned module under "Services", with a way back', async ({ page }) => {
   const csp = await guardCSP(page)
   await open(page, '/connect', 'tabs-unpinned')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await card.getByRole('link', { name: 'Open' }).click()
   await expect(page).toHaveURL(/\/module\/chores$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Chores this week' })).toBeVisible()
@@ -220,7 +222,7 @@ test('/tab/:id of an unpinned module is the screen without a tab, and /module/:i
 
 test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin stays', async ({ page }) => {
   await open(page, '/connect', 'tabs-unpinned')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   const pin = card.getByRole('switch', { name: 'Show in tab bar' })
   await expect(pin).not.toBeChecked()
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/module/chores')
@@ -237,7 +239,7 @@ test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin
 
   // Off again: the tab leaves the bar, and the open tab becomes the screen without a tab.
   await page.goto('/connect')
-  const again = await openCard(page, 'Home chores')
+  const again = await openCard(page, 'Chores')
   await again.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
   await mockSaved(page, (db) => db.pins?.chores === false)
@@ -251,7 +253,7 @@ test('"Show in tab bar" goes back and says why when the hub refuses', async ({ p
     sessionStorage.setItem('fh.mock.db', JSON.stringify(db))
   })
   await page.goto('/connect')
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await card.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(page.getByText('Something broke on the hub. Try later.').first()).toBeVisible()
   await expect(card.getByRole('switch', { name: 'Show in tab bar' })).not.toBeChecked()
@@ -261,7 +263,7 @@ test('"Show in tab bar" goes back and says why when the hub refuses', async ({ p
 test('a member pins their own tab: the pin is the viewer’s, not the family’s', async ({ page }) => {
   await open(page, '/connect', 'tabs-member')
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
   await card.getByRole('switch', { name: 'Show in tab bar' }).click()
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toHaveCount(0)
@@ -270,7 +272,7 @@ test('a member pins their own tab: the pin is the viewer’s, not the family’s
 test('a hub without pins keeps every tab and has no switch', async ({ page }) => {
   await open(page, '/connect', 'tabs-old-hub')
   await expect(nav(page).getByRole('link', { name: 'Chores' })).toBeVisible()
-  const card = await openCard(page, 'Home chores')
+  const card = await openCard(page, 'Chores')
   await expect(card.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
   await expect(card.getByRole('switch', { name: 'Show in tab bar' })).toHaveCount(0)
 })
@@ -293,13 +295,13 @@ test('the switches: only the kinds a service declared, optimistic, and they stay
   await expect(page).toHaveURL(/\/account\/notifications$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Notifications and calls' })).toBeVisible()
 
-  const chores = page.getByRole('region', { name: 'Home chores' })
+  const chores = page.getByRole('region', { name: 'Chores' })
   const photos = page.getByRole('region', { name: 'Photo album' })
   await expect(chores.getByRole('switch', { name: /Notifications/ })).toBeChecked()
   await expect(chores.getByRole('switch', { name: /Calls/ })).toBeChecked()
   await expect(photos.getByRole('switch', { name: /Notifications/ })).toBeChecked()
   await expect(photos.getByRole('switch', { name: /Calls/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'School diary' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Diary' })).toHaveCount(0)
 
   await chores.getByRole('switch', { name: /Calls/ }).click()
   await expect(chores.getByRole('switch', { name: /Calls/ })).not.toBeChecked()
@@ -626,5 +628,50 @@ for (const theme of ['dark', 'light'] as const) {
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
     const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `form ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
     expect(serious).toEqual([])
+  })
+}
+
+// The generic elements of the UI build (scenario `generic`: a module whose tab has an attention card, a searchable
+// section with file leads and badges, a danger row, and pages with qr, steps and mono facts; its sessions admin).
+test('the generic elements: attention card, section search, QR page and the sessions admin, under the CSP', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/tab/browser', 'generic')
+  const waiting = page.getByRole('region', { name: 'Waiting for you' })
+  await expect(waiting.getByRole('link', { name: 'Open browser screen' })).toHaveAttribute('href', '/live/browser/l-0123456789abcdef')
+  await expect(nav(page).getByRole('link', { name: 'Browser' })).toBeVisible()
+  await page.getByRole('link', { name: 'Search files' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search files' })
+  await expect(field).toBeFocused()
+  await field.fill('pdf')
+  await expect(page.getByText('2 of 7 found')).toBeVisible()
+  await open(page, '/tab/browser/vault/connected', 'generic')
+  await expect(page.getByText('YWKM KTLR HZN7 PWC2')).toBeVisible()
+  await open(page, '/tab/browser/vault/pair', 'generic-calm')
+  await expect(page.getByRole('img', { name: 'K7QX M2PA R9TD W4HE' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'How to connect' }).getByRole('listitem')).toHaveCount(3)
+  await open(page, '/admin/modules/browser', 'generic')
+  await expect(page.getByRole('region', { name: 'Sessions · 2 running' })).toBeVisible()
+  await expect(page.getByRole('button', { name: "Stop Alice's session" })).toBeVisible()
+  await csp.expectClean()
+})
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`accessibility: no serious axe violations on the generic elements (${theme})`, async ({ page }) => {
+    await page.addInitScript((t) => localStorage.setItem('fh.theme', t), theme)
+    for (const [path, scenario, text] of [
+      ['/tab/browser', 'generic', 'Solve the captcha on shop.example.net and tap “Done”'],
+      ['/tab/browser/section/files?search=1', 'generic', 'Wrocław'],
+      ['/tab/browser/vault/pair', 'generic-calm', 'How to connect'],
+      ['/tab/browser/vault/connected', 'generic', 'Browser key'],
+      ['/admin/modules/browser', 'generic', 'Alice'],
+    ]) {
+      await open(page, path, scenario)
+      await expect(page.getByText(text).first()).toBeVisible()
+      await page.waitForTimeout(500)
+      // A monogram tile is decoration (aria-hidden; the row's title names the site), tinted from its key as before.
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).exclude('[data-lead="monogram"]').analyze()
+      const serious = result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      expect(serious).toEqual([])
+    }
   })
 }

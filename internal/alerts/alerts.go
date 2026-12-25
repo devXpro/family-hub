@@ -526,6 +526,20 @@ func (w *Watcher) SetTelegram(ctx context.Context, chatID, token *string) ([]str
 	return changed, nil
 }
 
+// Send sends text to the superadmin's chat with the saved settings, without a sound when quiet: the other admin alerts
+// of the hub (internal/tunnels) go this way. It is ErrNotConfigured without a bot token or a chat id; its error never
+// holds the token.
+func (w *Watcher) Send(ctx context.Context, text string, quiet bool) error {
+	tg, err := w.st.Settings().Telegram(ctx)
+	if errors.Is(err, core.ErrNotFound) || err == nil && (tg.BotToken == "" || tg.ChatID == "") {
+		return ErrNotConfigured
+	}
+	if err != nil {
+		return fmt.Errorf("alerts: the Telegram settings: %w", err)
+	}
+	return w.tg.SendQuietly(ctx, tg.BotToken, tg.ChatID, text, quiet)
+}
+
 // SendTest sends a test message with the saved settings. Its error never holds the token.
 func (w *Watcher) SendTest(ctx context.Context) error {
 	tg, err := w.st.Settings().Telegram(ctx)

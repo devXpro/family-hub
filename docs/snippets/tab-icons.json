@@ -1,5 +1,5 @@
 {
-  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab, actions and leads may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws; status: true marks a status symbol, drawn bare as a lead. A test of pkg/contract checks this file against the Go map.",
+  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab, actions and leads may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws; status: true marks a status symbol, drawn bare as a lead; tint is a symbol's own colour (light and dark appearance), drawn as a lead on the neutral tile whatever the lead's tone. A test of pkg/contract checks this file against the Go map.",
   "icons": {
     "airplane": {
       "sf_symbol": "airplane",
@@ -58,6 +58,10 @@
       "sf_symbol": "clock",
       "lucide": "Clock"
     },
+    "copy": {
+      "sf_symbol": "doc.on.doc",
+      "lucide": "Copy"
+    },
     "creditcard": {
       "sf_symbol": "creditcard",
       "lucide": "CreditCard"
@@ -74,6 +78,10 @@
       "sf_symbol": "checkmark.circle.fill",
       "lucide": "CircleCheck",
       "status": true
+    },
+    "download": {
+      "sf_symbol": "arrow.down.circle",
+      "lucide": "Download"
     },
     "dumbbell": {
       "sf_symbol": "dumbbell",
@@ -92,6 +100,78 @@
       "lucide": "CircleX",
       "status": true
     },
+    "file": {
+      "sf_symbol": "doc",
+      "lucide": "File",
+      "tint": {
+        "light": "#8E8E93",
+        "dark": "#8E8E93"
+      }
+    },
+    "file-archive": {
+      "sf_symbol": "archivebox",
+      "lucide": "FileArchive",
+      "tint": {
+        "light": "#A2845E",
+        "dark": "#AC8E68"
+      }
+    },
+    "file-audio": {
+      "sf_symbol": "waveform",
+      "lucide": "FileAudio",
+      "tint": {
+        "light": "#FF375F",
+        "dark": "#FF375F"
+      }
+    },
+    "file-doc": {
+      "sf_symbol": "doc.text",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#0A84FF",
+        "dark": "#0A84FF"
+      }
+    },
+    "file-image": {
+      "sf_symbol": "photo",
+      "lucide": "FileImage",
+      "tint": {
+        "light": "#BF5AF2",
+        "dark": "#BF5AF2"
+      }
+    },
+    "file-pdf": {
+      "sf_symbol": "doc.text",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#FF3B30",
+        "dark": "#FF453A"
+      }
+    },
+    "file-sheet": {
+      "sf_symbol": "tablecells",
+      "lucide": "FileSpreadsheet",
+      "tint": {
+        "light": "#30D158",
+        "dark": "#30D158"
+      }
+    },
+    "file-text": {
+      "sf_symbol": "doc.plaintext",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#8E8E93",
+        "dark": "#8E8E93"
+      }
+    },
+    "file-video": {
+      "sf_symbol": "film",
+      "lucide": "FileVideo",
+      "tint": {
+        "light": "#5E5CE6",
+        "dark": "#5E5CE6"
+      }
+    },
     "folder": {
       "sf_symbol": "folder",
       "lucide": "Folder"
@@ -103,6 +183,10 @@
     "gear": {
       "sf_symbol": "gearshape",
       "lucide": "Settings"
+    },
+    "globe": {
+      "sf_symbol": "globe",
+      "lucide": "Globe"
     },
     "heart": {
       "sf_symbol": "heart",
@@ -143,6 +227,10 @@
     "message": {
       "sf_symbol": "message",
       "lucide": "MessageSquare"
+    },
+    "moon": {
+      "sf_symbol": "moon",
+      "lucide": "Moon"
     },
     "pause": {
       "sf_symbol": "pause",
@@ -188,6 +276,10 @@
       "sf_symbol": "plus",
       "lucide": "Plus"
     },
+    "power": {
+      "sf_symbol": "power",
+      "lucide": "Power"
+    },
     "qrcode": {
       "sf_symbol": "qrcode.viewfinder",
       "lucide": "ScanQrCode"
@@ -200,9 +292,17 @@
       "sf_symbol": "graduationcap",
       "lucide": "GraduationCap"
     },
+    "screen": {
+      "sf_symbol": "display",
+      "lucide": "Monitor"
+    },
     "server": {
       "sf_symbol": "server.rack",
       "lucide": "Server"
+    },
+    "share": {
+      "sf_symbol": "square.and.arrow.up",
+      "lucide": "Share"
     },
     "skipped": {
       "sf_symbol": "minus.circle.fill",

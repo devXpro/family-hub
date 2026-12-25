@@ -49,13 +49,25 @@ public actor FakeHub: HubAPI {
         public var selfDelete = true
         /// `DELETE /api/me` answers this refusal whatever the account said (another owner left in the meantime).
         public var selfDeleteRefusal: SelfDelete?
+        /// The hub offers the «all in one» connector (`GET`/`PUT /api/account/bundle`). Off, it is an older hub: both
+        /// routes answer 404.
+        public var bundle = true
+        /// How long a `PUT /api/account/bundle` takes before it answers (a row waiting for the hub, for screenshots).
+        public var bundleDelay: Duration = .zero
+        /// The hub serves live sessions' viewers (hub v1.18.0): discovery says `live`. Off, it is an older hub, and the
+        /// app opens a module's tab where it would open the viewer.
+        public var live = true
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
                     tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
-                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil) {
+                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil, bundle: Bool = true,
+                    bundleDelay: Duration = .zero, live: Bool = true) {
+            self.live = live
+            self.bundle = bundle
+            self.bundleDelay = bundleDelay
             self.selfDelete = selfDelete
             self.selfDeleteRefusal = selfDeleteRefusal
             self.tabPages = tabPages
@@ -236,7 +248,8 @@ public actor FakeHub: HubAPI {
                                            confirm: !conditions.pushOff && conditions.confirm,
                                            tabPages: conditions.tabPages,
                                            formFields: conditions.tabPages ? ["textarea", "emoji", "choice", "people"]
-                                                                           : []))
+                                                                           : [],
+                                           live: conditions.live))
     }
 
     public func currentSession() -> StoredSession? {
@@ -694,7 +707,7 @@ public actor FakeHub: HubAPI {
         return db.personal.count - 1
     }
 
-    private func connected(_ v: MPerson, _ module: String) -> Bool {
+    func connected(_ v: MPerson, _ module: String) -> Bool {
         db.personal.contains { $0.account == v.account && $0.person == v.id && $0.module == module && $0.configured }
     }
 
@@ -712,7 +725,7 @@ public actor FakeHub: HubAPI {
         }
     }
 
-    private func configured(_ account: String, _ module: String) -> Bool {
+    func configured(_ account: String, _ module: String) -> Bool {
         let m = db.modules.first { $0.id == module }
         let s = db.switches[switchIndex(account, module)]
         return (m?.manifest.setup ?? []).filter(\.required).allSatisfy { s.set[$0.key] == true } && s.error == nil
@@ -728,7 +741,7 @@ public actor FakeHub: HubAPI {
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
                              setupErrors: man?.setupErrors ?? [:],
                              // A tab is for the people who see the module among the family's services: on only.
-                             tab: s.enabled ? catalog.tabs[module] : nil)
+                             tab: s.enabled ? elementsTab(module) ?? catalog.tabs[module] : nil)
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {
@@ -1016,7 +1029,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// The hub's rule: the owner always, everyone while the module is open to the family, else the people listed.
-    private static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
+    static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
         person.role == .owner || access.mode == .all || access.people.contains(person.id)
     }
 
@@ -1171,7 +1184,7 @@ public actor FakeHub: HubAPI {
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
         var out: [String: String] = [:]
-        let icons = iconTable
+        let icons = allIcons
         for m in mods { if let icon = icons[m.id] { out[m.id] = icon.hash } }
         return out
     }
@@ -1180,7 +1193,7 @@ public actor FakeHub: HubAPI {
         try await gate()
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
-        guard mods.contains(where: { $0.id == id }), let icon = iconTable[id], let data = Data(base64Encoded: icon.png)
+        guard mods.contains(where: { $0.id == id }), let icon = allIcons[id], let data = Data(base64Encoded: icon.png)
         else { throw fail(404, "not_found", "no such icon") }
         return data
     }

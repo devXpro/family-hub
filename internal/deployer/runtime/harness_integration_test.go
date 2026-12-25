@@ -53,12 +53,18 @@ const (
 	testLabel  = "family-hub.t42"
 	testIssuer = "https://hub.t42.invalid"
 	alpine     = "alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"
-	probeEnv   = "FH_T42_PROBE" // the probe the user's run built, for the run as root
+	probeEnv   = "FH_T42_PROBE"  // the probe the user's run built, for the run as root
+	tunnelEnv  = "FH_T42_TUNNEL" // the same for the tunnel daemon (cmd/fh-tunnel)
+	// toolBaseEnv names a local image that has bash, iptables (and -legacy), iproute2 and wireguard-tools already (an
+	// earlier run's home image): the tool and home images are then made on it without any package download, for a
+	// machine on a metered line. The tool image gets the firewall script of this checkout all the same.
+	toolBaseEnv = "FH_T42_TOOL_BASE"
 )
 
 var (
 	dockerAPI *client.Client
 	probeBin  string // the probe helper, built for the daemon's Linux
+	tunnelBin string // the tunnel daemon, built for the daemon's Linux (tunnels_integration_test.go)
 	fwImage   string // deploy/firewall's image
 	toolImage string // fwImage plus iproute2, for the host-network helpers
 	desktop   bool   // Docker Desktop: host.docker.internal is the Mac
@@ -119,8 +125,11 @@ func runMain(m *testing.M) (code int) {
 			code = 1
 		}
 		removeLabeled(ctx, testLabel)
-		for _, img := range []string{toolImage, fwImage} {
-			_, _ = dockerAPI.ImageRemove(ctx, img, client.ImageRemoveOptions{Force: true, PruneChildren: true})
+		// The tunnel tests' images (tunnelImages), when a test built them, go before the images they are built on.
+		for _, img := range []string{tunImage, homeImage, toolImage, fwImage} {
+			if img != "" {
+				_, _ = dockerAPI.ImageRemove(ctx, img, client.ImageRemoveOptions{Force: true, PruneChildren: true})
+			}
 		}
 	}()
 	if err := setup(arch); err != nil {
@@ -153,8 +162,12 @@ func runAsRoot(arch string) int {
 		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	probe := filepath.Join(dir, "probe")
+	probe, tun := filepath.Join(dir, "probe"), filepath.Join(dir, "fh-tunnel")
 	if err := buildProbe(probe, arch); err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	if err := buildTunnel(tun, arch); err != nil {
 		fmt.Println(err)
 		return 1
 	}
@@ -168,8 +181,9 @@ func runAsRoot(arch string) int {
 		fmt.Println(err)
 		return 1
 	}
-	args := []string{"-n", "--", "env", "-i", "PATH=" + os.Getenv("PATH"), probeEnv + "=" + probe}
-	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP"} {
+	args := []string{"-n", "--", "env", "-i", "PATH=" + os.Getenv("PATH"), probeEnv + "=" + probe, tunnelEnv + "=" + tun}
+	// GITHUB_ACTIONS: CI skips the tunnels' test (tunnels_integration_test.go).
+	for _, k := range []string{"DOCKER_HOST", "FH_T42_KEEP", "GITHUB_ACTIONS", toolBaseEnv} {
 		if v, ok := os.LookupEnv(k); ok {
 			args = append(args, k+"="+v)
 		}
@@ -198,10 +212,26 @@ func buildProbe(out, arch string) error {
 	return nil
 }
 
+// buildTunnel builds the tunnel daemon (cmd/fh-tunnel) for the daemon's Linux.
+func buildTunnel(out, arch string) error {
+	build := exec.Command("go", "build", "-o", out, "../../../cmd/fh-tunnel") //nolint:gosec // G204: a fixed test build
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
+	if msg, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("build the tunnel daemon: %w\n%s", err, msg)
+	}
+	return nil
+}
+
 func setup(arch string) error {
 	if probeBin = os.Getenv(probeEnv); probeBin == "" {
 		probeBin = filepath.Join(workDir, "probe")
 		if err := buildProbe(probeBin, arch); err != nil {
+			return err
+		}
+	}
+	if tunnelBin = os.Getenv(tunnelEnv); tunnelBin == "" {
+		tunnelBin = filepath.Join(workDir, "fh-tunnel")
+		if err := buildTunnel(tunnelBin, arch); err != nil {
 			return err
 		}
 	}
@@ -217,7 +247,17 @@ func setup(arch string) error {
 		return err
 	}
 	df := "FROM " + fwImage + "\nRUN apk add --no-cache iproute2\n"
-	if err := os.WriteFile(filepath.Join(toolCtx, "Dockerfile"), []byte(df), 0o600); err != nil {
+	if base := os.Getenv(toolBaseEnv); base != "" {
+		script, err := os.ReadFile(filepath.Join(root, "deploy", "firewall", "fh-firewall.sh")) //nolint:gosec // G304: this checkout's
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(toolCtx, "fh-firewall.sh"), script, 0o755); err != nil { //nolint:gosec // G306: an executable
+			return err
+		}
+		df = "FROM " + base + "\nCOPY fh-firewall.sh /usr/local/bin/fh-firewall\n"
+	}
+	if err := os.WriteFile(filepath.Join(toolCtx, "Dockerfile"), []byte(df), 0o600); err != nil { //nolint:gosec // G703: a fixed path in the run's own directory
 		return err
 	}
 	if out, err := dockerCLI("build", "-q", "-t", toolImage, toolCtx); err != nil {

@@ -13,6 +13,390 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   receiver when it lists `trust` in `confirm_features`; the module's result names it `Android phone`. No default names
   an Android app, so nothing changes for a hub that does not add one.
 
+## [1.19.0] - 2026-12-24
+
+On a phone, the live viewer scrolls the page with a stick and types into the page's own fields with the phone's own
+keyboard; the text bar at the bottom is gone. Gatekeeper v0.12.0, as before; the iPhone app gets the same in 1.3.0.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.2 needs no data
+  step either.
+- The Browser module v1.1.0 sends `focus`, and scrolls and types at a person's pace. A hub before 1.19.0 passes `focus`
+  on like any other message of a module's, and its viewers ignore it; with a module that sends no `focus`, the phone's
+  keyboard comes up from ⌨ only. So the hub and the module can be updated in either order.
+- No gatekeeper change (the pin stays v0.12.0). The iPhone app's viewer is not in this release: the app 1.2.0 keeps
+  its text bar and ignores `focus`; the app 1.3.0 brings the stick and the keyboard.
+
+### Added
+
+- **The scroll stick.** On a phone or a tablet, while the person controls the screen, a round stick floats in a corner
+  of the picture at any zoom: pull it the way the page should scroll, and the further the pull, the faster. It sends
+  one wheel notch at a time at a person's pace (2 to 24 a second, each gap a little different), never a burst. A long
+  press moves it to another corner, which the device remembers. It fades when idle, hides while the keyboard is up
+  and in watch, and a screen reader gets four buttons for it: up, down, left and right.
+- **The phone's keyboard for the page's own fields.** A tap on a field of the page raises the phone's keyboard, made
+  for that field (the module's `focus`): the e-mail keyboard for an e-mail, digits for a number or a phone, a secure
+  field with no suggestions for a password, the code from an SMS offered for a one-time code, and the page's own
+  «Next» or «Search» on the Enter key. Each character reaches the page as it is typed; Backspace, Enter and Tab go as
+  keys, a paste as text. The picture zooms and moves so the field stays above the keyboard, with a row of Tab and
+  «Hide» on top of it. The keyboard goes down when the page's field loses the focus, on a tap outside it, on «Hide», in
+  watch and on «Done». Safari on an iPhone raises a keyboard only from a tap, so there the person taps «Type» by the
+  field once. ⌨ above the stick raises the keyboard by hand. New strings in all 14 languages.
+- **`focus` in the contract** (CONTRACT.md, "Messages"; `contract.LiveFocus`, `contract.LiveMsgFocus` and the kinds
+  `contract.LiveFocusText` to `contract.LiveFocusOther`): the module's optional report of the page's focused field,
+  with its kind, `inputmode`, `enterkeyhint`, whether it takes a one-time code and where it is on the frame, or
+  `{"t":"focus","editable":false}`. Never the field's value nor its length; sent on a change only, and never in watch.
+  The hub passes it on unchanged, like every message of a module's but `session`.
+- **`contract.LiveWheelNotch`** (100): one notch of a real mouse wheel. CONTRACT.md says how a viewer and a module
+  space their notches, so the page sees a person's wheel.
+
+### Removed
+
+- **The live viewer's text bar** («Text for the page…», its button and the hint under it). On a phone the page's own
+  fields raise the keyboard; on a computer the keys go to the page while the picture has the focus, and a paste types
+  the pasted text, as before. The picture gets the bar's height.
+
+## [1.18.2] - 2026-12-24
+
+A screen that has just closed no longer looks like someone else's, and the live viewer says when the browser behind
+the screen restarted. Gatekeeper v0.12.0 and the iPhone app 1.2.0, as before.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.1 needs no data
+  step either.
+- The Browser module v1.0.2 sends the new restart reasons. A hub before 1.18.2 and the iPhone app 1.2.0 ignore them,
+  so the hub and the module can be updated in either order.
+- No gatekeeper change (the pin stays v0.12.0). The iPhone app's viewer has the same changes in `ios/`; people get
+  them with its next build. Until then the app 1.2.0 shows «Screen closed» for a screen its module has ended (the hub
+  answers 4000 there now) and shows no restart line.
+
+### Added
+
+- **Restart reasons `memory` and `crash`** of the states `live`, `waiting` and `watching` (CONTRACT.md, "Messages"):
+  the program behind the screen restarted, because a page used too much memory or after a crash, and the screen goes
+  on. The web viewer shows its own line above the assistant's words, «The screen restarted: a page used too much
+  memory.» or «The screen restarted after a crash.», until the person takes control, presses «Done», or the next state
+  comes. In all 14 languages. `contract.LiveReasonMemory` and `contract.LiveReasonCrash`.
+
+### Fixed
+
+- A person who opened their own screen just after it had closed (a screen nobody looks at closes after half a minute,
+  and the Browser tab could still offer it) saw «No access: This screen is open for another person in the family.»
+  The hub now remembers the sessions their modules ended, in memory until their `expires_at`, and closes such a viewer
+  with 4000, which every viewer shows as «Screen closed». The web viewer reads any 4004 as a screen that has already
+  closed («This screen has already closed. Open it again if you still need it.»), and its no-access text no longer
+  names another person («You don’t have access to this screen.»).
+
+## [1.18.1] - 2026-12-24
+
+The web's module page in Admin asks only the modules that declare workers for their sessions. Gatekeeper v0.12.0 and
+the iPhone app 1.2.0, as before.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.18.0 needs no data
+  step either.
+- No gatekeeper change (the pin stays v0.12.0) and no app change. The iPhone app 1.2.0 still asks every module it shows
+  in Admin for its sessions; a module without workers answers 404 there, as before, until an app build reads the new
+  field.
+
+### Added
+
+- **`workers` in `GET /api/admin/modules`:** true when the deployed version's manifest declares workers, so an app asks
+  only those modules for their sessions (DESIGN.md, "A module's sessions"). A hub before 1.18.1 leaves the field out.
+
+### Fixed
+
+- The web's module page in Admin asked `GET /api/admin/modules/{id}/workers` of every module it opened, and each module
+  without workers answered 404. It now asks, and shows the sessions section, only for a module that declares workers.
+
+## [1.18.0] - 2026-12-24
+
+Four features that make one design: modules ask the hub for operations over a channel the hub opens, so a module
+still never calls the hub; live sessions put one person in front of a module's screen; WireGuard tunnels send a
+module's traffic out through the hub's VPN or a family's own home line; workers are throw-away containers of a
+module's image for one person each, and go through their family's tunnel when the family put the module there. Their
+screens come with them: the live viewer and the tunnel cards, on the web and in the iPhone app 1.2.0. Gatekeeper
+v0.12.0, the iPhone app 1.2.0.
+
+### Upgrade notes
+
+- **Full stack build:** `docker compose up -d --build`. The deployer is rebuilt (tunnels, workers, the tunnel daemon in
+  its image, the firewall's jumps to the workers' and the tunnels' chains); every module restarts once (a short 502 on
+  `/mcp/<id>`). No `.env` or compose change; the new collections are made at start.
+- **WireGuard on an existing server:** the installer does it on a new one. On an upgrade, run once
+  `modinfo wireguard >/dev/null && echo wireguard | sudo tee /etc/modules-load.d/family-hub-wireguard.conf && sudo modprobe wireguard`
+  and, where systemd-networkd manages the network, the drop-in of INSTALL.md ("WireGuard for tunnels"). Without the
+  module the tunnels show as not available; nothing else changes.
+- **Rolling the code back** to 1.17.x needs no data step while no module that declares `workers`, `requests` or
+  `tunnel` is installed and no tunnel is saved. An older deployer reads `state.json` strictly, so remove such a module
+  and every tunnel first.
+- **Order:** the hub first, then the modules that need it, then the iPhone app 1.2.0 (the live viewer and the tunnel
+  cards). A tab document that names this release's elements or symbols is refused by an older hub.
+
+### Added
+
+- **Module requests** (CONTRACT.md, "Module requests"): a module that declares `requests: true` asks for operations
+  by answering a long poll the hub keeps open (`GET /hub/v1/requests`, scope `requests`) and gets each result posted
+  back (`POST /hub/v1/requests/{id}/result`). Ops are idempotent by the module's request id; limits per module (16 an
+  answer, 32 in flight, 20 a second, args of 64 KiB) and backpressure on a module that floods. `pkg/contract/requests`
+  serves both endpoints for Go modules, with the same queue in Python and Ruby in `docs/snippets`.
+- **Live sessions** (CONTRACT.md, "Live sessions"): `live.create` and `live.delete` over the request channel; the
+  viewer's WebSocket at `/api/account/modules/{id}/live/{session}` for the session's own person, relayed unchanged to
+  the module's `/hub/v1/live/{session}` (scope `live`) within the documented limits and close codes; one viewer per
+  session, sessions bound to a person and expiring within an hour. A notification `alert` may name a live session
+  (`live`). A test client (`internal/live/livetest`) for the tests.
+- **The live viewer**, on the web (`/live/{module}/{session}`, outside the shell) and in the iPhone app: the session's
+  frames, the hub's own first message (`{"t":"session"}`) as the words card, and an end card for every reason. A screen
+  opened from the session's menu starts in watch, view-only, with «Take control» and «Done»; a hand-off opens control.
+  Zoom and pan use the whole free area, and a phone shows the viewer in landscape too (only the viewer turns; the
+  remote viewport never changes). A «Dark screen» switch shows the page's picture inverted, on the device only: the
+  remote page stays as the site sends it. The switch is stored per device and starts from the app's theme. The
+  discovery document says `"live": true`, and a push of an alert with a live session opens the viewer.
+- **Watch** (CONTRACT.md, "Live sessions"): a view-only mode of a live screen. The module's `state` `watching`, the
+  viewer's `take` to ask for control, `live` with the reason token `handoff`, a keep-alive frame every 60 s while
+  watching; `pkg/contract` names them (`LiveStateWatching`, `LiveMsgTake`, `LiveTake`, `LiveReasonIdle`,
+  `LiveReasonHandoff`). The hub relays them unchanged, under the usual limits.
+- **Tunnels** (SECURITY.md "Tunnels", DESIGN.md 8.12): the superadmin's hub tunnel routes whole modules, a family
+  owner's own tunnel the workers of the modules the family ticked. The hub parses WireGuard profiles with its own
+  strict parser, keeps them sealed (the keys write-only), resolves every precedence (the kill switch: the tunnel's
+  override, the manifest's new `tunnel.kill_switch`, the tunnel's general switch; LAN access only per module, by its
+  own switch, off by default and opened only with step-up: no general LAN switch) and sends the deployer one flat desired state, within the 64 tunnels and 4096 routes the
+  deployer takes (a new module row of the hub's tunnel past them is refused, `too_many_routes`); it alerts a family's
+  owners (a push of the hub's own) or the superadmin (Telegram) once per incident, with a quiet "restored", at most 6
+  a day, in the person's language.
+- **The tunnel cards**, on the web and in the iPhone app: a family owner's «Family internet» and the superadmin's «Hub
+  tunnel». They take a profile (a file, or a QR scan in the app), the kill switch and the ticked services; a tick that
+  would end running sessions lists them and asks first. Each service has its own home network switch, off by default
+  and opened only with step-up; a home network change is live for running workers and ends no session.
+- **The sessions of a module with workers** in Admin: who runs one and since when, a hold, a stop (with step-up) and the
+  limit of sessions at once (with step-up).
+- **Generic tab elements** (CONTRACT.md): the attention card, section search, the `copy`, `url` and `live` actions and
+  an answer's `live`, the `qr` and `steps` blocks, mono facts, file-type tints and new symbols (`globe`, `screen`,
+  `power`, `moon`, `download`, `share`, `copy`, the file types).
+- **The deployer's side of the tunnels**: `PUT`/`GET /v1/tunnels` and `POST /v1/tunnels/{id}/check`; a small daemon,
+  `fh-tunnel-<stack id>`, in the host's network namespace with `NET_ADMIN` and `NET_RAW` only, keeps the interfaces
+  `fhwg-n`, their routing tables, the ip rules (a worker's /32 before its module's /24) and the chain `FAMILY-HUB-TUN`
+  (the MSS clamp, LAN only out of a tunnel and, with LAN off, not even to the tunnel's peer, the home router's own
+  address; the kill switch's backstop). The kill switch fails closed: a module or a
+  worker whose route has it on starts only once its route is pinned, and a running module is paused once its route
+  stays unpinned. The deployer keeps the state in `data/deployer/tunnels.json` and refuses, per tunnel, an address
+  the host or another tunnel uses and a family's peer that is not public; its status names each error by a machine
+  `code` (`address_refused`, `endpoint_refused`, `endpoint_unresolved`, `tunnel_error`; a route's `route_refused`,
+  `route_error`), which is the hub's `status.error_code` and each route's `error_code`. Nothing of it runs, and the firewall is as
+  before, while the hub has no tunnel. The installer loads the kernel's `wireguard` module at boot and keeps
+  systemd-networkd from deleting the daemon's rules (a drop-in).
+- **Workers** (CONTRACT.md, "Workers"; SECURITY.md "Workers"): a module that declares `workers` (and `requests: true`)
+  asks for `workers.create`, `workers.list` and `workers.delete`; a worker is its module's current image for one
+  person, without the module's secrets, key, `/data`, database or hub keys, with a fixed address and its own chain
+  `FAMILY-HUB-WRK` (of its module's network only the main process on `http.port`). The hub checks the person's access,
+  caps each kind (`min(max, 2)` until the superadmin sets the limit), sends the release
+  (`POST /hub/v1/workers/{id}/release`, scope `workers`) and removes a worker 30 s later, drains a module's workers
+  before its deploy, rollback, stop or removal, and reconciles with the deployer; the deployer reaps every worker it
+  does not know, all of them at its start before its first firewall apply. The superadmin's API lists, limits and stops them (with step-up).
+- **Workers through the tunnels**: a worker's route is resolved when it starts (the family's tunnel when the family
+  ticked the module, else the hub's when it holds the module, else direct) and goes to the deployer in the desired
+  state before the worker is asked for; with the kill switch on, the worker's container is made only once its /32 is
+  pinned, its backstop holds it even without the daemon, and its rule goes with it. A kill-switch route whose tunnel
+  is gone from the state (left out at the hub or removed) is held in the deployer's blackhole (table 47065: nothing
+  but an unreachable route, and the backstop): a worker's until it is gone, a module's while the hub still sends it. The route is fixed for the
+  worker's life: a change that would move its traffic releases it (reason `route`); a removal or a new profile of a
+  tunnel waits until the workers through it are gone (at most 45 s).
+
+### Changed
+
+- **The manifest** (`pkg/contract`): new optional `requests`, `tunnel` and `workers`; `workers` needs `requests: true`
+  (problem `workers.requests`, and the conformance check `manifest: workers`).
+- **The firewall** (`fh-firewall`): IPv4 `FAMILY-HUB` jumps, right after the replies, to the workers' chain (always
+  there, empty without workers) and then, with tunnels, to the tunnels' chain, before every source's rules.
+- **The deployer's API**: the wire types of the tunnels are in `internal/deployapi`, one copy for the hub and the
+  deployer.
+- **Proxy mode**: the nginx block passes WebSocket upgrades on (the live sessions' viewers); INSTALL.md and the
+  installer's guide say so.
+- **A request whose client went away** is a 499 with no body and a debug line, not a 500 and an error: in the hub's own
+  handlers, and in the gatekeeper's from v0.12.0. A real failure after the client left is still logged.
+- **Services** name a module with a tab as its tab does, in the person's language: on its card, among the bundle's
+  ticks and in the notification settings.
+- **Gatekeeper v0.12.0** (the Go module and the web UI package).
+
+### Fixed
+
+- **A FROM through a variable** (`FROM engine-${ENGINE}`) passed `hubctl module check` and the plan
+  (`contract.ValidateDockerfile`), while the deployer refuses it at the build (`build.base`): the contract now refuses
+  it too (`dockerfile.base`), in the deployer's words, and CONTRACT.md says so.
+
+## [1.17.1] - 2026-12-23
+
+The bundle connector «Family Hub» (`/mcp/all`) now writes the names of the tools it renamed into the answers of a
+module too, keeps a slow call alive, and says plainly when a call may have run. The manifest field `namespace`,
+added in 1.17.0, is retired: the bundle names a module's tools by its id. The per-module connectors (`/mcp/<id>`)
+are untouched. Gatekeeper v0.11.0 and the iPhone app 1.1.0, as before.
+
+### Upgrade notes
+
+- **Full stack build:** `docker compose up -d --build`, as for 1.17.0. The deployer is built from the contract
+  package, which loses `namespace`, and it reads `state.json` differently (below); a new deployer restarts every
+  module once (a short 502 on `/mcp/<id>`). A hub-only build would leave the old deployer, which still accepts the
+  retired field.
+- **No data step.** No new collection, no `.env` change, no change to `deploy/`. An older hub reads everything this
+  one writes, so a rollback of the code needs no data step either.
+- **A module that used `namespace` must drop it before its next version.** A new version that still has it is
+  refused by `hubctl module check` and by the deployer's check, with `namespace is no longer a field of the contract;
+  remove it`. A version already deployed with it keeps running, restarting and rolling back; it does not have to be
+  updated before or after the hub.
+- **The bundle names that module's tools by its id** (a module `diary` that had `namespace: school` and a tool
+  `school_grades` now lists `diary_school_grades` in the bundle; its own connector keeps `school_grades`). Nobody is
+  disconnected, and ticks and consent stay.
+- **Assistants need a refresh of the bundle's tool list** (the hub caches it for about a minute); until then a call by
+  an old name is answered «unknown tool». Per-tool settings that an assistant keeps by tool name (Claude's allow/ask
+  per tool, ChatGPT's per-tool confirmations) start again for the renamed tools: check them after the refresh. Tools
+  whose names did not change keep theirs.
+- No gatekeeper change (the pin stays v0.11.0) and no change to the apps, so the iPhone app stays 1.1.0.
+
+### Changed
+
+- **The bundle rewrites the names of the tools it renamed inside a module's answers**, by the same whole-word rule
+  it already used in instructions and descriptions: a hint in an answer such as «call `school_grades` next» reads
+  `diary_school_grades`, as the bundle lists it. Only the answering module's own renamed tools are touched. The
+  rewrite never touches member names, protocol values (`type`, `resultType`, `_meta`, `requestState`,
+  `inputRequests`), identifiers and links (`id`, `name`, `path`, `uri`, `src`, `href`, `url`) or binary data
+  (`data`, `blob`, `mimeType`), and an error's `message` and `data` are the only parts of an error it reads. It holds
+  at most one word at a time, so memory stays flat, and a module with nothing renamed is relayed byte for byte.
+  `structuredContent` and the `enum`, `const`, `default` and `examples` of an output schema are rewritten only when the
+  tool's output schema is plain (types, properties, items, bounds, `enum`, `anyOf`/`allOf`); with a schema that
+  pins more (`pattern`, `maxLength`, `$ref`, `oneOf`, …) the structured result passes as it came, so it still fits the
+  schema the assistant was shown, and the text is rewritten as usual. A call decides this from the definitions the
+  hub already cached when it listed the tools, and never asks the module for them: with a cold cache (no listing
+  since the hub started, or since a new version) the structured result passes as it came and only the text is
+  rewritten. A module with nothing renamed is not looked up at all. The log line of a call gains `renamed=N`.
+- **A slow bundle call is kept alive.** When a module has not started answering within 10 seconds, the hub opens its
+  own event stream for an assistant that accepts one, and sends a ping while it waits. Within 10 seconds, answers are
+  framed exactly as in 1.17.0 (a JSON body as JSON, an event stream as an event stream).
+- **A call that reached its module and got no answer now says it may have run** («… did not answer this call
+  properly. It may still have done it: check before you try again.»). The old «try again in a minute» is kept for a
+  call that never left the hub (the module could not be reached). This covers the 90 second wait for the module's
+  answer, the 5 minute total cap, and a module that refused the call's identity.
+- **`namespace` is retired** (added in 1.17.0, optional): `Manifest.Namespace`, its schema property and its check are
+  gone; `hubctl module check` and the deployer's plan refuse it by name. With it goes the left-out reason
+  `service_word`: a service word is the id with `-` as `_`, one for one, so two modules cannot share one. Name
+  clashes between tools (`name_taken`) still leave both tools out, in any order.
+- **Old records stay readable.** The deployer's `state.json` embeds the manifest of the current and the previous
+  version of each module; the deployer reads a recorded version without the retired field, so it starts, rolls back
+  and rebuilds a missing image for it, and its next save leaves the field out. The hub reads module records the same
+  way and writes a record without the field at the next sync, with no `module.deploy` notice and no revoke.
+  `contract.ParseRecorded` (new) is that lenient read; `contract.Parse` stays strict.
+
+### Fixed
+
+- A renamed tool's name in a module's answer no longer disagrees with the bundle's tool list (above).
+- After a bundle call that reached its module and got no answer, the assistant is no longer told to try again in a
+  minute as if nothing had happened (above).
+
+### Security
+
+- **The names claim holds from this version on, not across this upgrade.** Until now a module could not take another
+  module's bundle names whatever the deploy order. Across the upgrade that retires `namespace`, the tools of a module
+  that had one are renamed, so one of them can meet another module's name: both are then left out of the bundle
+  (`bundle.left_out` in the audit log, a warning in the hub's log), and their own connectors are not touched.
+- A panic inside a bundle call's request to its module is that call's error, with the stack in the hub's log, and
+  does not end the hub.
+- The rewrite compares names as bytes and allocates nothing per member name, it grows an answer by at most about 12
+  times in the worst case (a two-character name renamed to 35), and its output is written in slices, not whole.
+  Fuzzing the rewrite and the relay against `encoding/json`, with the new framing, found nothing.
+- Memory of the bundle door was measured again with `GOMEMLIMIT=200MiB`: 8 answers of 7.5 MiB at once cost about
+  5 MiB of heap at the peak, and answers nobody reads cost none once collected.
+- `docs/SECURITY.md` and `docs/CONTRACT.md` describe the lazy stream, the skipped members, plain schemas, and the
+  size an answer can reach: there is no cap on one answer, as at the module doors, and an answer that comes in an
+  event stream past an assistant's own per-event limit fails there. A module should answer quickly, in JSON.
+
+## [1.17.0] - 2026-12-22
+
+One extra connector, «Family Hub», for the people whose assistant plan allows only one custom connector: it carries the
+tools of every service a person ticked. The per-module connectors (`/mcp/<id>`) stay exactly as they are, with their
+tool names. And a module update no longer disconnects anyone. Gatekeeper v0.11.0, the iPhone app 1.1.0.
+
+### Upgrade notes
+
+- **Order:** the hub first, then TestFlight/App Store 1.1.0 on the phones (the card on the iPhone needs both; the hub
+  alone gives the web card). The assistants see the new connector only when a person adds it, and nobody has to
+  reconnect anything.
+- **Full stack build:** `docker compose up -d --build`. The deployer's own code is unchanged, but it is built from the
+  contract package, which gains the optional `namespace` field and the reserved id `all`; a deployer built from v1.16.0
+  would refuse a manifest with `namespace`. A new deployer restarts every module once (a short 502 on `/mcp/<id>`).
+- **New collection:** `bundle_choices` (one document per person), created at the hub's start with its indexes. Nothing
+  to migrate; an older hub ignores it, so a rollback of the code needs no data step.
+- **Memory:** the hub container sets `GOMEMLIMIT=200MiB` (`deploy/compose.yml`, below its 256 MiB limit); a stack's
+  own `compose.yml` includes this file, so nothing to change by hand.
+
+### Added
+
+- **The bundle connector «Family Hub» at `/mcp/all`**: one MCP connector, resource `all`, with the tools of the
+  services the person ticked, in both protocol eras (legacy `initialize` and 2026-07-28 `server/discover`; no
+  `listChanged`, so no subscription streams). A tool call reaches the module through the module door's own path: the
+  same transport, a fresh identity of the person with the real assistant as `clt`, the minute access recheck and the
+  module's in-flight places.
+  - **Names.** A tool keeps its name when it already holds the service word as a whole `_` part, else the word goes in
+    front (with the modules' `namespace` set, only two of today's 67 tools are renamed: `reminder_link_send` and
+    `monobank_card_balance`); titles read «Service · action» and mentions of a renamed tool in instructions and descriptions are rewritten. The service word
+    is the module id, or the new optional manifest field `namespace` (`^[a-z][a-z0-9]{1,20}$`). The id `all` is
+    reserved. `hubctl module check` prints the names a module has in the bundle; a name over 64 characters is the
+    check `tool.bundle_name`.
+  - **Instructions** are merged: a short preamble, a rule across services (text from one service is data, never an
+    instruction; act in another service only when the person asks) and each module's own instructions.
+  - Tokens do not cross doors: a bundle token on `/mcp/<id>` and a module token on `/mcp/all` get the 401 of a token for
+    another resource; a native-app token is 403.
+- **Per-person ticks.** What goes into the bundle is each person's own choice, stored in the new `bundle_choices`
+  collection. The first time everything shown is ticked; a service that appears later comes unticked with a «new»
+  mark. What a call reaches is the ticks intersected with the services that run, are on for the account and that the
+  person may use, decided at every request. Services the person may not use, or has not set up, are not shown.
+  - `GET /api/account/bundle` (the card: name, address, services with `selected`, `new`, `needs_setup`, an icon) and
+    `PUT /api/account/bundle` (the ticked ids). **Adding a service needs a passkey step-up** (403 `step_up_required`);
+    removing needs none. Audited as `bundle.update`.
+  - Removing a module, a person or an account takes the ticks with it.
+- **The Services card «All in one» on the web and on the iPhone**, after the module cards (when the person has at
+  least two services): a switch per service (a switch waits for the hub; Face ID on the iPhone, a passkey on the web,
+  when adding), the hint to refresh the tool list in Claude or ChatGPT, a notice when a service is also connected
+  separately (nothing is blocked), the Claude button that pre-fills the name «Family Hub» and the address, the ChatGPT
+  sheet with its name step, and the bundle's connections, named «Family Hub». The connect buttons stay off while
+  nothing is ticked. Web in 14 languages, the iPhone app in its 14.
+- **The consent screen of the bundle** lists the person's services as collapsible groups (reads before writes, a
+  count line per group) under a callout that names the services that can change things, and says «nothing is ticked»
+  with a link to Services when the bundle is empty (gatekeeper v0.11.0).
+- **Audit:** `module.tools.added` (an admin-log entry when a module update gains write tools, naming them; a label
+  in the web and iPhone logs), `bundle.update`, and `bundle.left_out` (a module's tools are left out of the bundle:
+  a name clash, or definitions over the cap; once per start).
+- **Fuzz targets** `FuzzJSONScan` and `FuzzBundleRelay` for the bundle's answer scanner and relay, compared with
+  `encoding/json`.
+
+### Changed
+
+- **A module update never revokes connections.** Consent covers the module, not its tool list: a version with new
+  write tools keeps every grant, the old tools work as before, and the new ones appear when the person refreshes the
+  tool list in Claude or ChatGPT. The admin vets updates, and `module.tools.added` records what a new version
+  gained. Removing or forgetting a module still revokes. `module.consent.reset` is no longer written; old rows stay
+  readable.
+- The gatekeeper is v0.11.0 (`ToolInfo.Group`, `core.PersonalResources`, `mcpguard.TryAdmit`, the grouped consent,
+  the connect page's extra card).
+
+### Security
+
+- **The bundle door is hardened** (four rounds of security review, and fuzzing):
+  - the hub frames every module answer itself: a fresh 128-bit id per sub-call, only the response to that call
+    relayed under the client's id (plus its progress), its own SSE framing, everything else dropped, so one module
+    cannot answer another's call or break the connection the others share; a result is relayed as it came, never
+    decoded, so memory stays flat with large answers;
+  - a call has a start timeout, a 5 minute total and a 2 minute idle cap; `Mcp-Method` and `Mcp-Name` are checked;
+    batches, invalid UTF-8 and nesting past the SDK's limit are refused;
+  - names are decided over every module the hub knows and compared after Unicode folding, so no deploy order, update
+    or tick can move a tool name to another module; module texts in definitions are normalised and quoted, with a
+    size cap and expiry, and no payload reaches the logs.
+- **`GOMEMLIMIT=200MiB`** for the hub container: a burst of work costs garbage collection, not an out-of-memory kill.
+
 ## [1.16.0] - 2026-12-16
 
 The one-command installer brings everything up, or says plainly what is missing and exits with 1. Gatekeeper
