@@ -19,6 +19,11 @@ final class AdminStore {
     private(set) var allowlistError: (any Error)?
     private(set) var telegram: TelegramSettings?
     private(set) var telegramError: (any Error)?
+    /// The hub's memory and CPU for the «Ресурсы» row: the last answer of the resources route (read with the root, and
+    /// told by the page while it polls). Nil until read, or while the deployer is down.
+    private(set) var resources: HubResources?
+    /// The hub has the «Ресурсы» page: nil until asked, false for a hub without the route (404: no row).
+    private(set) var resourcesOffered: Bool?
     /// A module's release check by module id: nil until read.
     private(set) var releases: [String: ModuleRelease] = [:]
     private(set) var releasesLoading: Set<String> = []
@@ -56,6 +61,9 @@ final class AdminStore {
 
     func alerts(of module: String) -> ModuleAlerts { ModuleAlerts.of(alerts ?? [], module: module) }
 
+    /// The active resource alerts (memory, disk): the red dot on «Ресурсы».
+    var resourceAlerts: [ModuleAlert] { (alerts ?? []).filter(\.kind.isResource) }
+
     // MARK: Reads
 
     /// Everything the root shows, at once: on appear, on pull to refresh and when the app comes back.
@@ -66,7 +74,31 @@ final class AdminStore {
             group.addTask { await self.refreshAlerts() }
             group.addTask { await self.refreshAccounts() }
             group.addTask { await self.refreshAllowlist() }
+            group.addTask { await self.refreshResources() }
         }
+    }
+
+    /// The «Ресурсы» row's numbers. A hub without the page (404) hides the row; the deployer's 503 keeps the row
+    /// without numbers.
+    func refreshResources() async {
+        guard let hub else { return }
+        do {
+            noteResources(try await hub.call { try await $0.resources(history: false) })
+        } catch is CancellationError {
+        } catch let error as HubError where error.code == .notFound {
+            resourcesOffered = false
+            resources = nil
+        } catch let error as HubError where error.isConnectivity {
+        } catch {
+            resourcesOffered = true
+            resources = nil
+        }
+    }
+
+    /// An answer of the resources route (the page tells each of its own).
+    func noteResources(_ answer: ServerResources) {
+        resourcesOffered = true
+        if answer.hub != resources { resources = answer.hub }
     }
 
     func refreshModules() async {

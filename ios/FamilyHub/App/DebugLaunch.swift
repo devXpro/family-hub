@@ -73,6 +73,8 @@ import UserNotifications
 /// - `-fakeTunnel <sample>[,<sample>]`: the fake hub offers tunnels (see `TunnelDebug`).
 /// - `-fakeWorkers running|empty`: the school module declares workers, with three sessions of two families or none
 ///   (the superadmin's sessions admin on `-adminScreen module:school`).
+/// - `-fakeResources production|alerts|unavailable`: the fake hub has the «Ресурсы» page (with `-adminScreen
+///   resources[:<section>]`): the production numbers, a session at 94 % with both resource alerts, or the deployer down.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
 ///   asks a confirmation that opens it (its answer names it, so its sheet opens at once). `vault`: the same form as a
@@ -273,6 +275,7 @@ enum DebugLaunch {
             await hub.offerTabElements(sample)
         }
         if let workers = arg("fakeWorkers") { await hub.offerWorkers(running: workers == "running") }
+        if let sample = arg("fakeResources").flatMap(FakeResourcesSample.init(rawValue:)) { await hub.offerResources(sample) }
         for sample in TunnelDebug.samples { await hub.offerTunnel(sample) }
         if arg("fakeAppKeyOnly") == "YES" {
             // Alice keeps only the app's own key.

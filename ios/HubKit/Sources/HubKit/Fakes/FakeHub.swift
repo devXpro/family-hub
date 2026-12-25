@@ -1392,9 +1392,10 @@ public actor FakeHub: HubAPI {
     private static let jobSteps: [String: [String]] = [
         "deploy": ["fetch", "build", "sandbox", "swap"], "rollback": ["rollback", "start"], "start": ["start"],
         "stop": ["stop"], "remove": ["stop", "remove"], "wipe": ["wipe"],
+        "clean": ["images_dangling", "images_stack_old", "build_cache"],
     ]
 
-    private func startJob(_ module: String, _ kind: String, _ effect: MEffect, fail failAt: String? = nil) -> Job {
+    func startJob(_ module: String, _ kind: String, _ effect: MEffect, fail failAt: String? = nil) -> Job {
         let j = MJob(id: "job_\(Self.rand(8))", module: module, kind: kind, steps: Self.jobSteps[kind] ?? [kind],
                      started: now(), fail: failAt, effect: effect)
         db.jobs.append(j)
@@ -1402,7 +1403,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// A job as the deployer shows it at `now`; a job that just succeeded takes effect.
-    private func jobOut(_ index: Int) -> Job {
+    func jobOut(_ index: Int) -> Job {
         let j = db.jobs[index]
         let elapsed = now().timeIntervalSince(j.started)
         let failIndex = j.fail.flatMap { j.steps.firstIndex(of: $0) }
@@ -1437,7 +1438,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// Lets every job that has finished by now take effect.
-    private func applyFinishedJobs() {
+    func applyFinishedJobs() {
         for i in db.jobs.indices where !db.jobs[i].applied { _ = jobOut(i) }
     }
 
@@ -1486,6 +1487,8 @@ public actor FakeHub: HubAPI {
         case .wipe:
             db.switches.removeAll { $0.module == j.module }
             audit("module.remove.done", target: j.module)
+        case .clean:
+            applyClean()
         }
     }
 
