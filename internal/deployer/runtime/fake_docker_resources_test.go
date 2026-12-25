@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"slices"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/build"
@@ -74,7 +75,10 @@ func (f *fakeDocker) ContainerStats(_ context.Context, ref string, _ client.Cont
 	if c == nil {
 		return client.ContainerStatsResult{}, notFound("container " + ref)
 	}
-	st := f.res().stats[c.name]
+	st, ok := f.res().stats[c.name]
+	if !ok {
+		st = container.StatsResponse{Read: time.Now()}
+	}
 	if !c.running {
 		st = container.StatsResponse{} // Docker answers zeros for a stopped container
 	}
@@ -91,6 +95,7 @@ func (f *fakeDocker) Info(context.Context, client.InfoOptions) (client.SystemInf
 func (f *fakeDocker) DiskUsage(_ context.Context, o client.DiskUsageOptions) (client.DiskUsageResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.call("df")
 	r := f.res()
 	var out client.DiskUsageResult
 	if o.Images {

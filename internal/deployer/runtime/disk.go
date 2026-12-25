@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 	"go.uber.org/zap"
@@ -328,7 +329,10 @@ func (s *Sampler) hubProject(ctx context.Context) (string, error) {
 		return s.project, nil
 	}
 	res, err := s.h.docker.ContainerInspect(ctx, s.h.cfg.Hub, client.ContainerInspectOptions{})
-	if err != nil {
+	switch {
+	case cerrdefs.IsNotFound(err):
+		return "", nil // being made again: found next time
+	case err != nil:
 		return "", fmt.Errorf("inspect the hub's container: %w", err)
 	}
 	if res.Container.Config != nil {
@@ -449,14 +453,21 @@ func (s *Sampler) Disk(ctx context.Context) (deployapi.Disk, error) {
 	}
 	s.diskMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	d := *s.disk
-	d.Clean = deployapi.DiskClean{Job: s.cleanJob}
-	if s.lastClean != nil {
-		last := *s.lastClean
-		last.Items = slices.Clone(last.Items)
-		d.Clean.Last = &last
-	}
+	s.mu.Unlock()
+	d.Clean = s.cleanState()
 	return d, nil
 }
 
+// cleanState is the clean job that runs and the last one that ended.
+func (s *Sampler) cleanState() deployapi.DiskClean {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := deployapi.DiskClean{Job: s.cleanJob}
+	if s.lastClean != nil {
+		last := *s.lastClean
+		last.Items = slices.Clone(last.Items)
+		c.Last = &last
+	}
+	return c
+}

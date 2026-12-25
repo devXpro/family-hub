@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"go.uber.org/zap"
@@ -340,7 +341,10 @@ func (s *Sampler) composeContainers(ctx context.Context) ([]container.Summary, e
 	}
 	if project == "" {
 		res, err := s.h.docker.ContainerInspect(ctx, s.h.cfg.Hub, client.ContainerInspectOptions{})
-		if err != nil {
+		switch {
+		case cerrdefs.IsNotFound(err):
+			return nil, nil // the hub's container is being made again
+		case err != nil:
 			return nil, fmt.Errorf("inspect the hub's container: %w", err)
 		}
 		c := res.Container
@@ -576,4 +580,3 @@ func (r *ring) history(now time.Time) *deployapi.History {
 	}
 	return h
 }
-
