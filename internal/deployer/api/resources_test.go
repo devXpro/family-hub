@@ -19,17 +19,19 @@ import (
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 )
 
-// fakeResources answers what it is told and records the history flag.
+// fakeResources answers what it is told and records the history and watch flags.
 type fakeResources struct {
 	mu      sync.Mutex
 	history []bool
+	watch   []bool
 	disk    deployapi.Disk
 }
 
-func (f *fakeResources) Resources(_ context.Context, history bool) (deployapi.Resources, error) {
+func (f *fakeResources) Resources(_ context.Context, history, watch bool) (deployapi.Resources, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.history = append(f.history, history)
+	f.watch = append(f.watch, watch)
 	r := deployapi.Resources{SampledAt: time.Unix(1_700_000_000, 0).UTC(), IntervalS: 2,
 		Host: deployapi.HostResources{CPUs: 4, MemTotal: 8 << 30, MemUsed: 2 << 30, CPU: 14.3},
 		Containers: []deployapi.ContainerResources{{Name: "fh-mod-web", Group: deployapi.GroupModule, Module: "web",
@@ -67,9 +69,20 @@ func TestResourceRoutes(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &r))
 	require.NotNil(t, r.Containers[0].History)
 	assert.Equal(t, []bool{false, true}, res.history)
+	assert.Equal(t, []bool{false, false}, res.watch, "only ?watch=1 watches")
 
-	w = e.serve(e.signed(t, http.MethodGet, "/v1/resources?history=yes", ""))
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	w = e.serve(e.signed(t, http.MethodGet, "/v1/resources?watch=1", ""))
+	require.Equal(t, http.StatusOK, w.Code)
+	w = e.serve(e.signed(t, http.MethodGet, "/v1/resources?history=1&watch=1", ""))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, []bool{false, true, false, true}, res.history)
+	assert.Equal(t, []bool{false, false, true, true}, res.watch)
+
+	for _, q := range []string{"history=yes", "watch=true"} {
+		w = e.serve(e.signed(t, http.MethodGet, "/v1/resources?"+q, ""))
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
+	assert.Len(t, res.watch, 4, "a bad flag never reaches the sampler")
 
 	w = e.serve(e.signed(t, http.MethodGet, "/v1/resources/disk", ""))
 	require.Equal(t, http.StatusOK, w.Code)

@@ -27,6 +27,8 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/deployclient"
+	"github.com/devXpro/family-hub/internal/gateway"
 	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/internal/workers"
 	"github.com/devXpro/family-hub/pkg/contract"
@@ -38,7 +40,7 @@ const ActionClean = "resources.clean"
 
 // Deployer is the deployer's resources API and its jobs; internal/deployclient's Client has it.
 type Deployer interface {
-	Resources(ctx context.Context, history bool) (deployapi.Resources, error)
+	Resources(ctx context.Context, history, watch bool) (deployapi.Resources, error)
 	Disk(ctx context.Context) (deployapi.Disk, error)
 	CleanDisk(ctx context.Context) (deployapi.Job, error)
 	Job(ctx context.Context, id string) (deployapi.Job, error)
@@ -48,6 +50,12 @@ type Deployer interface {
 type UsageCaller interface {
 	Usage(ctx context.Context, m core.ModuleID) (contract.Usage, error)
 }
+
+// Module finds both by a type assertion, which would turn the page off quietly if a signature drifted.
+var (
+	_ Deployer    = (*deployclient.Client)(nil)
+	_ UsageCaller = (*gateway.Caller)(nil)
+)
 
 // WorkerRecords are the hub's records of the workers (workers.Store), which name a worker's person.
 type WorkerRecords interface {
@@ -271,7 +279,7 @@ func (s *Service) getResources(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	r, err := s.d.Deployer.Resources(ctx, c.Query("history") == "1")
+	r, err := s.d.Deployer.Resources(ctx, c.Query("history") == "1", true) // the page polls it: live numbers
 	if err != nil {
 		s.unavailable(c, err)
 		return
@@ -418,7 +426,7 @@ func (s *Service) getModule(c *gin.Context) {
 		s.unavailable(c, nil)
 		return
 	}
-	r, err := s.d.Deployer.Resources(ctx, false)
+	r, err := s.d.Deployer.Resources(ctx, false, false)
 	if err != nil {
 		s.unavailable(c, err)
 		return

@@ -27,12 +27,14 @@ type fakeSource struct {
 	disk       deployapi.DiskTotals
 	err        error
 	histories  []bool
+	watches    []bool
 }
 
-func (f *fakeSource) Resources(_ context.Context, history bool) (deployapi.Resources, error) {
+func (f *fakeSource) Resources(_ context.Context, history, watch bool) (deployapi.Resources, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.histories = append(f.histories, history)
+	f.watches = append(f.watches, watch)
 	return deployapi.Resources{Containers: append([]deployapi.ContainerResources(nil), f.containers...)}, f.err
 }
 
@@ -152,6 +154,7 @@ func TestMemoryAlertFromHistory(t *testing.T) {
 
 	src.mu.Lock()
 	assert.NotContains(t, src.histories, false, "the memory is always read with its history")
+	assert.NotContains(t, src.watches, true, "a background check never keeps the deployer sampling fast")
 	src.mu.Unlock()
 }
 

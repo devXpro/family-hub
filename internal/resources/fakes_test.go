@@ -36,12 +36,14 @@ type fakeDeployer struct {
 	job       deployapi.Job
 	jobReads  int
 	histories []bool
+	watches   []bool
 }
 
-func (f *fakeDeployer) Resources(_ context.Context, history bool) (deployapi.Resources, error) {
+func (f *fakeDeployer) Resources(_ context.Context, history, watch bool) (deployapi.Resources, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.histories = append(f.histories, history)
+	f.watches = append(f.watches, watch)
 	r := f.res
 	if !history {
 		r.Containers = append([]deployapi.ContainerResources(nil), r.Containers...)

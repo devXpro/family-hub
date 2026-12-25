@@ -27,7 +27,7 @@ func TestResources(t *testing.T) {
 		`"started_at":"2026-12-25T05:18:00Z","peak_mem_1h":1793000000,"peak_cpu_1h":34.6,`+
 		`"history":{"step_s":10,"mem":[0,120000000],"cpu":[0,22.5]}}]}`)
 
-	r, err := c.Resources(t.Context(), false)
+	r, err := c.Resources(t.Context(), false, false)
 	require.NoError(t, err)
 	assert.Equal(t, "GET", f.last().method)
 	assert.Equal(t, "/v1/resources", f.last().target)
@@ -44,10 +44,18 @@ func TestResources(t *testing.T) {
 	require.NotNil(t, ct.History)
 	assert.Equal(t, []float64{0, 22.5}, ct.History.CPU)
 
-	_, err = c.Resources(t.Context(), true)
+	_, err = c.Resources(t.Context(), true, false)
 	require.NoError(t, err)
 	assert.Equal(t, "/v1/resources?history=1", f.last().target)
 	assert.Equal(t, "/v1/resources?history=1", f.last().claims["htu"], "the query is signed")
+
+	_, err = c.Resources(t.Context(), false, true)
+	require.NoError(t, err)
+	assert.Equal(t, "/v1/resources?watch=1", f.last().target)
+	_, err = c.Resources(t.Context(), true, true)
+	require.NoError(t, err)
+	assert.Equal(t, "/v1/resources?history=1&watch=1", f.last().target)
+	assert.Equal(t, "/v1/resources?history=1&watch=1", f.last().claims["htu"])
 }
 
 func TestDisk(t *testing.T) {

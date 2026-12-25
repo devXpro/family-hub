@@ -89,11 +89,13 @@ func TestResources(t *testing.T) {
 	  ]}`, body)
 	assert.Equal(t, 4, contract.FamilyColorIndex(1), "Roman joined second: the colour above")
 	assert.Equal(t, []bool{false}, e.dep.histories)
+	assert.Equal(t, []bool{true}, e.dep.watches, "the page polls it: the deployer samples fast while it is open")
 
 	code, body = e.call(http.MethodGet, "/api/admin/resources?history=1")
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Contains(t, body, `"history":{"step_s":10,"mem":[0,1200],"cpu":[0,22.5]}`)
 	assert.Equal(t, []bool{false, true}, e.dep.histories)
+	assert.Equal(t, []bool{true, true}, e.dep.watches)
 }
 
 // The rest of the server never goes below zero; an empty hub has the core group alone, with no containers.
@@ -283,6 +285,10 @@ func TestModuleResources(t *testing.T) {
 	assert.JSONEq(t, `{"id": "reminders", "mem": 0, "cpu": 0, "mem_limit": 0,
 	  "disk": {"total": 750, "image": 300, "image_versions": 1, "db": 450, "files": 0}, "containers": []}`, body,
 		"a module that runs no container now")
+
+	e.dep.mu.Lock()
+	assert.Equal(t, []bool{false, false}, e.dep.watches, "a module's page reads once; it does not watch")
+	e.dep.mu.Unlock()
 
 	code, _ = e.call(http.MethodGet, "/api/admin/modules/nope/resources")
 	assert.Equal(t, http.StatusNotFound, code)

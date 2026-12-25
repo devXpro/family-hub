@@ -39,7 +39,7 @@ import (
 const (
 	SampleEvery     = 10 * time.Second // the background sampling
 	SampleWatched   = 2 * time.Second  // while watched
-	WatchWindow     = 30 * time.Second // a GET /v1/resources keeps the sampling fast this long
+	WatchWindow     = 30 * time.Second // a GET /v1/resources?watch=1 keeps the sampling fast this long
 	HistoryStep     = 10 * time.Second // one point of a container's history
 	HistoryWindow   = time.Hour
 	DiskEvery       = 5 * time.Minute // the background disk measure
@@ -188,7 +188,7 @@ func (s *Sampler) warn(streak *bool, what string, err error) {
 	*streak = true
 }
 
-// watched reports whether the resources were asked for within WatchFor.
+// watched reports whether the resources were asked for with watch within WatchFor.
 func (s *Sampler) watched() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,12 +202,15 @@ func (s *Sampler) interval() time.Duration {
 	return s.cfg.Every
 }
 
-// Resources is GET /v1/resources: the latest sample, with each container's last hour when history is set. It keeps
-// the sampling fast for WatchFor. Before the first background sample it samples at once.
-func (s *Sampler) Resources(ctx context.Context, history bool) (deployapi.Resources, error) {
+// Resources is GET /v1/resources: the latest sample, with each container's last hour when history is set. A call with
+// watch (a page that shows the numbers live) keeps the sampling fast for WatchFor; one without (the hub's alert
+// checks) leaves the pace as it is. Before the first background sample it samples at once.
+func (s *Sampler) Resources(ctx context.Context, history, watch bool) (deployapi.Resources, error) {
 	s.mu.Lock()
 	wasWatched := !s.watchedAt.IsZero() && s.cfg.Now().Sub(s.watchedAt) < s.cfg.WatchFor
-	s.watchedAt = s.cfg.Now()
+	if watch {
+		s.watchedAt = s.cfg.Now()
+	}
 	sampled := s.sampled
 	s.mu.Unlock()
 	if !sampled {
@@ -215,7 +218,7 @@ func (s *Sampler) Resources(ctx context.Context, history bool) (deployapi.Resour
 			return deployapi.Resources{}, err
 		}
 	}
-	if !wasWatched {
+	if watch && !wasWatched {
 		select { // the loop switches to the fast interval now, not after its slow one
 		case s.poke <- struct{}{}:
 		default:

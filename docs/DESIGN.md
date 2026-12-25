@@ -397,7 +397,9 @@ first) with its containers against their own limits, a worker named by its perso
 sparkline only where it moves; Диск: the disk by kind, «Можно освободить» and «Освободить место» (a sheet → step-up →
 the job → what it freed), the modules on disk (image, database, files) and the hub's core; Семьи: each family's bytes
 by module from the modules' usage reports, the shared bytes, and the modules that do not report. The live sections
-poll every 2 s while visible, the disk on open and every 60 s. Memory and disk: under 10 МБ with one decimal, then
+poll every 2 s while visible, the disk on open and every 60 s. The deployer samples every 10 s, and every 2 s for
+30 s after a read that watches (`GET /v1/resources?watch=1`, which only the page's `GET /api/admin/resources` sends;
+the alert checks and a module's block do not). Memory and disk: under 10 МБ with one decimal, then
 whole МБ, from 1 ГБ ГБ with one decimal; CPU one decimal, «< 0,1 %» below; ≥ 75 % of a limit amber «близко к лимиту»,
 ≥ 90 % red «у лимита». The API: `GET /api/admin/resources[?history=1]`, `GET /api/admin/resources/disk`,
 `POST /api/admin/resources/disk/clean` (step-up, 202 with the job, 409 `busy`), `GET /api/admin/modules/{id}/resources`

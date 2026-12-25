@@ -143,7 +143,7 @@ func names(r deployapi.Resources) map[string]deployapi.ContainerResources {
 func TestSamplerFindsTheHubsContainers(t *testing.T) {
 	e := newResEnv(t)
 	e.hubStack()
-	r, err := e.s.Resources(t.Context(), false)
+	r, err := e.s.Resources(t.Context(), false, false)
 	require.NoError(t, err)
 	got := names(r)
 	assert.Len(t, got, 9, "the compose services, the builder, the module's four and the tunnel daemon: %v", got)
@@ -177,7 +177,7 @@ func TestSamplerHonestMemoryAndCPUDeltas(t *testing.T) {
 	e.d.setStats("fh-modules", stats(1600<<20, 1400<<20, 2<<30, 1_000, 100_000))
 	e.d.setStats("fh-hub", stats(30<<20, 2<<20, 256<<20, 5_000, 100_000))
 	require.NoError(t, e.s.sample(t.Context()))
-	r, err := e.s.Resources(t.Context(), false)
+	r, err := e.s.Resources(t.Context(), false, false)
 	require.NoError(t, err)
 	b := names(r)["fh-modules"]
 	assert.Equal(t, uint64(200<<20), b.Mem, "usage − file")
@@ -191,7 +191,7 @@ func TestSamplerHonestMemoryAndCPUDeltas(t *testing.T) {
 	e.d.setStats("fh-hub", stats(40<<20, 2<<20, 256<<20, 25_000, 1_100_000))
 	e.setProc(t, 8<<30, 6<<30, "cpu  350 0 0 1650 0 0 0 0 0 0\n")
 	require.NoError(t, e.s.sample(t.Context()))
-	r, err = e.s.Resources(t.Context(), true)
+	r, err = e.s.Resources(t.Context(), true, false)
 	require.NoError(t, err)
 	h := names(r)["fh-hub"]
 	assert.InDelta(t, 2.0, h.CPU, 0.0001, "Δ total_usage / Δ system_cpu_usage: a share of the whole machine")
@@ -221,7 +221,7 @@ func TestSamplerHistoryAndPeaksKeepAnHour(t *testing.T) {
 		e.clk.add(10 * time.Second)
 	}
 	e.clk.add(-10 * time.Second)
-	r, err := e.s.Resources(t.Context(), true)
+	r, err := e.s.Resources(t.Context(), true, false)
 	require.NoError(t, err)
 	h := names(r)["fh-hub"]
 	assert.Len(t, h.History.Mem, 360, "one hour of 10 s steps")
@@ -236,7 +236,7 @@ func TestSamplerHistoryAndPeaksKeepAnHour(t *testing.T) {
 	e.clk.add(2 * time.Second)
 	e.d.setStats("fh-hub", stats(20<<20, 0, 256<<20, cpu+2000, 402*100_000))
 	require.NoError(t, e.s.sample(t.Context()))
-	r, err = e.s.Resources(t.Context(), true)
+	r, err = e.s.Resources(t.Context(), true, false)
 	require.NoError(t, err)
 	h = names(r)["fh-hub"]
 	assert.Len(t, h.History.Mem, 360)
@@ -247,7 +247,16 @@ func TestSamplerHistoryAndPeaksKeepAnHour(t *testing.T) {
 func TestSamplerIsFastWhileWatched(t *testing.T) {
 	e := newResEnv(t)
 	assert.Equal(t, SampleEvery, e.s.interval(), "nobody watches")
-	r, err := e.s.Resources(t.Context(), false)
+	r, err := e.s.Resources(t.Context(), true, false)
+	require.NoError(t, err)
+	assert.Equal(t, 10, r.IntervalS, "a call without watch (the hub's alert check) is no watcher")
+	assert.Equal(t, SampleEvery, e.s.interval())
+	select {
+	case <-e.s.poke:
+		t.Fatal("a call without watch leaves the loop at its pace")
+	default:
+	}
+	r, err = e.s.Resources(t.Context(), false, true)
 	require.NoError(t, err)
 	assert.Equal(t, 2, r.IntervalS)
 	assert.Equal(t, SampleWatched, e.s.interval())
@@ -256,17 +265,20 @@ func TestSamplerIsFastWhileWatched(t *testing.T) {
 	default:
 		t.Fatal("the first call pokes the loop out of its slow wait")
 	}
-	e.clk.add(29 * time.Second)
+	e.clk.add(20 * time.Second)
+	_, err = e.s.Resources(t.Context(), true, false)
+	require.NoError(t, err)
+	e.clk.add(9 * time.Second)
 	assert.Equal(t, SampleWatched, e.s.interval())
 	e.clk.add(2 * time.Second)
-	assert.Equal(t, SampleEvery, e.s.interval(), "30 s after the last call it is slow again")
+	assert.Equal(t, SampleEvery, e.s.interval(), "30 s after the last watching call it is slow again")
 }
 
 func TestSamplerLeavesOutAStoppedContainer(t *testing.T) {
 	e := newResEnv(t)
 	e.hubStack()
 	e.d.exit("fh-mod-librus_worker", 1)
-	r, err := e.s.Resources(t.Context(), false)
+	r, err := e.s.Resources(t.Context(), false, false)
 	require.NoError(t, err)
 	assert.NotContains(t, names(r), "fh-mod-librus_worker")
 }

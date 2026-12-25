@@ -15,11 +15,11 @@ import (
 
 // Resources is what the resources routes serve; *runtime.Sampler is one.
 type Resources interface {
-	Resources(ctx context.Context, history bool) (deployapi.Resources, error)
+	Resources(ctx context.Context, history, watch bool) (deployapi.Resources, error)
 	Disk(ctx context.Context) (deployapi.Disk, error)
 }
 
-// WithResources serves the resources routes: GET /v1/resources[?history=1], GET /v1/resources/disk and
+// WithResources serves the resources routes: GET /v1/resources[?history=1][&watch=1], GET /v1/resources/disk and
 // POST /v1/disk/clean, which starts the clean job through clean (jobs.Runner.Clean). Without it they do not exist
 // (404).
 func WithResources(r Resources, clean func() (deployapi.Job, error)) Option {
@@ -32,16 +32,15 @@ func (s *Server) resourceRoutes(e *gin.Engine) {
 		return
 	}
 	e.GET("/v1/resources", func(c *gin.Context) {
-		var history bool
-		switch c.Query("history") {
-		case "":
-		case "1":
-			history = true
-		default:
-			s.fail(c, fmt.Errorf("%w: history must be 1 or absent", check.ErrInvalid))
+		history, ok := s.queryFlag(c, "history")
+		if !ok {
 			return
 		}
-		out, err := s.resources.Resources(c.Request.Context(), history)
+		watch, ok := s.queryFlag(c, "watch") // someone looks at the numbers live: sample fast for a while
+		if !ok {
+			return
+		}
+		out, err := s.resources.Resources(c.Request.Context(), history, watch)
 		s.reply(c, http.StatusOK, out, err)
 	})
 	e.GET("/v1/resources/disk", func(c *gin.Context) {
@@ -63,4 +62,17 @@ func (s *Server) resourceRoutes(e *gin.Engine) {
 		}
 		s.reply(c, http.StatusAccepted, j, err)
 	})
+}
+
+// queryFlag reads a flag of the query that is "1" or absent; anything else fails the request (400).
+func (s *Server) queryFlag(c *gin.Context, name string) (on, ok bool) {
+	switch c.Query(name) {
+	case "":
+		return false, true
+	case "1":
+		return true, true
+	default:
+		s.fail(c, fmt.Errorf("%w: %s must be 1 or absent", check.ErrInvalid, name))
+		return false, false
+	}
 }

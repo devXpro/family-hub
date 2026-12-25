@@ -269,6 +269,12 @@ Packages worth knowing:
   for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
   start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
   first).
+- The resources (docs/SECURITY.md §5, "Resources and freeing disk space"): `internal/deployer/runtime`'s
+  `resources_test.go` (the hub's containers, honest memory and CPU from deltas, the hour's history and peaks, the fast
+  pace only after a `watch` read, `TestSamplerIsFastWhileWatched`) and `disk_test.go` (the attribution, the
+  reclaimable split, the measure at most once a minute, `TestCleanKeepsEveryRollback`: the clean never removes a
+  rollback image or the deployer's own), `internal/deployer/jobs`' `clean_test.go` (the clean as a job, `busy` both
+  ways) and `internal/deployer/api`'s `resources_test.go` (the routes, the `history` and `watch` flags).
 - The tunnels (docs/SECURITY.md §5, "Tunnels"): `internal/deployer/tunnel` holds the pure parts: the wire types (a
   source of an unknown kind decodes and fails alone), the validation and its refusals (no key in a message), the
   rules a config turns into (`TestBuildPlan`: the exclusions, a worker's /32 before its module's /24, the kill

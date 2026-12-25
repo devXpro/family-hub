@@ -215,7 +215,7 @@ func TestWatchedModulesAPI(t *testing.T) {
 // resourceSource is the deployer's resources API with one container at 95 % of its limit and the disk 8 % free.
 type resourceSource struct{}
 
-func (resourceSource) Resources(context.Context, bool) (deployapi.Resources, error) {
+func (resourceSource) Resources(context.Context, bool, bool) (deployapi.Resources, error) {
 	return deployapi.Resources{Containers: []deployapi.ContainerResources{{Name: "fh-mod-browser.w-7f3a",
 		Group: deployapi.GroupModule, Module: "browser", Role: deployapi.RoleWorker, Worker: "w-7f3a", Mem: 950,
 		MemLimit: 1000, History: &deployapi.History{StepS: 10, Mem: []uint64{950, 950, 950, 950, 950, 950, 950, 950,

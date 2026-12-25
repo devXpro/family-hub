@@ -14,6 +14,7 @@ import (
 
 	"github.com/devXpro/family-hub/internal/core"
 	"github.com/devXpro/family-hub/internal/deployapi"
+	"github.com/devXpro/family-hub/internal/deployclient"
 )
 
 // The resource alerts (docs/DESIGN.md §8.7, «Ресурсы»): a container of the hub at or above 90 % of its own memory
@@ -39,9 +40,12 @@ const (
 
 // ResourceSource is the deployer's resources API: internal/deployclient's Client has it.
 type ResourceSource interface {
-	Resources(ctx context.Context, history bool) (deployapi.Resources, error)
+	Resources(ctx context.Context, history, watch bool) (deployapi.Resources, error)
 	Disk(ctx context.Context) (deployapi.Disk, error)
 }
+
+// Module finds it by a type assertion, which would turn the resource alerts off quietly if a signature drifted.
+var _ ResourceSource = (*deployclient.Client)(nil)
 
 // ResourceAlert is an active resource alert. Module, Role and Container are those of a memory alert (Module empty for
 // the hub's own containers), FreePercent that of a disk alert.
@@ -123,7 +127,7 @@ func (w *Watcher) CheckMemory(ctx context.Context) error {
 	if w.opts.Resources == nil {
 		return nil
 	}
-	r, err := w.opts.Resources.Resources(ctx, true)
+	r, err := w.opts.Resources.Resources(ctx, true, false) // a background check: it must not speed the sampling up
 	if err != nil {
 		return fmt.Errorf("alerts: the resources: %w", err)
 	}
