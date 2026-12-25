@@ -233,8 +233,10 @@ extension FakeHub {
         var tunnels: [TunnelScope: FakeTunnel] = [:]
         /// The tunnel writes that reached the hub, oldest first.
         var tunnelWrites: [String] = []
+        #if !os(watchOS)
         /// The «Ресурсы» page's sample (FakeHubResources.swift); nil: an older hub, every route answers 404.
         var resources: FakeResources?
+        #endif
     }
 }
 

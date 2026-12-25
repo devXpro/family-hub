@@ -4,7 +4,10 @@ import Foundation
 // clean job behind a step-up and refused while one runs (`409 busy`), `503 deployer_unavailable` while the deployer is
 // down, 404 for a module that is not installed and on a hub that never offered the page. The numbers are the ones
 // measured on a production server on 25.12 (the build's PLAN.md), spread over the fake hub's own modules.
+// Not on the watch, which has no such page: its devices (arm64_32) have a 32-bit Int, too small for these byte counts;
+// there the fake hub answers the protocol's default (404), as an older hub.
 
+#if !os(watchOS)
 /// What the page shows on the fake hub.
 public enum FakeResourcesSample: String, Sendable, Hashable, CaseIterable {
     /// The production numbers: a session at 76 % of its limit (amber), 18,9 GB to free.
@@ -242,3 +245,4 @@ extension FakeHub {
                                last: r.lastClean.map { CleanStatus.Last(at: $0.at, freed: $0.freed) }))
     }
 }
+#endif
