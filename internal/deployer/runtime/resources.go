@@ -95,7 +95,7 @@ type Sampler struct {
 	sampleMu sync.Mutex // one sample at a time; guards the fields below it
 	prevCPU  map[string]cpuSample
 	prevHost *cpuTimes
-	started  map[string]time.Time // a container's start, by id
+	started  map[string]startRead // a container's start, by id
 	cpus     int
 	failing  bool // the last sample failed: its warning is logged once per streak
 
@@ -135,7 +135,7 @@ func NewSampler(h *Host, cfg SamplerConfig, log *zap.Logger) *Sampler {
 	}
 	return &Sampler{
 		h: h, cfg: cfg.withDefaults(), log: log,
-		prevCPU: map[string]cpuSample{}, started: map[string]time.Time{}, rings: map[string]*ring{},
+		prevCPU: map[string]cpuSample{}, started: map[string]startRead{}, rings: map[string]*ring{},
 		poke: make(chan struct{}, 1), versions: func() map[string][]string { return nil }, life: context.Background(),
 	}
 }
@@ -416,8 +416,13 @@ func (s *Sampler) sample(ctx context.Context) error {
 		r.Mem, r.MemCache = honestMemory(st.MemoryStats)
 		r.MemLimit = st.MemoryStats.Limit
 		cur := cpuSample{total: st.CPUStats.CPUUsage.TotalUsage, system: st.CPUStats.SystemUsage}
-		if prev, ok := s.prevCPU[c.id]; ok && cur.system > prev.system && cur.total >= prev.total {
-			r.CPU = clampPercent(float64(cur.total-prev.total) / float64(cur.system-prev.system) * 100)
+		if prev, ok := s.prevCPU[c.id]; ok {
+			switch {
+			case cur.total < prev.total: // its CPU counter went back: restarted with the same id (docker restart)
+				delete(s.started, c.id)
+			case cur.system > prev.system:
+				r.CPU = clampPercent(float64(cur.total-prev.total) / float64(cur.system-prev.system) * 100)
+			}
 		}
 		s.prevCPU[c.id] = cur
 		r.StartedAt = s.startedAt(ctx, c.id)
@@ -496,10 +501,18 @@ func (s *Sampler) stats(ctx context.Context, id string) (*container.StatsRespons
 	return &st, nil
 }
 
-// startedAt is when the container started, inspected once per container.
+// startRead is a container's start and when it was inspected.
+type startRead struct{ at, read time.Time }
+
+// startRecheck is how long a container's start is trusted: a docker restart keeps the id, so it is inspected again
+// after this long, and at once when its CPU counter goes back (sample).
+const startRecheck = time.Minute
+
+// startedAt is when the container started, inspected once per container id and startRecheck.
 func (s *Sampler) startedAt(ctx context.Context, id string) time.Time {
-	if t, ok := s.started[id]; ok {
-		return t
+	now := s.cfg.Now()
+	if st, ok := s.started[id]; ok && now.Sub(st.read) < startRecheck {
+		return st.at
 	}
 	res, err := s.h.docker.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil || res.Container.State == nil {
@@ -509,8 +522,8 @@ func (s *Sampler) startedAt(ctx context.Context, id string) time.Time {
 	if t.Year() < 2000 {
 		t = time.Time{}
 	}
-	s.started[id] = t.UTC()
-	return s.started[id]
+	s.started[id] = startRead{at: t.UTC(), read: now}
+	return t.UTC()
 }
 
 // host reads the machine's memory and CPU from /proc and its cores from Docker.

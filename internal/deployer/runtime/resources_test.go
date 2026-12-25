@@ -317,6 +317,50 @@ func TestSamplerIsFastWhileWatched(t *testing.T) {
 	assert.Equal(t, SampleEvery, e.s.interval(), "30 s after the last watching call it is slow again")
 }
 
+// docker restart keeps the container's id: its start is read again when its CPU counter goes back.
+func TestSamplerReadsTheStartAgainAfterARestart(t *testing.T) {
+	e := newResEnv(t)
+	e.d.addContainer("fh-hub", map[string]string{labelCompose: "family-hub", labelService: "hub"})
+	first := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
+	setStarted := func(at time.Time) {
+		e.d.mu.Lock()
+		defer e.d.mu.Unlock()
+		e.d.containerLocked("fh-hub").started = at
+	}
+	setStarted(first)
+	e.d.setStats("fh-hub", stats(10<<20, 0, 256<<20, 50_000_000, 1_000_000))
+	require.NoError(t, e.s.sample(t.Context()))
+	e.d.setStats("fh-hub", stats(10<<20, 0, 256<<20, 60_000_000, 2_000_000))
+	require.NoError(t, e.s.sample(t.Context()))
+	r, err := e.s.Resources(t.Context(), false, false)
+	require.NoError(t, err)
+	assert.Equal(t, first, names(r)["fh-hub"].StartedAt)
+
+	again := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
+	setStarted(again)
+	e.d.setStats("fh-hub", stats(10<<20, 0, 256<<20, 1_000, 3_000_000))
+	require.NoError(t, e.s.sample(t.Context()))
+	r, err = e.s.Resources(t.Context(), false, false)
+	require.NoError(t, err)
+	assert.Equal(t, again, names(r)["fh-hub"].StartedAt, "the restart is seen")
+	assert.Zero(t, names(r)["fh-hub"].CPU, "no CPU across the restart")
+
+	// A restart whose counter did not go back is seen once the start is a minute old.
+	third := time.Date(2026, 12, 25, 5, 20, 0, 0, time.UTC)
+	setStarted(third)
+	e.d.setStats("fh-hub", stats(10<<20, 0, 256<<20, 2_000, 4_000_000))
+	require.NoError(t, e.s.sample(t.Context()))
+	r, err = e.s.Resources(t.Context(), false, false)
+	require.NoError(t, err)
+	assert.Equal(t, again, names(r)["fh-hub"].StartedAt, "inspected at most once a minute")
+	e.clk.add(startRecheck)
+	e.d.setStats("fh-hub", stats(10<<20, 0, 256<<20, 3_000, 5_000_000))
+	require.NoError(t, e.s.sample(t.Context()))
+	r, err = e.s.Resources(t.Context(), false, false)
+	require.NoError(t, err)
+	assert.Equal(t, third, names(r)["fh-hub"].StartedAt, "the inspect's start changed")
+}
+
 func TestSamplerLeavesOutAStoppedContainer(t *testing.T) {
 	e := newResEnv(t)
 	e.hubStack()
