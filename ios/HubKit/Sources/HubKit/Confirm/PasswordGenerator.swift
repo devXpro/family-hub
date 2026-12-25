@@ -49,11 +49,12 @@ public enum PasswordGenerator {
     static let symbol = Array("!#$%&*+-=?@^_".utf8)
     static let dash = UInt8(ascii: "-")
 
-    /// How long the value will be: the length asked for, raised to the floor (12, or 8 when the site's `max` is
-    /// 8–11) and the site's `min`, capped at the site's `max` (else 64). `rules` when nothing is left. Whether the
-    /// rule is one an item may carry is the mint's check (`ConfirmMint.allows`), as in Go.
+    /// How long the value will be: the length asked for, raised to the floor (12, or the site's `max` when it is
+    /// lower, never under 8: `max(8, min(12, max))`) and the site's `min`, capped at the site's `max` (else 64).
+    /// `rules` when nothing is left. Whether the rule is one an item may carry is the mint's check
+    /// (`ConfirmMint.allows`), as in Go.
     public static func length(_ r: GenerateRule) throws(PasswordGeneratorError) -> Int {
-        let floor = (GenerateRule.minLength..<GenerateRule.floor).contains(r.max) ? GenerateRule.minLength
+        let floor = r.max > 0 ? Swift.max(GenerateRule.minLength, Swift.min(GenerateRule.floor, r.max))
             : GenerateRule.floor
         let lo = Swift.max(floor, r.min)
         let hi = r.max > 0 ? r.max : GenerateRule.maxLength

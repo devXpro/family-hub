@@ -186,9 +186,14 @@ struct ConfirmMintTests {
         let a = try engine(try pinned()).approve(r, keys: try await keys(), trust: false,
                                                  signBundle: try signBundle()).answer
         #expect(try saved(a).values["password"]?.utf8.count == 12)
-        // A site capped at 10: 10, never under 8.
+        // A site capped at 10: the floor is the cap, so even an asked 8 gives 10.
         let capped = try request(try item { $0.generate = ["password": GenerateRule(length: 20, symbols: "none", max: 10)] })
         #expect(engine().mintFacts(capped)?.made == [.init(key: "password", length: 10)])
+        let short = try request(try item { $0.generate = ["password": GenerateRule(length: 8, symbols: "none", max: 10)] })
+        #expect(engine().mintFacts(short)?.made == [.init(key: "password", length: 10)])
+        let made = try engine(try pinned()).approve(short, keys: try await keys(), trust: false,
+                                                    signBundle: try signBundle()).answer
+        #expect(try saved(made).values["password"]?.utf8.count == 10)
     }
 
     @Test func twoGeneratedFieldsAndExtendedSymbols() async throws {
