@@ -118,7 +118,9 @@ struct AlertsView: View {
 
     private var activeSection: some View {
         Section {
-            if let alerts = store.alerts {
+            if let all = store.alerts {
+                // A kind of a newer hub is not drawn.
+                let alerts = all.filter { $0.kind == .module || $0.kind.isResource }
                 if alerts.isEmpty {
                     ContentUnavailableView {
                         Label { Text(L.Admin.alertsEmpty) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
@@ -127,7 +129,10 @@ struct AlertsView: View {
                     }
                     .listRowBackground(Color.clear)
                 } else {
-                    ForEach(alerts, id: \.self) { alert in
+                    ForEach(alerts.filter(\.kind.isResource), id: \.self) { alert in
+                        ResourceAlertRow(alert: alert)
+                    }
+                    ForEach(alerts.filter { $0.kind == .module }, id: \.self) { alert in
                         NavigationLink(value: AdminRoute.module(alert.module)) {
                             AdaptiveHStack(spacing: 12) {
                                 ModuleTileView(id: alert.module, size: .row)
@@ -158,7 +163,7 @@ struct AlertsView: View {
         } header: {
             Text(L.Admin.alertsActive)
         } footer: {
-            if store.alerts?.isEmpty == false { Text(L.Admin.alertsFooter) }
+            if store.alerts?.contains(where: { $0.kind == .module }) == true { Text(L.Admin.alertsFooter) }
         }
     }
 
@@ -181,6 +186,46 @@ struct AlertsView: View {
         } catch {
             self.error = error
         }
+    }
+}
+
+/// A resource alert: a container near its memory limit (its module, the container's role, the share; never a person)
+/// or the server's disk running out. It opens «Ресурсы» on the section that shows it.
+struct ResourceAlertRow: View {
+    @Environment(AdminStore.self) private var store
+    let alert: ModuleAlert
+
+    var body: some View {
+        NavigationLink(value: AdminRoute.resources(alert.kind == .disk ? .disk : .modules)) {
+            AdaptiveHStack(spacing: 12) {
+                if alert.kind == .disk {
+                    IconTile(symbol: "internaldrive.fill", color: .red)
+                } else {
+                    ModuleTileView(id: alert.module, size: .row)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if alert.kind == .disk {
+                        Text(L.Res.alertDiskTitle)
+                    } else {
+                        Text(verbatim: [store.name(of: alert.module), alert.containerLabel].compactMap { $0 }.joined(separator: " · "))
+                    }
+                    HStack(spacing: 6) {
+                        Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                        if alert.kind == .disk {
+                            Text(L.Res.alertDisk(ResFormat.percent(alert.freePercent ?? 0)))
+                        } else {
+                            Text(L.Res.alertMemory(ResFormat.percent(alert.percent ?? 0)))
+                        }
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Text(L.Admin.alertsSince(AppFormat.dateTime(alert.since)))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alerts.resource.\(alert.kind.wire)")
     }
 }
 

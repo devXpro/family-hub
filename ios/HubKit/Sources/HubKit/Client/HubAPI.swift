@@ -244,7 +244,7 @@ public protocol HubAPI: Sendable {
     func job(id: String) async throws -> Job
     /// `GET /api/admin/allowlist`.
     func allowlist() async throws -> Allowlist
-    /// `GET /api/admin/alerts`.
+    /// `GET /api/admin/alerts?kinds=all`: the module alerts and the resource alerts (`memory`, `disk`).
     func alerts() async throws -> [ModuleAlert]
     /// `GET /api/admin/alerts/telegram`.
     func telegramSettings() async throws -> TelegramSettings
@@ -261,6 +261,19 @@ public protocol HubAPI: Sendable {
     func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers
     /// `POST /api/admin/modules/{id}/workers/{wid}/stop` (step-up): the worker stops within the grace (202).
     func stopWorker(moduleID: String, id: String) async throws
+
+    // MARK: Superadmin: «Ресурсы» (DESIGN.md §8.7; a hub without them answers 404)
+
+    /// `GET /api/admin/resources[?history=1]`: the server and the hub's containers now; `503 deployer_unavailable`
+    /// while the deployer is down.
+    func resources(history: Bool) async throws -> ServerResources
+    /// `GET /api/admin/resources/disk`.
+    func resourcesDisk() async throws -> DiskUsage
+    /// `POST /api/admin/resources/disk/clean` (step-up): the clean job's id, followed with `job(id:)`; `409 busy` while
+    /// a clean or a deploy runs.
+    func cleanDisk() async throws -> String
+    /// `GET /api/admin/modules/{id}/resources`: one module's share; 404 for an unknown module.
+    func moduleResources(moduleID: String) async throws -> ModuleResources
 
     // MARK: Tunnels (DESIGN.md §8.12): the family owner's (`.family`) and the superadmin's hub tunnel (`.hub`)
 
@@ -294,6 +307,12 @@ extension HubAPI {
         throw HubError.notImplemented("setWorkerLimit")
     }
     public func stopWorker(moduleID: String, id: String) async throws { throw HubError.notImplemented("stopWorker") }
+    public func resources(history: Bool) async throws -> ServerResources { throw HubError.notImplemented("resources") }
+    public func resourcesDisk() async throws -> DiskUsage { throw HubError.notImplemented("resourcesDisk") }
+    public func cleanDisk() async throws -> String { throw HubError.notImplemented("cleanDisk") }
+    public func moduleResources(moduleID: String) async throws -> ModuleResources {
+        throw HubError.notImplemented("moduleResources")
+    }
     public func tunnel(_ scope: TunnelScope) async throws -> TunnelState { throw HubError.notImplemented("tunnel") }
     public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
         throw HubError.notImplemented("uploadTunnelProfile")
