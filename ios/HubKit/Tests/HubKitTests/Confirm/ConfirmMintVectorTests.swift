@@ -144,8 +144,20 @@ struct ConfirmMintVectorTests {
                                                         moduleName: "Vault", item: m.item), ref: ref)
         let at = Date(timeIntervalSince1970: TimeInterval(v.now + 42))
         let facts = try #require(ConfirmEngine(pins: InMemoryReceiverPinStore(), now: { at }).mintFacts(r))
-        #expect(facts.given.map(\.key) == ["alias", "site", "login"])
+        // The bound site leads, as a website; then the other bound text, then the given login.
+        #expect(facts.given.map(\.key) == ["site", "alias", "login"])
+        #expect(facts.given.map(\.isWebsite) == [true, false, false])
         #expect(facts.made == [.init(key: "password", length: 20), .init(key: "recovery", length: 12)])
+    }
+
+    @Test func aMintsFactsNameKeysPlainlyAndShowInvisibleJoiners() {
+        #expect(MintFacts.plainKey("alias") == "Alias" && MintFacts.plainKey("new_login") == "New login")
+        #expect(MintFacts.isWebAddress("https://example.com") && MintFacts.isWebAddress("http://127.0.0.1:8080/x"))
+        #expect(!MintFacts.isWebAddress("example.com") && !MintFacts.isWebAddress("ftp://example.com")
+            && !MintFacts.isWebAddress("https://"))
+        let joined = MintFacts.Given(key: "login", value: "ali\u{200D}ce\u{200C}@example.com")
+        #expect(joined.shown == "ali<U+200D>ce<U+200C>@example.com")
+        #expect(MintFacts.Given(key: "alias", value: "caf\u{E9}").shown == "caf\u{E9}")
     }
 
     @Test func theBundleOpensWithThePhonesKeysForItsBinding() throws {

@@ -145,7 +145,7 @@ struct ConfirmSheetModelTests {
         let sheet = try await app.ask(.signup)
         #expect(sheet.phase == .ready && sheet.canApprove)
         let facts = try #require(sheet.mintFacts)
-        #expect(facts.given.map(\.key) == ["alias", "site", "login"])
+        #expect(facts.given.map(\.key) == ["site", "alias", "login"] && facts.given.first?.isWebsite == true)
         #expect(facts.given.last?.value == "alice@example.com")
         #expect(facts.made.map(\.key) == ["password"] && facts.made.first?.length == 20)
         guard case .new = sheet.status else { Issue.record("a new receiver: \(sheet.status)"); return }

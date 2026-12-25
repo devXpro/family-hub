@@ -373,9 +373,12 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         let kid = ConfirmFormat.kid(key)
         var e = self
         e.devicePub = ConfirmFormat.encode(signPub)
+        // The statement holds every value in plain text: wiped as the JSON is (best effort).
+        var statement = e.statement(hub: hub, module: module, receiver: receiver, keyKID: kid)
+        defer { ConfirmFormat.wipe(&statement) }
         let signature: Data
         do {
-            signature = try sign(e.statement(hub: hub, module: module, receiver: receiver, keyKID: kid))
+            signature = try sign(statement)
         } catch {
             throw .signature
         }

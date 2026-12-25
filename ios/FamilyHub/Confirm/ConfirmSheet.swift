@@ -74,6 +74,11 @@ private struct RequestView: View {
 
     var body: some View {
         List {
+            // A mint's facts lead, the bound site first, above the module's own title: what this iPhone saves is the
+            // phone's word, the title only the module's.
+            if let facts = model.mintFacts {
+                MintSection(facts: facts, label: mintLabel)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L.Confirm.from(request.moduleLabel))
@@ -117,9 +122,6 @@ private struct RequestView: View {
                 } header: {
                     Text(L.Confirm.checked)
                 }
-            }
-            if let facts = model.mintFacts {
-                MintSection(facts: facts)
             }
             if let trust = request.trust {
                 Section {
@@ -173,6 +175,16 @@ private struct RequestView: View {
         return FormLabels.label(key, origin: origin, module: request.module, form: form) ?? key
     }
 
+    /// The name of a mint's field: the label of the mint's form as this iPhone last read it, else «Website» for the
+    /// bound site, else the key as a plain word.
+    private func mintLabel(_ key: String, isWebsite: Bool) -> String {
+        if let form = request.mint?.form, let origin = HubOrigin(request.hub)?.string,
+           let label = FormLabels.label(key, origin: origin, module: request.module, form: form) {
+            return label
+        }
+        return isWebsite ? String(localized: L.Confirm.mintWebsite) : MintFacts.plainKey(key)
+    }
+
     /// A pairing under a warning: «Deny» comes first and «Approve» is not the filled default, as in the trust step.
     private var warns: Bool { request.trust != nil && model.trustWarning != nil }
 
@@ -215,26 +227,31 @@ private struct RequestView: View {
     }
 }
 
-/// A mint's "To save, sealed to this iPhone": the bound texts and the given values in full (keys raw: a confirmation
-/// carries no form labels), so a password a lying hub put among them would show in clear, then each value this iPhone
-/// makes with its length. The generated values themselves never show.
+/// A mint's "To save, sealed to this iPhone", the sheet's first section: the bound site first, then the other bound
+/// texts and the given values in full (joiners written out), so a password a lying hub put among them would show in
+/// clear, then each value this iPhone makes with its length. A field is named by its form's label this iPhone kept,
+/// else by a plain word (`label`). The generated values themselves never show.
 private struct MintSection: View {
     let facts: MintFacts
+    let label: (_ key: String, _ isWebsite: Bool) -> String
 
     var body: some View {
         Section {
             ForEach(facts.given, id: \.key) { fact in
                 LabeledContent {
-                    Text(verbatim: fact.value).font(.callout).multilineTextAlignment(.trailing)
+                    Text(verbatim: fact.shown).font(.callout).multilineTextAlignment(.trailing)
                 } label: {
-                    Label { Text(verbatim: fact.key) } icon: { Image(systemName: "lock") }
+                    Label { Text(verbatim: label(fact.key, fact.isWebsite)) } icon: {
+                        Image(systemName: fact.isWebsite ? "globe" : "lock")
+                    }
                 }
+                .accessibilityIdentifier("confirm.mint.given.\(fact.key)")
             }
             ForEach(facts.made, id: \.key) { made in
                 LabeledContent {
                     Text(L.Confirm.mintMade(made.length)).font(.callout).multilineTextAlignment(.trailing)
                 } label: {
-                    Label { Text(verbatim: made.key) } icon: { Image(systemName: "key") }
+                    Label { Text(verbatim: label(made.key, false)) } icon: { Image(systemName: "key") }
                 }
                 .accessibilityIdentifier("confirm.mint.made.\(made.key)")
             }
