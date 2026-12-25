@@ -307,15 +307,15 @@ public struct ConfirmMint: Sendable, Hashable, Codable {
 
     /// M1: the item passes this iPhone's mirror of the hub's mint rules (Go's `checkMint`): `requires: device`, no
     /// bundle, no trust; a form key; 0–8 given values and 1–2 rules and 0–8 bound texts under field keys, pairwise
-    /// disjoint, each value 1–512 bytes of clean text (a given one not blank); a receiver of a receiver's shape; a
+    /// disjoint, each value 1–512 bytes of clean text, not blank; a receiver of a receiver's shape; a
     /// context of printable ASCII with a receiver only.
     public func allows(_ item: ConfirmItem) -> Bool {
         guard item.requires == ConfirmRequires.device, item.bundle == nil, item.trust == nil,
               DeviceBundle.isKey(form),
               values.count <= Self.maxValues, (1...Self.maxGenerate).contains(generate.count),
               bound.count <= Self.maxBound,
-              values.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value, blank: false) }),
-              bound.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value, blank: true) }),
+              values.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value) }),
+              bound.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value) }),
               generate.allSatisfy({ DeviceBundle.isKey($0.key) && $0.value.isValid })
         else { return false }
         let keys = [Array(values.keys), Array(generate.keys), Array(bound.keys)].joined()
@@ -326,11 +326,12 @@ public struct ConfirmMint: Sendable, Hashable, Codable {
         return Self.isReceiver(r)
     }
 
-    /// 1–512 bytes with no control, format (but the zero-width joiner and non-joiner) or line separator character, as
-    /// Go's `cleanText`; not only spaces unless `blank`.
-    static func isClean(_ s: String, blank: Bool) -> Bool {
-        guard (1...maxValue).contains(s.utf8.count) else { return false }
-        if !blank, s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+    /// 1–512 bytes, not only spaces, with no control, format (but the zero-width joiner and non-joiner) or line
+    /// separator character, as Go's `cleanText`.
+    static func isClean(_ s: String) -> Bool {
+        guard (1...maxValue).contains(s.utf8.count),
+              !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return false }
         return s.unicodeScalars.allSatisfy { u in
             switch u.properties.generalCategory {
             case .control, .lineSeparator, .paragraphSeparator: false
@@ -350,7 +351,7 @@ public struct ConfirmMint: Sendable, Hashable, Codable {
             }
         }
         guard ids(r.id, 1...64), ids(r.keyNonce, 0...64), r.keyExp > 0,
-              (1...40).contains(r.name.unicodeScalars.count), isClean(r.name, blank: false),
+              (1...40).contains(r.name.unicodeScalars.count), isClean(r.name),
               let identity = try? ConfirmFormat.decodeKey(r.identity), let key = try? ConfirmFormat.decodeKey(r.key),
               identity != key, ConfirmFormat.decode(r.keySig)?.count == ConfirmFormat.signatureLength
         else { return false }

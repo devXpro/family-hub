@@ -301,6 +301,7 @@ struct ConfirmMintTests {
             try item { $0.values["login"] = "   " },
             try item { $0.values["login"] = String(repeating: "a", count: 513) },
             try item { $0.bound["site"] = "" },
+            try item { $0.bound["alias"] = " " },
             try item { $0.values = Dictionary(uniqueKeysWithValues: (0..<9).map { ("k\($0)", "v") }) },
             try item { $0.context = "é" },
             try item {

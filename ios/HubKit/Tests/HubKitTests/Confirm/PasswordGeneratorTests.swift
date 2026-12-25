@@ -54,20 +54,36 @@ struct PasswordGeneratorTests {
 
     @Test(arguments: [
         GenerateRule(length: 20, symbols: "basic", min: 40, max: 30),
+        GenerateRule(length: 8, symbols: "none", min: 12, max: 10),
         GenerateRule(length: 20, symbols: "basic", max: 7),
-        GenerateRule(length: 7, symbols: "basic"),
-        GenerateRule(length: 65, symbols: "basic"),
-        GenerateRule(length: 20, symbols: "emoji"),
         GenerateRule(length: 20, symbols: "basic", min: 65),
-        GenerateRule(length: 20, symbols: "basic", max: 65),
-        GenerateRule(length: 20, symbols: "basic", maxConsecutive: 10),
-        GenerateRule(length: 20, symbols: "basic", pattern: "é"),
-        GenerateRule(length: 20, symbols: "basic", pattern: String(repeating: "a", count: 513)),
     ])
-    func aRuleThatCannotBeMetIsRules(rule: GenerateRule) {
+    func aRuleThatLeavesNoLengthIsRules(rule: GenerateRule) {
         #expect(throws: PasswordGeneratorError.rules) { try PasswordGenerator.length(rule) }
         #expect(throws: PasswordGeneratorError.rules) {
             try PasswordGenerator.generate(rule, random: SystemRandomSource(), match: nil)
+        }
+    }
+
+    @Test func anUnknownSymbolSetIsRules() {
+        #expect(throws: PasswordGeneratorError.rules) {
+            try PasswordGenerator.generate(GenerateRule(length: 20, symbols: "emoji"), random: SystemRandomSource(),
+                                           match: nil)
+        }
+    }
+
+    /// The item's rules are the mint's check, not the generator's: as Go's `GenerateLength`, a length outside 8–64 is
+    /// only clamped here, and `ConfirmMint.allows` refuses such an item before.
+    @Test func whatTheItemMayNotCarryIsTheMintsCheck() throws {
+        #expect(try PasswordGenerator.length(GenerateRule(length: 70, symbols: "basic")) == 64)
+        #expect(try PasswordGenerator.length(GenerateRule(length: 7, symbols: "basic")) == 12)
+        for bad in [GenerateRule(length: 7, symbols: "basic"), GenerateRule(length: 65, symbols: "basic"),
+                    GenerateRule(length: 20, symbols: "emoji"), GenerateRule(length: 20, symbols: "basic", max: 65),
+                    GenerateRule(length: 20, symbols: "basic", maxConsecutive: 10),
+                    GenerateRule(length: 20, symbols: "basic", min: 20, max: 16),
+                    GenerateRule(length: 20, symbols: "basic", pattern: "é"),
+                    GenerateRule(length: 20, symbols: "basic", pattern: String(repeating: "a", count: 513))] {
+            #expect(!bad.isValid, "\(bad)")
         }
     }
 
@@ -153,11 +169,13 @@ struct PasswordGeneratorTests {
             let lowercase = v.prefix(3).allSatisfy { $0.isLowercase }
             #expect(lowercase, "\(v)")
         }
-        // A pattern nothing meets: rules after the tries.
+        // A pattern nothing meets: rules after the tries. A rule without a pattern never calls the check.
         #expect(throws: PasswordGeneratorError.rules) {
-            try PasswordGenerator.generate(GenerateRule(length: 20, symbols: "basic"), random: SystemRandomSource(),
-                                           match: { _ in false })
+            try PasswordGenerator.generate(GenerateRule(length: 20, symbols: "basic", pattern: "x"),
+                                           random: SystemRandomSource(), match: { _ in false })
         }
+        _ = try PasswordGenerator.generate(GenerateRule(length: 20, symbols: "basic"), random: SystemRandomSource(),
+                                           match: { _ in false })
         // A pattern ICU cannot compile is ignored; none is no filter.
         #expect(PasswordGenerator.matcher("[a-") == nil)
         #expect(PasswordGenerator.matcher("") == nil)

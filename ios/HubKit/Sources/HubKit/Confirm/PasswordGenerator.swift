@@ -34,8 +34,8 @@ public final class SystemRandomSource: RandomSource {
 
 /// Why no value was made.
 public enum PasswordGeneratorError: Error, Sendable, Hashable {
-    /// The rule cannot be met: the floor, `min` and `max` leave no length, the rule is not one the item may carry, or
-    /// no candidate passed in `GenerateRule.maxTries` (the phone's `failed`/`rules`).
+    /// The rule cannot be met: the floor, `min` and `max` leave no length, the symbol set is unknown, or no candidate
+    /// passed in `GenerateRule.maxTries` (the phone's `failed`/`rules`).
     case rules
     /// The random source failed.
     case random
@@ -50,10 +50,9 @@ public enum PasswordGenerator {
     static let dash = UInt8(ascii: "-")
 
     /// How long the value will be: the length asked for, raised to the floor (12, or 8 when the site's `max` is
-    /// 8–11) and the site's `min`, capped at the site's `max` (else 64). `rules` when nothing is left, or the rule is
-    /// not one an item may carry.
+    /// 8–11) and the site's `min`, capped at the site's `max` (else 64). `rules` when nothing is left. Whether the
+    /// rule is one an item may carry is the mint's check (`ConfirmMint.allows`), as in Go.
     public static func length(_ r: GenerateRule) throws(PasswordGeneratorError) -> Int {
-        guard r.isValid else { throw .rules }
         let floor = (GenerateRule.minLength..<GenerateRule.floor).contains(r.max) ? GenerateRule.minLength
             : GenerateRule.floor
         let lo = Swift.max(floor, r.min)
@@ -65,12 +64,13 @@ public enum PasswordGenerator {
     /// A value under `r` from `random`: up to `GenerateRule.maxTries` uniformly random candidates of `length(r)`
     /// characters (`basic` puts a dash at every seventh place but the last), the first that holds a lower, an upper
     /// and a digit (and a symbol for `extended`), no run longer than `maxConsecutive`, and passes `match` (the
-    /// pattern; nil: none).
+    /// pattern, when the rule has one; nil: none). An unknown symbol set is `rules`.
     public static func generate(_ r: GenerateRule, random: any RandomSource,
                                 match: ((String) -> Bool)?) throws(PasswordGeneratorError) -> String {
         let n = try length(r)
         let basic = r.symbols == GenerateRule.Symbols.basic
         let extended = r.symbols == GenerateRule.Symbols.extended
+        guard basic || extended || r.symbols == GenerateRule.Symbols.none else { throw .rules }
         let alphabet = extended ? lower + upper + digit + symbol : lower + upper + digit
         var c = [UInt8](repeating: 0, count: n)
         defer { c.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
@@ -84,7 +84,7 @@ public enum PasswordGenerator {
             }
             guard holdsClasses(c, symbol: extended), runs(c, atMost: r.maxConsecutive) else { continue }
             let value = String(decoding: c, as: UTF8.self)
-            if let match, !match(value) { continue }
+            if !r.pattern.isEmpty, let match, !match(value) { continue }
             return value
         }
         throw .rules
