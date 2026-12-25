@@ -93,6 +93,7 @@ func makeGenerateVector(t *testing.T) []byte {
 		{"length 8 becomes the floor of 12", contract.GenerateRule{Length: 8, Symbols: contract.SymbolsBasic}, nil},
 		{"max 10 caps the length", contract.GenerateRule{Length: 20, Symbols: contract.SymbolsBasic, Max: 10}, nil},
 		{"max 8 lowers the floor to 8", contract.GenerateRule{Length: 8, Symbols: contract.SymbolsNone, Max: 8}, nil},
+		{"max 10 and length 8 becomes 10", contract.GenerateRule{Length: 8, Symbols: contract.SymbolsBasic, Max: 10}, nil},
 		{"none with max 16", contract.GenerateRule{Length: 20, Symbols: contract.SymbolsNone, Max: 16}, nil},
 		{"extended with min 30", contract.GenerateRule{Length: 20, Symbols: contract.SymbolsExtended, Min: 30}, nil},
 		{"extended, 12 characters", contract.GenerateRule{Length: 12, Symbols: contract.SymbolsExtended}, nil},
@@ -197,6 +198,7 @@ func TestGenerateVectorShapes(t *testing.T) {
 	assert.Equal(t, 12, cases["length 8 becomes the floor of 12"].Length)
 	assert.Equal(t, 10, cases["max 10 caps the length"].Length)
 	assert.Equal(t, 8, cases["max 8 lowers the floor to 8"].Length)
+	assert.Equal(t, 10, cases["max 10 and length 8 becomes 10"].Length, "the floor is the site's max when lower than 12")
 	assert.Equal(t, 16, cases["none with max 16"].Length)
 	assert.NotContains(t, cases["none with max 16"].Password, "-")
 	assert.Equal(t, 30, cases["extended with min 30"].Length)
@@ -229,14 +231,16 @@ func TestGenerateLength(t *testing.T) {
 		{contract.GenerateRule{Length: 11}, 12},
 		{contract.GenerateRule{Length: 64}, 64},
 		{contract.GenerateRule{Length: 20, Max: 10}, 10},
-		{contract.GenerateRule{Length: 8, Max: 10}, 8},
-		{contract.GenerateRule{Length: 9, Max: 11}, 9},
+		{contract.GenerateRule{Length: 8, Max: 10}, 10},
+		{contract.GenerateRule{Length: 9, Max: 11}, 11},
+		{contract.GenerateRule{Length: 8, Max: 9}, 9},
+		{contract.GenerateRule{Length: 12, Max: 11}, 11},
 		{contract.GenerateRule{Length: 8, Max: 12}, 12},
 		{contract.GenerateRule{Length: 8, Max: 8}, 8},
 		{contract.GenerateRule{Length: 20, Min: 30}, 30},
 		{contract.GenerateRule{Length: 20, Min: 30, Max: 40}, 30},
 		{contract.GenerateRule{Length: 50, Min: 30, Max: 40}, 40},
-		{contract.GenerateRule{Length: 8, Min: 10, Max: 11}, 10},
+		{contract.GenerateRule{Length: 8, Min: 10, Max: 11}, 11},
 		{contract.GenerateRule{Length: 64, Max: 64}, 64},
 	} {
 		n, err := GenerateLength(c.rule)
@@ -246,7 +250,7 @@ func TestGenerateLength(t *testing.T) {
 	for _, r := range []contract.GenerateRule{
 		{Length: 20, Min: 40, Max: 30},
 		{Length: 20, Min: 12, Max: 10},
-		{Length: 20, Max: 5}, // a max under 8 never reaches the phone (CheckItem); the floor stays 12
+		{Length: 20, Max: 5}, // a max under 8 never reaches the phone (CheckItem); the floor stays 8
 	} {
 		_, err := GenerateLength(r)
 		require.ErrorIs(t, err, ErrRules, "%+v", r)

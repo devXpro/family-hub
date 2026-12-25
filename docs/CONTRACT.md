@@ -1270,9 +1270,10 @@ way, [`docs/snippets/generate-vector.json`](snippets/generate-vector.json) has t
 - Alphabets, in this order: lower `a–z`, upper `A–Z`, digits `0–9`, and for `extended` the symbols `!#$%&*+-=?@^_`.
   `none` and `basic` draw from the 62 letters and digits, `extended` from all 75; `basic` puts a dash `-` at every
   seventh position but the last (`abcdef-GHijkl-mn0pqr`).
-- Length: the floor is 12 characters (`GenerateFloor`), but 8 when `max` is 8–11; `n` is `length` raised to
-  `max(floor, min)` and cut to `max` (64 without one); `min` above `max` is `rules`. So a `length` under 12 becomes 12
-  unless the site caps lower, and a module can shorten a value down to the floor, never choose it.
+- Length: the floor is 12 characters (`GenerateFloor`), or the site's `max` when it is lower, never under 8:
+  `max(8, min(12, max))`; `n` is `length` raised to `max(floor, min)` and cut to `max` (64 without one); `min` above
+  `max` is `rules`. So a `length` under 12 becomes 12, or the site's maximum when that is lower (`length` 8 with `max`
+  10 gives 10), and a module can shorten a value down to the floor, never choose it.
 - Each character is a uniformly random byte below the largest multiple of the alphabet's size, modulo that size (no
   modulo bias). A candidate is kept when it has a lower case letter, an upper case letter and a digit (and a symbol for
   `extended`), no run of one character longer than `max_consecutive` (when set) and, when `pattern` is set, matches it

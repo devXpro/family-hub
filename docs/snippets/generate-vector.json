@@ -55,6 +55,18 @@
       "used": 8
     },
     {
+      "name": "max 10 and length 8 becomes 10",
+      "rule": {
+        "length": 8,
+        "symbols": "basic",
+        "max": 10
+      },
+      "rng": "d53acd432fd8ee6ddf2b157eb234843c3bb4e89f5b1550a3a3a94e395f0b4177",
+      "length": 10,
+      "password": "B6tfVE-0VL",
+      "used": 9
+    },
+    {
       "name": "none with max 16",
       "rule": {
         "length": 20,
