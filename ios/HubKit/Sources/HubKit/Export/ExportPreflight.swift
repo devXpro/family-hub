@@ -13,7 +13,8 @@ public enum ExportSkip: String, Sendable, Hashable, CaseIterable {
     /// Sealed to a key this iPhone does not hold, and no other iPhone of the person's is known to.
     case notHere
     /// Not of a form the export takes, malformed, or not signed by this iPhone for this hub, module, account, person
-    /// and form (or the same bundle twice).
+    /// and form (or the same bundle twice); or the export's mapping does not fit it (the same field named twice, or a
+    /// website field that the bundle seals).
     case notMade
     /// Its bound texts are not the ones its entry expects.
     case mismatch
@@ -26,6 +27,20 @@ public enum ExportSkip: String, Sendable, Hashable, CaseIterable {
 }
 
 public enum ExportPreflight {
+    /// The items of a bundles answer that the person asked for, in order, and how many others it held (an id not
+    /// asked). Nil when an asked id comes more than once: one bundle per ticked id, so such an answer is refused
+    /// whole rather than opened for more logins than were ticked.
+    public static func asked(_ items: [TabExportItem], ids: [String]) -> (items: [TabExportItem], extra: Int)? {
+        let asked = Set(ids)
+        var seen = Set<String>()
+        var kept: [TabExportItem] = []
+        for item in items where asked.contains(item.id) {
+            guard seen.insert(item.id).inserted else { return nil }
+            kept.append(item)
+        }
+        return (kept, items.count - kept.count)
+    }
+
     /// Before Face ID: nil when the item may be opened, else why it is skipped.
     /// - Parameters:
     ///   - own: this iPhone's key agreement key id (`DeviceKeyRecord.agreeKID`);
@@ -102,12 +117,16 @@ public enum ExportMap {
     /// After Face ID: what the other app gets of an opened bundle, or why it is skipped.
     public static func credential(_ item: TabExportItem, export: ExportMapping,
                                   opened: DeviceBundle) -> Result<ExportCredential, ExportSkipError> {
+        guard export.isUsable else { return .failure(.init(.notMade)) }
         guard opened.holds(item.expect) else { return .failure(.init(.mismatch)) }
         guard let password = opened.values[export.password], !password.isEmpty else {
             return .failure(.init(.noPassword))
         }
+        // The website is a text field the bundle binds in, never a sealed value: a sealed `url` field is a mapping
+        // that does not fit the bundle.
+        guard opened.values[export.url] == nil else { return .failure(.init(.notMade)) }
         let username = export.username.flatMap { opened.values[$0] ?? opened.bound[$0] } ?? ""
-        let urls = Self.urls(opened.bound[export.url] ?? opened.values[export.url] ?? "")
+        let urls = Self.urls(opened.bound[export.url] ?? "")
         guard !urls.isEmpty else { return .failure(.init(.noWebsite)) }
         return .success(ExportCredential(title: item.title, note: item.note, username: username, password: password,
                                          urls: urls))

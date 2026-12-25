@@ -822,7 +822,10 @@ AuthenticationServices). Nothing is posted as a tab action, and nothing is repor
 - **Which logins.** A row's or a page's action moves its own login at once (`ids: [row]`). A document's action reads
   the list (`POST /api/account/modules/{id}/tab/export` without `ids`, the app's session only) and shows a checklist
   (`Export/ExportChecklist.swift`: titles and subtitles, «Select all», at most 50 ticked), then asks for the ticked
-  ids' bundles. The field mapping (`url`, `username`, `password`) is the hub's copy of the manifest's export.
+  ids' bundles. The field mapping (`url`, `username`, `password`) is the hub's copy of the manifest's export; the app
+  runs it only when it names three different fields (`isUsable`; otherwise every login is «Not made by this iPhone»).
+  Items of ids not asked are left out and counted with `dropped`; an asked id answered more than once refuses the
+  whole answer (`ExportPreflight.asked`, a `badAnswer` error, nothing opened): one bundle per ticked id.
 - **Before Face ID** (HubKit's `ExportPreflight`): each bundle is of a form the export takes, parses, is sealed to this
   iPhone's key agreement key (another of the person's iPhones, named from `GET /api/me/devices`' agree fingerprints,
   is «On another iPhone»; any other key «Not on this iPhone») and is signed by this iPhone's bundle key for this hub,
@@ -833,7 +836,8 @@ AuthenticationServices). Nothing is posted as a tab action, and nothing is repor
   (key dropped, `LAContext` invalidated) after the last one, after 60 s, on its first error, or when `openBundles`
   returns. The one-shot `unlockOpener` of the sealed prefill is unchanged.
 - **Per login** (`ExportMap`): `holds(expect)` («Does not match its entry»), the password (`values`, required: «No
-  password»), the username (`values` or `bound`, or none), the addresses (`bound` or `values` of the `url` field, split
+  password»), the username (`values` or `bound`, or none), the addresses (`bound` of the `url` field only; a bundle
+  that seals the `url` field is «Not made by this iPhone», so a sealed value never becomes a website; split
   on spaces and commas, `https://` added where there is no scheme, only https or http on a loopback host, no
   credentials, no repeats, at most 5: «No website»), the item's title and note.
 - **The system's export** (`Export/CredentialExchange.swift`): `ASCredentialExportManager(presentationAnchor:)` on the

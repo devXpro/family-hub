@@ -214,6 +214,35 @@ struct ExportTests {
         #expect(skipped.map(\.item.id) == ["r2"] && skipped.map(\.reason) == [.notMade])
     }
 
+    @Test func aMappingThatNamesOneFieldTwiceIsNotUsable() throws {
+        let phone = Self.phone()
+        let item = Self.item("r1", try Self.seal(phone))
+        let check = { (export: ExportMapping) in
+            ExportPreflight.check(item, export: export, own: phone.record.agreeKID, others: [],
+                                  bundleKey: phone.record.bundlePublic, binding: Self.binding)
+        }
+        #expect(Self.mapping.isUsable)
+        for (url, username, password) in [("site", "password", "password"), ("password", "login", "password"),
+                                          ("site", "site", "password"), ("site", "login", "login")] {
+            let export = ExportMapping(forms: ["add"], url: url, username: username, password: password)
+            #expect(!export.isUsable)
+            #expect(check(export) == .notMade)
+        }
+        #expect(ExportMapping(forms: ["add"], url: "password", password: "password").isUsable == false)
+        #expect(ExportMapping(forms: ["add"], url: "site", password: "password").isUsable)
+    }
+
+    @Test func onlyTheAskedIDsAreKeptAndAnIDTwiceRefusesTheAnswer() {
+        let items = [Self.item("r1", "v1"), Self.item("r9", "v9"), Self.item("r2", "v2")]
+        let kept = ExportPreflight.asked(items, ids: ["r1", "r2"])
+        #expect(kept?.items.map(\.id) == ["r1", "r2"] && kept?.extra == 1)
+        // A lying hub answers one ticked id with several bundles: nothing of it is opened.
+        #expect(ExportPreflight.asked(items + [Self.item("r1", "v3")], ids: ["r1", "r2"]) == nil)
+        // A repeated id that was not asked is only left out.
+        let other = ExportPreflight.asked(items + [Self.item("r9", "v8")], ids: ["r1"])
+        #expect(other?.items.map(\.id) == ["r1"] && other?.extra == 3)
+    }
+
     // MARK: The batch opener
 
     private func openAll(_ phone: Phone, _ values: [String]) async throws -> [Result<DeviceBundle, any Error>] {
@@ -353,6 +382,23 @@ struct ExportTests {
         let composed = Self.item("r1", "v", expect: ["alias": "caf\u{E9}"])
         #expect(reason(DeviceBundle(values: ["password": "p"], bound: ["site": "a.example", "alias": "cafe\u{301}"]),
                        composed) == .mismatch)
+    }
+
+    @Test func theWebsiteIsNeverASealedValue() {
+        let item = Self.item("r1", "v")
+        // A mapping whose `url` names a sealed field: the generated password must not become a website.
+        let sealedSite = ExportMapping(forms: ["add"], url: "secret", username: "login", password: "password")
+        let opened = DeviceBundle(values: ["password": "p", "secret": "abcdef-GHijkl-mn0pqr"],
+                                  bound: ["alias": "a.example"])
+        #expect(ExportMap.credential(item, export: sealedSite, opened: opened).failure?.reason == .notMade)
+        // Sealed under the website's own key: refused even with a bound copy.
+        let both = DeviceBundle(values: ["password": "p", "site": "b.example"],
+                                bound: ["site": "a.example", "alias": "a.example"])
+        #expect(ExportMap.credential(item, export: Self.mapping, opened: both).failure?.reason == .notMade)
+        // The same field twice is refused after Face ID too.
+        let twice = ExportMapping(forms: ["add"], url: "site", username: "password", password: "password")
+        let good = DeviceBundle(values: ["password": "p"], bound: ["site": "a.example", "alias": "a.example"])
+        #expect(ExportMap.credential(item, export: twice, opened: good).failure?.reason == .notMade)
     }
 
     @Test func addressesAreSplitCheckedAndCapped() {
