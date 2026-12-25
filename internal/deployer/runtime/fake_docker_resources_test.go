@@ -25,6 +25,8 @@ type fakeResources struct {
 	diskImages []image.Summary
 	buildCache []build.CacheRecord
 	volumes    []volume.Volume
+	diskBlock  chan struct{} // when set, DiskUsage waits for it to close, or fails when its context ends first
+	diskErr    error         // when set, DiskUsage fails with it
 }
 
 func (f *fakeDocker) res() *fakeResources {
@@ -92,11 +94,24 @@ func (f *fakeDocker) Info(context.Context, client.InfoOptions) (client.SystemInf
 	return client.SystemInfoResult{Info: system.Info{NCPU: f.res().ncpu}}, nil
 }
 
-func (f *fakeDocker) DiskUsage(_ context.Context, o client.DiskUsageOptions) (client.DiskUsageResult, error) {
+func (f *fakeDocker) DiskUsage(ctx context.Context, o client.DiskUsageOptions) (client.DiskUsageResult, error) {
+	f.mu.Lock()
+	f.call("df")
+	block := f.res().diskBlock
+	f.mu.Unlock()
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return client.DiskUsageResult{}, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.call("df")
 	r := f.res()
+	if r.diskErr != nil {
+		return client.DiskUsageResult{}, r.diskErr
+	}
 	var out client.DiskUsageResult
 	if o.Images {
 		out.Images.Items = slices.Clone(r.diskImages)

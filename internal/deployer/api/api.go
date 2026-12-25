@@ -259,7 +259,10 @@ func (s *Server) reply(c *gin.Context, status int, v any, err error) {
 // else is logged and answered as "internal".
 func (s *Server) fail(c *gin.Context, err error) {
 	status, code := http.StatusInternalServerError, "internal"
+	var unavailable interface{ Unavailable() bool }
 	switch {
+	case errors.As(err, &unavailable) && unavailable.Unavailable():
+		status, code = http.StatusServiceUnavailable, "unavailable"
 	case errors.Is(err, check.ErrInvalid):
 		status, code = http.StatusBadRequest, "invalid"
 	case errors.Is(err, core.ErrNotFound):

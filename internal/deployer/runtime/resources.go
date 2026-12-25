@@ -112,8 +112,12 @@ type Sampler struct {
 	cleanJob  string               // under mu: the clean job that runs
 	lastClean *deployapi.CleanDone // under mu: the last clean that ended
 
-	diskMu      sync.Mutex // one disk measure at a time
-	diskFailing bool
+	diskMu      sync.Mutex                 // one disk measure at a time
+	diskRun     chan struct{}              // under mu: closed when the background measure in flight ends; nil when none runs
+	diskTried   time.Time                  // under mu: when the last background measure started
+	diskFailing bool                       // under mu: the last background measure failed; its warning is logged once per streak
+	life        context.Context            // the Sampler's own context, which the background disk measures run on
+	bg          sync.WaitGroup             // the background disk measures
 	cleanMu     sync.Mutex                 // one clean at a time
 	versions    func() map[string][]string // the tags of each module's current and previous version (jobs.Runner)
 
@@ -132,7 +136,7 @@ func NewSampler(h *Host, cfg SamplerConfig, log *zap.Logger) *Sampler {
 	return &Sampler{
 		h: h, cfg: cfg.withDefaults(), log: log,
 		prevCPU: map[string]cpuSample{}, started: map[string]time.Time{}, rings: map[string]*ring{},
-		poke: make(chan struct{}, 1), versions: func() map[string][]string { return nil },
+		poke: make(chan struct{}, 1), versions: func() map[string][]string { return nil }, life: context.Background(),
 	}
 }
 
@@ -144,6 +148,9 @@ func (s *Sampler) SetModules(versions func() map[string][]string) { s.versions =
 func (s *Sampler) Start(context.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
+	s.mu.Lock()
+	s.life = ctx
+	s.mu.Unlock()
 	go func() {
 		defer close(s.done)
 		var wg sync.WaitGroup
@@ -160,6 +167,7 @@ func (s *Sampler) Stop(context.Context) error {
 		s.cancel()
 		<-s.done
 	}
+	s.bg.Wait()
 	return nil
 }
 

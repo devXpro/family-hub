@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -129,7 +131,7 @@ func TestDiskAttributesAndReclaimable(t *testing.T) {
 	writeFile(t, filepath.Join(e.stack, "data", "mongo", "collection"), 32<<10)
 	writeFile(t, filepath.Join(e.stack, "src.v1.19.0", "go.mod"), 8<<10)
 
-	d, err := e.s.Disk(t.Context())
+	d, err := e.disk(t)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(100<<30), d.Disk.Total)
 	u := uint64(mib)
@@ -184,7 +186,7 @@ func TestDiskAttributesAndReclaimable(t *testing.T) {
 func TestCleanKeepsEveryRollback(t *testing.T) {
 	e := newResEnv(t)
 	removed := e.diskHub(t)
-	before, err := e.s.Disk(t.Context())
+	before, err := e.disk(t)
 	require.NoError(t, err)
 	all := e.d.diskImageIDs()
 
@@ -207,7 +209,7 @@ func TestCleanKeepsEveryRollback(t *testing.T) {
 	assert.Contains(t, e.d.Calls(), "builder prune all=true")
 	assert.Equal(t, []string{"b"}, buildCacheIDs(e.d), "only the record a build uses stays")
 
-	after, err := e.s.Disk(t.Context())
+	after, err := e.disk(t)
 	require.NoError(t, err)
 	require.NotNil(t, after.Clean.Last)
 	assert.Equal(t, before.Reclaimable.Total, after.Clean.Last.Freed, "it frees what it said it would")
@@ -254,11 +256,11 @@ func (e *resEnv) foreignImages() []string {
 func TestCleanNeverTouchesWhatIsNotTheHubs(t *testing.T) {
 	e := newResEnv(t)
 	removed := e.diskHub(t)
-	hubOnly, err := e.s.Disk(t.Context())
+	hubOnly, err := e.disk(t)
 	require.NoError(t, err)
 	foreign := e.foreignImages()
 	e.clk.add(DiskAtMostEvery)
-	before, err := e.s.Disk(t.Context())
+	before, err := e.disk(t)
 	require.NoError(t, err)
 	assert.Equal(t, hubOnly.Reclaimable, before.Reclaimable, "what is not the hub's is never reclaimable")
 	assert.Equal(t, hubOnly.Kinds.Images, before.Kinds.Images, "nor the hub's images")
@@ -280,7 +282,7 @@ func TestCleanNeverTouchesWhatIsNotTheHubs(t *testing.T) {
 				"never asked to remove %s", ref)
 		}
 	}
-	after, err := e.s.Disk(t.Context())
+	after, err := e.disk(t)
 	require.NoError(t, err)
 	require.NotNil(t, after.Clean.Last)
 	assert.Equal(t, before.Reclaimable.Total, after.Clean.Last.Freed, "it frees what it said it would")
@@ -300,7 +302,7 @@ func TestCleanKeepsTheUntaggedRollbackOfAnUpgrade(t *testing.T) {
 	img("hub-now", 300, []string{"family-hub/hub:local"})
 	img("hub-before", 200, nil)
 	img("hub-before-that", 100, []string{"<none>:<none>"})
-	d, err := e.s.Disk(t.Context())
+	d, err := e.disk(t)
 	require.NoError(t, err)
 	assert.Equal(t, []deployapi.DiskItem{{Item: deployapi.ItemImagesStackOld, Bytes: 50 * uint64(mib)}},
 		d.Reclaimable.Items)
@@ -354,31 +356,76 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-func TestDiskMeasuresOnDemandAtMostOnceAMinute(t *testing.T) {
-	e := newResEnv(t)
-	dfs := func() int {
-		n := 0
-		for _, c := range e.d.Calls() {
-			if c == "df" {
-				n++
-			}
+func (e *resEnv) dfs() int {
+	n := 0
+	for _, c := range e.d.Calls() {
+		if c == "df" {
+			n++
 		}
-		return n
 	}
-	_, err := e.s.Disk(t.Context())
-	require.NoError(t, err)
-	_, err = e.s.Disk(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, dfs())
-	e.clk.add(59 * time.Second)
-	_, err = e.s.Disk(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, dfs())
-	e.clk.add(2 * time.Second)
+	return n
+}
+
+// A request never measures the disk on its own context nor waits for a measure: it answers the last one at once and
+// at most starts one in the background, once per DiskMin, failed ones too.
+func TestDiskMeasuresInTheBackground(t *testing.T) {
+	e := newResEnv(t)
+	release := make(chan struct{})
+	e.d.res().diskBlock = release
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := e.s.Disk(gone)
+	require.ErrorIs(t, err, ErrDiskNotMeasured, "nothing measured yet: the API answers 503")
+	require.Eventually(t, func() bool { return e.dfs() == 1 }, 5*time.Second, time.Millisecond, "a measure started")
+	for range 5 {
+		_, err = e.s.Disk(t.Context())
+		require.ErrorIs(t, err, ErrDiskNotMeasured)
+	}
+	assert.Equal(t, 1, e.dfs(), "repeated requests start no new measure while one runs")
+	close(release)
+	e.s.bg.Wait()
 	d, err := e.s.Disk(t.Context())
+	require.NoError(t, err, "the cancelled request's measure was stored all the same")
+	first := d.MeasuredAt
+	assert.Equal(t, e.clk.now(), first)
+	assert.Equal(t, 1, e.dfs())
+
+	e.clk.add(DiskAtMostEvery - time.Second)
+	_, err = e.s.Disk(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, 2, dfs())
-	assert.Equal(t, e.clk.now(), d.MeasuredAt)
+	e.s.bg.Wait()
+	assert.Equal(t, 1, e.dfs(), "at most once a minute")
+
+	e.clk.add(2 * time.Second)
+	d, err = e.s.Disk(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, first, d.MeasuredAt, "the request answers the last measure at once")
+	e.s.bg.Wait()
+	assert.Equal(t, 2, e.dfs())
+	d, err = e.s.Disk(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, e.clk.now(), d.MeasuredAt, "the next one sees the new measure")
+
+	// A failed measure is not tried again before DiskMin either; the last good measure stays.
+	e.d.mu.Lock()
+	e.d.res().diskErr = errors.New("docker is busy")
+	e.d.mu.Unlock()
+	e.clk.add(DiskAtMostEvery)
+	_, err = e.s.Disk(t.Context())
+	require.NoError(t, err)
+	e.s.bg.Wait()
+	assert.Equal(t, 3, e.dfs())
+	for range 3 {
+		d, err = e.s.Disk(t.Context())
+		require.NoError(t, err)
+	}
+	e.s.bg.Wait()
+	assert.Equal(t, 3, e.dfs(), "the error is kept for a minute")
+	assert.Equal(t, e.clk.now().Add(-DiskAtMostEvery), d.MeasuredAt)
+	e.clk.add(DiskAtMostEvery)
+	_, _ = e.s.Disk(t.Context())
+	e.s.bg.Wait()
+	assert.Equal(t, 4, e.dfs())
 }
 
 func TestDuStack(t *testing.T) {
@@ -424,7 +471,7 @@ func TestCleanKeepsModuleImagesWithoutTheRunner(t *testing.T) {
 	e := newResEnv(t)
 	e.diskHub(t)
 	e.s.SetModules(func() map[string][]string { return nil })
-	d, err := e.s.Disk(t.Context())
+	d, err := e.disk(t)
 	require.NoError(t, err)
 	assert.Zero(t, item(d.Reclaimable.Items, deployapi.ItemImagesModulesOld))
 	_, err = e.s.CleanDisk(t.Context(), "job_cccccccccccccccc", io.Discard)

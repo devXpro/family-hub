@@ -416,15 +416,26 @@ func reclaimable(f diskFacts) deployapi.Reclaimable {
 	return r
 }
 
+// ErrDiskNotMeasured is Disk's error before a disk measure ever succeeded; the API answers it 503.
+var ErrDiskNotMeasured error = notMeasured{}
+
+type notMeasured struct{}
+
+func (notMeasured) Error() string     { return "the disk is not measured yet" }
+func (notMeasured) Unavailable() bool { return true }
+
+// diskTimeout bounds one disk measure: Docker's system df and the walk of the stack folder.
+const diskTimeout = 5 * time.Minute
+
 func (s *Sampler) diskLoop(ctx context.Context) {
 	for {
-		s.diskMu.Lock()
-		err := s.measureDisk(ctx)
-		s.diskMu.Unlock()
-		if err != nil && ctx.Err() == nil {
-			s.warn(&s.diskFailing, "measure the disk", err)
-		} else {
-			s.diskFailing = false
+		s.mu.Lock()
+		done := s.startDisk()
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
 		}
 		t := time.NewTimer(s.cfg.DiskEvery)
 		select {
@@ -436,22 +447,48 @@ func (s *Sampler) diskLoop(ctx context.Context) {
 	}
 }
 
-// Disk is GET /v1/resources/disk: the last measure, measured again first when it is older than DiskMin, with the
-// clean job's state.
-func (s *Sampler) Disk(ctx context.Context) (deployapi.Disk, error) {
-	s.diskMu.Lock()
-	s.mu.Lock()
-	fresh := s.disk != nil && s.cfg.Now().Sub(s.disk.MeasuredAt) < s.cfg.DiskMin
-	s.mu.Unlock()
-	if !fresh {
-		if err := s.measureDisk(ctx); err != nil {
-			s.diskMu.Unlock()
-			s.log.Warn("measure the disk", zap.Error(err))
-			return deployapi.Disk{}, err
-		}
+// startDisk starts a disk measure in the background, on the Sampler's own context and never a request's, unless one
+// runs already; it returns a channel that closes when the measure in flight ends. s.mu must be held.
+func (s *Sampler) startDisk() <-chan struct{} {
+	if s.diskRun != nil {
+		return s.diskRun
 	}
-	s.diskMu.Unlock()
+	done := make(chan struct{})
+	s.diskRun, s.diskTried = done, s.cfg.Now()
+	life := s.life
+	s.bg.Go(func() {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(life, diskTimeout)
+		defer cancel()
+		s.diskMu.Lock()
+		err := s.measureDisk(ctx)
+		s.diskMu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.diskRun = nil
+		switch {
+		case err == nil:
+			s.diskFailing = false
+		case !s.diskFailing && life.Err() == nil:
+			s.diskFailing = true
+			s.log.Warn("measure the disk; retrying", zap.Error(err))
+		}
+	})
+	return done
+}
+
+// Disk is GET /v1/resources/disk: the last measure at once, with the clean job's state. When the last measure
+// started DiskMin ago or longer (a failed one too), it starts one in the background, which the next call sees; the
+// request never waits for it nor lends it its context. Before a measure ever succeeded it is ErrDiskNotMeasured.
+func (s *Sampler) Disk(context.Context) (deployapi.Disk, error) {
 	s.mu.Lock()
+	if s.diskRun == nil && (s.diskTried.IsZero() || s.cfg.Now().Sub(s.diskTried) >= s.cfg.DiskMin) {
+		s.startDisk()
+	}
+	if s.disk == nil {
+		s.mu.Unlock()
+		return deployapi.Disk{}, ErrDiskNotMeasured
+	}
 	d := *s.disk
 	s.mu.Unlock()
 	d.Clean = s.cleanState()

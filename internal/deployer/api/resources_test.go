@@ -17,6 +17,7 @@ import (
 	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/deployer/api"
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
+	"github.com/devXpro/family-hub/internal/deployer/runtime"
 )
 
 // fakeResources answers what it is told and records the history and watch flags.
@@ -25,6 +26,7 @@ type fakeResources struct {
 	history []bool
 	watch   []bool
 	disk    deployapi.Disk
+	diskErr error
 }
 
 func (f *fakeResources) Resources(_ context.Context, history, watch bool) (deployapi.Resources, error) {
@@ -42,7 +44,7 @@ func (f *fakeResources) Resources(_ context.Context, history, watch bool) (deplo
 	return r, nil
 }
 
-func (f *fakeResources) Disk(context.Context) (deployapi.Disk, error) { return f.disk, nil }
+func (f *fakeResources) Disk(context.Context) (deployapi.Disk, error) { return f.disk, f.diskErr }
 
 func TestResourceRoutes(t *testing.T) {
 	res := &fakeResources{disk: deployapi.Disk{Disk: deployapi.DiskTotals{Total: 100}, Clean: deployapi.DiskClean{
@@ -120,4 +122,13 @@ func TestResourceRoutesNeedTheOption(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, e.serve(e.signed(t, http.MethodGet, target, "")).Code, target)
 	}
 	assert.Equal(t, http.StatusNotFound, e.serve(e.signed(t, http.MethodPost, "/v1/disk/clean", "")).Code)
+}
+
+// Before the disk was ever measured the answer is 503, which the hub shows as the deployer not answering yet.
+func TestDiskNotMeasuredIs503(t *testing.T) {
+	res := &fakeResources{diskErr: runtime.ErrDiskNotMeasured}
+	e := newEnv(t, api.WithResources(res, func() (deployapi.Job, error) { return deployapi.Job{}, nil }))
+	w := e.serve(e.signed(t, http.MethodGet, "/v1/resources/disk", ""))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.JSONEq(t, `{"error":"unavailable","message":"the disk is not measured yet"}`, w.Body.String())
 }

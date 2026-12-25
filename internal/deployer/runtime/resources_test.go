@@ -80,7 +80,18 @@ func newResEnv(t *testing.T) *resEnv {
 		Statfs: func(string) (deployapi.DiskTotals, error) {
 			return deployapi.DiskTotals{Total: 100 << 30, Used: 60 << 30, Free: 35 << 30, Reserved: 5 << 30}, nil
 		}}, zap.NewNop())
+	t.Cleanup(e.s.bg.Wait) // a disk measure a test started ends before its folders go
 	return e
+}
+
+// disk measures the disk in the background, as the loop does, waits for it and reads it.
+func (e *resEnv) disk(t *testing.T) (deployapi.Disk, error) {
+	t.Helper()
+	e.s.mu.Lock()
+	done := e.s.startDisk()
+	e.s.mu.Unlock()
+	<-done
+	return e.s.Disk(t.Context())
 }
 
 func (e *resEnv) setProc(t *testing.T, total, avail uint64, stat string) {

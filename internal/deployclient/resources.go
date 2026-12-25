@@ -30,7 +30,8 @@ func (c *Client) Resources(ctx context.Context, history, watch bool) (deployapi.
 	return out, c.do(ctx, http.MethodGet, target, nil, &out, DefaultTimeout)
 }
 
-// Disk reads the disk as the deployer measured it last (every few minutes, or on demand at most once a minute).
+// Disk reads the disk as the deployer measured it last (every few minutes; a read older than a minute starts a new
+// measure in the background, which a later read sees). Before the first measure the deployer answers 503.
 func (c *Client) Disk(ctx context.Context) (deployapi.Disk, error) {
 	var out deployapi.Disk
 	return out, c.do(ctx, http.MethodGet, "/v1/resources/disk", nil, &out, DefaultTimeout)
