@@ -41,8 +41,8 @@ type HostResources struct {
 	CPU      float64 `json:"cpu"`
 }
 
-// ContainerResources is one container of the hub. Mem is what it holds without the file cache (cgroup memory.current
-// minus file), MemCache that cache, MemLimit its own limit; CPU is a percentage of the whole machine.
+// ContainerResources is one container of the hub. Mem is what it holds without the droppable file cache (cgroup
+// memory.current − (file − shmem): tmpfs and /dev/shm count), MemCache that cache (file − shmem), MemLimit its own limit; CPU is a percentage of the whole machine.
 type ContainerResources struct {
 	Name      string    `json:"name"`
 	Group     string    `json:"group"` // GroupCore or GroupModule

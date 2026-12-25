@@ -9,8 +9,9 @@ package runtime
 // containers and the tunnel daemon; never the one-shot firewall and DNS helpers or a sandbox), the module builder,
 // and every container of the hub's own compose project, the com.docker.compose.project of FD_HUB_CONTAINER.
 //
-// Memory is what a container holds without its file cache: cgroup memory.current − file (Docker's
-// memory_stats.usage − memory_stats.stats.file), with the cache apart. CPU is a share of the whole machine: the
+// Memory is what a container holds without its droppable file cache: cgroup memory.current − (file − shmem)
+// (Docker's memory_stats.usage − (stats.file − stats.shmem)), with that cache apart; tmpfs and /dev/shm count as
+// memory, since the kernel cannot drop them (honestMemory). CPU is a share of the whole machine: the
 // difference of cpu_usage.total_usage between two samples over that of system_cpu_usage.
 
 import (
@@ -442,12 +443,27 @@ func (s *Sampler) sample(ctx context.Context) error {
 	return nil
 }
 
-// honestMemory is usage − file, and file: what the container holds without its page cache, and the cache.
+// honestMemory is what the container holds without its page cache, and that cache. The cache is the file pages
+// that are not shared memory: cgroup v2's file includes shmem (tmpfs, /dev/shm), which the kernel cannot drop, so
+// mem = usage − (file − shmem) and cache = file − shmem. cgroup v1 has total_cache and total_shmem; without
+// total_shmem the cache is total_inactive_file, the part the kernel reclaims first.
 func honestMemory(m container.MemoryStats) (mem, cache uint64) {
-	for _, k := range []string{"file", "total_cache", "cache"} { // cgroup v2, then v1
-		if v, ok := m.Stats[k]; ok {
-			cache = v
-			break
+	stat := func(keys ...string) (uint64, bool) {
+		for _, k := range keys {
+			if v, ok := m.Stats[k]; ok {
+				return v, true
+			}
+		}
+		return 0, false
+	}
+	if file, ok := stat("file"); ok { // cgroup v2
+		shmem, _ := stat("shmem")
+		cache = file - min(shmem, file)
+	} else if total, ok := stat("total_cache", "cache"); ok { // cgroup v1
+		if shmem, ok := stat("total_shmem", "shmem"); ok {
+			cache = total - min(shmem, total)
+		} else {
+			cache, _ = stat("total_inactive_file", "inactive_file")
 		}
 	}
 	cache = min(cache, m.Usage)

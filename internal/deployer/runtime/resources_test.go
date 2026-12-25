@@ -206,6 +206,38 @@ func TestSamplerHonestMemoryAndCPUDeltas(t *testing.T) {
 	assert.Len(t, h.History.CPU, 2)
 }
 
+// Shared memory (tmpfs, /dev/shm) is in cgroup v2's file but the kernel cannot drop it: a browser worker holding
+// 1 GiB in /dev/shm holds it, while the builder's page cache stays out.
+func TestSamplerCountsSharedMemory(t *testing.T) {
+	e := newResEnv(t)
+	e.hubStack()
+	w := stats(1200<<20, 1100<<20, 2<<30, 0, 0)
+	w.MemoryStats.Stats["shmem"] = 1 << 30
+	e.d.setStats("fh-mod-librus.w-0123456789abcdef", w)
+	e.d.setStats("fh-modules", stats(1600<<20, 1400<<20, 2<<30, 0, 0))
+	require.NoError(t, e.s.sample(t.Context()))
+	r, err := e.s.Resources(t.Context(), false, false)
+	require.NoError(t, err)
+	wk := names(r)["fh-mod-librus.w-0123456789abcdef"]
+	assert.Equal(t, uint64(1124<<20), wk.Mem, "usage − (file − shmem): the shared memory counts")
+	assert.Equal(t, uint64(76<<20), wk.MemCache, "file − shmem")
+	assert.Equal(t, uint64(200<<20), names(r)["fh-modules"].Mem, "the builder's page cache stays out")
+}
+
+func TestHonestMemoryCgroupV1(t *testing.T) {
+	m := func(stats map[string]uint64) container.MemoryStats {
+		return container.MemoryStats{Usage: 1000, Stats: stats}
+	}
+	mem, cache := honestMemory(m(map[string]uint64{"total_cache": 600, "total_shmem": 400, "total_inactive_file": 50}))
+	assert.Equal(t, [2]uint64{800, 200}, [2]uint64{mem, cache}, "total_cache − total_shmem")
+	mem, cache = honestMemory(m(map[string]uint64{"total_cache": 600, "total_inactive_file": 150}))
+	assert.Equal(t, [2]uint64{850, 150}, [2]uint64{mem, cache}, "without shmem: usage − total_inactive_file")
+	mem, cache = honestMemory(m(map[string]uint64{"file": 300, "shmem": 500}))
+	assert.Equal(t, [2]uint64{1000, 0}, [2]uint64{mem, cache}, "clamped")
+	mem, cache = honestMemory(m(map[string]uint64{"file": 3000}))
+	assert.Equal(t, [2]uint64{0, 1000}, [2]uint64{mem, cache}, "never below zero")
+}
+
 func TestSamplerHistoryAndPeaksKeepAnHour(t *testing.T) {
 	e := newResEnv(t)
 	e.d.addContainer("fh-hub", map[string]string{labelCompose: "family-hub", labelService: "hub"})
