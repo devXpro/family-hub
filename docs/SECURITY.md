@@ -1180,11 +1180,14 @@ so no message of one kind reads as another.
 - **Exports** (CONTRACT.md "Exports"). The hub hands a module's stored bundles to the app's session only (403
   `device_required` for a browser), with the mapping from its own copy of the manifest, after checking each bundle's
   form, shape and key; it never stores, logs, audits or echoes one. The plaintext exists only on the phone that sealed
-  the bundles, after one Face ID for exactly the bundles the person ticked (a batch opener bound to those strings, each
-  opened once, within 60 s), and leaves it only through the system's export to an app the person picks in the system
-  sheet. No MCP tool and no web page can start it. A lying hub or module can withhold, reorder or substitute bundles:
-  only bundles this phone signed open; another of the person's own bundles carries its own bound address (so a
-  credential keeps its own site); `expect` catches a swap where it matters; a wrong title is the residual.
+  the bundles, after one Face ID for exactly the bundles the person ticked (one per ticked id: the app refuses an answer
+  that repeats an id; a batch opener bound to those strings, each opened once, within 60 s), and leaves it only
+  through the system's export to an app the person picks in the system sheet. No MCP tool and no web page can start
+  it. A lying hub or module can withhold, reorder or substitute bundles: only bundles this phone signed open; another
+  of the person's own bundles carries its own bound address (so a credential keeps its own site); `expect` catches a
+  swap where it matters; a wrong title is the residual. The mapping names three different fields (the hub's
+  validation and the app both check), and the app reads the website only from the bundle's bound text, so a sealed
+  value never leaves as a username's or a website's field by the mapping's word.
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
