@@ -568,10 +568,11 @@ module switched off for the family changes nothing here: its open confirmations 
 
    With a mint (CONTRACT.md "Minting a bundle"), before Face ID: the item passes the app's copy of `confirm.CheckItem`'s
    mint rules and every generate rule has a length (`failed`/`rules`, unsigned, nothing made); a receiver's key and pin
-   as above. The sheet adds the facts "To save, sealed to this iPhone": the `bound` and `values` entries in full, and
-   each generated field as "N characters, made on this iPhone". After one Face ID: make the values
-   (`confirm.Generate`'s algorithm over `SecRandomCopyBytes`; vectors in `docs/snippets/generate-vector.json`), seal
-   the bundle of `mint.form` to this phone's own `agree` key and sign it with its bundle key (`failed`/`too_large` past
+   as above. The sheet leads, above the module's title, with the facts "To save, sealed to this iPhone": the bound
+   site first, then the `bound` and `values` entries in full (joiners written out), named by the form's kept labels
+   or plainly ("Website"), and each generated field as "N characters, made on this iPhone". After one Face ID: make
+   the values (`confirm.Generate`'s algorithm over `SecRandomCopyBytes`; vectors in
+   `docs/snippets/generate-vector.json`), seal the bundle of `mint.form` to this phone's own `agree` key and sign it with its bundle key (`failed`/`too_large` past
    2 KiB), for a receiver seal the same values in the envelope, sign the v2 decision over both and send the bundle with
    it. A new receiver is pinned only then. Never show a generated value; keep nothing; a retry sends the same body.
 4. Pins live in the Keychain of this device only, per hub, module and receiver id: the identity key, the name, when.

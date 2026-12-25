@@ -1152,8 +1152,9 @@ so no message of one kind reads as another.
   a new bundle of a module form; every such record is still made by the phone after Face ID, with its own keys, so the
   phone later opens it as one of its own, and the rule that the phone opens only bundles its own bundle key signed holds.
   - *A lying module* can mint a record for any site and login: the sheet shows every given value and bound text in
-    full ("To save, sealed to this iPhone"), a password can never be given (the hub refuses a `values` key whose field
-    is a password field, and the phone shows any given value in clear), and the generated value goes only into the
+    full ("To save, sealed to this iPhone", first on the sheet with the bound site leading, above the module's own
+    title; a zero-width joiner or non-joiner written out), a password can never be given (the hub refuses a `values`
+    key whose field is a password field, and the phone shows any given value in clear), and the generated value goes only into the
     bundle and to a receiver the phone trusts (the same key and pin checks as a login). The harm is clutter. It cannot
     choose or weaken the value beyond the floor: every candidate is uniformly random over the alphabet, `pattern`,
     `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is at least 12 (the site's

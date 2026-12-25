@@ -84,14 +84,21 @@ final class ConfirmSheetUITests: XCTestCase {
         outcome(app, "Denied")
     }
 
-    /// A mint (a sign-up): the sheet lists what this iPhone saves (the bound texts and the login in full) and the
-    /// password it makes by its length only; approving trusts the receiver first, then one Face ID makes the password,
-    /// saves it and sends it.
+    /// A mint (a sign-up): the sheet lists what this iPhone saves first, the bound site leading as «Website» above the
+    /// module's title (the bound texts and the login in full, named plainly), and the password it makes by its length
+    /// only; approving trusts the receiver first, then one Face ID makes the password, saves it and sends it.
     func testASignUpShowsWhatItSavesAndMakesThePasswordHere() throws {
         let app = launch("signup")
-        XCTAssertTrue(app.staticTexts["Create a login on example.com?"].waitForExistence(timeout: 15))
+        let title = app.staticTexts["Create a login on example.com?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["alice@example.com"].exists, "the login in full:\n\(app.debugDescription)")
-        XCTAssertTrue(app.staticTexts["https://example.com"].exists)
+        let site = app.staticTexts["https://example.com"]
+        XCTAssertTrue(site.exists)
+        // «Website» and «Alias», or the form's own labels when an earlier test of this run read the form: never the raw
+        // keys.
+        XCTAssertFalse(app.staticTexts["site"].exists || app.staticTexts["alias"].exists,
+                       "no raw keys:\n\(app.debugDescription)")
+        XCTAssertLessThan(site.frame.minY, title.frame.minY, "the bound site leads, above the module's title")
         XCTAssertTrue(app.staticTexts["20 characters, made on this iPhone"].exists)
         shoot(app, "sheet-signup")
         app.buttons["confirm.approve"].tap()

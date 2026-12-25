@@ -116,8 +116,8 @@ struct ConfirmMintTests {
         let r = try request(it)
         let e = engine(try pinned())
         #expect(e.mintFacts(r) == MintFacts(
-            given: [.init(key: "alias", value: "example.com"), .init(key: "site", value: "https://example.com"),
-                    .init(key: "login", value: "alice@example.com")],
+            given: [.init(key: "site", value: "https://example.com", isWebsite: true),
+                    .init(key: "alias", value: "example.com"), .init(key: "login", value: "alice@example.com")],
             made: [.init(key: "password", length: 20)]))
         let approval = try e.approve(r, keys: try await keys(), trust: false, signBundle: try signBundle())
         let a = approval.answer

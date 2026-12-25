@@ -1293,9 +1293,11 @@ way, [`docs/snippets/generate-vector.json`](snippets/generate-vector.json) has t
 **The phone.** Before Face ID, with nothing made yet (each failure an unsigned answer): the item passes its own copy
 of the rules above, else `failed`/`rules`; every rule has a length, else `failed`/`rules` ("This iPhone cannot make a
 password that fits this site's rules."); a receiver's key and pin are checked as for a login (`receiver_key`,
-`receiver_changed`, the trust step for a new one); the phone holds device keys for the hub. The sheet shows the
-module's title, lines and code, then the phone's own facts "To save, sealed to this iPhone": each `bound` and `values`
-entry as `key: value`, and each `generate` key as "`key`: N characters, made on this iPhone". After one Face ID it
+`receiver_changed`, the trust step for a new one); the phone holds device keys for the hub. The sheet leads with the
+phone's own facts "To save, sealed to this iPhone", above the module's title, lines and code: a `bound` web address
+first (the site), then the other `bound` and the `values` entries in full (a zero-width joiner or non-joiner written
+out), and each `generate` key as "N characters, made on this iPhone". A field is named by the form's label the phone
+kept from reading the form, else plainly ("Website" for the site, else the key as a word). After one Face ID it
 makes the values, seals the bundle of `form` to its own key agreement key for the item's `acc` and `person` (bound
 texts without empty ones; over 2048 bytes is `failed`/`too_large`), with a receiver seals the envelope (with
 `"mint": true`), signs the **v2 decision** (it covers the bundle, [formats](#formats)) and sends `{decision: approved, decided_at, device_key,

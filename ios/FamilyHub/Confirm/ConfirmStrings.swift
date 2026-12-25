@@ -499,6 +499,11 @@ extension L {
                   comment: "Section header on the confirmation sheet when a service asks this iPhone to create a new login (e.g. a password for a site the assistant signs up on): below it, the site, the login and the password this iPhone will make, which are saved encrypted to this iPhone's own key. Short.")
         }
 
+        static var mintWebsite: LocalizedStringResource {
+            .init("confirm.mint.website", defaultValue: "Website", table: "Confirm",
+                  comment: "On the confirmation sheet of a new login, the name of the first line: the address of the site the login is for, e.g. \"https://example.com\". Shown when this iPhone does not know the service's own name for that field. One word, no full stop.")
+        }
+
         static func mintMade(_ count: Int) -> LocalizedStringResource {
             .init("confirm.mint.made", defaultValue: "\(count) characters, made on this iPhone", table: "Confirm",
                   comment: "On the confirmation sheet of a new login, beside a field name such as \"password\": this iPhone will generate that value itself after Face ID, with this many characters; it is never shown. Placeholder: the number of characters, 8 to 64.")

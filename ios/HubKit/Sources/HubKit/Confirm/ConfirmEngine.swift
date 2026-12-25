@@ -135,12 +135,36 @@ public enum ConfirmTrustError: Error, Sendable, Hashable {
     case needsCode
 }
 
-/// What the sheet of a mint lists under "To save, sealed to this iPhone": the texts bound in and the given values as
-/// they are (keys raw, as a confirmation carries no form labels), then each generated field with its length.
+/// What the sheet of a mint lists under "To save, sealed to this iPhone", above the module's own title: the texts bound
+/// in (a web address first: the site the bundle is for) and the given values as they are, then each generated field
+/// with its length. A confirmation carries no form labels: the sheet names a field by the form's label this iPhone
+/// kept, else by a plain word (`isWebsite`, `plainKey`).
 public struct MintFacts: Sendable, Hashable {
     public struct Given: Sendable, Hashable {
         public let key: String
         public let value: String
+        /// A bound text that is a web address (http or https, with a host): the site the bundle is for.
+        public let isWebsite: Bool
+
+        public init(key: String, value: String, isWebsite: Bool = false) {
+            self.key = key
+            self.value = value
+            self.isWebsite = isWebsite
+        }
+
+        /// The value as the sheet shows it: in full, with the zero-width joiner and non-joiner (which the hub lets
+        /// through, invisible otherwise) written out, so that what is shown is all there is.
+        public var shown: String {
+            var out = ""
+            for u in value.unicodeScalars {
+                switch u.value {
+                case 0x200c: out += "<U+200C>"
+                case 0x200d: out += "<U+200D>"
+                default: out.unicodeScalars.append(u)
+                }
+            }
+            return out
+        }
     }
 
     public struct Made: Sendable, Hashable {
@@ -149,10 +173,25 @@ public struct MintFacts: Sendable, Hashable {
         public let length: Int
     }
 
-    /// `bound`, then `values`, each in byte order of the keys.
+    /// The web addresses of `bound`, then the rest of `bound`, then `values`, each in byte order of the keys.
     public let given: [Given]
     /// `generate`, in byte order of the keys.
     public let made: [Made]
+
+    /// A field key as a plain word, for a form whose labels this iPhone has not kept: underscores as spaces, the first
+    /// letter upper case ("new_login" → "New login").
+    public static func plainKey(_ key: String) -> String {
+        let words = key.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// A web address: http or https, with a host.
+    static func isWebAddress(_ text: String) -> Bool {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host(percentEncoded: false)
+        else { return false }
+        return !host.isEmpty
+    }
 }
 
 /// What an approval came to: the answer to send, and for `show` the opened values to show.
@@ -207,7 +246,11 @@ public struct ConfirmEngine: Sendable {
             guard let rule = m.generate[key], let n = try? PasswordGenerator.length(rule) else { return nil }
             made.append(MintFacts.Made(key: key, length: n))
         }
-        let given = sorted(m.bound).map { MintFacts.Given(key: $0, value: m.bound[$0] ?? "") }
+        let bound = sorted(m.bound).map {
+            let value = m.bound[$0] ?? ""
+            return MintFacts.Given(key: $0, value: value, isWebsite: MintFacts.isWebAddress(value))
+        }
+        let given = bound.filter(\.isWebsite) + bound.filter { !$0.isWebsite }
             + sorted(m.values).map { MintFacts.Given(key: $0, value: m.values[$0] ?? "") }
         return MintFacts(given: given, made: made)
     }
