@@ -342,10 +342,10 @@ func (s *Sampler) hubProject(ctx context.Context) (string, error) {
 }
 
 // measureDisk measures the disk now.
-func (s *Sampler) measureDisk(ctx context.Context) (deployapi.Disk, error) {
+func (s *Sampler) measureDisk(ctx context.Context) error {
 	f, err := s.readDisk(ctx)
 	if err != nil {
-		return deployapi.Disk{}, err
+		return err
 	}
 	du := duStack(s.h.cfg.StackDir)
 	d := diskAnswer(f, du)
@@ -353,7 +353,7 @@ func (s *Sampler) measureDisk(ctx context.Context) (deployapi.Disk, error) {
 	s.mu.Lock()
 	s.disk = &d
 	s.mu.Unlock()
-	return d, nil
+	return nil
 }
 
 // diskAnswer puts the facts together.
@@ -420,7 +420,7 @@ func reclaimable(f diskFacts) deployapi.Reclaimable {
 func (s *Sampler) diskLoop(ctx context.Context) {
 	for {
 		s.diskMu.Lock()
-		_, err := s.measureDisk(ctx)
+		err := s.measureDisk(ctx)
 		s.diskMu.Unlock()
 		if err != nil && ctx.Err() == nil {
 			s.warn(&s.diskFailing, "measure the disk", err)
@@ -445,7 +445,7 @@ func (s *Sampler) Disk(ctx context.Context) (deployapi.Disk, error) {
 	fresh := s.disk != nil && s.cfg.Now().Sub(s.disk.MeasuredAt) < s.cfg.DiskMin
 	s.mu.Unlock()
 	if !fresh {
-		if _, err := s.measureDisk(ctx); err != nil {
+		if err := s.measureDisk(ctx); err != nil {
 			s.diskMu.Unlock()
 			s.log.Warn("measure the disk", zap.Error(err))
 			return deployapi.Disk{}, err

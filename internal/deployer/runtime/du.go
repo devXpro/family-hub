@@ -16,7 +16,7 @@ func statfs(path string) (deployapi.DiskTotals, error) {
 	if err := syscall.Statfs(path, &st); err != nil {
 		return deployapi.DiskTotals{}, err
 	}
-	bs := uint64(st.Bsize) //nolint:gosec,unconvert // G115: a block size is positive; its type differs by OS
+	bs := nonNegative(st.Bsize)
 	return deployapi.DiskTotals{
 		Total:    st.Blocks * bs,
 		Used:     (st.Blocks - st.Bfree) * bs,
@@ -55,13 +55,13 @@ func duStack(root string) stackUsage {
 			return nil
 		}
 		if st.Nlink > 1 && !d.IsDir() {
-			k := inode{dev: uint64(st.Dev), ino: st.Ino} //nolint:gosec,unconvert // G115: device numbers; the type differs by OS
+			k := inode{dev: nonNegative(st.Dev), ino: st.Ino}
 			if seen[k] {
 				return nil
 			}
 			seen[k] = true
 		}
-		size := uint64(st.Blocks) * 512 //nolint:gosec // G115: a block count is never negative
+		size := nonNegative(st.Blocks) * 512
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return nil
@@ -87,4 +87,12 @@ func (u *stackUsage) add(rel string, size uint64) {
 	default:
 		u.HubData += size
 	}
+}
+
+// nonNegative is a statfs or stat field as a uint64, whatever its type on this OS; a negative one is 0.
+func nonNegative[T int32 | int64 | uint32 | uint64](v T) uint64 {
+	if v < 0 {
+		return 0
+	}
+	return uint64(v)
 }

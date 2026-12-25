@@ -190,6 +190,11 @@ func TestServeAnswersTheHub(t *testing.T) {
 	status, body := signedGet(t, sock, priv, "/v1/tunnels")
 	assert.Equal(t, 200, status, body)
 	assert.Contains(t, body, `"tunnels":[]`)
+	// The sampler serves the resources' endpoints (their answers need Docker and /proc, which a test host may lack).
+	for _, path := range []string{"/v1/resources", "/v1/resources/disk"} {
+		status, body := signedGet(t, sock, priv, path)
+		assert.NotEqual(t, 404, status, "%s: %s", path, body)
+	}
 
 	_, otherKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)

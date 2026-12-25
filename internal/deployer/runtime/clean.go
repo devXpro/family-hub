@@ -89,7 +89,7 @@ func (s *Sampler) CleanDisk(ctx context.Context, job string, log io.Writer) (str
 	s.log.Info("cleaned the disk", zap.Uint64("freed", res.Freed), zap.Int("errors", len(errs)))
 
 	s.diskMu.Lock()
-	if _, err := s.measureDisk(ctx); err != nil {
+	if err := s.measureDisk(ctx); err != nil {
 		s.log.Warn("measure the disk after the clean", zap.Error(err))
 	}
 	s.diskMu.Unlock()
