@@ -27,7 +27,9 @@ comes later (it lists `mint` only in the build that does all of it).
   (`no_devices`/`no_keys` otherwise), takes an approval only with a bundle sealed to the approving phone's own key,
   keeps that bundle with the result and forgets it with the envelope. The request hash gains a mint part, and every
   decision of a mint is signed as `fh-confirm-decision/v2`, which covers the bundle (`confirm.LabelDecisionV2`,
-  `Decision.Mint`/`Bundle`; `VerifyAnswer` knows both). New failure reason `rules`.
+  `Decision.Mint`/`Bundle`; `VerifyAnswer` knows both). New failure reason `rules`. The phone marks a mint's
+  envelope (`confirm.Envelope.Mint`, `"mint": true`, signed; an envelope without it keeps its statement byte for byte),
+  and a receiver must refuse an envelope whose context and mark disagree.
 - **The generator** (`confirm.Generate`, `confirm.GenerateLength`): uniformly random characters of fixed alphabets
   with no modulo bias, a floor of 12 characters, checks that only reject; `docs/snippets/generate-vector.json` and a
   mint case in `docs/snippets/confirm-vector.json` for the iPhone app's tests.

@@ -278,7 +278,7 @@ func TestVerifyAnswerMint(t *testing.T) {
 		vAccount, vPerson, vForm)
 	require.NoError(t, err)
 	env, err := SealEnvelope(sign.ecdsa, rkey.pub(), Envelope{V: 1, Confirm: it.ID, Request: Encode(hash),
-		Context: it.Mint.Context, Values: values, Bound: it.Mint.Bound}, vHub, vModule, vReceive)
+		Context: it.Mint.Context, Values: values, Bound: it.Mint.Bound, Mint: true}, vHub, vModule, vReceive)
 	require.NoError(t, err)
 	answer := func(item contract.OutboxItem, state, reason, envelope, bundle string, v2 bool) contract.NotifyResult {
 		h := RequestHash(vHub, vModule, item)

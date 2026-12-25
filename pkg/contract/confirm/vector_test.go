@@ -5,7 +5,8 @@ package confirm
 // to the device and signed with its bundle key, forged bundles the phone must refuse, a receiver's signed key, two
 // confirmation items (a bundle for a receiver, a bundle to show) with their request tuples and hashes, a signed
 // envelope, signed decisions with their results, refusals that must fail, and a mint confirmation (its item and hash,
-// the bundle and the envelope the phone made, its v2 decisions and answers a module refuses). TestVector checks that the file's
+// the bundle and the envelope the phone made, marked "mint", the same envelope without the mark that a receiver must
+// refuse, its v2 decisions and answers a module refuses). TestVector checks that the file's
 // deterministic parts are exactly what this package computes, that every ciphertext opens and every signature
 // verifies, and that every refusal fails. To write it again (the randomness is seeded, so the same Go release writes
 // the same bytes):
@@ -168,7 +169,9 @@ type vector struct {
 
 // vMint is a mint confirmation (docs/CONTRACT.md, "Minting a bundle"): the item (with a receiver) and its request
 // hash, what the phone made and sealed (plain: the given and the generated values, the bound texts), the bundle it
-// made with its binding, the envelope to the receiver, its signed v2 decisions, and answers a module refuses.
+// made with its binding, the envelope to the receiver (marked "mint"), the same envelope with the mark removed and the
+// phone's signature kept (Unmarked: its signature does not verify), its signed v2 decisions, and answers a module
+// refuses.
 type vMint struct {
 	vItem
 	Plain     Bundle                  `json:"plain"`
@@ -176,10 +179,11 @@ type vMint struct {
 	Statement string                  `json:"bundle_statement"` // base64url: what the bundle's signature signs
 	Bundle    string                  `json:"bundle"`
 	Envelope  vEnvelope               `json:"envelope"`
-	Approval  vDecision               `json:"approval"` // v2, with the bundle and the envelope
-	Denial    vDecision               `json:"denial"`   // v2, neither
-	Rules     vDecision               `json:"rules"`    // v2, failed/rules
-	Refusals  []contract.NotifyResult `json:"refusals"` // VerifyAnswer refuses each for the item
+	Unmarked  string                  `json:"unmarked_envelope"` // OpenEnvelope refuses it: ErrSignature
+	Approval  vDecision               `json:"approval"`          // v2, with the bundle and the envelope
+	Denial    vDecision               `json:"denial"`            // v2, neither
+	Rules     vDecision               `json:"rules"`             // v2, failed/rules
+	Refusals  []contract.NotifyResult `json:"refusals"`          // VerifyAnswer refuses each for the item
 }
 
 type vectorKeys struct{ sign, agree, bundle, identity, rkey testKey }
@@ -398,7 +402,7 @@ func makeMintVector(t *testing.T, k vectorKeys, other string, decided int64) vMi
 	hash := RequestHash(vHub, vModule, it)
 	at := decided + 60000
 	env := Envelope{V: EnvelopeVersion, Confirm: it.ID, Request: Encode(hash), Context: m.Context,
-		Values: plain.Values, Bound: plain.Bound, ApprovedAt: at}
+		Values: plain.Values, Bound: plain.Bound, ApprovedAt: at, Mint: true}
 	envValue, err := SealEnvelope(k.sign.ecdsa, k.rkey.pub(), env, vHub, vModule, vReceive)
 	require.NoError(t, err)
 	opened, err := OpenEnvelope(k.rkey.ecdh, envValue, vHub, vModule, vReceive, it.ID)
@@ -447,7 +451,24 @@ func makeMintVector(t *testing.T, k vectorKeys, other string, decided int64) vMi
 			return r
 		}(),
 	}
+	v.Unmarked = sealUnmarked(t, k, opened) // last: the seeded randomness of everything before stays as it was
 	return v
+}
+
+// sealUnmarked seals env, a mint's signed envelope, again to the receiver's key with Mint removed and the phone's
+// signature kept: what a module or a hub that knows the receiver's public key could make of a mint's envelope to pass
+// it off as a stored login. Its signature does not verify.
+func sealUnmarked(t *testing.T, k vectorKeys, env Envelope) string {
+	t.Helper()
+	require.True(t, env.Mint)
+	env.Mint = false
+	plain, err := json.Marshal(env)
+	require.NoError(t, err)
+	plain = append(plain, make([]byte, EnvelopePad-len(plain)%EnvelopePad)...) // zero bytes, as SealEnvelope pads
+	kid := KID(k.rkey.pub())
+	ct, err := sealTo(k.rkey.pub(), EnvelopeInfo(vHub, vModule, vReceive, kid, env.Confirm), plain)
+	require.NoError(t, err)
+	return EnvelopePrefix + kid + "." + Encode(ct)
 }
 
 func TestVector(t *testing.T) {
@@ -642,6 +663,12 @@ func checkMintVector(t *testing.T, k vectorKeys, v vMint, now time.Time) {
 	assert.Equal(t, v.RequestHash, env.Request)
 	assert.Equal(t, Encode(EnvelopeInfo(vHub, vModule, vReceive, KID(k.rkey.pub()), it.ID)), v.Envelope.Info)
 	assert.Equal(t, Encode(env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))), v.Envelope.Statement)
+	// It is marked: "mint" is in the JSON and the statement's last field; without the mark it does not verify.
+	assert.True(t, env.Mint)
+	st := env.Statement(vHub, vModule, vReceive, KID(k.rkey.pub()))
+	assert.Equal(t, "\x00\x00\x00\x04mint", string(st[len(st)-8:]))
+	_, err = OpenEnvelope(k.rkey.ecdh, v.Unmarked, vHub, vModule, vReceive, it.ID)
+	require.ErrorIs(t, err, ErrSignature)
 
 	// The decisions are v2 and verify; the refusals do not.
 	h, err := Decode(v.RequestHash)
