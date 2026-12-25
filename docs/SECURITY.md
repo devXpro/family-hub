@@ -1156,8 +1156,8 @@ so no message of one kind reads as another.
     is a password field, and the phone shows any given value in clear), and the generated value goes only into the
     bundle and to a receiver the phone trusts (the same key and pin checks as a login). The harm is clutter. It cannot
     choose or weaken the value beyond the floor: every candidate is uniformly random over the alphabet, `pattern`,
-    `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is at least 12 (8 when
-    the site caps lower). It cannot get the phone to mint twice for one item: a retry sends the same answer.
+    `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is at least 12 (the site's
+    maximum when it caps lower, never under 8). It cannot get the phone to mint twice for one item: a retry sends the same answer.
   - *A lying hub* can swap the returned bundle for another authentic bundle of the person: the v2 decision signs the
     SHA-256 of the bundle string, and the request hash binds the hub, the module, the account, the person and the form,
     so a module that checks the answer (`confirm.VerifyAnswer`) refuses the swap; the phone binds the same values into
