@@ -27,7 +27,7 @@ struct ResourcesView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { ResSubTabBar(selection: $model.tab) }
             .task(id: model.tab) {
                 model.bind(hub)
-                model.onResources = { [weak store] in store?.noteResources($0) }
+                model.onResources = { [store] in store.noteResources($0) }
                 await model.poll { [scenePhase] in scenePhase == .active }
             }
             .refreshable {
