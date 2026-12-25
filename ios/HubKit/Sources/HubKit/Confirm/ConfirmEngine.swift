@@ -179,12 +179,19 @@ public struct ConfirmEngine: Sendable {
     public let now: @Sendable () -> Date
     /// A new random source for each mint's values: `SecRandomCopyBytes`; a known stream in tests.
     public let random: @Sendable () -> any RandomSource
+    /// How long a mint's pattern checks may take in all, across every candidate and rule; past it the mint ends
+    /// `failed`/`rules` before anything is sealed (a page's pattern must not hang the phone).
+    public let patternBudget: Duration
+
+    public static let defaultPatternBudget: Duration = .milliseconds(200)
 
     public init(pins: any ReceiverPinStore, now: @escaping @Sendable () -> Date = { Date() },
-                random: @escaping @Sendable () -> any RandomSource = { SystemRandomSource() }) {
+                random: @escaping @Sendable () -> any RandomSource = { SystemRandomSource() },
+                patternBudget: Duration = ConfirmEngine.defaultPatternBudget) {
         self.pins = pins
         self.now = now
         self.random = random
+        self.patternBudget = patternBudget
     }
 
     /// A mint's checks before Face ID, with no plaintext: the item passes this iPhone's mirror of the hub's mint rules
@@ -288,11 +295,11 @@ public struct ConfirmEngine: Sendable {
     /// and the approval is signed (no envelope).
     ///
     /// A mint (`mint`) is checked again (M1, M2; else `failed`/`rules`), its receiver as a bundle's; then this iPhone
-    /// generates each value (G1, a failure `failed`/`rules`), seals them with the given values and bound texts as a new
-    /// bundle of the mint's form to its own key, signed with its bundle key through `signBundle` (G2, required for a
-    /// mint), seals the same values into the envelope for a receiver (G3), and signs the v2 decision over both (G4);
-    /// a new receiver is pinned only then (G5). Every signed answer on a mint is v2. The generated values are never
-    /// handed back.
+    /// generates each value (G1; a failure, or pattern checks that pass `patternBudget`, is `failed`/`rules`), seals
+    /// them with the given values and bound texts as a new bundle of the mint's form to its own key, signed with its
+    /// bundle key through `signBundle` (G2, required for a mint), seals the same values into the envelope for a
+    /// receiver (G3), and signs the v2 decision over both (G4); a new receiver is pinned only then (G5). Every signed
+    /// answer on a mint is v2. The generated values are never handed back.
     public func approve(_ r: ConfirmRequest, keys: UnlockedDeviceKeys, trust: Bool, kept: [String] = [],
                         signBundle: ((Data) throws -> Data)? = nil) throws -> ConfirmApproval {
         let at = Self.millis(now())
@@ -438,14 +445,17 @@ public struct ConfirmEngine: Sendable {
         }
         // Without the bundle key nothing can be saved: nothing is made or sent.
         guard let signBundle else { throw DeviceKeyError.unavailable }
-        // G1: one random source for the item's values, in byte order of the keys.
+        // G1: one random source for the item's values, in byte order of the keys; the pattern checks of all of them
+        // share one time budget.
         var values = mint.values
         defer { values = [:] }
         let random = random()
+        let deadline = ContinuousClock.now.advanced(by: patternBudget)
         for key in mint.generate.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
             guard let rule = mint.generate[key],
-                  let value = try? PasswordGenerator.generate(rule, random: random,
-                                                              match: PasswordGenerator.matcher(rule.pattern))
+                  let value = try? PasswordGenerator.generate(
+                      rule, random: random, match: PasswordGenerator.matcher(rule.pattern, deadline: deadline),
+                      deadline: deadline)
             else { return try signed(.failed, .rules, nil, nil) }
             values[key] = value
         }

@@ -228,6 +228,30 @@ struct ConfirmMintTests {
         #expect(try verifies(failed, never))
     }
 
+    /// SR-A L3: a pattern that makes the regex engine backtrack for ages ends `failed`/`rules` within the budget, and so
+    /// does any pattern check once the budget is spent; nothing is sealed.
+    @Test func aPatternThatTakesTooLongEndsInRulesWithoutHanging() async throws {
+        let slow = try item {
+            $0.generate = ["password": GenerateRule(length: 64, symbols: "basic", pattern: "(([A-Za-z0-9-])+)+!")]
+        }
+        let start = ContinuousClock.now
+        let a = try engine(try pinned()).approve(try request(slow), keys: try await keys(), trust: false,
+                                                 signBundle: try signBundle()).answer
+        #expect(ContinuousClock.now - start < .seconds(3))
+        #expect(a.decision == .failed && a.reason == "rules" && a.bundle == nil && a.envelope == nil)
+
+        let t = now
+        let spent = ConfirmEngine(pins: try pinned(), now: { t }, patternBudget: .zero)
+        let fine = try item { $0.generate = ["password": GenerateRule(length: 20, symbols: "basic", pattern: ".*")] }
+        let b = try spent.approve(try request(fine), keys: try await keys(), trust: false,
+                                  signBundle: try signBundle()).answer
+        #expect(b.decision == .failed && b.reason == "rules" && b.bundle == nil)
+        // Without a pattern the budget does not matter.
+        let none = try spent.approve(try request(try item()), keys: try await keys(), trust: false,
+                                     signBundle: try signBundle()).answer
+        #expect(none.decision == .approved)
+    }
+
     @Test func aMintWithoutAReceiverReturnsOnlyTheBundle() async throws {
         let it = try item {
             $0.receiver = nil

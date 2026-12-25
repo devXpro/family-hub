@@ -185,6 +185,31 @@ struct PasswordGeneratorTests {
         #expect(PasswordGenerator.matcher("") == nil)
     }
 
+    /// A page's pattern can make the regex engine backtrack for ages: past the deadline a running match stops (no
+    /// match), and the generator gives up with `rules` instead of checking more candidates.
+    @Test func thePatternCheckIsBoundedByTime() throws {
+        let past = ContinuousClock.now
+        let catastrophic = "(([A-Za-z0-9-])+)+!"
+        let soon = ContinuousClock.now.advanced(by: .milliseconds(50))
+        let stopped = try #require(PasswordGenerator.matcher(catastrophic, deadline: soon))
+        let start = ContinuousClock.now
+        #expect(!stopped(String(repeating: "aB3", count: 21)))
+        #expect(ContinuousClock.now - start < .seconds(2))
+        // A deadline that passed: rules at the first pattern check; without a pattern the deadline does not matter.
+        let rule = GenerateRule(length: 20, symbols: "basic", pattern: "[a-z].*")
+        #expect(throws: PasswordGeneratorError.rules) {
+            try PasswordGenerator.generate(rule, random: SystemRandomSource(),
+                                           match: PasswordGenerator.matcher(rule.pattern, deadline: past),
+                                           deadline: past)
+        }
+        _ = try PasswordGenerator.generate(GenerateRule(length: 20, symbols: "basic"), random: SystemRandomSource(),
+                                           match: nil, deadline: past)
+        // Before the deadline a match is a match.
+        let later = ContinuousClock.now.advanced(by: .seconds(60))
+        let open = try #require(PasswordGenerator.matcher("[a-z].*", deadline: later))
+        #expect(open("abc"))
+    }
+
     @Test func aStreamThatRunsOutIsRandomNotAValue() {
         #expect(throws: PasswordGeneratorError.random) {
             try PasswordGenerator.generate(GenerateRule(length: 12, symbols: "none"), random: StreamRandom([0, 1]),

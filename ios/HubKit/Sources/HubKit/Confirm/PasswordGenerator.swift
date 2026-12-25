@@ -65,9 +65,11 @@ public enum PasswordGenerator {
     /// A value under `r` from `random`: up to `GenerateRule.maxTries` uniformly random candidates of `length(r)`
     /// characters (`basic` puts a dash at every seventh place but the last), the first that holds a lower, an upper
     /// and a digit (and a symbol for `extended`), no run longer than `maxConsecutive`, and passes `match` (the
-    /// pattern, when the rule has one; nil: none). An unknown symbol set is `rules`.
-    public static func generate(_ r: GenerateRule, random: any RandomSource,
-                                match: ((String) -> Bool)?) throws(PasswordGeneratorError) -> String {
+    /// pattern, when the rule has one; nil: none). An unknown symbol set is `rules`. With a `deadline`, a candidate
+    /// that still needs the pattern check once it has passed is `rules` too: a page's pattern can make the regex engine
+    /// backtrack for a very long time, and the phone must not hang (give `matcher` the same deadline).
+    public static func generate(_ r: GenerateRule, random: any RandomSource, match: ((String) -> Bool)?,
+                                deadline: ContinuousClock.Instant? = nil) throws(PasswordGeneratorError) -> String {
         let n = try length(r)
         let basic = r.symbols == GenerateRule.Symbols.basic
         let extended = r.symbols == GenerateRule.Symbols.extended
@@ -85,17 +87,35 @@ public enum PasswordGenerator {
             }
             guard holdsClasses(c, symbol: extended), runs(c, atMost: r.maxConsecutive) else { continue }
             let value = String(decoding: c, as: UTF8.self)
-            if !r.pattern.isEmpty, let match, !match(value) { continue }
+            if !r.pattern.isEmpty, let match {
+                if let deadline, ContinuousClock.now >= deadline { throw .rules }
+                guard match(value) else { continue }
+            }
             return value
         }
         throw .rules
     }
 
     /// The site's pattern as the phone checks it: `NSRegularExpression` of `^(?:pattern)$` over the whole value. Nil
-    /// for no pattern, and for one ICU cannot compile (the receiver's check at fill is authoritative).
-    public static func matcher(_ pattern: String) -> (@Sendable (String) -> Bool)? {
+    /// for no pattern, and for one ICU cannot compile (the receiver's check at fill is authoritative). With a
+    /// `deadline`, a match still running then is stopped (ICU reports progress during a long match) and counts as no
+    /// match; `generate` with the same deadline then ends in `rules`.
+    public static func matcher(_ pattern: String,
+                               deadline: ContinuousClock.Instant? = nil) -> (@Sendable (String) -> Bool)? {
         guard !pattern.isEmpty, let re = try? NSRegularExpression(pattern: "^(?:" + pattern + ")$") else { return nil }
-        return { s in re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+        return { s in
+            let whole = NSRange(s.startIndex..., in: s)
+            var matched = false
+            re.enumerateMatches(in: s, options: [.reportProgress], range: whole) { result, _, stop in
+                if let result, result.range == whole {
+                    matched = true
+                    stop.pointee = true
+                } else if let deadline, ContinuousClock.now >= deadline {
+                    stop.pointee = true
+                }
+            }
+            return matched
+        }
     }
 
     /// A uniform index below `k`: bytes of `256 - 256 mod k` and above are skipped.
