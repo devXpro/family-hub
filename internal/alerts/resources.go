@@ -122,7 +122,7 @@ func (w *Watcher) roundResources(ctx context.Context, memory, disk bool) {
 }
 
 // CheckMemory reads every container of the hub with its last hour and updates the memory alerts. A container whose
-// alert is on and that is gone clears it.
+// alert is on and that stays gone for ResourceAfter clears it.
 func (w *Watcher) CheckMemory(ctx context.Context) error {
 	if w.opts.Resources == nil {
 		return nil
@@ -193,15 +193,18 @@ func (w *Watcher) step(a *resAlert, now time.Time) {
 	}
 }
 
-// gone ends the alert of a container that is no more; one that never started goes silently.
+// gone handles a container missing from a check: one whose alert never started goes silently; an alert that is on
+// counts its absence as time below the clear threshold, so it clears only after the container stayed away (or below)
+// for ResourceAfter, and a sample that merely missed it (a stats timeout) clears nothing.
 func (w *Watcher) gone(k string, a *resAlert, now time.Time) {
 	if !a.started {
 		delete(w.res.alerts, k)
 		return
 	}
-	if !a.cleared {
-		a.cleared, a.clearedAt = true, now
+	if a.underSince.IsZero() {
+		a.underSince = now
 	}
+	w.step(a, now)
 }
 
 // CheckDisk reads the disk and updates the disk alert: it starts below DiskStartPercent free and clears above

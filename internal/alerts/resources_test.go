@@ -179,7 +179,7 @@ func TestMemoryAlertSilences(t *testing.T) {
 	assert.Empty(t, e.w.ActiveResources())
 }
 
-// A container whose alert is on and that goes clears it; a hub container is named as the hub's.
+// A container whose alert is on and that stays gone for 3 minutes clears it; a hub container is named as the hub's.
 func TestMemoryAlertOfAContainerThatGoes(t *testing.T) {
 	e, src := newResEnv(t)
 	src.mu.Lock()
@@ -194,9 +194,36 @@ func TestMemoryAlertOfAContainerThatGoes(t *testing.T) {
 	src.mu.Lock()
 	src.containers = nil
 	src.mu.Unlock()
+	for range 3 {
+		resTick(t, e)
+	}
+	assert.Len(t, e.tg.messages(), 1, "gone for less than 3 minutes")
 	resTick(t, e)
 	require.Len(t, e.tg.messages(), 2)
 	assert.Contains(t, e.tg.messages()[1], "fh-mongo (hub core, service) is back below its memory limit")
+}
+
+// A container missing from one sample (its stats timed out) keeps its alert: no clear, no second start.
+func TestMemoryAlertSurvivesAMissedSample(t *testing.T) {
+	e, src := newResEnv(t)
+	src.worker(1880 * mb)
+	for range 4 {
+		resTick(t, e)
+	}
+	require.Len(t, e.tg.messages(), 1)
+	for range 3 {
+		src.mu.Lock()
+		kept := src.containers
+		src.containers = nil
+		src.mu.Unlock()
+		resTick(t, e)
+		src.mu.Lock()
+		src.containers = kept
+		src.mu.Unlock()
+		resTick(t, e)
+	}
+	assert.Len(t, e.tg.messages(), 1, "no clear and no new start")
+	require.Len(t, e.w.ActiveResources(), 1)
 }
 
 // The disk alert starts below 10 % free and clears above 12 %, with one message each.
