@@ -230,13 +230,13 @@ func (e *resEnv) foreignImages() []string {
 		e.d.addDiskImage(image.Summary{ID: "sha256:" + id, Created: created, Size: 100 * mib, RepoTags: tags,
 			Labels: labels, Containers: -1})
 	}
-	other := func(svc string) map[string]string { return map[string]string{labelCompose: "other", labelService: svc} }
-	e.d.addContainer("other-web", other("web"))
+	other := map[string]string{labelCompose: "other", labelService: "web"}
+	e.d.addContainer("other-web", other)
 	e.d.runFrom("other-web", "other/web:2", "sha256:other-web-2")
-	img("other-web-2", 30, []string{"other/web:2"}, other("web"))
-	img("other-web-1", 20, []string{"other/web:1"}, other("web"))
-	img("other-web-0", 10, nil, other("web"))
-	img("other-web-x", 5, nil, other("web"))
+	img("other-web-2", 30, []string{"other/web:2"}, other)
+	img("other-web-1", 20, []string{"other/web:1"}, other)
+	img("other-web-0", 10, nil, other)
+	img("other-web-x", 5, nil, other)
 	img("loose-1", 10, nil, nil)
 	img("loose-2", 10, []string{"<none>:<none>"}, map[string]string{"maintainer": "someone"})
 	img("mongo-7", 10, []string{"mongo:7.0"}, nil)
