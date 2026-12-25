@@ -18,6 +18,7 @@ next.
 | `FamilyHubNotifications/` | The Notification Service Extension (`com.devxpro.familyhub.notify`): opens an alert's sealed payload and shows its words (see [Pushes and calls](#pushes-and-calls)); its code is also the watch's extension |
 | `FamilyHubWatch/` | The watch app (`com.devxpro.familyhub.watchkitapp`): the hub's calls and alerts on the wrist (see [The watch](#the-watch)); its own `Localizable.xcstrings` holds only the alerts' fallback words |
 | `FamilyHubWatchNotifications/` | The watch's Notification Service Extension (`com.devxpro.familyhub.watchkitapp.notify`, embedded in the watch app): the generated Info.plist and entitlements; its code is `FamilyHubNotifications/NotificationService.swift` and `AlertContent` |
+| `FamilyHubCredentials/` | The credential provider extension (`com.devxpro.familyhub.credentials`) that Apple's Credential Exchange needs to export logins (see [Export to another app](#export-to-another-app)): no logins, no network, no Keychain group |
 | `Shared/` | Code compiled into the app and the watch app: the call core (`CallCoordinator`, `CallKitSystem`, `CallSpeaker`), `PushRegistrar`, `PushConfig` (also in the extension), the watch line (`WatchChannel`), the watch's registration (`WatchRegistration`) and its calls (`WatchCalls`) |
 | `FamilyHubTests/` | App tests, including `LocalizationTests` (the string catalogues) and `AppInfoTests` (the built Info.plist) |
 | `FamilyHubUITests/` | UI tests (XCUITest) of the app on FakeHub, in English: what only the real UI shows, such as a swipe action's question staying up |
@@ -812,6 +813,50 @@ formats, the keys and the phone's steps are HubKit's `Confirm/` (no UI, tested o
   a stranger's code and, for `stripped`, without `pins`, and pair the stranger's key whatever code is sent),
   `-fakeConfirmKeys YES` (keys only). `ConfirmSheetUITests` and `PairingUITests` drive them.
 
+## Export to another app
+
+A module's tab action with `export` (docs/CONTRACT.md "Tabs", the action kind `export`; Vault's «Move to 1Password»)
+moves sealed logins this iPhone saved into another app through the system's Credential Exchange (iOS 26,
+AuthenticationServices). Nothing is posted as a tab action, and nothing is reported to the module or the hub.
+
+- **Which logins.** A row's or a page's action moves its own login at once (`ids: [row]`). A document's action reads
+  the list (`POST /api/account/modules/{id}/tab/export` without `ids`, the app's session only) and shows a checklist
+  (`Export/ExportChecklist.swift`: titles and subtitles, «Select all», at most 50 ticked), then asks for the ticked
+  ids' bundles. The field mapping (`url`, `username`, `password`) is the hub's copy of the manifest's export.
+- **Before Face ID** (HubKit's `ExportPreflight`): each bundle is of a form the export takes, parses, is sealed to this
+  iPhone's key agreement key (another of the person's iPhones, named from `GET /api/me/devices`' agree fingerprints,
+  is «On another iPhone»; any other key «Not on this iPhone») and is signed by this iPhone's bundle key for this hub,
+  module, account, person and form («Not made by this iPhone»). A bundle string seen twice opens once. Nothing left: a
+  message, no Face ID.
+- **One Face ID** (`DeviceKeyring.openBundles`, the batch opener `DeviceBatchOpener`): the key agreement key only, no
+  signing key; it opens only the bundle strings that passed (whole-string equality), each once, and ends itself
+  (key dropped, `LAContext` invalidated) after the last one, after 60 s, on its first error, or when `openBundles`
+  returns. The one-shot `unlockOpener` of the sealed prefill is unchanged.
+- **Per login** (`ExportMap`): `holds(expect)` («Does not match its entry»), the password (`values`, required: «No
+  password»), the username (`values` or `bound`, or none), the addresses (`bound` or `values` of the `url` field, split
+  on spaces and commas, `https://` added where there is no scheme, only https or http on a loopback host, no
+  credentials, no repeats, at most 5: «No website»), the item's title and note.
+- **The system's export** (`Export/CredentialExchange.swift`): `ASCredentialExportManager(presentationAnchor:)` on the
+  key window, `requestExport(for:)` naming the extension (`<app bundle id>.credentials`), then `exportCredentials` with
+  one `ASImportableAccount` (the person's name) holding an `ASImportableItem` per login: scope = its addresses, a
+  `basicAuthentication` credential and a `note`. The person picks the app (1Password, Bitwarden, Passwords…) in the
+  system's sheet. The plaintexts are dropped when it returns or fails (best effort, as the show screen's).
+- **Result**: every login moved: a toast «Moved N logins»; otherwise an alert with the reasons per login and how many
+  the hub left out (`dropped`). A cancelled Face ID or system sheet changes nothing (the checklist stays).
+- **The extension** `FamilyHubCredentials` (`type: app-extension`, `NSExtensionPointIdentifier`
+  `com.apple.authentication-services-credential-provider-ui`, `ASCredentialProviderExtensionCapabilities` →
+  `SupportsCredentialExchange` YES, `SupportedCredentialExchangeVersions` ["1.0"]): Apple exports only for an app with
+  one. Should the person pick Family Hub for AutoFill, it shows «Open Family Hub to use your logins.» and cancels
+  (`ASExtensionError.userCanceled`). The AutoFill Credential Provider entitlement is on the extension and on the app
+  (Apple's entitlement page: both); the portal needs the capability on both App IDs (`scripts/testflight.sh` stops with
+  NEEDS A HUMAN until it is on).
+- **Unverified until a build is on a phone** (the live check): whether the export works while Family Hub is not
+  switched on as an AutoFill provider in Settings, what `requestExport` throws on a cancel (the app treats
+  `ASAuthorizationError.canceled` and `CancellationError` as one), how importers read the exporter's identifier (the
+  app's bundle id) and an account with no e-mail, and whether App Review accepts an extension that only exports.
+- Tests: HubKit's `Export/ExportTests` (wire shapes, the preflight, the batch opener, the mapping and addresses);
+  `AppInfoTests.theCredentialsExtensionIsInside`. The system's sheet itself is checked live.
+
 ## The watch
 
 `FamilyHubWatch` (watchOS 26, `com.devxpro.familyhub.watchkitapp`, embedded in the app's `Watch` folder) rings for the
@@ -944,19 +989,20 @@ received through `-fakeTabLog`.
 ## No built-in domains
 
 The app has no Associated Domains (`webcredentials:`, `applinks:`), no `FHBuiltInDomains`, and nothing to configure per
-build; its entitlements are those of pushes only (below). `AppInfoTests` checks the Info.plist, and `scripts/testflight.sh` refuses an `.ipa`
+build; its entitlements are those of pushes and the AutoFill Credential Provider (exporting logins, above). `AppInfoTests` checks the Info.plist, and `scripts/testflight.sh` refuses an `.ipa`
 whose entitlements hold `com.apple.developer.associated-domains`. The bundle id in the developer portal keeps whatever
 capabilities it has: changing them invalidates every profile, and an unused capability does no harm.
 
 ## Privacy manifests
 
-Each of the four bundles carries its own `PrivacyInfo.xcprivacy` in its root (the file sits in the target's folder; the
+Each of the five bundles carries its own `PrivacyInfo.xcprivacy` in its root (the file sits in the target's folder; the
 watch extension's is listed in `project.yml` by name). None tracks (`NSPrivacyTracking` false, no domains, no empty
 arrays). The required-reason APIs were audited on a Release build of each binary: the app declares UserDefaults
 (`CA92.1`, its own defaults: no App Group is shared), file timestamps (`C617.1`, the snapshot store's
 `contentModificationDate` on files in its own container) and active keyboards (`54BD.1`, the emoji field's input mode);
 the watch app declares UserDefaults and file timestamps; both Notification Service Extensions declare file timestamps
-only (HubKit's snapshot code is linked into them, though they never run it). The app and the watch app also declare
+only (HubKit's snapshot code is linked into them, though they never run it); the credential provider extension
+declares none (it links no HubKit and keeps nothing). The app and the watch app also declare
 the collected data type Device ID (the APNs token kept by the push relay): not linked to identity, not tracking,
 purpose App Functionality; the extensions collect nothing. Everything else goes to the hub the person chose. Re-audit
 (`nm -u` on a Release build) when a target gains code that touches one of these APIs.
@@ -1036,10 +1082,15 @@ scripts/testflight.sh --notes "What to test"        # the same, then upload: the
   longer fits.
 - The build number is the highest App Store Connect has seen + 1, written into `project.yml` (never committed by the
   script). The archive is refused if it has any warning.
-- Four targets are signed: the app (profile "FamilyHub AppStore"), its extension (profile "FamilyHubNotifications
-  AppStore"), the watch app (profile "FamilyHubWatch AppStore") and the watch's extension (profile
-  "FamilyHubWatchNotifications AppStore"); `signing/AppStore.xcconfig` and `ExportOptions.plist` name all four. A
-  profile that lacks the target's entitlements (the app's and the watch app's: push and time-sensitive) is made again.
+- Five targets are signed: the app (profile "FamilyHub AppStore"), its extension (profile "FamilyHubNotifications
+  AppStore"), the credential provider extension (profile "FamilyHubCredentials AppStore"), the watch app (profile
+  "FamilyHubWatch AppStore") and the watch's extension (profile "FamilyHubWatchNotifications AppStore");
+  `signing/AppStore.xcconfig` and `ExportOptions.plist` name all five. A profile that lacks the target's entitlements
+  (the app's and the watch app's: push and time-sensitive; the app's and the credential provider extension's: AutoFill
+  Credential Provider) is made again; one made again that still lacks them stops the script (NEEDS A HUMAN: switch the
+  capability on for that App ID in the portal). The credential provider extension's `.appex` is checked too: its
+  signature, bundle id, application-identifier, the AutoFill entitlement, Credential Exchange 1.0, no app groups, no
+  Keychain group, the app's version.
 - The `.ipa` is checked before an upload: the distribution signature of the app and of the extension, no associated
   domains or app groups, push in production, time-sensitive alerts, the two Keychain groups (the extension: the shared
   one only), the VoIP background mode, the `familyhub` URL scheme, iPhone only, the display name,
