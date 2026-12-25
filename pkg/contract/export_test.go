@@ -92,6 +92,14 @@ func TestValidateExportsRefuse(t *testing.T) {
 		{"a password sealed to the module", func(m *Manifest) {
 			setForm(m, "vault_add", func(f *Form) { f.Fields[2].Seal = SealModule })
 		}, "export.field", "exports.login.password"},
+		{"the password as the username", func(m *Manifest) {
+			exp(m, func(e *Export) { e.Username = "password" })
+		}, "export.field", "exports.login.username"},
+		{"the url as the username", func(m *Manifest) { exp(m, func(e *Export) { e.Username = "site" }) }, "export.field", "exports.login.username"},
+		{"the login as the password and the username", func(m *Manifest) {
+			exp(m, func(e *Export) { e.Password = "login" })
+		}, "export.field", "exports.login.username"},
+		{"the password as the url", func(m *Manifest) { exp(m, func(e *Export) { e.URL = "password" }) }, "export.field", "exports.login.url"},
 		{"a second form without the fields", func(m *Manifest) {
 			exp(m, func(e *Export) { e.Forms = []string{"vault_add", "new_note"} })
 		}, "export.field", "exports.login.url"},
