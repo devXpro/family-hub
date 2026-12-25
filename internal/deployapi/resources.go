@@ -91,6 +91,20 @@ type Disk struct {
 	Modules     []ModuleDisk `json:"modules"`
 	Core        []DiskItem   `json:"core"`
 	Reclaimable Reclaimable  `json:"reclaimable"`
+	Clean       DiskClean    `json:"clean"`
+}
+
+// DiskClean is the clean job's state: the id of the clean job that runs (else empty), and the last clean that
+// finished, which is where its result is read (a job's own log stays a log for people).
+type DiskClean struct {
+	Job  string     `json:"job,omitempty"`
+	Last *CleanDone `json:"last,omitempty"`
+}
+
+// CleanDone is a finished clean: when it ended and what it removed.
+type CleanDone struct {
+	At time.Time `json:"at"`
+	CleanResult
 }
 
 // DiskTotals is the file system of the stack folder: Reserved is what only root may use (statfs Bfree − Bavail).
@@ -131,7 +145,7 @@ type Reclaimable struct {
 	Items []DiskItem `json:"items"`
 }
 
-// CleanResult is the result of the clean job: what it removed.
+// CleanResult is what a clean removed (DiskClean.Last).
 type CleanResult struct {
 	Freed uint64     `json:"freed"`
 	Items []DiskItem `json:"items"`
