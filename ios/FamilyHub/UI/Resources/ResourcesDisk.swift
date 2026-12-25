@@ -344,8 +344,16 @@ struct CleanSheet: View {
     init(disk: DiskUsage, job: String?, onClose: @escaping () -> Void) {
         self.disk = disk
         self.onClose = onClose
-        _flow = State(initialValue: CleanFlow(job: job))
-        _job = State(initialValue: job.map { JobModel(id: $0) })
+        let flow = CleanFlow(job: job)
+        _flow = State(initialValue: flow)
+        _job = State(initialValue: job.map { Self.follow($0, flow) })
+    }
+
+    /// The job's model, telling the flow when it ends.
+    private static func follow(_ id: String, _ flow: CleanFlow) -> JobModel {
+        let model = JobModel(id: id)
+        model.onEnd = { ended in flow.ended(ended) }
+        return model
     }
 
     private var size: String { ResFormat.approx(disk.reclaimable.total) }
@@ -380,10 +388,7 @@ struct CleanSheet: View {
         .interactiveDismissDisabled(flow.busy)
         .presentationDetents([.large])
         .onChange(of: flow.phase) { _, phase in
-            if case .running(let id) = phase, job?.id != id { job = JobModel(id: id) }
-        }
-        .onChange(of: job?.id, initial: true) { _, _ in
-            job?.onEnd = { [flow] ended in flow.ended(ended) }
+            if case .running(let id) = phase, job?.id != id { job = Self.follow(id, flow) }
         }
         .onDisappear(perform: onClose)
     }
