@@ -71,7 +71,9 @@ struct ExportFlowTests {
     }
 
     @Test func aRowsActionMovesItsOwnLoginAtOnce() async throws {
-        let (_, model, exporter) = try await setUp()
+        let (app, model, exporter) = try await setUp()
+        // The tab's model holds the app weakly: the test keeps it.
+        defer { withExtendedLifetime(app) {} }
         model.run(.export("login"), title: "Move to 1Password",
                   opener: TabActionRequest(section: "logins", row: "k2", action: "export"))
         #expect(model.exportList == nil, "no checklist")
@@ -92,7 +94,9 @@ struct ExportFlowTests {
     }
 
     @Test func aCancelledSystemSheetMovesNothingAndSaysNothing() async throws {
-        let (_, model, exporter) = try await setUp()
+        let (app, model, exporter) = try await setUp()
+        // The tab's model holds the app weakly: the test keeps it.
+        defer { withExtendedLifetime(app) {} }
         exporter.cancels = true
         model.startExport("login", title: "Move", opener: .document("export"))
         let list = try #require(model.exportList)
@@ -103,7 +107,9 @@ struct ExportFlowTests {
     }
 
     @Test func aFailedExportSaysSo() async throws {
-        let (_, model, exporter) = try await setUp()
+        let (app, model, exporter) = try await setUp()
+        // The tab's model holds the app weakly: the test keeps it.
+        defer { withExtendedLifetime(app) {} }
         exporter.fails = true
         model.startExport("login", title: "Move", opener: TabActionRequest(section: "logins", row: "k1", action: "x"))
         #expect(await eventually { model.exportNotice != nil })
