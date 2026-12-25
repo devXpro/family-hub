@@ -14,7 +14,7 @@ export function ModuleResources({ id }: { id: string }) {
   const now = useNow(60_000)
   const q = useModuleResources(id)
   const r = q.data
-  if (!r) return null
+  if (!r?.disk) return null
   const mem = (n: number) => fmtBytes(n, lang)
   const disk = [t('res.part.image', { value: mem(r.disk.image) }), r.disk.db > 0 && t('res.part.db', { value: mem(r.disk.db) }), r.disk.files > 0 && t('res.part.files', { value: mem(r.disk.files) })]
     .filter(Boolean)

@@ -99,7 +99,7 @@ export interface ModuleResources {
 const KIB = 1024
 const MIB = 1024 * KIB
 const GIB = 1024 * MIB
-const NBSP = ' '
+const NBSP = '\u00a0'
 
 const locale = (lang: Lang) => languageInfo(lang).locale
 const unit = (lang: Lang, u: 'kilobyte' | 'megabyte' | 'gigabyte', n: number, digits: number) =>
