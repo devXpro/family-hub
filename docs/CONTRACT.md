@@ -1321,8 +1321,9 @@ hub ──GET /hub/v1/usage──▶ module    {"accounts":[{"account":"acc_…"
   keeps) and cache your answer for a few minutes, so one request never scans everything.
 - **How the hub uses it.** A family's figure is the sum of its accounts' bytes over the reporting modules. Your
   database's and files' bytes on disk that no account claims (as the deployer measures them) count as shared, and so
-  do the bytes of an account the hub no longer has. A module whose last answer failed is listed as not reporting
-  until it answers again (the hub tries again after a minute).
+  do the bytes of an account the hub no longer has. An answer whose total is more than your database and files take
+  on disk is scaled down to that, and negative bytes count as none. A module whose last answer failed is listed as
+  not reporting until it answers again (the hub tries again after a minute).
 
 ## Live sessions
 

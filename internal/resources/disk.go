@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -170,22 +171,24 @@ func (s *Service) families(ctx context.Context, d deployapi.Disk) (familiesJSON,
 			out.NotReporting = append(out.NotReporting, m.ID)
 			continue
 		}
+		md, measured := disk[m.ID]
+		stored := satAdd(md.DB, md.Files)
+		scale := capTo(r.usage, stored, measured)
 		var known, unknown uint64
 		for _, a := range r.usage.Accounts {
-			b := nonNegative(a.Bytes)
+			b := scale(nonNegative(a.Bytes))
 			f := fams[core.AccountID(a.Account)]
 			if f == nil {
-				unknown += b
+				unknown = satAdd(unknown, b)
 				continue
 			}
-			known += b
+			known = satAdd(known, b)
 			if b > 0 {
-				f.Bytes += b
+				f.Bytes = satAdd(f.Bytes, b)
 				f.Modules = append(f.Modules, familyModuleJSON{ID: m.ID, Bytes: b})
 			}
 		}
-		md := disk[m.ID]
-		out.Shared += max(nonNegative(r.usage.Shared)+unknown, sub(md.DB+md.Files, known))
+		out.Shared = satAdd(out.Shared, max(satAdd(scale(nonNegative(r.usage.Shared)), unknown), sub(stored, known)))
 	}
 	for _, f := range fams {
 		slices.SortFunc(f.Modules, func(a, b familyModuleJSON) int {
@@ -198,6 +201,28 @@ func (s *Service) families(ctx context.Context, d deployapi.Disk) (familiesJSON,
 	})
 	slices.Sort(out.NotReporting)
 	return out, nil
+}
+
+// capTo scales a module's report down so its total (its accounts and shared) is at most what its database and files
+// take on disk, when the deployer measured them (measured): a module cannot claim more than it stores.
+func capTo(u contract.Usage, stored uint64, measured bool) func(uint64) uint64 {
+	total := float64(nonNegative(u.Shared)) // in floats: a sum that saturated would scale unevenly
+	for _, a := range u.Accounts {
+		total += float64(nonNegative(a.Bytes))
+	}
+	if !measured || total <= float64(stored) {
+		return func(b uint64) uint64 { return b }
+	}
+	ratio := float64(stored) / total
+	return func(b uint64) uint64 { return min(uint64(float64(b)*ratio), stored) }
+}
+
+// satAdd is a + b, at most the largest uint64.
+func satAdd(a, b uint64) uint64 {
+	if s := a + b; s >= a {
+		return s
+	}
+	return math.MaxUint64
 }
 
 func nonNegative(v int64) uint64 {

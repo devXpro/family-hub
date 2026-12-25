@@ -3,6 +3,7 @@ package resources_test
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -183,7 +184,7 @@ func TestDisk(t *testing.T) {
 	e.usage.reports["librus"] = contract.Usage{Accounts: []contract.AccountUsage{{Account: "acc_a", Bytes: 120},
 		{Account: "acc_b", Bytes: 30}, {Account: "acc_deleted", Bytes: 7}}, Shared: 10}
 	e.usage.reports["reminders"] = contract.Usage{Accounts: []contract.AccountUsage{{Account: "acc_b", Bytes: 200},
-		{Account: "acc_a", Bytes: 5}, {Account: "acc_root", Bytes: -3}}, Shared: 400}
+		{Account: "acc_a", Bytes: 5}, {Account: "acc_root", Bytes: -3}}, Shared: 200}
 	code, body := e.call(http.MethodGet, "/api/admin/resources/disk")
 	require.Equal(t, http.StatusOK, code, body)
 	assert.JSONEq(t, `{
@@ -207,13 +208,13 @@ func TestDisk(t *testing.T) {
 	       "modules": [{"id": "librus", "bytes": 120}, {"id": "reminders", "bytes": 5}]},
 	      {"family_id": "acc_root", "name": "Admins", "bytes": 0, "modules": []}
 	    ],
-	    "shared": 750,
+	    "shared": 595,
 	    "not_reporting": ["browser", "kindergarten"]
 	  },
 	  "clean": {"running": false, "job": null, "last": null}
 	}`, body)
 
-	// Shared above: librus max(10 + 7 of a gone account, 500 − 150) = 350, reminders max(400, 450 − 205) = 400.
+	// Shared above: librus max(10 + 7 of a gone account, 500 − 150) = 350, reminders max(200, 450 − 205) = 245.
 	e.usage.fail["reminders"] = true
 	e.clk.add(11 * time.Minute)
 	_, body = e.call(http.MethodGet, "/api/admin/resources/disk")
@@ -226,6 +227,44 @@ func TestDisk(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
 	assert.Equal(t, []core.ModuleID{"browser", "kindergarten", "reminders"}, got.Families.NotReporting)
 	assert.Equal(t, uint64(350), got.Families.Shared)
+}
+
+// A module's report never adds up past what it stores: negative bytes count as none, huge ones saturate instead of
+// wrapping, and a report larger than the module's measured database and files is scaled down to them.
+func TestUsageSumsAreBounded(t *testing.T) {
+	e := newTenv(t)
+	e.dep.set(func(f *fakeDeployer) { f.disk = diskSample() })
+	e.usage.reports["librus"] = contract.Usage{Accounts: []contract.AccountUsage{
+		{Account: "acc_a", Bytes: math.MaxInt64}, {Account: "acc_a", Bytes: math.MaxInt64},
+		{Account: "acc_b", Bytes: -1 << 40}}, Shared: math.MaxInt64}
+	e.usage.reports["reminders"] = contract.Usage{Accounts: []contract.AccountUsage{{Account: "acc_b", Bytes: 900}},
+		Shared: 900}
+	code, body := e.call(http.MethodGet, "/api/admin/resources/disk")
+	require.Equal(t, http.StatusOK, code, body)
+	var got struct {
+		Families struct {
+			Items []struct {
+				FamilyID string `json:"family_id"`
+				Bytes    uint64 `json:"bytes"`
+				Modules  []struct {
+					ID    string `json:"id"`
+					Bytes uint64 `json:"bytes"`
+				} `json:"modules"`
+			} `json:"items"`
+			Shared uint64 `json:"shared"`
+		} `json:"families"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
+	bytes := map[string]uint64{}
+	for _, f := range got.Families.Items {
+		for _, m := range f.Modules {
+			bytes[f.FamilyID+"/"+m.ID] += m.Bytes
+		}
+	}
+	// librus stores 500: its three huge parts are scaled to a third each (166); reminders stores 450 and claims 1800.
+	assert.Equal(t, map[string]uint64{"acc_a/librus": 332, "acc_b/reminders": 225}, bytes)
+	assert.LessOrEqual(t, got.Families.Shared, uint64(500+450))
+	assert.Equal(t, uint64((500-332)+225), got.Families.Shared, "librus: what no family claims of its 500")
 }
 
 // The reports are asked at most every 10 minutes, a failed one again after a minute, and only of the running modules
