@@ -101,6 +101,7 @@ tunnel: {kill_switch: true}    # optional: the default when an admin puts the mo
 person_delete: true            # optional: serves DELETE /hub/v1/person/{person}
 notify: [alert, call]          # optional: pushes, calls and confirmations (confirm), see Notifications
 requests: true                 # optional: ask the hub for operations (live sessions), see Module requests
+usage: true                    # optional: report the bytes kept per family, see Usage
 tab:                           # optional: a tab of its own in the hub's apps, see Tabs
   title: {en: Notes, ru: Заметки}
   icon: list
@@ -162,6 +163,7 @@ setup_errors:
 | `person_delete` | `true` declares [`DELETE /hub/v1/person/{person}`](#person-delete): the hub calls it when a person leaves the family, and conformance checks it. Optional; without it a module keeps a removed person's data until the whole account is deleted. |
 | `notify` | Optional: a non-empty list of unique kinds, `alert`, `call` and/or `confirm` ([notifications](#notifications), [confirmations](#confirmations)). The people get a switch per declared kind, and only for these; the `confirm` switch only mutes the push of the module's confirmations, it never refuses one. |
 | `requests` | Optional: `true` makes the hub keep a long poll open to the module's [`GET /hub/v1/requests`](#module-requests), so the module can ask for operations such as a [live session](#live-sessions). Without it the hub never polls the module. |
+| `usage` | Optional: `true` makes the hub ask [`GET /hub/v1/usage`](#usage), at most every 10 minutes, for the bytes the module keeps per family. A hub before v1.20.0 refuses the field. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
 | `workers` | Optional ([workers](#workers)): at most 4 kinds, name (`^[a-z][a-z0-9-]{0,20}$`) → worker. `command` is a non-empty argv; `max` 1–16; `limits` per worker, `memory` above 0 and at most `4g` (default `512m`), `cpus` 0–2 (0 = 1), `pids` 0–2048 (0 = 256); `shm` (`/dev/shm`) `64m`–`2g`, default `64m`; `tmpfs` (`/work`) `64m`–`8g`, default `256m`. Needs `requests: true`: the module asks for workers over the requests channel. |
@@ -336,6 +338,7 @@ tunnel:
 | `POST /hub/v1/notify/result` | `notify` | Only with `notify`: body `contract.NotifyResult` (with `confirm` for a [confirmation](#confirmations)) → 2xx. |
 | `GET /hub/v1/requests?wait_s=<s>` | `requests` | Only with `requests`: `contract.Requests`, what the module asks the hub to do, see [module requests](#module-requests). |
 | `POST /hub/v1/requests/{id}/result` | `requests` | Only with `requests`: body `contract.RequestResult` → 2xx, also for an id the module no longer knows. |
+| `GET /hub/v1/usage` | `usage` | Only with `usage`: `contract.Usage`, the bytes kept per account and the bytes no one owns, see [usage](#usage). |
 | `GET /hub/v1/live/{session}` | `live` | Only for a module with [live sessions](#live-sessions): a WebSocket upgrade for the session's viewer; 404 for a session the module did not make for `acc` and `sub`. |
 | `GET /hub/v1/tab` | `tab` | Only with `tab`: `contract.TabDocument` for the person, see [tabs](#tabs). |
 | `GET /hub/v1/tab/page?section=&row=` | `tab` | Only with `tab`, when a row says `page: true`: `contract.TabPage`, or 404 `gone`, see [row pages](#row-pages). |
@@ -1296,6 +1299,30 @@ _ = requests.Decode(res, &created)
 same queue in Python and Ruby (standard library only), each with a self-test against
 [`docs/snippets/requests-vector.json`](snippets/requests-vector.json), which a test of `pkg/contract` keeps equal to the
 Go types.
+
+## Usage
+
+A module that declares `usage: true` tells the hub how much of its storage each family takes, for the superadmin's
+«Ресурсы» page (the disk by family). Without it the page lists the module as not reporting, and the hub never asks.
+
+```
+hub ──GET /hub/v1/usage──▶ module    {"accounts":[{"account":"acc_…","bytes":1200000}],"shared":4096}
+```
+
+- **The answer**, `contract.Usage`: `accounts`, a list (never `null`; `[]` when you keep nothing for anyone) of each
+  account you keep data for, once, with the bytes you keep for it: its share of your database (e.g. MongoDB's
+  `$bsonSize` of its documents summed by the account field, or the engine's own size of a per-account table or
+  database) plus its files under `/data`; `shared`, the bytes that belong to no account (indexes, caches, the
+  database's own files). Sizes only, never names, counts of items or content. Bytes are whole numbers, never negative.
+- **The identity** has `clt` `hub`, `scp` `usage` and no `acc`, `sub`, `name`, `role` or `app`: like the outbox and
+  the request channel, the call is about the module as a whole. In Go, `v.Middleware(contract.ScopeUsage)` guards it.
+- **Cheap and bounded.** The hub asks at most every 10 minutes, and only while the superadmin looks at the disk; it
+  waits 10 s for the answer and reads at most 1 MiB of it. Count from what you have (sizes your database already
+  keeps) and cache your answer for a few minutes, so one request never scans everything.
+- **How the hub uses it.** A family's figure is the sum of its accounts' bytes over the reporting modules. Your
+  database's and files' bytes on disk that no account claims (as the deployer measures them) count as shared, and so
+  do the bytes of an account the hub no longer has. A module whose last answer failed is listed as not reporting
+  until it answers again (the hub tries again after a minute).
 
 ## Live sessions
 
@@ -2325,6 +2352,8 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `refuse: unsigned requests`, `refuse: wrong scope on requests`, `refuse: requests with a person` | only with `requests`: `GET /hub/v1/requests` without identity, with `scp` `outbox`, with `scp` `requests` and an `acc` and `sub` → 401 |
 | `requests: poll` | only with `requests`: `GET /hub/v1/requests?wait_s=0` → 200 with a JSON `Requests`: a list (never `null`) of at most 16 requests, each with an id of the contract's form (once per answer), an op, and args that are absent or one JSON object of at most 64 KiB |
 | `refuse: unsigned request result`, `requests: result` | only with `requests`: `POST /hub/v1/requests/r-0000000000000000/result` without identity → 401; with it, an id the module does not know → 2xx |
+| `refuse: unsigned usage`, `refuse: wrong scope on usage`, `refuse: usage with a person` | only with `usage`: `GET /hub/v1/usage` without identity, with `scp` `outbox`, with `scp` `usage` and an `acc` and `sub` → 401 |
+| `usage: report` | only with `usage`: `GET /hub/v1/usage` → 200 with a JSON `Usage`: `accounts` a list (never `null`), each account once with a non-empty id, no negative `bytes` or `shared` |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |

@@ -107,6 +107,13 @@ Packages worth knowing:
   `module.tools.added` entry with their names (none for a first install, read-only additions or an unchanged tool set;
   a failed append does not fail the sync) (`TestSyncUpdateKeepsGrants`, `TestSyncToolsAddedAuditFailureKeepsTheSync`), while a removal and a module the deployer forgot revoke theirs (`TestRemove`,
   `TestSync`).
+- `internal/resources`: the resources API over a fake deployer and the real module registry: the grouping, the workers'
+  people and colours, the sums and the clamped rest of the server, the history only when asked, the disk with the
+  families from the usage reports (shared bytes, accounts the hub no longer has, modules not reporting), the reports'
+  cache (10 minutes, a failure again after a minute, a slow module not holding the answer), a module's resources, the
+  clean (step-up, 202, the audit at its start and with the bytes freed at its end, 409 `busy`), the guards and the 503.
+  `internal/alerts`' `resources_test.go`: the memory alert (3 minutes from the watcher's checks or from the history, the
+  85 % clear, a container that goes) and the disk alert (10 % and 12 %), one message each way, the retries.
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is

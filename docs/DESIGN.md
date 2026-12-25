@@ -62,6 +62,7 @@ These are the SPA routes; `internal/web` answers index.html for each.
 | `/admin/deploy?module=` | Install or update a module | tabs | §8.7 |
 | `/admin/modules/:id` | A module | tabs | §8.7 |
 | `/admin/allowlist` · `/admin/audit` | Allowlist, hub log | tabs | §8.7 |
+| `/admin/resources?tab=` | Resources: overview, modules, disk, families | tabs | §8.7 |
 
 The admin pages load lazily (family members never download them) and show "No access" to anyone but the superadmin.
 
@@ -386,7 +387,21 @@ Arabic sets `dir="rtl"`; the hub's own pages use logical Tailwind classes only (
   "Create a family" → name and owner → step-up → the owner's invite link (QR, copy, share). A family's sheet deletes it
   after its name is typed (step-up; never your own).
 - **Modules**: tile, name, state dot, version, "in 2 families"; "Install a module".
-- **System**: "Allowed repositories" (read-only, with the server command to change it) and "Hub log".
+- **System**: "Allowed repositories" (read-only, with the server command to change it), "Hub log", "Alerts" and
+  "Resources" (a red dot with the count of resource alerts).
+
+**Resources** (`/admin/resources`, look A «Хранилище»): four sections, «Обзор · Модули · Диск · Семьи», as a sub-tab
+bar right above the main tab bar on a phone and a segmented control under the title from 1024 px; `?tab=` keeps the
+section. Обзор: the server's memory, CPU and disk as bars and the hub as a whole; Модули: an accordion per module (core
+first) with its containers against their own limits, a worker named by its person in the person's colour, the hour's
+sparkline only where it moves; Диск: the disk by kind, «Можно освободить» and «Освободить место» (a sheet → step-up →
+the job → what it freed), the modules on disk (image, database, files) and the hub's core; Семьи: each family's bytes
+by module from the modules' usage reports, the shared bytes, and the modules that do not report. The live sections
+poll every 2 s while visible, the disk on open and every 60 s. Memory and disk: under 10 МБ with one decimal, then
+whole МБ, from 1 ГБ ГБ with one decimal; CPU one decimal, «< 0,1 %» below; ≥ 75 % of a limit amber «близко к лимиту»,
+≥ 90 % red «у лимита». The API: `GET /api/admin/resources[?history=1]`, `GET /api/admin/resources/disk`,
+`POST /api/admin/resources/disk/clean` (step-up, 202 with the job, 409 `busy`), `GET /api/admin/modules/{id}/resources`
+for the «Ресурсы» block of a module's page; 503 `deployer_unavailable` while the deployer cannot answer.
 
 **Install or update** (`/admin/deploy`, `?module=<id>` prefills an update): the repository (`owner/name`, the
 `github.com/…` form or a link; a module is always the repo's root), the branch, tag or commit → "Check" →
