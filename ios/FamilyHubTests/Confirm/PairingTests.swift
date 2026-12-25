@@ -153,9 +153,9 @@ struct PairingTests {
 
     @Test func theIPhoneRegistersThatItCanApprovePairings() async throws {
         let app = try await Self.make()
-        // Only devices that registered `confirm_features: ["trust"]` get a pairing: this one does.
+        // Only devices that registered `confirm_features: ["trust"]` get a pairing (and `mint` a mint): this one does.
         #expect(await app.hub.askPairing() != nil)
-        #expect(PushRegistrar.confirmFeatures == ["trust"])
+        #expect(PushRegistrar.confirmFeatures == ["trust", "mint"])
     }
 
     // MARK: A hub or module that lies (SR3 H1)

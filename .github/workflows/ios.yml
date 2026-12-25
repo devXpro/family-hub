@@ -1,11 +1,11 @@
 name: ios
 
 # The iPhone app's suites (ios/README.md, "Build and test") on GitHub's standard macOS runner, so that no iOS test
-# runs on a developer's Mac: on pushes to browser/** that change ios/ or this file, and by hand (workflow_dispatch,
-# once the file is on the default branch).
+# runs on a developer's Mac: on pushes to browser/** and vaultsignup/** that change ios/ or this file, and by hand
+# (workflow_dispatch, once the file is on the default branch).
 on:
   push:
-    branches: ["browser/**"]
+    branches: ["browser/**", "vaultsignup/**"]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"

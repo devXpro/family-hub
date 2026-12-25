@@ -36,7 +36,8 @@ public enum ConfirmCrypto {
 
     /// `RequestTuple`: the hub, the module and every field of the item exactly as written (Go's `request.go`). An
     /// item with `trust` (which never has a bundle) adds, after the bundle's "0", "trust" and the trust's id, name and
-    /// identity; an item without one adds nothing.
+    /// identity; an item with `mint` (never with a bundle or a trust) adds "mint" and the mint's fields (`mintFields`);
+    /// an item with neither adds nothing.
     public static func requestTuple(hub: String, module: String, _ it: ConfirmItem) -> Data {
         var f = [ConfirmFormat.Label.request, hub, module, it.account, it.person, it.id, it.title,
                  ConfirmFormat.number(Int64(it.lines.count))]
@@ -45,6 +46,7 @@ public enum ConfirmCrypto {
         guard let b = it.bundle else {
             f.append("0")
             if let t = it.trust { f += ["trust", t.id, t.name, t.identity] }
+            if let m = it.mint { f += mintFields(m) }
             return ConfirmFormat.tuple(f)
         }
         f += ["1", b.form, b.value, ConfirmFormat.number(Int64(b.expect.count))]
@@ -58,19 +60,47 @@ public enum ConfirmCrypto {
         return ConfirmFormat.tuple(f)
     }
 
+    /// A mint's part of the request tuple: "mint", the form, the given values, the generate rules (each key with its
+    /// length, symbols, min, max, max_consecutive and pattern, numbers in decimal), the bound texts (each map as its
+    /// count, then its keys in byte order with their values), the context, then "0" or "1" and the receiver's fields.
+    static func mintFields(_ m: ConfirmMint) -> [String] {
+        var f = ["mint", m.form, ConfirmFormat.number(Int64(m.values.count))]
+        for k in ConfirmFormat.sortedKeys(m.values) { f += [k, m.values[k] ?? ""] }
+        f.append(ConfirmFormat.number(Int64(m.generate.count)))
+        for k in m.generate.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
+            guard let g = m.generate[k] else { continue }
+            f += [k, ConfirmFormat.number(Int64(g.length)), g.symbols, ConfirmFormat.number(Int64(g.min)),
+                  ConfirmFormat.number(Int64(g.max)), ConfirmFormat.number(Int64(g.maxConsecutive)), g.pattern]
+        }
+        f.append(ConfirmFormat.number(Int64(m.bound.count)))
+        for k in ConfirmFormat.sortedKeys(m.bound) { f += [k, m.bound[k] ?? ""] }
+        f.append(m.context)
+        if let r = m.receiver {
+            f += ["1", r.id, r.name, r.identity, r.key, ConfirmFormat.number(r.keyExp), r.keyNonce, r.keySig]
+        } else {
+            f.append("0")
+        }
+        return f
+    }
+
     /// `RequestHash`: the SHA-256 of `requestTuple`, what the phone signs.
     public static func requestHash(hub: String, module: String, _ it: ConfirmItem) -> Data {
         Data(SHA256.hash(data: requestTuple(hub: hub, module: module, it)))
     }
 
     /// `Decision.Statement`: the request hash (32 bytes), the decision, its reason, the signing key's id, when (Unix
-    /// milliseconds) and the SHA-256 of the envelope (an empty field without one).
+    /// milliseconds) and the SHA-256 of the envelope (an empty field without one). Every decision on an item with a
+    /// mint (`mint`, whatever the decision) is v2: the same fields under `fh-confirm-decision/v2`, then the SHA-256 of
+    /// the bundle (an empty field without one); any other is v1, as released apps sign it.
     public static func decisionStatement(request: Data, decision: ConfirmDecision, reason: String, deviceKey: String,
-                                         decidedAt: Int64, envelope: String?) -> Data {
-        let env = envelope.map { Data(SHA256.hash(data: Data($0.utf8))) } ?? Data()
-        return ConfirmFormat.tuple([Data(ConfirmFormat.Label.decision.utf8), request, Data(decision.rawValue.utf8),
-                                    Data(reason.utf8), Data(deviceKey.utf8),
-                                    Data(ConfirmFormat.number(decidedAt).utf8), env])
+                                         decidedAt: Int64, envelope: String?, mint: Bool = false,
+                                         bundle: String? = nil) -> Data {
+        func digest(_ s: String?) -> Data { s.map { Data(SHA256.hash(data: Data($0.utf8))) } ?? Data() }
+        var f = [Data((mint ? ConfirmFormat.Label.decisionV2 : ConfirmFormat.Label.decision).utf8), request,
+                 Data(decision.rawValue.utf8), Data(reason.utf8), Data(deviceKey.utf8),
+                 Data(ConfirmFormat.number(decidedAt).utf8), digest(envelope)]
+        if mint { f.append(digest(bundle)) }
+        return ConfirmFormat.tuple(f)
     }
 }
 
@@ -261,18 +291,22 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
     public var bound: [String: String]
     /// Unix milliseconds of the phone's clock.
     public var approvedAt: Int64
+    /// Set by the phone only on a mint's envelope, never on one opened from a stored bundle: signed, so a receiver
+    /// tells fresh values from stored ones by it, never by the module's `context`.
+    public var mint: Bool
     /// The device signing key, base64url of 65 bytes, and its signature over `statement`.
     public var devicePub: String
     public var sig: String
 
     enum CodingKeys: String, CodingKey {
-        case v, confirm, request, context, values, bound, sig
+        case v, confirm, request, context, values, bound, sig, mint
         case approvedAt = "approved_at"
         case devicePub = "device_pub"
     }
 
     public init(confirm: String, request: String, context: String, values: [String: String],
-                bound: [String: String], approvedAt: Int64, devicePub: String = "", sig: String = "") {
+                bound: [String: String], approvedAt: Int64, mint: Bool = false, devicePub: String = "",
+                sig: String = "") {
         self.v = Self.version
         self.confirm = confirm
         self.request = request
@@ -280,6 +314,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         self.values = values
         self.bound = bound
         self.approvedAt = approvedAt
+        self.mint = mint
         self.devicePub = devicePub
         self.sig = sig
     }
@@ -293,6 +328,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         values = try c.decodeIfPresent([String: String].self, forKey: .values) ?? [:]
         bound = try c.decodeIfPresent([String: String].self, forKey: .bound) ?? [:]
         approvedAt = try c.decodeIfPresent(Int64.self, forKey: .approvedAt) ?? 0
+        mint = try c.decodeIfPresent(Bool.self, forKey: .mint) ?? false
         devicePub = try c.decodeIfPresent(String.self, forKey: .devicePub) ?? ""
         sig = try c.decodeIfPresent(String.self, forKey: .sig) ?? ""
     }
@@ -306,11 +342,13 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
         try c.encode(values, forKey: .values)
         if !bound.isEmpty { try c.encode(bound, forKey: .bound) }
         try c.encode(approvedAt, forKey: .approvedAt)
+        if mint { try c.encode(mint, forKey: .mint) }
         try c.encode(devicePub, forKey: .devicePub)
         try c.encode(sig, forKey: .sig)
     }
 
-    /// `Envelope.Statement`: what `sig` signs.
+    /// `Envelope.Statement`: what `sig` signs; a mint's envelope adds one field, "mint", so any other envelope signs
+    /// exactly what it signed before the mark existed.
     public func statement(hub: String, module: String, receiver: String, keyKID: String) -> Data {
         var f = [ConfirmFormat.Label.envelopeSig, hub, module, receiver, keyKID, confirm, request, context]
         for m in [values, bound] {
@@ -318,6 +356,7 @@ public struct ConfirmEnvelope: Sendable, Hashable, Codable {
             for k in ConfirmFormat.sortedKeys(m) { f += [k, m[k] ?? ""] }
         }
         f.append(ConfirmFormat.number(approvedAt))
+        if mint { f.append("mint") }
         return ConfirmFormat.tuple(f)
     }
 

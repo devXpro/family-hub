@@ -16,7 +16,8 @@ import (
 // ios/HubKit/Tests/HubKitTests/Confirm/ConfirmSwiftVectorTests.swift) wrote with the throwaway keys of
 // docs/snippets/confirm-vector.json: the device keys and their proof, a bundle sealed to the device and signed with
 // its bundle key, the same values sealed to the device but signed with another key (a forgery the phone refuses),
-// the login confirmation naming that bundle with the phone's signed approval and envelope, and a signed mismatch.
+// the login confirmation naming that bundle with the phone's signed approval and envelope, a signed mismatch, and the
+// mint of docs/snippets/confirm-vector.json with the phone's approval: the bundle it made and the envelope.
 type swiftVector struct {
 	Hub          string                `json:"hub"`
 	Module       string                `json:"module"`
@@ -33,6 +34,8 @@ type swiftVector struct {
 	Approval     contract.NotifyResult `json:"approval"`
 	MismatchItem contract.OutboxItem   `json:"mismatch_item"`
 	Mismatch     contract.NotifyResult `json:"mismatch"`
+	MintItem     contract.OutboxItem   `json:"mint_item"`
+	MintApproval contract.NotifyResult `json:"mint_approval"`
 }
 
 // TestSwiftVector opens and verifies, with this package, what the app sealed and signed: Go and the app agree on the
@@ -103,6 +106,7 @@ func TestSwiftVector(t *testing.T) {
 	assert.Equal(t, v.Plain.Values, env.Values)
 	assert.Equal(t, v.Plain.Bound, env.Bound)
 	assert.Equal(t, v.Login.Bundle.Context, env.Context)
+	assert.False(t, env.Mint, "an envelope opened from a stored bundle is never marked")
 	assert.Equal(t, Encode(RequestHash(v.Hub, v.Module, v.Login)), env.Request)
 	assert.Equal(t, v.Approval.Confirm.DecidedAt, env.ApprovedAt)
 	_, err = OpenEnvelope(k.rkey.ecdh, v.Approval.Confirm.Envelope, v.Hub, v.Module, "rcv_mac_2", v.Login.ID)
@@ -111,4 +115,57 @@ func TestSwiftVector(t *testing.T) {
 	// The receiver's key the app accepted was valid at the app's decision.
 	_, _, err = CheckReceiverKey(v.Hub, v.Module, *v.Login.Bundle.Receiver, time.UnixMilli(v.Approval.Confirm.DecidedAt))
 	require.NoError(t, err)
+
+	checkSwiftMint(t, v, k)
+}
+
+// checkSwiftMint checks the app's approval of a mint: a v2 decision a module verifies, a bundle sealed to the device's
+// agree key and signed with its bundle key for the mint's binding, holding the given values, the bound texts and a
+// value of each rule's length, and the same values in the envelope.
+func checkSwiftMint(t *testing.T, v swiftVector, k vectorKeys) {
+	t.Helper()
+	require.NoError(t, CheckItem(v.MintItem))
+	m := v.MintItem.Mint
+	require.NotNil(t, m)
+	require.NoError(t, VerifyAnswer(v.Hub, v.Module, v.MintItem, v.MintApproval))
+	assert.Equal(t, contract.ResultApproved, v.MintApproval.State)
+	a := v.MintApproval.Confirm
+	require.NotNil(t, a)
+	require.NotEmpty(t, a.Bundle)
+	require.NotEmpty(t, a.Envelope)
+	assert.Equal(t, KID(k.agree.pub()), BundleKID(a.Bundle))
+
+	got, err := OpenBundle(k.agree.ecdh, k.bundle.pub(), a.Bundle, v.Hub, v.Module, v.MintItem.Account,
+		v.MintItem.Person, m.Form)
+	require.NoError(t, err)
+	assert.Equal(t, m.Bound, got.Bound)
+	for key, value := range m.Values {
+		assert.Equal(t, value, got.Values[key], key)
+	}
+	for key, rule := range m.Generate {
+		n, err := GenerateLength(rule)
+		require.NoError(t, err)
+		assert.Len(t, got.Values[key], n, key)
+	}
+	assert.Len(t, got.Values, len(m.Values)+len(m.Generate))
+	_, err = OpenBundle(k.agree.ecdh, k.bundle.pub(), a.Bundle, v.Hub, v.Module, v.MintItem.Account,
+		v.MintItem.Person, "edit")
+	require.ErrorIs(t, err, ErrSignature, "the signature binds the form")
+
+	env, err := OpenEnvelope(k.rkey.ecdh, a.Envelope, v.Hub, v.Module, vReceive, v.MintItem.ID)
+	require.NoError(t, err)
+	assert.Equal(t, got.Values, env.Values)
+	assert.Equal(t, got.Bound, env.Bound)
+	assert.Equal(t, m.Context, env.Context)
+	assert.Equal(t, Encode(RequestHash(v.Hub, v.Module, v.MintItem)), env.Request)
+	assert.True(t, env.Mint, "the phone marks a mint's envelope")
+
+	// The decision covers the bundle: another bundle (the login's) breaks it, and so does none.
+	swapped := v.MintApproval
+	answer := *a
+	answer.Bundle = v.Bundle
+	swapped.Confirm = &answer
+	assert.Error(t, VerifyAnswer(v.Hub, v.Module, v.MintItem, swapped))
+	answer.Bundle = ""
+	assert.Error(t, VerifyAnswer(v.Hub, v.Module, v.MintItem, swapped))
 }

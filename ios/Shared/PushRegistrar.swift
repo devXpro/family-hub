@@ -245,7 +245,7 @@ final class PushRegistrar {
 
     /// This device's tokens as they would be sent to a hub now.
     /// The confirmation features this iPhone registers with its device keys (`confirm_features`).
-    static let confirmFeatures = [ConfirmTrust.feature]
+    static let confirmFeatures = [ConfirmTrust.feature, ConfirmMint.feature]
 
     private func fingerprint(_ origin: HubOrigin) -> String {
         let t = tokens(for: origin)

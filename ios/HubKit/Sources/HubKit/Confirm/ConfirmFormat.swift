@@ -48,6 +48,8 @@ public enum ConfirmFormat {
         public static let bundleSig = "fh-dsealed-sig/v1"
         public static let request = "fh-confirm/v1"
         public static let decision = "fh-confirm-decision/v1"
+        /// The decision on an item with a mint: it also covers the bundle the phone made.
+        public static let decisionV2 = "fh-confirm-decision/v2"
         public static let envelope = "fh-envelope/v1"
         public static let envelopeSig = "fh-envelope-sig/v1"
     }

@@ -118,6 +118,9 @@ private struct RequestView: View {
                     Text(L.Confirm.checked)
                 }
             }
+            if let facts = model.mintFacts {
+                MintSection(facts: facts)
+            }
             if let trust = request.trust {
                 Section {
                     PairingRow(model: model, name: trust.name, module: request.moduleLabel)
@@ -209,6 +212,35 @@ private struct RequestView: View {
         .buttonStyle(.bordered)
         .controlSize(.large)
         .accessibilityIdentifier("confirm.deny")
+    }
+}
+
+/// A mint's "To save, sealed to this iPhone": the bound texts and the given values in full (keys raw: a confirmation
+/// carries no form labels), so a password a lying hub put among them would show in clear, then each value this iPhone
+/// makes with its length. The generated values themselves never show.
+private struct MintSection: View {
+    let facts: MintFacts
+
+    var body: some View {
+        Section {
+            ForEach(facts.given, id: \.key) { fact in
+                LabeledContent {
+                    Text(verbatim: fact.value).font(.callout).multilineTextAlignment(.trailing)
+                } label: {
+                    Label { Text(verbatim: fact.key) } icon: { Image(systemName: "lock") }
+                }
+            }
+            ForEach(facts.made, id: \.key) { made in
+                LabeledContent {
+                    Text(L.Confirm.mintMade(made.length)).font(.callout).multilineTextAlignment(.trailing)
+                } label: {
+                    Label { Text(verbatim: made.key) } icon: { Image(systemName: "key") }
+                }
+                .accessibilityIdentifier("confirm.mint.made.\(made.key)")
+            }
+        } header: {
+            Text(L.Confirm.mintHeader)
+        }
     }
 }
 
@@ -644,6 +676,7 @@ private struct OutcomeView: View {
         case .failed(.receiverKey): L.Confirm.badKey
         case .failed(.mismatch): L.Confirm.mismatch
         case .failed(.tooLarge): L.Confirm.tooLarge
+        case .failed(.rules): L.Confirm.rules
         case .failed: L.Confirm.notOpened
         default: nil
         }
