@@ -159,5 +159,7 @@ struct ExportFlowTests {
         #expect(outcome.notice.message?.contains("a.example — On another iPhone") == true)
         outcome = ExportOutcome(moved: 1)
         #expect(outcome.notice == ExportNotice(title: "Moved 1 login", message: nil))
+        // Nothing came back at all (the rows are gone): a message, never a checkmark toast.
+        #expect(ExportOutcome().notice.message == "None of these logins can be moved from this iPhone.")
     }
 }

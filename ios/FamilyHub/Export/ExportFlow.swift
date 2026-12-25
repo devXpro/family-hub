@@ -27,10 +27,10 @@ struct ExportOutcome: Equatable {
     /// What the person reads: a short toast when every login moved, else a message with the reasons.
     var notice: ExportNotice {
         let title = moved > 0 ? String(localized: L.Export.moved(moved)) : String(localized: L.Export.noneTitle)
-        guard !skipped.isEmpty || dropped > 0 else { return ExportNotice(title: title, message: nil) }
+        if moved > 0, skipped.isEmpty, dropped == 0 { return ExportNotice(title: title, message: nil) }
         var lines: [String] = []
         if moved == 0 { lines.append(String(localized: L.Export.noneText)) }
-        lines.append(String(localized: L.Export.notMoved))
+        if !skipped.isEmpty || dropped > 0 { lines.append(String(localized: L.Export.notMoved)) }
         lines += skipped.map { "\($0.title) — \(String(localized: L.Export.reason($0.reason)))" }
         if dropped > 0 { lines.append(String(localized: L.Export.dropped(dropped))) }
         return ExportNotice(title: title, message: lines.joined(separator: "\n"))
