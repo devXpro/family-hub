@@ -5,7 +5,7 @@ name: ios
 # once the file is on the default branch).
 on:
   push:
-    branches: ["browser/**"]
+    branches: ["browser/**", "vaultsignup/**"]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
