@@ -4,6 +4,43 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+A confirmation can ask the person's iPhone to **mint** a bundle (make a password itself and save it sealed to the
+phone, as if the person had filled the module's form), and a module can let the iPhone app **export** its stored
+bundles as credentials to another app on the phone. Both are generic contract features; the iPhone app that uses them
+comes later (it lists `mint` only in the build that does all of it).
+
+### Upgrade notes
+
+- **Hub first.** A module whose manifest declares `exports` needs this hub (an older one refuses the manifest), and a
+  module that writes a `mint` needs it too (an older hub would push it as a plain confirmation, whose approval then
+  fails the module's check). Nothing changes for released apps or modules: every request hash and the v1 decision of
+  an item without a mint are unchanged, and a mint is never routed to an app that did not register `mint`.
+- No data step: the minted bundle is a new optional field of a stored result (`bundle`), forgotten with the envelope.
+
+### Added
+
+- **Mint confirmations** (CONTRACT.md "Minting a bundle"; `contract.ConfirmMint`, `contract.GenerateRule`,
+  `OutboxItem.Mint`, `ConfirmAnswer.Bundle`, `ConfirmFeatureMint`, `ReasonRules`): the item names a form, given
+  values, 1–2 values the phone generates under rules (length, symbols, the site's min, max, longest run and pattern)
+  and bound texts, with an optional receiver. The hub checks it against the module's forms when it takes it
+  (`confirm.CheckMintForms`: no password among the given values), routes it only to iPhones that registered `mint`
+  (`no_devices`/`no_keys` otherwise), takes an approval only with a bundle sealed to the approving phone's own key,
+  keeps that bundle with the result and forgets it with the envelope. The request hash gains a mint part, and every
+  decision of a mint is signed as `fh-confirm-decision/v2`, which covers the bundle (`confirm.LabelDecisionV2`,
+  `Decision.Mint`/`Bundle`; `VerifyAnswer` knows both). New failure reason `rules`.
+- **The generator** (`confirm.Generate`, `confirm.GenerateLength`): uniformly random characters of fixed alphabets
+  with no modulo bias, a floor of 12 characters, checks that only reject; `docs/snippets/generate-vector.json` and a
+  mint case in `docs/snippets/confirm-vector.json` for the iPhone app's tests.
+- **Exports** (CONTRACT.md "Exports"; `contract.Manifest.Exports`, `contract.Export`, `TabAction.Export`,
+  `contract.PathTabExport`, `TabExportRequest`, `TabExportList`, `TabExportBundles`): a manifest maps its forms'
+  bundles to credentials, a tab action of kind `export` runs in the iPhone app, and the hub's new
+  `POST /api/account/modules/{id}/tab/export` (the app's session only) asks the module for the list or the bundles and
+  passes on only bundles of the export's forms sealed to one of the person's iPhones, with the mapping from its own
+  copy of the manifest. Problem codes `exports`, `export.id`, `export.kind`, `export.forms`, `export.field`; tab rule
+  `export`.
+- **Conformance**: mints in the outbox are checked against the manifest's forms; a module with exports must refuse an
+  export of an unknown action with a 4xx and a message.
+
 ## [1.19.0] - 2026-12-24
 
 On a phone, the live viewer scrolls the page with a stick and types into the page's own fields with the phone's own

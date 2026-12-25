@@ -1025,7 +1025,7 @@ so no message of one kind reads as another.
 
 | Part | Sees | Cannot |
 |---|---|---|
-| The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
+| The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope and a minted bundle as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
 | The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a bundle the phone accepts (it holds the public agree keys, never the bundle key); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
 | The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
 | The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal, the seconds of `show`, or while a form it prefilled is open (best effort) | bundles sealed to another device |
@@ -1148,6 +1148,34 @@ so no message of one kind reads as another.
   - one edit of a site field carries the stored secrets with it (the phone says so under the field; every later use
     still shows the new site);
   - the wipe is best effort (the platform's strings, an input's undo history).
+- **Minting** (CONTRACT.md "Minting a bundle"). A mint asks the phone to make values (a new password) and seal them as
+  a new bundle of a module form; every such record is still made by the phone after Face ID, with its own keys, so the
+  phone later opens it as one of its own, and the rule that the phone opens only bundles its own bundle key signed holds.
+  - *A lying module* can mint a record for any site and login: the sheet shows every given value and bound text in
+    full ("To save, sealed to this iPhone"), a password can never be given (the hub refuses a `values` key whose field
+    is a password field, and the phone shows any given value in clear), and the generated value goes only into the
+    bundle and to a receiver the phone trusts (the same key and pin checks as a login). The harm is clutter. It cannot
+    choose or weaken the value beyond the floor: every candidate is uniformly random over the alphabet, `pattern`,
+    `max_consecutive` and the class check only reject (at most 1000 candidates), and the length is at least 12 (8 when
+    the site caps lower). It cannot get the phone to mint twice for one item: a retry sends the same answer.
+  - *A lying hub* can swap the returned bundle for another authentic bundle of the person: the v2 decision signs the
+    SHA-256 of the bundle string, and the request hash binds the hub, the module, the account, the person and the form,
+    so a module that checks the answer (`confirm.VerifyAnswer`) refuses the swap; the phone binds the same values into
+    the bundle itself and refuses it later if anything differs. An honest hub refuses a bundle sealed to another key
+    than the approving phone's. It cannot read the bundle (no private key) nor the envelope.
+  - *An old app* never gets a mint: the hub routes it only to phones that registered `mint`. A lying hub that delivers
+    one to an old app gets a plain v1 approval over a hash without the mint, which the honest hub's own check and any
+    module's `VerifyAnswer` refuse; nothing is saved or sent.
+  - *Residual*: the given values and bound texts (a login, a site) are in clear at the hub, in the item, as a login's
+    expected values are.
+- **Exports** (CONTRACT.md "Exports"). The hub hands a module's stored bundles to the app's session only (403
+  `device_required` for a browser), with the mapping from its own copy of the manifest, after checking each bundle's
+  form, shape and key; it never stores, logs, audits or echoes one. The plaintext exists only on the phone that sealed
+  the bundles, after one Face ID for exactly the bundles the person ticked (a batch opener bound to those strings, each
+  opened once, within 60 s), and leaves it only through the system's export to an app the person picks in the system
+  sheet. No MCP tool and no web page can start it. A lying hub or module can withhold, reorder or substitute bundles:
+  only bundles this phone signed open; another of the person's own bundles carries its own bound address (so a
+  credential keeps its own site); `expect` catches a swap where it matters; a wrong title is the residual.
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
@@ -1185,9 +1213,10 @@ so no message of one kind reads as another.
   item of the people without access due at once (`AccessLost`), so a pending confirmation ends and a ringing call
   stops (its `GET` reads `missed`) without waiting for the minute's look. A decision taken in the moment between the
   check and the store's write still counts, as one taken just before the change would.
-- **What the hub keeps.** A confirmation's item (texts, bundle, receiver) until it ends; the decision's envelope until
-  the module has taken the result (at most the result's day of retries); the devices' public keys. Its logs and audit
-  name ids, states and key ids only: never a text, a code, a key, a signature, a capability or an envelope.
+- **What the hub keeps.** A confirmation's item (texts, bundle, mint, receiver) until it ends; the decision's envelope
+  and minted bundle until the module has taken the result (at most the result's day of retries); the devices' public
+  keys. Its logs and audit name ids, states and key ids only: never a text, a code, a key, a signature, a capability,
+  an envelope or a bundle.
 
 **Accepted or open.**
 

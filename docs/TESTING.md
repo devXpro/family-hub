@@ -93,10 +93,24 @@ Packages worth knowing:
   hash in hex, the fingerprint, a signed approval with no envelope; write it again with
   `go test ./pkg/contract/confirm -run TestTrustVector -update`), and `TestSwiftTrustVector`, which checks the request
   hash the iPhone app computed for a trust item (`pkg/contract/confirm/testdata/swift_trust_vector.json`: `hub`,
-  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it).
+  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it). Mints (`mint_test.go`):
+  `TestCheckItemMint` (every rule of `mint`, errors that name fields, never values), `TestCheckMintForms` (a password
+  among the given values, a generated field not sealed to the device, a bound field that is not text, an unknown form),
+  `TestRequestTupleMint` (the mint part in its order, every part in the hash, an item without a mint unchanged),
+  `TestDecisionV2` and `TestVerifyAnswerMint` (an approval with the bundle and the envelope; without the bundle, with a
+  v1 signature, a bundle on a denial or on a plain item, a swapped bundle refused). `TestVector`'s `mint` case (the item,
+  its hash, the bundle and the envelope the phone made, v2 decisions, refusals) is in `confirm-vector.json`. The
+  generator (`generate_test.go`): `TestGenerateVector` checks `docs/snippets/generate-vector.json` (rules, the random
+  stream in hex, the value, its length and the bytes used; `go test ./pkg/contract/confirm -run TestGenerateVector
+  -update` writes it again), and `TestGenerateLength` and `TestGenerate` the floor, the caps, the alphabets, the pattern
+  filter, the 1000 tries, an rng that fails and a rough uniformity.
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
-  tab, each form opened by the action of the tab that names it, its key).
+  tab, each form opened by the action of the tab that names it, its key), the refusal of an export of an unknown action
+  (`TestRunTabExport`) and mints in the outbox against the manifest's forms (`TestRunMintOutbox`).
+- `pkg/contract`'s `export_test.go`: the manifest's `exports` and every problem code, export actions and their kind
+  rules, `CheckTabExports` and `CheckTabPageExports`, `ValidTabExportRequest`, `ParseTabExportList` and
+  `ParseTabExportBundles` (limits, ids, expect values refused rather than cleaned).
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
 - `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
@@ -110,8 +124,13 @@ Packages worth knowing:
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
-  dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
-  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
+  dropped and logged once, with no value), the exports (`export_test.go`: a browser's session gets 403, the list and
+  the bundles' shapes with the hub's mapping, bundles of another form, of no bundle's shape or of another person's key
+  dropped and counted and logged once per rule without the bundle, the request's ids and export checked before the
+  module is asked, a module's refusal passed on) and the pins, over a fake caller; `internal/gateway`'s
+  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier, and
+  `caller_export_test.go` the export calls (the list, the bundles, ids not asked for, every rule of the answers, export
+  actions naming undeclared exports).
 - `internal/modreq`: the request channel over a fake module client and registry and a settable clock: a request runs
   through its op with the polled module as its module and its result is posted, an unknown op, args that are no object
   or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after, another
@@ -255,7 +274,12 @@ Packages worth knowing:
   only until the module takes it, the grace after `expires_at`, keys replaced and devices removed while open, the
   person's list and web decisions with the step-up, and logs without content; `trust_test.go`: the device's
   `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
-  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope.
+  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope; `mint_test.go`: a
+  mint checked against the module's forms at intake, delivered only to the phones that list `mint` (`no_devices`/
+  `no_keys` otherwise), approved with the bundle the phone made and the envelope (the module's own check passes, the
+  bundle opens with the phone's keys, both are forgotten once the module took the result, never logged or audited),
+  and every refused answer (no bundle, another phone's bundle, too small for the bound texts, a v1 signature, a bundle
+  on a denial or on a plain confirmation).
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
   container, the resolvers opened for the default bridge alone, a probe that fails and is tried again) and the wait
