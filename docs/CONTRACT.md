@@ -1121,6 +1121,15 @@ it then checks `device_pub` against the device keys it pinned (the first one on 
 person's explicit say), checks that `context` is what it asked for (not used before, not expired), uses the values
 once, overwrites them and destroys the short-lived private key.
 
+**A mint's envelope is marked.** The phone sets `"mint": true` on the envelope of a [mint](#minting-a-bundle), and
+only there; it is part of what the phone signs, so neither the module nor the hub can add or remove it, while
+`context` is the module's own text. An envelope opened from a stored bundle has no `mint` field (its statement is
+exactly the one it had before the mark existed). A receiver that fills values differently depending on what the module
+asked (e.g. a fresh password into a sign-up form, a stored one into a login form) **MUST** refuse an envelope whose
+`context` asks for the mint's use (a sign-up) unless it carries `mint`, and an envelope with `mint` whose `context`
+asks for the stored values' use (a login): the module's `context` alone never decides that stored values go where only
+fresh ones may.
+
 ### Pairing a receiver
 
 A module that pairs a receiver of its own (a daemon on the person's computer, say) can let the person's phone pin the
@@ -1224,8 +1233,8 @@ A confirmation with `mint` (`contract.ConfirmMint`) asks the phone to **create**
 bundle: after Face ID the phone makes the `generate` values itself, seals them with the given `values` and the
 `bound` texts as a new bundle of the module form `form` (exactly as if the person had submitted that form on the
 phone: the same format, its own bundle key, its own key agreement key), returns that bundle in the result
-(`confirm.bundle`) and, with a `receiver`, seals the same values and bound texts into an envelope as for a login.
-Nothing in it is specific to one module: an assistant registers an account and the phone makes its password, a module
+(`confirm.bundle`) and, with a `receiver`, seals the same values and bound texts into an envelope as for a login,
+**marked** `mint` ([receivers](#receivers-and-the-envelope)). Nothing in it is specific to one module: an assistant registers an account and the phone makes its password, a module
 asks for a new door code, a fresh API secret.
 
 | Field of `mint` | Rule (`confirm.CheckItem`; the error names the field, never a value) |
@@ -1288,8 +1297,8 @@ password that fits this site's rules."); a receiver's key and pin are checked as
 module's title, lines and code, then the phone's own facts "To save, sealed to this iPhone": each `bound` and `values`
 entry as `key: value`, and each `generate` key as "`key`: N characters, made on this iPhone". After one Face ID it
 makes the values, seals the bundle of `form` to its own key agreement key for the item's `acc` and `person` (bound
-texts without empty ones; over 2048 bytes is `failed`/`too_large`), with a receiver seals the envelope, signs the
-**v2 decision** (it covers the bundle, [formats](#formats)) and sends `{decision: approved, decided_at, device_key,
+texts without empty ones; over 2048 bytes is `failed`/`too_large`), with a receiver seals the envelope (with
+`"mint": true`), signs the **v2 decision** (it covers the bundle, [formats](#formats)) and sends `{decision: approved, decided_at, device_key,
 envelope?, bundle, sig}`. It keeps nothing, never shows a generated value, and a retry sends the same answer: one item
 never makes a second password.
 
@@ -1307,8 +1316,10 @@ Store the bundle as you store a submission's bundle of `form`, byte for byte; `c
 phone that holds it. A denial or failure of a mint is signed with the v2 decision too, when it is signed at all.
 
 A Go client (a test stand, a fake phone) mints with `confirm.Generate`, `confirm.SealBundle`, `confirm.SealEnvelope`
-and `confirm.Sign` over `confirm.Decision{…, Mint: true, Bundle: bundle}.Statement()`; `docs/snippets/confirm-vector.json`
-has a mint case (the item, its request hash, the bundle, the envelope and v2 decisions).
+of a `confirm.Envelope{…, Mint: true}` and `confirm.Sign` over
+`confirm.Decision{…, Mint: true, Bundle: bundle}.Statement()`; `docs/snippets/confirm-vector.json` has a mint case (the
+item, its request hash, the bundle, the envelope marked `mint`, the same envelope with the mark removed and the
+phone's signature kept, which must not verify, and v2 decisions).
 
 ### Formats
 
@@ -1324,7 +1335,7 @@ has a mint case (the item, its request hash, the bundle, the envelope and v2 dec
 | Receiver key | `key_sig` over `Tuple("fh-receiver-key/v1", hub, module, receiver id, key (65 bytes), key_exp in decimal, key_nonce)` |
 | Request hash | SHA-256 of `confirm.RequestTuple`: `Tuple("fh-confirm/v1", hub, module, acc, person, id, title, number of lines, each line, code, requires, created_at, expires_at, …)`, then `"0"` without a bundle, or `"1"`, form, value, number of expect entries, each key and value in byte order of the keys, context, show, then `"0"` without a receiver or `"1"`, its id, name, identity, key, key_exp, key_nonce, key_sig; an item with `trust` (never with a bundle) adds after the bundle's `"0"` the field `"trust"` and the trust's id, name and identity, an item without it adds nothing; an item with `mint` (never with a bundle or trust) adds after the bundle's `"0"` the field `"mint"`, form, the number of values and each key and value, the number of generate rules and each key, length, symbols, min, max, max_consecutive and pattern, the number of bound texts and each key and value (keys in byte order each time), context, then `"0"` without a receiver or `"1"` and its seven fields as above, an item without it adds nothing; strings exactly as the item carries them, numbers in decimal |
 | Decision | `sig` over `Tuple("fh-confirm-decision/v1", request hash (32 bytes), state, reason, device_key, decided_at in decimal, SHA-256 of the envelope string or an empty field)`; for **every** decision of an item with `mint`: `Tuple("fh-confirm-decision/v2", the same six fields, SHA-256 of the bundle string or an empty field)` (`confirm.LabelDecisionV2`) |
-| Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)` |
+| Envelope | `fhenv.v1.<kid of the receiver's short-lived key>.<base64url ciphertext>`, at most 6144 characters; info `Tuple("fh-envelope/v1", hub, module, receiver id, kid, confirmation id)`; its `sig` over `Tuple("fh-envelope-sig/v1", hub, module, receiver id, kid, confirmation id, request, context, number of values, each key and value in byte order of the keys, the same for bound, approved_at in decimal)`, and for a mint's envelope (`"mint": true`) one more field, `mint` |
 
 `hub` is always the hub's public URL, the identity's `iss` (`$HUB_ISSUER`), and `module` its id.
 

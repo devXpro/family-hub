@@ -94,7 +94,7 @@ func (k phone) mint(t *testing.T, it contract.OutboxItem, approvedAt int64) mint
 		require.NoError(t, err)
 		out.envelope, err = confirm.SealEnvelope(k.sign, key, confirm.Envelope{V: confirm.EnvelopeVersion,
 			Confirm: it.ID, Request: confirm.Encode(confirm.RequestHash(hubURL, string(vault), it)), Context: m.Context,
-			Values: values, Bound: m.Bound, ApprovedAt: approvedAt}, hubURL, string(vault), r.ID)
+			Values: values, Bound: m.Bound, ApprovedAt: approvedAt, Mint: true}, hubURL, string(vault), r.ID)
 		require.NoError(t, err)
 	}
 	return out

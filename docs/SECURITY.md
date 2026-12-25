@@ -1163,6 +1163,12 @@ so no message of one kind reads as another.
     so a module that checks the answer (`confirm.VerifyAnswer`) refuses the swap; the phone binds the same values into
     the bundle itself and refuses it later if anything differs. An honest hub refuses a bundle sealed to another key
     than the approving phone's. It cannot read the bundle (no private key) nor the envelope.
+  - *A lying module or hub* cannot pass a stored bundle's values off as a mint's, nor the other way round: the phone
+    marks a mint's envelope (`mint`) under its own signature, and only there, while `context` is the module's text. A
+    receiver that puts a mint's fresh values where it would never put stored ones (a sign-up form in a tab an agent
+    controls) must refuse an envelope whose `context` and mark disagree (CONTRACT.md "Receivers and the envelope");
+    without that check the module's `context` alone would send a stored password there, behind a sheet that looks like
+    an ordinary login.
   - *An old app* never gets a mint: the hub routes it only to phones that registered `mint`. A lying hub that delivers
     one to an old app gets a plain v1 approval over a hash without the mint, which the honest hub's own check and any
     module's `VerifyAnswer` refuse; nothing is saved or sent.
