@@ -9,7 +9,8 @@ import { jobDone } from './status'
 import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
 import { refreshMs, type TabDiscovery, type TabDocument, type TabPage } from './tabs'
-import type { AccountBundle, AdminModule, Allowlist, Job, ModuleAlert, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
+import type { Disk, ModuleResources, Resources } from './resources'
+import type { AccountBundle, AdminAlert, AdminModule, Allowlist, Job, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
 export const qk = {
   ...gatekeeperKeys,
@@ -21,7 +22,11 @@ export const qk = {
   allowlist: ['admin', 'allowlist'] as const,
   alerts: ['admin', 'alerts'] as const,
   telegram: ['admin', 'alerts', 'telegram'] as const,
-  job: (id: string) => ['job', id] as const,
+  resources: ['admin', 'resources'] as const,
+  resourcesHistory: ['admin', 'resources', 'history'] as const,
+  disk: ['admin', 'resources', 'disk'] as const,
+  moduleResources: (id: string) => ['admin', 'modules', id, 'resources'] as const,
+  job:(id: string) => ['job', id] as const,
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
   icons: ['icons'] as const,
   bundle: ['bundle'] as const,
@@ -78,11 +83,11 @@ export function useRelease(id: string, enabled = true) {
   return useQuery({ queryKey: qk.release(id), queryFn: () => fetchRelease(id), enabled, staleTime: 30_000, retry: false, refetchOnWindowFocus: false })
 }
 
-/** useAlerts is the active admin alerts; the hub checks the modules every minute, so it asks again as often. */
+/** useAlerts is the active admin alerts of every kind (`?kinds=all`: the modules' and the resources'); the hub checks every minute, so it asks again as often. */
 export function useAlerts(enabled = true) {
   return useQuery({
     queryKey: qk.alerts,
-    queryFn: async () => (await api.get<ModuleAlert[] | null>('/admin/alerts')) ?? [],
+    queryFn: async () => (await api.get<AdminAlert[] | null>('/admin/alerts', { query: { kinds: 'all' } })) ?? [],
     enabled,
     refetchInterval: 60_000,
   })
@@ -94,6 +99,54 @@ export function useTelegram() {
 
 export function useAllowlist() {
   return useQuery({ queryKey: qk.allowlist, queryFn: () => api.get<Allowlist>('/admin/allowlist') })
+}
+
+/**
+ * useResources is the server's and the hub's memory and CPU (GET /api/admin/resources): every 2 s while `live` (the
+ * «Обзор» and «Модули» sections are on screen; never in a hidden tab), else read once and kept 10 s (the admin row).
+ * No retries: 503 `deployer_unavailable` is an answer, not a hiccup.
+ */
+export function useResources(live: boolean) {
+  return useQuery({
+    queryKey: qk.resources,
+    queryFn: () => api.get<Resources>('/admin/resources'),
+    refetchInterval: live ? 2000 : false,
+    staleTime: live ? 0 : 10_000,
+    retry: false,
+  })
+}
+
+/** useResourceHistory is the containers' last hour (`?history=1`), for the sparklines of «Модули»: every 30 s. */
+export function useResourceHistory(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.resourcesHistory,
+    queryFn: () => api.get<Resources>('/admin/resources', { query: { history: '1' } }),
+    enabled,
+    refetchInterval: enabled ? 30_000 : false,
+    retry: false,
+  })
+}
+
+/** useDisk is the disk (GET /api/admin/resources/disk): measured every few minutes, so read on open and every 60 s. */
+export function useDisk(enabled = true) {
+  return useQuery({
+    queryKey: qk.disk,
+    queryFn: () => api.get<Disk>('/admin/resources/disk'),
+    enabled,
+    refetchInterval: enabled ? 60_000 : false,
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+/** useModuleResources is one module's memory, CPU, disk and containers, for the block on its admin page (every 5 s). */
+export function useModuleResources(id: string) {
+  return useQuery({
+    queryKey: qk.moduleResources(id),
+    queryFn: () => api.get<ModuleResources>(`/admin/modules/${seg(id)}/resources`),
+    refetchInterval: 5000,
+    retry: false,
+  })
 }
 
 /** useJob polls a deployer job every second until it ends. */

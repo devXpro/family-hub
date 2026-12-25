@@ -44,6 +44,7 @@ import { moduleTone } from '@/lib/status'
 import { adminName } from '@/lib/tabs'
 import type { AdminModule, Job } from '@/lib/types'
 import { JobView } from './JobView'
+import { ModuleResources } from './ModuleResources'
 import { SecretsSheet } from './SecretsSheet'
 import { VisibilitySheet } from './VisibilitySheet'
 import { WorkersSection } from './WorkersSection'
@@ -199,6 +200,8 @@ export function ModulePage() {
 
       {/* The module's sessions (workers), only for a module that declares them: no other is asked. */}
       {m.workers && <WorkersSection moduleId={m.id} />}
+
+      <ModuleResources id={m.id} />
 
       <Section header={t('module.manage')} className="mt-8">
         <UpdateRows module={m} />

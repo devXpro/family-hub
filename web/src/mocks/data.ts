@@ -4,10 +4,11 @@
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
-import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
+import type { AdminAlert, Manifest, ModuleAccess, ModuleState } from '@/lib/types'
 import { applyDemo } from './demo'
 import { GENERIC, seedGeneric, type MGeneric } from './generic'
 import type { MPages } from './pages'
+import { PRODUCTION_MODULES, productionModule } from './resources'
 
 export const SCENARIOS = [
   'default',
@@ -42,6 +43,8 @@ export const SCENARIOS = [
   'demo',
   'generic',
   'generic-calm',
+  'resources',
+  'resources-alert',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -189,6 +192,7 @@ export interface MJob {
     | { type: 'rollback' }
     | { type: 'remove'; wipe: boolean }
     | { type: 'wipe' }
+    | { type: 'clean' }
 }
 
 export interface MAudit {
@@ -261,7 +265,9 @@ export interface MockState {
   audit: MAudit[]
   allowlist: string[]
   /** the active admin alerts (internal/alerts): module, account id, since */
-  alerts: { module: string; account?: string; since: string }[]
+  alerts: AdminAlert[]
+  /** «Ресурсы»: the last clean of the disk (POST /api/admin/resources/disk/clean), when and what it freed */
+  resources?: { cleaned?: { at: number; freed: number } }
   /** the alerts' Telegram settings; the mock keeps the token only to say whether one is set */
   telegram: { chat_id: string; token: string }
   /** the modules the alerts watch (hub_settings "alerts"): none until the superadmin picks them */
@@ -624,6 +630,22 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.generic = seedGeneric(scenario === 'generic-calm')
       break
     }
+    case 'resources':
+    case 'resources-alert': {
+      // «Ресурсы» as on the production server: its modules, the families and the superadmin in Russian.
+      const names: Record<string, string> = { acc_family: 'Наша семья', acc_kowalscy: 'Брауны', acc_nowak: 'Грины' }
+      s.accounts = s.accounts.map((a) => ({ ...a, name: names[a.id] ?? a.name }))
+      s.people = s.people.map((p) => (p.id === 'per_alice' ? { ...p, name: 'Роман' } : p))
+      s.modules = PRODUCTION_MODULES.map((m) => productionModule(m.id, m.name, commitOf(`${m.id}-1.0.0`), ago(13 * H)))
+      s.switches = PRODUCTION_MODULES.map((m) => ({ account: 'acc_family', module: m.id, enabled: true, set: {}, healthy: true }))
+      s.grants = []
+      s.allowlist = PRODUCTION_MODULES.map((m) => `github.com/example/${m.id}@main`)
+      // The browser's session at 94 % of its limit for minutes: the alert is on.
+      if (scenario === 'resources-alert') {
+        s.alerts = [{ kind: 'memory', module: 'browser', role: 'worker', container: 'fh-mod-browser.w-7f3a', percent: 94, since: ago(6 * 60_000) }]
+      }
+      break
+    }
     case 'member':
       s.session = 'per_bob'
       break
@@ -661,7 +683,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       )
       s.modules = s.modules.map((m) => (m.id === 'hello' ? { ...m, state: 'failed' } : m))
       // The school diary has not worked for the Kowalskis for 40 minutes; the Telegram message went out.
-      s.alerts = [{ module: 'school', account: 'acc_kowalscy', since: ago(40 * 60_000) }]
+      s.alerts = [{ kind: 'module', module: 'school', account: 'acc_kowalscy', since: ago(40 * 60_000) }]
       s.telegram = { chat_id: '-1001234567890', token: 'set' }
       s.watched = ['school']
       break
