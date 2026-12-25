@@ -138,6 +138,39 @@ struct ConfirmSheetModelTests {
         #expect(next.phase == .done(.sent("Mac (Paseo)")))
     }
 
+    // MARK: A mint
+
+    @Test func aMintShowsWhatItSavesThenItsBundleAndValuesGoOutWithOneFaceID() async throws {
+        let app = try await Self.make()
+        let sheet = try await app.ask(.signup)
+        #expect(sheet.phase == .ready && sheet.canApprove)
+        let facts = try #require(sheet.mintFacts)
+        #expect(facts.given.map(\.key) == ["alias", "site", "login"])
+        #expect(facts.given.last?.value == "alice@example.com")
+        #expect(facts.made.map(\.key) == ["password"] && facts.made.first?.length == 20)
+        guard case .new = sheet.status else { Issue.record("a new receiver: \(sheet.status)"); return }
+        await sheet.approve()
+        #expect(sheet.phase == .trusting)
+        await sheet.trust()
+        #expect(sheet.phase == .done(.sent("Mac (Paseo)")))
+        #expect(app.verifier.count == 2, "one Face ID for trust, the password and the approval")
+        let result = await app.result(sheet)
+        #expect(result?.state == "approved" && result?.signed == true && result?.bundle != nil)
+        #expect(result?.envelope?.values["login"] == "alice@example.com")
+        #expect(result?.envelope?.values["password"]?.utf8.count == 20)
+        #expect(app.center.pins(app.hub.origin).map(\.receiver) == ["rcv_mac_1"])
+    }
+
+    @Test func aMintThisIPhoneCannotMakeIsRefusedBeforeFaceID() async throws {
+        let app = try await Self.make()
+        let sheet = try await app.ask(.signupRules)
+        #expect(sheet.mintFacts == nil)
+        #expect(await eventually { sheet.phase == .done(.failed(.rules)) })
+        let result = await app.result(sheet)
+        #expect(result?.state == "failed" && result?.reason == "rules" && result?.signed == false)
+        #expect(app.verifier.count == 1, "only the keys' own Face ID")
+    }
+
     @Test func notTrustingANewReceiverDeniesItUntrusted() async throws {
         let app = try await Self.make()
         let sheet = try await app.ask(.login)

@@ -2,7 +2,8 @@ import XCTest
 
 /// The confirmation sheet against FakeHub (`-fakeConfirm`): this iPhone's keys are made and registered, the fake
 /// module asks, and the sheet opens as from a tapped push. What only the real UI shows: the trust step between
-/// «Approve» and Face ID, the outcome, a changed receiver's warning, the values of `show` and the banner.
+/// «Approve» and Face ID, the outcome, a changed receiver's warning, the values of `show`, a sign-up's "To save" facts
+/// and the banner.
 @MainActor
 final class ConfirmSheetUITests: XCTestCase {
     override func setUp() {
@@ -81,6 +82,33 @@ final class ConfirmSheetUITests: XCTestCase {
         shoot(app, "fxa-trust-twin")
         app.buttons["confirm.distrust"].tap()
         outcome(app, "Denied")
+    }
+
+    /// A mint (a sign-up): the sheet lists what this iPhone saves (the bound texts and the login in full) and the
+    /// password it makes by its length only; approving trusts the receiver first, then one Face ID makes the password,
+    /// saves it and sends it.
+    func testASignUpShowsWhatItSavesAndMakesThePasswordHere() throws {
+        let app = launch("signup")
+        XCTAssertTrue(app.staticTexts["Create a login on example.com?"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["alice@example.com"].exists, "the login in full:\n\(app.debugDescription)")
+        XCTAssertTrue(app.staticTexts["https://example.com"].exists)
+        XCTAssertTrue(app.staticTexts["20 characters, made on this iPhone"].exists)
+        shoot(app, "sheet-signup")
+        app.buttons["confirm.approve"].tap()
+
+        XCTAssertTrue(app.staticTexts["Trust Mac (Paseo)?"].waitForExistence(timeout: 5))
+        app.buttons["confirm.trust"].tap()
+        outcome(app, "Approved")
+        XCTAssertTrue(app.staticTexts["Approved and sent to Mac (Paseo)."].exists)
+        shoot(app, "signup-approved")
+    }
+
+    /// A mint whose password rule no value fits is refused at once, with nothing to approve.
+    func testASignUpThisIPhoneCannotMakeSaysSo() throws {
+        let app = launch("signup-rules")
+        outcome(app, "This iPhone can't make a password that fits this site's rules.")
+        shoot(app, "signup-rules")
+        XCTAssertFalse(app.buttons["confirm.approve"].exists)
     }
 
     func testDenyingEndsTheRequest() throws {
