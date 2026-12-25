@@ -109,7 +109,7 @@ export function ResourcesPage() {
 }
 
 /**
- * useStableColors gives each module its colour by its rank by memory, kept while the set of modules stays the same, so
+ * useStableColors gives each module its colour by its place in the sorted ids (as on the iPhone), kept while the set of modules stays the same, so
  * two modules that swap places in a live sample do not swap colours.
  */
 function useStableColors(ids: string[]): Record<string, string> {

@@ -174,8 +174,8 @@ export function worstLevel(cs: ResContainer[]): Level {
 
 /**
  * PALETTE is the modules' colours on the bars, in an order whose neighbours stay apart for colour-blind eyes and on the
- * dark card (blue, pink, indigo, teal, orange, purple, green). A module takes the colour of its rank by memory, so the
- * biggest are always told apart; the hub's own core is gray: it is no module.
+ * dark card (blue, pink, indigo, teal, orange, purple, green). A module takes the colour of its place among the modules sorted
+ * by id, so it never changes with the memory ranking; the hub's own core is gray: it is no module.
  */
 export const PALETTE = ['var(--tile-blue)', 'var(--tile-pink)', 'var(--tile-indigo)', 'var(--tile-teal)', 'var(--tile-orange)', 'var(--tile-purple)', 'var(--tile-green)'] as const
 export const CORE_COLOR = 'var(--tile-gray)'
@@ -201,9 +201,9 @@ export function kindOfItem(item: string): DiskKind {
   return 'files'
 }
 
-/** colorMap gives each module id its palette colour by its rank in `ids` (the modules by memory). */
+/** colorMap gives each module id its palette colour by its place among the sorted unique ids (as the iPhone app does). */
 export function colorMap(ids: string[]): Record<string, string> {
-  return Object.fromEntries(ids.map((id, i) => [id, PALETTE[i % PALETTE.length]]))
+  return Object.fromEntries([...new Set(ids)].sort().map((id, i) => [id, PALETTE[i % PALETTE.length]]))
 }
 
 /** moduleGroups are the module groups, by memory (the hub sends them so; sorted again so a client never depends on it). */

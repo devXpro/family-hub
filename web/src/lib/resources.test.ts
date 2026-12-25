@@ -93,6 +93,15 @@ describe('the bars', () => {
     expect(map[`m${PALETTE.length}`]).toBe(map.m0)
   })
 
+  it('colours follow the sorted ids, not the order given', () => {
+    const a = colorMap(['vault', 'browser', 'reminders'])
+    const b = colorMap(['reminders', 'vault', 'browser'])
+    expect(b).toEqual(a)
+    expect(a.browser).toBe('var(--tile-blue)')
+    expect(a.reminders).toBe('var(--tile-pink)')
+    expect(a.vault).toBe('var(--tile-indigo)')
+  })
+
   it('on the CPU bar the modules under 1 % are one part, unless only one is', () => {
     const m = (id: string, cpu: number) => ({ id, cpu })
     expect(cpuSplit([m('a', 10.5), m('b', 0.2), m('c', 0.1)])).toEqual({ big: [m('a', 10.5)], small: [m('b', 0.2), m('c', 0.1)] })
