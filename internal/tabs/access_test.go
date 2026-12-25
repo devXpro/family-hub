@@ -53,7 +53,8 @@ func tabDoors(m string) []tabDoor {
 func (e *env) calls() int {
 	e.caller.mu.Lock()
 	defer e.caller.mu.Unlock()
-	return len(e.caller.tabs) + len(e.caller.pages) + len(e.caller.actions) + len(e.caller.forms) + len(e.caller.submits)
+	return len(e.caller.tabs) + len(e.caller.pages) + len(e.caller.actions) + len(e.caller.forms) + len(e.caller.submits) +
+		len(e.caller.exports)
 }
 
 // TestTabLeftOut: a person left out of a module gets, at every door of its tab (the tab, its actions, its forms read
