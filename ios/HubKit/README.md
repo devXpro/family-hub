@@ -308,7 +308,9 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
 - `DeviceKeys`: `DeviceKeyProvider` (`SecureEnclaveKeyProvider`; `SoftwareDeviceKeyProvider` only `#if DEBUG`),
   `DeviceKeyProviders.platform` (software only in a DEBUG build on a simulator), the records' stores (Keychain of this
   device only, or memory), `DeviceKeyring` (make and prove, unlock with one Face ID, forget, `sealBundle` for forms,
-  signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID).
+  signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID; `openBundles`, an export's
+  one Face ID through the batch opener `DeviceBatchOpener`: the key agreement key only, each listed bundle string once,
+  ended after the last, after 60 s, on its first error).
 - `ReceiverPins`: TOFU pins per hub, module and receiver id (Keychain, or memory).
 - `KeptReceiverCodes`: pairing a receiver (docs/CONTRACT.md "Pairing a receiver"): `ReceiverCode` normalises a code as
   the vault does (`NormCode`) and makes one from an identity key; the store keeps the codes a `pins: receiver` form
@@ -324,6 +326,13 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
   `pendingConfirms`, `confirmDocument`, `denyConfirm`; discovery's `confirm`. FakeHub plays a module with a receiver
   (`askConfirm`, `askPairing`, `confirmResult`; a lying pairing with `servePairingCode` and `pairAnyCode`), keeps each device's `confirm_features` (pairings go only to devices that
   list `trust`) and checks answers as the hub does.
+
+`Sources/HubKit/Export` is the export of sealed logins to another app (docs/CONTRACT.md "Tabs", the action kind
+`export`; ios/README.md "Export to another app"): the wire shapes (`ExportMapping`, `TabExportRequest`,
+`TabExportList`, `TabExportBundles`; `HubAPI.tabExportList`/`tabExportBundles`), `ExportPreflight` (before Face ID:
+form, shape, this iPhone's key, this iPhone's signature for the binding; a repeated bundle opens once), `ExportMap`
+(after it: `expect`, the password, the username, the addresses) and `ConfirmFormat.fingerprint(kid:)`. `TabAction`
+carries `export` (`Kind.export`). Tests: `Export/ExportTests`.
 
 Tests: `ConfirmVectorTests` reads Go's `docs/snippets/confirm-vector.json` (every deterministic part recomputed, every
 ciphertext opened, every signature and refusal checked); `ConfirmSwiftVectorTests` makes

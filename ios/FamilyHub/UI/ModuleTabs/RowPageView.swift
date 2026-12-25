@@ -76,7 +76,8 @@ final class RowPageModel {
     func choose(_ action: TabAction) {
         let screen = TabScreen.Action(action)
         if let kind = screen.kind {
-            list.run(kind)
+            list.run(kind, title: screen.title,
+                     opener: TabActionRequest(section: route.section, row: route.row, action: action.id))
         } else if let form = screen.form {
             openForm = list.makeForm(form, title: screen.title,
                                      opener: TabActionRequest(section: route.section, row: route.row, action: action.id))

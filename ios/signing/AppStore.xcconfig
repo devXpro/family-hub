@@ -11,3 +11,4 @@ FH_APPSTORE_PROFILE_FamilyHub = FamilyHub AppStore
 FH_APPSTORE_PROFILE_FamilyHubNotifications = FamilyHubNotifications AppStore
 FH_APPSTORE_PROFILE_FamilyHubWatch = FamilyHubWatch AppStore
 FH_APPSTORE_PROFILE_FamilyHubWatchNotifications = FamilyHubWatchNotifications AppStore
+FH_APPSTORE_PROFILE_FamilyHubCredentials = FamilyHubCredentials AppStore

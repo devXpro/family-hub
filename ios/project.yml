@@ -41,6 +41,8 @@ targets:
           - "*.entitlements"
           # The watch app's words: in the watch app only.
           - Resources/Watch.xcstrings
+          # The credential provider extension's words: in the extension only.
+          - Resources/Credentials.xcstrings
       # The call core and the registration, compiled into the watch app too.
       - path: Shared
     dependencies:
@@ -50,15 +52,19 @@ targets:
       - target: FamilyHubNotifications
       # The watch app, embedded in the app's Watch folder.
       - target: FamilyHubWatch
+      # The credential provider extension that Credential Exchange needs, embedded in the app's PlugIns.
+      - target: FamilyHubCredentials
     # Pushes and calls (docs/PUSH.md): the APNs entitlement (Xcode writes production into an App Store build), the
     # time-sensitive interruption level of an urgent alert, and the Keychain group the app shares with its
     # Notification Service Extension (the push device entries). The app's own group stays first: it remains the
-    # default group of every other item (sessions, the app's keys).
+    # default group of every other item (sessions, the app's keys). The AutoFill Credential Provider entitlement goes on
+    # the host app and on its extension (Apple's entitlement page): exporting logins (Credential Exchange) needs it.
     entitlements:
       path: FamilyHub/FamilyHub.entitlements
       properties:
         aps-environment: development
         com.apple.developer.usernotifications.time-sensitive: true
+        com.apple.developer.authentication-services.autofill-credential-provider: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.devxpro.familyhub
           - $(AppIdentifierPrefix)com.devxpro.familyhub.shared
@@ -143,6 +149,47 @@ targets:
         CODE_SIGN_STYLE: Automatic
         APPLICATION_EXTENSION_API_ONLY: YES
         # Its words come from the app's own tables (AlertContent reads the containing app's bundle).
+        SWIFT_EMIT_LOC_STRINGS: NO
+        SKIP_INSTALL: YES
+  # The credential provider extension (ios/README.md, "Export to another app"): Apple exports logins through Credential
+  # Exchange (ASCredentialExportManager) only for an app with one that declares SupportsCredentialExchange; the export
+  # names it. It holds no logins and reaches nothing (no network, no Keychain group, no HubKit): an AutoFill request
+  # gets one line, "Open Family Hub to use your logins.", and is cancelled.
+  FamilyHubCredentials:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FamilyHubCredentials
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+      # Its two words, in 14 languages (checked by LocalizationTests with the app's tables).
+      - path: FamilyHub/Resources/Credentials.xcstrings
+    entitlements:
+      path: FamilyHubCredentials/FamilyHubCredentials.entitlements
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+    info:
+      path: FamilyHubCredentials/Info.plist
+      properties:
+        CFBundleDisplayName: Family Hub
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
+    settings:
+      base:
+        PRODUCT_NAME: FamilyHubCredentials
+        PRODUCT_BUNDLE_IDENTIFIER: com.devxpro.familyhub.credentials
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # Its words come from its own table (Credentials.xcstrings), written by hand like the app's.
         SWIFT_EMIT_LOC_STRINGS: NO
         SKIP_INSTALL: YES
   # The watch app (ios/README.md, "The watch"): the hub's calls ring on the wrist with CallKit on the watch's own PushKit
