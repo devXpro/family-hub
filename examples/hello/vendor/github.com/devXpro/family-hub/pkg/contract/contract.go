@@ -168,6 +168,10 @@ type Manifest struct {
 	// Forms are the module's own forms (form.go), form id -> form: an action of its tab names one (TabAction.Form) and
 	// the hub's apps draw it natively; the module serves GET and POST /hub/v1/forms/{form}. Needs Tab.
 	Forms map[string]Form `yaml:"forms,omitempty" json:"forms,omitempty"`
+	// Exports say how bundles of the module's forms map to a credential an app outside the hub can take, export id ->
+	// export: a tab action names one (TabAction.Export) and the iPhone app moves those credentials to another app on
+	// the phone. Needs Tab and Forms; a hub that predates exports refuses the manifest.
+	Exports map[string]Export `yaml:"exports,omitempty" json:"exports,omitempty"`
 	// Workers are the module's on-demand worker containers (workers.go), kind -> worker: the module asks the hub for
 	// one per person, and each runs the module's image without its secrets, /data or database.
 	Workers map[string]Worker `yaml:"workers,omitempty" json:"workers,omitempty"`
@@ -267,6 +271,32 @@ type Limits struct {
 type Tunnel struct {
 	KillSwitch *bool `yaml:"kill_switch" json:"kill_switch"`
 }
+
+// Export says how bundles of the module's forms map to a credential an app outside the hub can take
+// (docs/CONTRACT.md, "Exports"). The iPhone app opens the bundles a tab action of kind export hands it (after one Face
+// ID, on the phone that sealed them) and passes the mapped credentials to the system's export, to an app the person
+// picks. The mapping always comes from the hub's copy of the manifest, never from the module's answer.
+type Export struct {
+	// Kind is ExportPassword.
+	Kind string `yaml:"kind" json:"kind"`
+	// Forms are 1..ExportMaxForms distinct forms of the manifest whose bundles the export takes.
+	Forms []string `yaml:"forms" json:"forms"`
+	// URL is a FieldText field of each of them: one or more addresses of the credential, split on spaces and commas.
+	URL string `yaml:"url" json:"url"`
+	// Username is optional: a FieldText field, or a FieldSealed field sealed to the device, of each of them.
+	Username string `yaml:"username,omitempty" json:"username,omitempty"`
+	// Password is a FieldSealed field sealed to the device of each of them.
+	Password string `yaml:"password" json:"password"`
+}
+
+// ExportPassword is the kind of an export of logins: an address, a user name and a password.
+const ExportPassword = "password"
+
+// Limits of the exports.
+const (
+	MaxExports     = 4 // Manifest.Exports
+	ExportMaxForms = 4 // Export.Forms
+)
 
 // IdentityClaims are the claims of the identity JWT.
 type IdentityClaims struct {

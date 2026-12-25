@@ -241,6 +241,9 @@ func (s *Service) Take(ctx context.Context, m core.ModuleID, items []contract.Ou
 		if reason == "" && oi.Kind == contract.NotifyConfirm && confirm.CheckClock(oi, now) != nil {
 			reason = contract.RefusedInvalid // the hub's clock bounds a confirmation's life, not the module's
 		}
+		if reason == "" && oi.Mint != nil && confirm.CheckMintForms(*oi.Mint, man.Forms) != nil {
+			reason = contract.RefusedInvalid // a mint makes a bundle of one of the module's own forms
+		}
 		if reason == "" && !s.Config.On() {
 			reason = contract.RefusedDisabled
 		}
