@@ -330,8 +330,9 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
 `Sources/HubKit/Export` is the export of sealed logins to another app (docs/CONTRACT.md "Tabs", the action kind
 `export`; ios/README.md "Export to another app"): the wire shapes (`ExportMapping`, `TabExportRequest`,
 `TabExportList`, `TabExportBundles`; `HubAPI.tabExportList`/`tabExportBundles`), `ExportPreflight` (before Face ID:
-form, shape, this iPhone's key, this iPhone's signature for the binding; a repeated bundle opens once), `ExportMap`
-(after it: `expect`, the password, the username, the addresses) and `ConfirmFormat.fingerprint(kid:)`. `TabAction`
+form, shape, this iPhone's key, this iPhone's signature for the binding; a repeated bundle opens once; `asked`: one
+item per asked id, an id twice refuses the answer), `ExportMap` (after it: a mapping of three different fields,
+`expect`, the password, the username, the addresses from the bound `url` text only) and `ConfirmFormat.fingerprint(kid:)`. `TabAction`
 carries `export` (`Kind.export`). Tests: `Export/ExportTests`.
 
 Tests: `ConfirmVectorTests` reads Go's `docs/snippets/confirm-vector.json` (every deterministic part recomputed, every

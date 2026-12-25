@@ -42,10 +42,13 @@ public struct ExportMapping: Sendable, Hashable, Codable {
 
     enum CodingKeys: String, CodingKey { case kind, forms, url, username, password }
 
-    /// The app can run it: a kind it knows, and keys of the key form.
+    /// The app can run it: a kind it knows, keys of the key form, and `url`, `username` and `password` three
+    /// different fields (a mapping that names the password as the username or the website would move it into a
+    /// field that is not secret).
     public var isUsable: Bool {
         kind == Self.password && !forms.isEmpty && forms.allSatisfy(DeviceBundle.isKey)
             && DeviceBundle.isKey(url) && DeviceBundle.isKey(password) && (username.map(DeviceBundle.isKey) ?? true)
+            && url != password && username != url && username != password
     }
 }
 

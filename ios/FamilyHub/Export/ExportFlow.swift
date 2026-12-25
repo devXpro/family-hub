@@ -72,11 +72,13 @@ struct ExportRun {
             try await $0.tabExportBundles(moduleID: moduleID, language: language,
                                           TabExportRequest(opener, export: export, ids: ids))
         }
-        var outcome = ExportOutcome(dropped: answer.dropped)
-        // Only items the person asked for: a hub that adds others gets none of them opened.
-        let asked = Set(ids)
-        let items = answer.items.filter { asked.contains($0.id) }
-        outcome.dropped += answer.items.count - items.count
+        // Only items the person asked for, one per id: a hub that adds others gets none of them opened, and one that
+        // answers an id twice gets nothing opened at all.
+        guard let asked = ExportPreflight.asked(answer.items, ids: ids) else {
+            throw HubError.badAnswer(status: nil, "an export answer with an id twice")
+        }
+        let items = asked.items
+        var outcome = ExportOutcome(dropped: answer.dropped + asked.extra)
         // The person's other iPhones only name a reason; without the list every foreign key is "not on this iPhone".
         let others = ((try? await hub.call { try await $0.devices() }) ?? [])
             .compactMap { $0.keys?.agree }.filter { $0 != record.agreeFingerprint }
