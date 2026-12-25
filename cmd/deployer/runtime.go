@@ -8,8 +8,10 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 
 	"github.com/devXpro/family-hub/internal/deployer/api"
+	"github.com/devXpro/family-hub/internal/deployer/build"
 	"github.com/devXpro/family-hub/internal/deployer/jobs"
 	"github.com/devXpro/family-hub/internal/deployer/runtime"
 )
@@ -27,6 +29,16 @@ var runtimeModule = fx.Options(
 		return ts, nil
 	}),
 	fx.Provide(func(r *runtime.Runtime) api.Workers { return r }),
+	// The resources: the sampler, its routes, the clean job's work, and the images the clean job keeps.
+	fx.Provide(func(h *runtime.Host, bc build.Config, log *zap.Logger, lc fx.Lifecycle) *runtime.Sampler {
+		s := runtime.NewSampler(h, runtime.SamplerConfig{Builder: bc.Builder, BuilderImage: bc.Image},
+			log.Named("resources"))
+		lc.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
+		return s
+	}),
+	fx.Provide(func(s *runtime.Sampler) api.Resources { return s }),
+	fx.Provide(func(s *runtime.Sampler) jobs.DiskCleaner { return s }),
+	fx.Invoke(func(s *runtime.Sampler, r *jobs.Runner) { s.SetModules(r.KeptImages) }),
 )
 
 // runtimeEnv is the runtime's part of the deployer's environment, prefix FD_.

@@ -2157,6 +2157,25 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The hub reconciles its records
   with the deployer's list every 30 s: a container it does not know goes, a record without a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
 
+### Resources and freeing disk space
+
+- **Reading.** `GET /v1/resources` and `GET /v1/resources/disk` only read: Docker's stats, `info` and `system df`,
+  the host's `/proc/meminfo` and `/proc/stat`, `statfs` and a walk of the stack folder that sums sizes and never opens
+  a file or follows a link. The answers hold container names, roles, module ids, worker ids and sizes, never a
+  person's or family's name or any module data; nothing is stored, the history (an hour) lives in memory.
+- **The clean job** (`POST /v1/disk/clean`, a job like a deploy; the hub asks for step-up and audits it) removes
+  exactly:
+  - untagged images no container uses;
+  - images of the hub's own compose services that no container uses, but the newest of each service (its rollback);
+  - module images that are neither the module's current nor its previous version and that no container uses;
+  - Docker's build cache that no build uses (`docker builder prune --all`).
+
+  It never removes with force, so Docker refuses an image any container (running or not) was created from. It never
+  touches volumes (the module builder's state among them), the stack folder, data or databases, the managed
+  databases' and the module builder's images, the deployer's own image or its firewall and tunnel images. It is
+  refused (409 `busy`) while a deploy or another clean runs, and a deploy is refused while it runs, so it never meets
+  a module image that is not yet current. `TestCleanKeepsEveryRollback` holds that list.
+
 ### Accepted or open
 
 Accepted:
