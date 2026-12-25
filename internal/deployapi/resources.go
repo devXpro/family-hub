@@ -71,9 +71,9 @@ type History struct {
 
 // Items of the disk: what Disk.Core, Disk.Reclaimable and CleanResult name.
 const (
-	ItemBuildCache       = "build_cache"        // Docker's build cache (the hub's own images)
+	ItemBuildCache       = "build_cache"        // Docker's build cache of the whole server, shared by every build on it
 	ItemBuilderCache     = "builder_cache"      // the module builder's state
-	ItemImagesDangling   = "images_dangling"    // untagged images no container uses
+	ItemImagesDangling   = "images_dangling"    // untagged module images no container uses (the hub's labels only)
 	ItemImagesStack      = "images_stack"       // the hub's compose services' images in use, and the newest unused one each (rollback)
 	ItemImagesStackOld   = "images_stack_old"   // older unused images of the hub's compose services
 	ItemImagesDB         = "images_db"          // the managed databases' images
@@ -117,7 +117,7 @@ type DiskTotals struct {
 
 // DiskKinds is the hub's disk by kind; their sum is the hub's total.
 type DiskKinds struct {
-	BuildCache uint64 `json:"build_cache"` // Docker's build cache and the module builder's state
+	BuildCache uint64 `json:"build_cache"` // Docker's build cache (the whole server's) and the module builder's state
 	Images     uint64 `json:"images"`      // every image of the hub, shared layers counted once
 	Data       uint64 `json:"data"`        // the modules' and the hub's data and databases
 	Files      uint64 `json:"files"`       // the stack folder's other files

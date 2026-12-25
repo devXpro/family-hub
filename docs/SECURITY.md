@@ -2176,16 +2176,23 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   person's or family's name or any module data; nothing is stored, the history (an hour) lives in memory.
 - **The clean job** (`POST /v1/disk/clean`, a job like a deploy; the hub asks for step-up and audits it) removes
   exactly:
-  - untagged images no container uses;
-  - images of the hub's own compose services that no container uses, but the newest of each service (its rollback);
-  - module images that are neither the module's current nor its previous version and that no container uses;
+  - images of the hub's own compose project (labelled `com.docker.compose.project` = the project of
+    `FD_HUB_CONTAINER`) that no container uses, but the newest of each service (`com.docker.compose.service`), tagged
+    or not (its rollback);
+  - module images (labelled `family-hub.module`) of the modules in the deployer's state that are neither the module's
+    current nor its previous version and that no container uses, untagged ones among them;
   - Docker's build cache that no build uses (`docker builder prune --all`).
 
+  **The build cache is the one host-wide item:** Docker keeps one build cache for the whole server, so the prune
+  also drops the cache of builds that are not the hub's (the next builds on the server take longer); the page says
+  so. Everything else is the hub's by its labels: other compose projects, images pulled or built by hand, untagged
+  images without those labels and the images of a module the deployer has no record of are never touched.
   It never removes with force, so Docker refuses an image any container (running or not) was created from. It never
   touches volumes (the module builder's state among them), the stack folder, data or databases, the managed
   databases' and the module builder's images, the deployer's own image or its firewall and tunnel images. It is
   refused (409 `busy`) while a deploy or another clean runs, and a deploy is refused while it runs, so it never meets
-  a module image that is not yet current. `TestCleanKeepsEveryRollback` holds that list.
+  a module image that is not yet current. `TestCleanKeepsEveryRollback` and `TestCleanNeverTouchesWhatIsNotTheHubs`
+  hold that list.
 
 ### Accepted or open
 

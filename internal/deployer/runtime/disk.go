@@ -7,12 +7,18 @@ package runtime
 //     compose services run: images_stack, kept;
 //   - the managed databases' images: images_db, kept;
 //   - the module builder's image: images_builder, kept;
-//   - an untagged image no container uses: images_dangling, removed;
-//   - a module's image (family-hub.module, fh-mod-<id>): its current or previous version, or one a container uses,
-//     is the module's (ModuleDisk.Image), kept; any other is images_modules_old, removed;
-//   - another image of a compose service's repository: the newest one no container uses is kept for a rollback
-//     (images_stack); the older ones are images_stack_old, removed;
-//   - anything else is not the hub's.
+//   - an image labelled with the hub's compose project (com.docker.compose.project of FD_HUB_CONTAINER), tagged or
+//     not: by its com.docker.compose.service, the newest one no container uses is kept for a rollback (images_stack;
+//     after an upgrade by INSTALL.md that is the untagged image the service ran before), the older ones are
+//     images_stack_old, removed;
+//   - a module's image (family-hub.module of a module in this deployer's state, of its fh-mod-<id> repository or
+//     untagged): its current or previous version, or one a container uses, is the module's (ModuleDisk.Image), kept;
+//     an untagged one no container uses is images_dangling and any other images_modules_old, removed;
+//   - anything else is not the hub's and is never touched: other compose projects, images pulled or built by hand,
+//     untagged images without those labels, and the images of a module this deployer has no record of.
+//
+// Docker's build cache is the whole server's, not the hub's alone: the build_cache item and the clean job's prune
+// cover every build on the machine.
 //
 // An image no container uses is one no container, running or not, was created from: Docker itself refuses to remove
 // the others without force, which the clean job never uses. An image counts its own layers (Size − SharedSize); a
@@ -38,17 +44,17 @@ import (
 
 // imageFacts is what classifying the images needs.
 type imageFacts struct {
-	images       []image.Summary
-	inUse        map[string]bool     // image ids any container was created from
-	serviceIDs   map[string]bool     // image ids the hub's compose services run
-	serviceRepos map[string]bool     // their repositories, e.g. family-hub/hub
-	dbIDs        map[string]bool     // image ids the managed databases run
-	dbRefs       []string            // the managed databases' pinned images
-	builderIDs   map[string]bool     // the image id the module builder runs
-	builderRef   string              // its pinned image
-	helperIDs    map[string]bool     // the deployer's own image id
-	helperRefs   []string            // the firewall's and the tunnel daemon's images
-	keep         map[string][]string // module id -> the tags of its current and previous version; nil: keep every one
+	images     []image.Summary
+	inUse      map[string]bool     // image ids any container was created from
+	project    string              // the hub's compose project; "" without one
+	serviceIDs map[string]bool     // image ids the hub's compose services run
+	dbIDs      map[string]bool     // image ids the managed databases run
+	dbRefs     []string            // the managed databases' pinned images
+	builderIDs map[string]bool     // the image id the module builder runs
+	builderRef string              // its pinned image
+	helperIDs  map[string]bool     // the deployer's own image id
+	helperRefs []string            // the firewall's and the tunnel daemon's images
+	keep       map[string][]string // module id -> the tags of its current and previous version; nil: keep every one
 }
 
 // imagePlan is every image of the hub by class.
@@ -62,46 +68,51 @@ var removable = []string{deployapi.ItemImagesDangling, deployapi.ItemImagesStack
 
 func classifyImages(f imageFacts) imagePlan {
 	p := imagePlan{items: map[string][]image.Summary{}, modules: map[string][]image.Summary{}}
+	add := func(item string, img image.Summary) { p.items[item] = append(p.items[item], img) }
 	byService := map[string][]image.Summary{}
 	for _, img := range f.images {
 		module := img.Labels[LabelModule]
 		switch {
 		case f.helperIDs[img.ID] || matchesAny(img, f.helperRefs) || f.serviceIDs[img.ID]:
-			p.items[deployapi.ItemImagesStack] = append(p.items[deployapi.ItemImagesStack], img)
+			add(deployapi.ItemImagesStack, img)
 		case f.dbIDs[img.ID] || matchesAny(img, f.dbRefs):
-			p.items[deployapi.ItemImagesDB] = append(p.items[deployapi.ItemImagesDB], img)
+			add(deployapi.ItemImagesDB, img)
 		case f.builderIDs[img.ID] || matchesRef(img, f.builderRef):
-			p.items[deployapi.ItemImagesBuilder] = append(p.items[deployapi.ItemImagesBuilder], img)
-		case untagged(img) && !f.inUse[img.ID]:
-			p.items[deployapi.ItemImagesDangling] = append(p.items[deployapi.ItemImagesDangling], img)
+			add(deployapi.ItemImagesBuilder, img)
+		case f.project != "" && img.Labels[labelCompose] == f.project && img.Labels[labelService] != "":
+			svc := img.Labels[labelService]
+			byService[svc] = append(byService[svc], img)
 		case module != "" && (hasRepo(img, NetworkName(module)) || untagged(img)):
-			kept := f.keep == nil || f.inUse[img.ID] || slices.ContainsFunc(img.RepoTags, func(t string) bool {
-				return slices.Contains(f.keep[module], t)
-			})
-			if kept {
+			keep, known := f.keep[module]
+			switch {
+			case f.keep != nil && !known: // no record of it in this deployer: not this hub's
+			case f.keep == nil || f.inUse[img.ID] || slices.ContainsFunc(img.RepoTags, func(t string) bool {
+				return slices.Contains(keep, t)
+			}):
 				p.modules[module] = append(p.modules[module], img)
-			} else {
-				p.items[deployapi.ItemImagesModulesOld] = append(p.items[deployapi.ItemImagesModulesOld], img)
-			}
-		default:
-			if repo := serviceRepo(img, f.serviceRepos); repo != "" {
-				byService[repo] = append(byService[repo], img)
+			case untagged(img):
+				add(deployapi.ItemImagesDangling, img)
+			default:
+				add(deployapi.ItemImagesModulesOld, img)
 			}
 		}
 	}
 	for _, imgs := range byService {
-		// In use first, then the newest: the first unused one stays for a rollback.
-		slices.SortFunc(imgs, func(a, b image.Summary) int { return cmp.Compare(b.Created, a.Created) })
+		// The newest first: the first one no container uses stays for a rollback.
+		slices.SortFunc(imgs, func(a, b image.Summary) int {
+			return cmp.Or(cmp.Compare(b.Created, a.Created),
+				strings.Compare(a.ID, b.ID))
+		})
 		spare := false
 		for _, img := range imgs {
 			switch {
 			case f.inUse[img.ID]:
-				p.items[deployapi.ItemImagesStack] = append(p.items[deployapi.ItemImagesStack], img)
+				add(deployapi.ItemImagesStack, img)
 			case !spare:
 				spare = true
-				p.items[deployapi.ItemImagesStack] = append(p.items[deployapi.ItemImagesStack], img)
+				add(deployapi.ItemImagesStack, img)
 			default:
-				p.items[deployapi.ItemImagesStackOld] = append(p.items[deployapi.ItemImagesStackOld], img)
+				add(deployapi.ItemImagesStackOld, img)
 			}
 		}
 	}
@@ -160,16 +171,6 @@ func hasRepo(img image.Summary, repo string) bool {
 		}
 	}
 	return false
-}
-
-// serviceRepo is the repository of the hub's compose services that one of the image's tags names, or "".
-func serviceRepo(img image.Summary, repos map[string]bool) string {
-	for _, t := range img.RepoTags {
-		if r := repoOf(t); repos[r] {
-			return r
-		}
-	}
-	return ""
 }
 
 // repoOf is the repository of an image reference, normalized: mongo:8.0@sha256:… and docker.io/library/mongo are
@@ -249,9 +250,9 @@ func (s *Sampler) readImages(ctx context.Context, usage client.DiskUsageResult) 
 		return imagePlan{}, err
 	}
 	f := imageFacts{
-		images: usage.Images.Items, inUse: map[string]bool{}, serviceIDs: map[string]bool{},
-		serviceRepos: map[string]bool{}, dbIDs: map[string]bool{}, builderIDs: map[string]bool{},
-		helperIDs: map[string]bool{}, builderRef: s.cfg.BuilderImage, keep: s.versions(),
+		images: usage.Images.Items, inUse: map[string]bool{}, project: project, serviceIDs: map[string]bool{},
+		dbIDs: map[string]bool{}, builderIDs: map[string]bool{}, helperIDs: map[string]bool{},
+		builderRef: s.cfg.BuilderImage, keep: s.versions(),
 		helperRefs: []string{s.h.cfg.FirewallImage, s.h.cfg.Tunnels.Image},
 	}
 	for _, k := range dbKinds {
@@ -266,9 +267,6 @@ func (s *Sampler) readImages(ctx context.Context, usage client.DiskUsageResult) 
 		switch {
 		case project != "" && c.Labels[labelCompose] == project, project == "" && name == s.h.cfg.Hub && name != "":
 			f.serviceIDs[c.ImageID] = true
-			if !strings.HasPrefix(c.Image, "sha256:") {
-				f.serviceRepos[repoOf(c.Image)] = true
-			}
 		case stack != "" && c.Labels[LabelStack] == stack && c.Labels[LabelRole] == RoleDB:
 			f.dbIDs[c.ImageID] = true
 		case name == s.cfg.Builder && c.Labels[LabelRole] == roleBuilder:
@@ -303,8 +301,9 @@ func (s *Sampler) readDisk(ctx context.Context) (diskFacts, error) {
 	return f, nil
 }
 
-// buildCacheBytes is Docker's build cache and its unused part, which `docker builder prune --all` removes. Shared
-// records are counted in the records that share them.
+// buildCacheBytes is Docker's build cache and its unused part, which `docker builder prune --all` removes. It is
+// the whole server's build cache, every build's on the machine, not the hub's alone. Shared records are counted in
+// the records that share them.
 func buildCacheBytes(b client.BuildCacheDiskUsage) (total, unused uint64) {
 	if len(b.Items) == 0 {
 		return uint64(max(b.TotalSize, 0)), uint64(max(b.Reclaimable, 0))

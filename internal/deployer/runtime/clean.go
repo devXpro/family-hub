@@ -2,14 +2,18 @@ package runtime
 
 // The clean job's work (POST /v1/disk/clean, docs/SECURITY.md "Freeing disk space"). It removes exactly the
 // removable classes of disk.go, read again when it starts, and Docker's unused build cache:
-//   - untagged images no container uses;
-//   - the images of the hub's compose services that no container uses, but the newest of each (a rollback);
-//   - module images that are neither the current nor the previous version and that no container uses;
-//   - the build cache no build uses (`docker builder prune --all`).
+//   - untagged images no container uses that carry the label of a module in this deployer's state;
+//   - the images of the hub's compose project (by its label) that no container uses, but the newest of each service
+//     (a rollback, tagged or not);
+//   - module images that are neither the current nor the previous version and that no container uses, of the modules
+//     in this deployer's state;
+//   - the build cache no build uses (`docker builder prune --all`): the one thing it does on the whole server, since
+//     Docker's build cache is shared by every build on the machine.
 //
 // It never removes with force, so Docker itself refuses an image a container was created from, and it never touches
-// volumes, the stack folder, the databases' or the module builder's images, the deployer's helper images or the
-// module builder's state.
+// volumes, the stack folder, the databases' or the module builder's images, the deployer's helper images, the module
+// builder's state, or any image without the hub's labels: other compose projects, images pulled or built by hand,
+// and the images of a module this deployer has no record of.
 
 import (
 	"context"
@@ -122,7 +126,7 @@ func (s *Sampler) removeImage(ctx context.Context, img image.Summary) (bool, err
 
 // itemWords name the items in the clean job's log.
 var itemWords = map[string]string{
-	deployapi.ItemBuildCache:       "build cache",
+	deployapi.ItemBuildCache:       "Docker's build cache of the whole server",
 	deployapi.ItemImagesDangling:   "untagged images",
 	deployapi.ItemImagesStackOld:   "old images of the hub's services",
 	deployapi.ItemImagesModulesOld: "old module images",

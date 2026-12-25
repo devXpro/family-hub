@@ -158,6 +158,7 @@ function DiskBody({ d, look }: { d: Disk; look: Look }) {
                 <Swatch color={KIND_COLOR[kindOfItem(c.item)]} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="type-body">{t(`res.item.${c.item}`, { defaultValue: c.item })}</span>
+                  <ItemNote item={c.item} />
                   {reclaimOf(c.item) > 0 && <span className="type-footnote text-label-2 tabular-nums">{t('res.reclaimable_part', { value: mem(reclaimOf(c.item)) })}</span>}
                 </span>
                 <span className="shrink-0 type-body font-semibold tabular-nums">{mem(c.bytes)}</span>
@@ -167,6 +168,13 @@ function DiskBody({ d, look }: { d: Disk; look: Look }) {
       )}
     </>
   )
+}
+
+/** ItemNote is an item's footnote, when it has one: the server's Docker build cache says it is shared by the whole server. */
+function ItemNote({ item }: { item: string }) {
+  const { t } = useTranslation()
+  const note = t(`res.item.${item}.note`, { defaultValue: '' })
+  return note ? <span className="type-footnote text-label-2">{note}</span> : null
 }
 
 /**
@@ -280,7 +288,10 @@ function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | {
           <Section className="mt-3">
             {d.reclaimable.items.map((it) => (
               <div key={it.item} className="fh-row flex min-h-11 items-center gap-3 px-4 py-2.5">
-                <span className="min-w-0 flex-1 type-body">{t(`res.clean.item.${it.item}`, { defaultValue: t(`res.item.${it.item}`, { defaultValue: it.item }) })}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="type-body">{t(`res.clean.item.${it.item}`, { defaultValue: t(`res.item.${it.item}`, { defaultValue: it.item }) })}</span>
+                  <ItemNote item={it.item} />
+                </span>
                 <span className="shrink-0 type-body font-semibold tabular-nums">{fmtBytes(it.bytes, lang)}</span>
               </div>
             ))}

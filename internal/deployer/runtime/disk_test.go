@@ -51,13 +51,13 @@ func (e *resEnv) diskHub(t *testing.T) (removed []string) {
 	e.d.runFrom("fh-deployer", "family-hub/deployer:local", "sha256:dep-new")
 	e.d.addContainer("fh-mongo", compose("mongo"))
 	e.d.runFrom("fh-mongo", MongoImage, "sha256:mongo")
-	img("hub-new", 500, 60, 10, []string{"family-hub/hub:local"}, nil)
-	img("hub-pre-3", 300, 60, 10, []string{"family-hub/hub:pre-1.19.0"}, nil) // the rollback
-	img("hub-pre-2", 200, 60, 10, []string{"family-hub/hub:pre-1.18.0", "family-hub/hub:pre-1.18.1"}, nil)
-	img("hub-pre-1", 100, 60, 10, []string{"family-hub/hub:pre-1.17.0"}, nil)
-	img("dep-new", 500, 90, 10, []string{"family-hub/deployer:local"}, nil)
-	img("dep-pre", 300, 90, 10, []string{"family-hub/deployer:pre-1.19.0"}, nil) // the rollback
-	img("dep-old", 100, 90, 10, []string{"family-hub/deployer:pre-1.18.0"}, nil)
+	img("hub-new", 500, 60, 10, []string{"family-hub/hub:local"}, compose("hub"))
+	img("hub-pre-3", 300, 60, 10, []string{"family-hub/hub:pre-1.19.0"}, compose("hub")) // the rollback
+	img("hub-pre-2", 200, 60, 10, []string{"family-hub/hub:pre-1.18.0", "family-hub/hub:pre-1.18.1"}, compose("hub"))
+	img("hub-pre-1", 100, 60, 10, []string{"family-hub/hub:pre-1.17.0"}, compose("hub"))
+	img("dep-new", 500, 90, 10, []string{"family-hub/deployer:local"}, compose("deployer"))
+	img("dep-pre", 300, 90, 10, []string{"family-hub/deployer:pre-1.19.0"}, compose("deployer")) // the rollback
+	img("dep-old", 100, 90, 10, []string{"family-hub/deployer:pre-1.18.0"}, compose("deployer"))
 	img("mongo", 50, 800, 0, nil, nil, "mongo@"+digestOf(MongoImage))
 
 	// The deployer's helper images, the databases' and the builder's: no container runs them now.
@@ -85,9 +85,9 @@ func (e *resEnv) diskHub(t *testing.T) (removed []string) {
 		}
 	})
 
-	// Leftovers of builds; and an untagged image a stopped container still holds.
-	img("dangle-1", 10, 700, 100, nil, nil)
-	img("dangle-2", 10, 500, 0, []string{"<none>:<none>"}, nil)
+	// Leftovers of a module's builds; and an untagged image a stopped container still holds.
+	img("dangle-1", 10, 700, 100, nil, lib)
+	img("dangle-2", 10, 500, 0, []string{"<none>:<none>"}, lib)
 	img("held", 10, 50, 0, nil, nil)
 	e.d.addContainer("fh-mod-librus_job", map[string]string{LabelStack: "s1", LabelModule: "librus", LabelRole: RoleProcess})
 	e.d.runFrom("fh-mod-librus_job", "sha256:held", "sha256:held")
@@ -96,8 +96,8 @@ func (e *resEnv) diskHub(t *testing.T) (removed []string) {
 	// Not the hub's: another project's images and buildx's spare BuildKit.
 	e.d.addContainer("pushrelay", map[string]string{labelCompose: "pushrelay", labelService: "relay"})
 	e.d.runFrom("pushrelay", "pushrelay:local", "sha256:push")
-	img("push", 50, 30, 0, []string{"pushrelay:local"}, nil)
-	img("push-old", 40, 30, 0, []string{"pushrelay:old"}, nil)
+	img("push", 50, 30, 0, []string{"pushrelay:local"}, map[string]string{labelCompose: "pushrelay", labelService: "relay"})
+	img("push-old", 40, 30, 0, []string{"pushrelay:old"}, map[string]string{labelCompose: "pushrelay", labelService: "relay"})
 	img("buildx", 40, 200, 0, []string{"moby/buildkit:buildx-stable-1"}, nil)
 
 	r := e.d.res()
@@ -217,7 +217,96 @@ func TestCleanKeepsEveryRollback(t *testing.T) {
 	assert.Empty(t, after.Clean.Job)
 	assert.Contains(t, detail, "freed 4.1 GB")
 	assert.Contains(t, log.String(), "old images of the hub's services: removed 3 of 3 images")
-	assert.Contains(t, log.String(), "build cache: removed 2 records, 10.0 MB")
+	assert.Contains(t, log.String(), "Docker's build cache of the whole server: removed 2 records, 10.0 MB")
+}
+
+// foreignImages adds what shares the server with the hub and is not its: a second compose project with its
+// leftovers, untagged images without the hub's labels, another mongo and a caddy no container uses, a module image of
+// a module this deployer has no record of, and an image of the hub's repository built by hand, without its labels.
+func (e *resEnv) foreignImages() []string {
+	img := func(id string, created int64, tags []string, labels map[string]string) {
+		e.d.addDiskImage(image.Summary{ID: "sha256:" + id, Created: created, Size: 100 * mib, RepoTags: tags,
+			Labels: labels, Containers: -1})
+	}
+	other := func(svc string) map[string]string { return map[string]string{labelCompose: "other", labelService: svc} }
+	e.d.addContainer("other-web", other("web"))
+	e.d.runFrom("other-web", "other/web:2", "sha256:other-web-2")
+	img("other-web-2", 30, []string{"other/web:2"}, other("web"))
+	img("other-web-1", 20, []string{"other/web:1"}, other("web"))
+	img("other-web-0", 10, nil, other("web"))
+	img("other-web-x", 5, nil, other("web"))
+	img("loose-1", 10, nil, nil)
+	img("loose-2", 10, []string{"<none>:<none>"}, map[string]string{"maintainer": "someone"})
+	img("mongo-7", 10, []string{"mongo:7.0"}, nil)
+	img("mongo-6", 5, []string{"mongo:6.0"}, nil)
+	img("caddy", 10, []string{"caddy:2"}, nil)
+	img("cloudflared-old", 5, []string{"cloudflare/cloudflared:2025.1.0"}, nil)
+	img("ghost-cur", 10, []string{fhbuild.Tag("ghost", commitCur)}, map[string]string{LabelModule: "ghost"})
+	img("ghost-old", 5, []string{fhbuild.Tag("ghost", commitOld)}, map[string]string{LabelModule: "ghost"})
+	img("ghost-loose", 5, nil, map[string]string{LabelModule: "ghost"})
+	img("hub-by-hand", 1, []string{"family-hub/hub:mine"}, nil)
+	return []string{"sha256:caddy", "sha256:cloudflared-old", "sha256:ghost-cur", "sha256:ghost-loose",
+		"sha256:ghost-old", "sha256:hub-by-hand", "sha256:loose-1", "sha256:loose-2", "sha256:mongo-6",
+		"sha256:mongo-7", "sha256:other-web-0", "sha256:other-web-1", "sha256:other-web-2", "sha256:other-web-x"}
+}
+
+// Nothing that is not the hub's goes: the clean and the measure see only the hub's labels.
+func TestCleanNeverTouchesWhatIsNotTheHubs(t *testing.T) {
+	e := newResEnv(t)
+	removed := e.diskHub(t)
+	hubOnly, err := e.s.Disk(t.Context())
+	require.NoError(t, err)
+	foreign := e.foreignImages()
+	e.clk.add(DiskAtMostEvery)
+	before, err := e.s.Disk(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, hubOnly.Reclaimable, before.Reclaimable, "what is not the hub's is never reclaimable")
+	assert.Equal(t, hubOnly.Kinds.Images, before.Kinds.Images, "nor the hub's images")
+	assert.Equal(t, hubOnly.Modules, before.Modules, "a module without a record is not one of the hub's")
+
+	_, err = e.s.CleanDisk(t.Context(), "job_dddddddddddddddd", io.Discard)
+	require.NoError(t, err)
+	left := e.d.diskImageIDs()
+	for _, id := range foreign {
+		assert.Contains(t, left, id)
+	}
+	for _, id := range removed {
+		assert.NotContains(t, left, id)
+	}
+	for _, c := range e.d.Calls() {
+		if ref, ok := strings.CutPrefix(c, "rmi "); ok {
+			assert.False(t, slices.Contains(foreign, ref) || strings.Contains(ref, "ghost") ||
+				strings.HasPrefix(ref, "other/") || strings.HasPrefix(ref, "mongo") || strings.HasPrefix(ref, "caddy"),
+				"never asked to remove %s", ref)
+		}
+	}
+	after, err := e.s.Disk(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, after.Clean.Last)
+	assert.Equal(t, before.Reclaimable.Total, after.Clean.Last.Freed, "it frees what it said it would")
+}
+
+// After an upgrade by INSTALL.md (`docker compose up -d --build`), the image a service ran before is untagged: the
+// newest such image of each service stays for a rollback, the older ones go.
+func TestCleanKeepsTheUntaggedRollbackOfAnUpgrade(t *testing.T) {
+	e := newResEnv(t)
+	compose := map[string]string{labelCompose: "family-hub", labelService: "hub"}
+	e.d.addContainer("fh-hub", compose)
+	e.d.runFrom("fh-hub", "family-hub/hub:local", "sha256:hub-now")
+	img := func(id string, created int64, tags []string) {
+		e.d.addDiskImage(image.Summary{ID: "sha256:" + id, Created: created, Size: 50 * mib, RepoTags: tags,
+			Labels: compose, Containers: -1})
+	}
+	img("hub-now", 300, []string{"family-hub/hub:local"})
+	img("hub-before", 200, nil)
+	img("hub-before-that", 100, []string{"<none>:<none>"})
+	d, err := e.s.Disk(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []deployapi.DiskItem{{Item: deployapi.ItemImagesStackOld, Bytes: 50 * uint64(mib)}},
+		d.Reclaimable.Items)
+	_, err = e.s.CleanDisk(t.Context(), "job_eeeeeeeeeeeeeeee", io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sha256:hub-before", "sha256:hub-now"}, e.d.diskImageIDs())
 }
 
 func buildCacheIDs(d *fakeDocker) []string {
