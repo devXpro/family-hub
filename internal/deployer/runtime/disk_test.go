@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -327,4 +328,18 @@ func TestRefs(t *testing.T) {
 	assert.False(t, matchesRef(img, "moby/buildkit"), "latest is another tag")
 	assert.True(t, matchesRef(img, "sha256:1"))
 	assert.False(t, matchesRef(img, ""))
+}
+
+// Until the runner tells which versions are current and previous, no module image is removed.
+func TestCleanKeepsModuleImagesWithoutTheRunner(t *testing.T) {
+	e := newResEnv(t)
+	e.diskHub(t)
+	e.s.SetModules(func() map[string][]string { return nil })
+	d, err := e.s.Disk(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, item(d.Reclaimable.Items, deployapi.ItemImagesModulesOld))
+	_, err = e.s.CleanDisk(t.Context(), "job_cccccccccccccccc", io.Discard)
+	require.NoError(t, err)
+	assert.Contains(t, e.d.diskImageIDs(), "sha256:lib-old")
+	assert.Contains(t, e.d.diskImageIDs(), "sha256:kin-stage")
 }

@@ -48,7 +48,7 @@ type imageFacts struct {
 	builderRef   string              // its pinned image
 	helperIDs    map[string]bool     // the deployer's own image id
 	helperRefs   []string            // the firewall's and the tunnel daemon's images
-	keep         map[string][]string // module id -> the tags of its current and previous version
+	keep         map[string][]string // module id -> the tags of its current and previous version; nil: keep every one
 }
 
 // imagePlan is every image of the hub by class.
@@ -74,8 +74,8 @@ func classifyImages(f imageFacts) imagePlan {
 			p.items[deployapi.ItemImagesBuilder] = append(p.items[deployapi.ItemImagesBuilder], img)
 		case untagged(img) && !f.inUse[img.ID]:
 			p.items[deployapi.ItemImagesDangling] = append(p.items[deployapi.ItemImagesDangling], img)
-		case module != "" && hasRepo(img, NetworkName(module)):
-			kept := f.inUse[img.ID] || slices.ContainsFunc(img.RepoTags, func(t string) bool {
+		case module != "" && (hasRepo(img, NetworkName(module)) || untagged(img)):
+			kept := f.keep == nil || f.inUse[img.ID] || slices.ContainsFunc(img.RepoTags, func(t string) bool {
 				return slices.Contains(f.keep[module], t)
 			})
 			if kept {
