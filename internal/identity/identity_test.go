@@ -382,6 +382,12 @@ func TestSignRefusesClaimsAModuleWouldReject(t *testing.T) {
 		{"a requests token not the hub's", func(c *contract.IdentityClaims) {
 			c.Scope, c.Subject, c.Account, c.Name, c.Role = contract.ScopeRequests, "", "", "", ""
 		}},
+		{"a usage token naming a person", func(c *contract.IdentityClaims) {
+			c.Scope, c.Client, c.Account, c.Name, c.Role = contract.ScopeUsage, contract.ClientHub, "", "", ""
+		}},
+		{"a usage token not the hub's", func(c *contract.IdentityClaims) {
+			c.Scope, c.Subject, c.Account, c.Name, c.Role = contract.ScopeUsage, "", "", "", ""
+		}},
 		{"a live token without a person", func(c *contract.IdentityClaims) {
 			c.Scope, c.Client, c.Subject = contract.ScopeLive, contract.ClientHub, ""
 		}},
@@ -414,6 +420,10 @@ func TestSignAppAndPublicTokens(t *testing.T) {
 	c.Scope, c.Client, c.Subject, c.Account, c.Name, c.Role = contract.ScopeRequests, contract.ClientHub, "", "", "", ""
 	_, err = k.Sign(c)
 	require.NoError(t, err, "a call of the request channel names nobody")
+	c = sampleClaims()
+	c.Scope, c.Client, c.Subject, c.Account, c.Name, c.Role = contract.ScopeUsage, contract.ClientHub, "", "", "", ""
+	_, err = k.Sign(c)
+	require.NoError(t, err, "the usage report names nobody")
 	c = sampleClaims()
 	c.Scope, c.Client = contract.ScopeLive, contract.ClientHub
 	_, err = k.Sign(c)

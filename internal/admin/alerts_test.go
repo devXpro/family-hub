@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,7 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/devXpro/family-hub/internal/alerts"
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 )
 
 const tgToken = "987654:AAF-admin_secret_token"
@@ -149,8 +152,9 @@ func TestAlertsAPI(t *testing.T) {
 	}
 	w := e.do(http.MethodGet, "/api/admin/alerts", nil, tok)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.JSONEq(t, `[{"module":"school","since":"`+since.Format("2006-01-02T15:04:05.000Z07:00")+`"},`+
-		`{"module":"school","account":"acc_one","since":"`+since.Format("2006-01-02T15:04:05.000Z07:00")+`"}]`,
+	assert.JSONEq(t, `[{"kind":"module","module":"school","since":"`+since.Format("2006-01-02T15:04:05.000Z07:00")+`"},`+
+		`{"kind":"module","module":"school","account":"acc_one","since":"`+
+		since.Format("2006-01-02T15:04:05.000Z07:00")+`"}]`,
 		w.Body.String(), "not yet 15 minutes is no alert")
 
 	require.NoError(t, e.st.ModuleAlerts().Delete(t.Context(), "school", "acc_one"))
@@ -206,4 +210,58 @@ func TestWatchedModulesAPI(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"diary,notes", ""}, lists, "a list that did not change is not audited")
+}
+
+// resourceSource is the deployer's resources API with one container at 95 % of its limit and the disk 8 % free.
+type resourceSource struct{}
+
+func (resourceSource) Resources(context.Context, bool, bool) (deployapi.Resources, error) {
+	return deployapi.Resources{Containers: []deployapi.ContainerResources{{Name: "fh-mod-browser.w-7f3a",
+		Group: deployapi.GroupModule, Module: "browser", Role: deployapi.RoleWorker, Worker: "w-7f3a", Mem: 950,
+		MemLimit: 1000, History: &deployapi.History{StepS: 10, Mem: []uint64{950, 950, 950, 950, 950, 950, 950, 950,
+			950, 950, 950, 950, 950, 950, 950, 950, 950, 950}}}}}, nil
+}
+
+func (resourceSource) Disk(context.Context) (deployapi.Disk, error) {
+	return deployapi.Disk{Disk: deployapi.DiskTotals{Total: 100, Used: 92, Free: 8}}, nil
+}
+
+// TestResourceAlertsAPI: with kinds=all the resource alerts follow the module alerts, each with its kind, and carry the
+// container's module, role, name and share, or the disk's free share; never a person's name. The plain call, which
+// the released apps make, never holds a resource alert.
+func TestResourceAlertsAPI(t *testing.T) {
+	e := newEnv(t)
+	_, root := e.account("Admins", "Root", true)
+	tok := e.session(root, false)
+	since := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Millisecond)
+	require.NoError(t, e.st.ModuleAlerts().Put(t.Context(), core.ModuleAlert{Module: "school", DownSince: since}))
+	w := alerts.New(e.st, e.caller, e.mods, alerts.NewTelegram(e.tg.srv.URL), nil, nil,
+		alerts.Options{Resources: resourceSource{}})
+	require.NoError(t, w.CheckMemory(t.Context()))
+	require.NoError(t, w.CheckDisk(t.Context()))
+	e.admin.Alerts = w
+
+	r := e.do(http.MethodGet, "/api/admin/alerts", nil, tok)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	assert.JSONEq(t, `[{"kind":"module","module":"school","since":"`+since.Format("2006-01-02T15:04:05.000Z07:00")+
+		`"}]`, r.Body.String(), "the plain call: module alerts only")
+	r = e.do(http.MethodGet, "/api/admin/alerts?kinds=nope", nil, tok)
+	assert.Equal(t, http.StatusBadRequest, r.Code)
+
+	r = e.do(http.MethodGet, "/api/admin/alerts?kinds=all", nil, tok)
+	require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+	var got []map[string]any
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &got))
+	require.Len(t, got, 3)
+	assert.Equal(t, "module", got[0]["kind"])
+	assert.Equal(t, "disk", got[1]["kind"])
+	assert.InDelta(t, 8, got[1]["free_percent"], 0)
+	assert.NotContains(t, got[1], "module")
+	assert.Equal(t, "memory", got[2]["kind"])
+	assert.Equal(t, "browser", got[2]["module"])
+	assert.Equal(t, "worker", got[2]["role"])
+	assert.Equal(t, "fh-mod-browser.w-7f3a", got[2]["container"])
+	assert.InDelta(t, 95, got[2]["percent"], 0)
+	assert.NotEmpty(t, got[2]["since"])
+	assert.NotContains(t, r.Body.String(), "Root")
 }

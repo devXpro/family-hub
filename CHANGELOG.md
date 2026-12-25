@@ -4,6 +4,30 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Resources** (Admin → System → Resources): the server's memory, CPU and disk, the hub as a whole and each module
+  container by container, with a worker named by its person; the disk by kind, by module and by family; and «Free up
+  space», which removes Docker leftovers the hub no longer needs, found by the hub's labels only (old images of the
+  hub's own compose services but the last of each, module images beyond the current and the previous and their
+  untagged leftovers), and Docker's unused build cache, which is the whole server's and says so, with step-up and an entry in the hub log (`resources.clean`, with the bytes freed). The admin API:
+  `GET /api/admin/resources`, `GET /api/admin/resources/disk`, `POST /api/admin/resources/disk/clean` and
+  `GET /api/admin/modules/{id}/resources`.
+- **The contract's `usage`** (docs/CONTRACT.md, "Usage"): a module that declares `usage: true` serves
+  `GET /hub/v1/usage` (scope `usage`, an identity that names nobody, `contract.ScopeUsage`) with the bytes it keeps
+  per account and the shared bytes; the hub asks at most every 10 minutes and sums them by family. The conformance
+  suite checks it. A hub before this version refuses a manifest with `usage`.
+- **Resource alerts:** a container at 90 % of its memory limit for 3 minutes (until it stays under 85 % for 3) and the
+  server's disk under 10 % free (until it has more than 12 %) send one Telegram message when they start and one when
+  they clear, and show in Admin → Alerts. `GET /api/admin/alerts` gives each alert a `kind`: `module` (as before);
+  `?kinds=all` adds the `memory` and `disk` alerts. The plain call keeps to the module alerts, which the released apps
+  read.
+
+### Fixed
+
+- `go get github.com/devXpro/family-hub@…` works again: `e2e/localstack/aux.go` is `helpers.go`, as `aux` is a
+  reserved file name on Windows and made the module's zip invalid.
+
 ## [1.19.0] - 2026-12-24
 
 On a phone, the live viewer scrolls the page with a stick and types into the page's own fields with the phone's own

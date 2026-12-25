@@ -573,16 +573,90 @@ public struct Allowlist: Sendable, Hashable, Codable {
     }
 }
 
-/// `GET /api/admin/alerts`: a module unhealthy for a family or, without `account`, not answering at all.
+/// What an alert is about (`GET /api/admin/alerts`' `kind`).
+public enum AlertKind: Sendable, Hashable, Codable {
+    /// A module unhealthy for a family or, without `account`, not answering at all (an alert without `kind` too).
+    case module
+    /// A container at 90 % or more of its own memory limit for 3 minutes (the «Ресурсы» page).
+    case memory
+    /// The server's disk under 10 % free.
+    case disk
+    /// A kind of a newer hub.
+    case other(String)
+
+    public init(wire: String) {
+        switch wire {
+        case "", "module": self = .module
+        case "memory": self = .memory
+        case "disk": self = .disk
+        default: self = .other(wire)
+        }
+    }
+
+    public var wire: String {
+        switch self {
+        case .module: "module"
+        case .memory: "memory"
+        case .disk: "disk"
+        case .other(let s): s
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(wire: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(wire)
+    }
+
+    /// A resource alert: it puts the red dot on «Ресурсы».
+    public var isResource: Bool { self == .memory || self == .disk }
+}
+
+/// `GET /api/admin/alerts`: a module unhealthy for a family or, without `account`, not answering at all; or a resource
+/// alert (`kind` memory or disk), which never names a person or a family, only sizes.
 public struct ModuleAlert: Sendable, Hashable, Codable {
+    public var kind: AlertKind
+    /// The module; empty for a disk alert.
     public var module: String
     public var account: String?
     public var since: Date
+    /// A memory alert: the container's role (`ContainerRole`'s wire word), its name and its share of its own limit.
+    public var role: String?
+    public var container: String?
+    public var percent: Int?
+    /// A disk alert: the disk's free share.
+    public var freePercent: Int?
 
-    public init(module: String, account: String? = nil, since: Date) {
+    enum CodingKeys: String, CodingKey {
+        case kind, module, account, since, role, container, percent
+        case freePercent = "free_percent"
+    }
+
+    public init(kind: AlertKind = .module, module: String, account: String? = nil, since: Date, role: String? = nil,
+                container: String? = nil, percent: Int? = nil, freePercent: Int? = nil) {
+        self.kind = kind
         self.module = module
         self.account = account
         self.since = since
+        self.role = role
+        self.container = container
+        self.percent = percent
+        self.freePercent = freePercent
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(AlertKind.self, forKey: .kind) ?? .module
+        module = try c.decodeIfPresent(String.self, forKey: .module) ?? ""
+        account = try c.decodeIfPresent(String.self, forKey: .account)
+        since = try c.decode(Date.self, forKey: .since)
+        role = try c.decodeIfPresent(String.self, forKey: .role)
+        container = try c.decodeIfPresent(String.self, forKey: .container)
+        percent = try c.decodeIfPresent(Double.self, forKey: .percent).map { Int($0.rounded()) }
+        freePercent = try c.decodeIfPresent(Double.self, forKey: .freePercent).map { Int($0.rounded()) }
     }
 }
 

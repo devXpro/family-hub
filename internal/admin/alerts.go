@@ -17,24 +17,55 @@ const ActionTelegram = "alerts.telegram"
 // ActionWatched audits a change of the watched modules, with the new list of module ids.
 const ActionWatched = "alerts.watched"
 
-// alertJSON is an active alert: the module, the account id (none when the module as a whole does not answer) and
-// since when. Nothing more passes (docs/SECURITY.md, "The no-data-path rule").
+// alertJSON is an active alert of a kind (alerts.Kind*): of a watched module, the module, the account id (none when the
+// module as a whole does not answer) and since when; of a container near its memory limit, its module (none for the
+// hub's own), role, name and share of the limit; of the disk, its free share. Nothing more passes (docs/SECURITY.md,
+// "The no-data-path rule"): never a person's or a family's name.
 type alertJSON struct {
-	Module  core.ModuleID  `json:"module"`
-	Account core.AccountID `json:"account,omitempty"`
-	Since   string         `json:"since"`
+	Kind        string         `json:"kind"`
+	Module      core.ModuleID  `json:"module,omitempty"`
+	Account     core.AccountID `json:"account,omitempty"`
+	Role        string         `json:"role,omitempty"`
+	Container   string         `json:"container,omitempty"`
+	Percent     int            `json:"percent,omitempty"`
+	FreePercent *int           `json:"free_percent,omitempty"`
+	Since       string         `json:"since"`
 }
 
-// listAlerts is GET /api/admin/alerts: the active alerts of the watched modules.
+// listAlerts is GET /api/admin/alerts[?kinds=all]: the active alerts of the watched modules; with kinds=all the resource
+// alerts follow. The plain call keeps to the module alerts, which is all the released apps can read: they decode every
+// item as a module's.
 func (h *Handler) listAlerts(c *gin.Context) {
+	var all bool
+	switch c.Query("kinds") {
+	case "":
+	case "all":
+		all = true
+	default:
+		h.fail(c, invalid("kinds must be all or absent"))
+		return
+	}
 	list, err := h.Alerts.Active(c.Request.Context())
 	if err != nil {
 		h.fail(c, err)
 		return
 	}
-	out := make([]alertJSON, 0, len(list))
+	var res []alerts.ResourceAlert
+	if all {
+		res = h.Alerts.ActiveResources()
+	}
+	out := make([]alertJSON, 0, len(list)+len(res))
 	for _, a := range list {
-		out = append(out, alertJSON{Module: a.Module, Account: a.Account, Since: rfc3339(a.DownSince)})
+		out = append(out, alertJSON{Kind: alerts.KindModule, Module: a.Module, Account: a.Account,
+			Since: rfc3339(a.DownSince)})
+	}
+	for _, a := range res {
+		j := alertJSON{Kind: a.Kind, Module: a.Module, Role: a.Role, Container: a.Container, Percent: a.Percent,
+			Since: rfc3339(a.Since)}
+		if a.Kind == alerts.KindDisk {
+			j.FreePercent = &a.FreePercent
+		}
+		out = append(out, j)
 	}
 	c.JSON(http.StatusOK, out)
 }

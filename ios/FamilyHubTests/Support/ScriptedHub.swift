@@ -509,4 +509,31 @@ actor ScriptedHub: HubAPI {
         try check("testTelegram")
         return try await base.testTelegram()
     }
+
+    // MARK: «Ресурсы»
+
+    func resources(history: Bool) async throws -> ServerResources {
+        intercept("resources")
+        try check("resources")
+        return try await base.resources(history: history)
+    }
+
+    func resourcesDisk() async throws -> DiskUsage {
+        intercept("resourcesDisk")
+        try check("resourcesDisk")
+        return try await base.resourcesDisk()
+    }
+
+    func cleanDisk() async throws -> String {
+        intercept("cleanDisk")
+        await gate("cleanDisk")
+        try check("cleanDisk")
+        return try await base.cleanDisk()
+    }
+
+    func moduleResources(moduleID: String) async throws -> ModuleResources {
+        intercept("moduleResources")
+        try check("moduleResources")
+        return try await base.moduleResources(moduleID: moduleID)
+    }
 }

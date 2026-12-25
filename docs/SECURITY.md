@@ -603,7 +603,7 @@ Accepted or open:
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"; `usage`, see "The no-data-path rule"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -962,6 +962,17 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   it, so it is never stored (`module_alerts` keeps ids, times and two flags), logged or answered. A module that
   answers no family is one alert with no account id. `TestNoDataPath` covers the alerts route too;
   `alerts.TestNoDetailAnywhere` checks the messages, the stored rows and the logs.
+- **Sizes are metadata, like counts** (the «Ресурсы» page, `internal/resources`). The superadmin sees how much memory,
+  CPU and disk each module and container takes, and how many bytes each family keeps across the modules that declare
+  `usage` (docs/CONTRACT.md, "Usage"): the hub asks such a module, as itself (`clt` `hub`, scope `usage`, naming
+  nobody), at most every 10 minutes, and gets sizes per account id, never content, item counts or names; the family's
+  name comes from the hub's own accounts. The page names the person of a worker container (from the hub's workers
+  records, as the module's sessions page already does). The resource alerts (`internal/alerts`, a container at 90 % of
+  its memory limit for 3 minutes, the disk under 10 % free) carry a module id, a container's name and role and
+  percentages, in the admin list (`GET /api/admin/alerts?kinds=all`) and in Telegram, never a person's or a family's
+  name; they live in memory. The clean
+  (`POST /api/admin/resources/disk/clean`) needs step-up and is audited as `resources.clean`, with the job id when it
+  starts and its state and the bytes freed when it ends; what it removes is the deployer's (section 5).
 - A person's name in an audit row is the current name when the actor is in the reader's account, else the name stored
   in the entry's `detail.actor_name` (removed from `detail` by the API). The stored name is personal data
   kept after the person is gone; it goes with the account's entries.
@@ -2156,6 +2167,32 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   that is not in the record, whose module does not run or runs another version, or that ended. A module's stop
   removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The hub reconciles its records
   with the deployer's list every 30 s: a container it does not know goes, a record without a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
+
+### Resources and freeing disk space
+
+- **Reading.** `GET /v1/resources` and `GET /v1/resources/disk` only read: Docker's stats, `info` and `system df`,
+  the host's `/proc/meminfo` and `/proc/stat`, `statfs` and a walk of the stack folder that sums sizes and never opens
+  a file or follows a link. The answers hold container names, roles, module ids, worker ids and sizes, never a
+  person's or family's name or any module data; nothing is stored, the history (an hour) lives in memory.
+- **The clean job** (`POST /v1/disk/clean`, a job like a deploy; the hub asks for step-up and audits it) removes
+  exactly:
+  - images of the hub's own compose project (labelled `com.docker.compose.project` = the project of
+    `FD_HUB_CONTAINER`) that no container uses, but the newest of each service (`com.docker.compose.service`), tagged
+    or not (its rollback);
+  - module images (labelled `family-hub.module`) of the modules in the deployer's state that are neither the module's
+    current nor its previous version and that no container uses, untagged ones among them;
+  - Docker's build cache that no build uses (`docker builder prune --all`).
+
+  **The build cache is the one host-wide item:** Docker keeps one build cache for the whole server, so the prune
+  also drops the cache of builds that are not the hub's (the next builds on the server take longer); the page says
+  so. Everything else is the hub's by its labels: other compose projects, images pulled or built by hand, untagged
+  images without those labels and the images of a module the deployer has no record of are never touched.
+  It never removes with force, so Docker refuses an image any container (running or not) was created from. It never
+  touches volumes (the module builder's state among them), the stack folder, data or databases, the managed
+  databases' and the module builder's images, the deployer's own image or its firewall and tunnel images. It is
+  refused (409 `busy`) while a deploy or another clean runs, and a deploy is refused while it runs, so it never meets
+  a module image that is not yet current. `TestCleanKeepsEveryRollback` and `TestCleanNeverTouchesWhatIsNotTheHubs`
+  hold that list.
 
 ### Accepted or open
 
