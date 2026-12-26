@@ -168,7 +168,7 @@ setup_errors:
 | `usage` | Optional: `true` makes the hub ask [`GET /hub/v1/usage`](#usage), at most every 10 minutes, for the bytes the module keeps per family. A hub before v1.20.0 refuses the field. |
 | `tab` | Optional ([tabs](#tabs)): `title`, language code → label of 1–20 characters, with an `en` entry; `icon`, one of the names of `contract.TabIcons`. |
 | `forms` | Optional ([forms](#forms)), needs `tab`: 1–20 forms, id (`^[a-z][a-z0-9_]{0,31}$`) → form. `title` 1–40 characters per language, with an `en` entry; optional `description` (at most 300) and `submit` (1–24), each with an `en` entry when present; `fields`, 1–20 fields of the `setup` kind (the same keys, types, labels and `autocomplete`; labels at most 60 characters; no `step`), and of type `datetime`, `textarea`, `emoji`, `choice` and `people` too, which a setup field may not be ([field types](#field-types)); `datetime`, `emoji`, `choice` and `people` take no `autocomplete`; a `choice` or `people` field may carry `options` (1–20, `id`, `label` per language with an `en` entry, optional `emoji`); a `text` field may say `scan: qr` and `pins: receiver`, at most one `pins` field per form ([scan and pins](#scan-and-pins)), which a setup field may not. Language keys are codes like `en`, `ru`, `pt-BR`. |
-| `exports` | Optional ([exports](#exports)), needs `tab` and `forms`: 1–4 exports, id (`^[a-z][a-z0-9_]{0,31}$`) → export. `kind` is `password`; `forms` 1–4 distinct forms of the manifest; in each of them `url` is a `text` field, `username` (optional) a `text` field or one sealed to the device, `password` a field sealed to the device; `url`, `username` and `password` name three different fields (the app refuses any other mapping too). A hub that predates exports (before 1.20.0) refuses the manifest. |
+| `exports` | Optional ([exports](#exports)), needs `tab` and `forms`: 1–4 exports, id (`^[a-z][a-z0-9_]{0,31}$`) → export. `kind` is `password`; `forms` 1–4 distinct forms of the manifest; in each of them `url` is a `text` field, `username` (optional) a `text` field or one sealed to the device, `password` a field sealed to the device; `url`, `username` and `password` name three different fields (the app refuses any other mapping too). A hub that predates exports (before 1.21.0) refuses the manifest. |
 | `workers` | Optional ([workers](#workers)): at most 4 kinds, name (`^[a-z][a-z0-9-]{0,20}$`) → worker. `command` is a non-empty argv; `max` 1–16; `limits` per worker, `memory` above 0 and at most `4g` (default `512m`), `cpus` 0–2 (0 = 1), `pids` 0–2048 (0 = 256); `shm` (`/dev/shm`) `64m`–`2g`, default `64m`; `tmpfs` (`/work`) `64m`–`8g`, default `256m`. Needs `requests: true`: the module asks for workers over the requests channel. |
 
 Unknown fields, duplicate keys, wrong types and more than one YAML document are errors.
@@ -2188,7 +2188,7 @@ exports:
 
 Validation: problem codes `exports`, `export.id`, `export.kind`, `export.forms` and `export.field` (see
 [problem codes](#problem-codes)). A hub that predates exports refuses the manifest (its parse is strict), so release
-a module with exports only for hubs from 1.20.0.
+a module with exports only for hubs from 1.21.0.
 
 **The action.** A tab action with `export: <id>` (a row's, a page's or the document's; no `confirm`) is run by the
 iPhone app itself: a row or page action exports its own row at once; a document action first asks for the list and
