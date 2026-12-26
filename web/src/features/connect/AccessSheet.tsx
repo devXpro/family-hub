@@ -37,7 +37,7 @@ function AccessForm({ module: m, members, onDone }: { module: AccountModule; mem
     try {
       // Only people of the family who are not owners go to the hub; the owner always has access.
       const body = mode === 'all' ? { mode } : { mode, people: others.filter((p) => chosen.includes(p.id)).map((p) => p.id) }
-      const stored = await withStepUp(() => api.put<ModuleAccess>(`/account/modules/${seg(m.id)}/access`, body), t('stepup.action.access', { module: quote(m.name, lang) }))
+      const stored = await withStepUp(() => api.put<ModuleAccess>(`/account/modules/${seg(m.id)}/access`, body), t('stepup.action.access', { module: quote(m.title ?? m.name, lang) }))
       if (!stored) return
       qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, access: stored } : x)) })
       void qc.invalidateQueries({ queryKey: qk.account })

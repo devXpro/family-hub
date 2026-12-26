@@ -43,6 +43,11 @@ export interface AccountModule {
   tab?: ModuleTab
   /** who may use the module: sent to the owner only, and only by a hub that knows module access */
   access?: ModuleAccess
+  /**
+   * not sent by the API: the name the pages show, the tab's in the viewer's language (lib/setup.ts serviceCards), while
+   * `name` stays the manifest's, the connector's (the gatekeeper's Resource.title)
+   */
+  title?: string
 }
 
 /**
