@@ -211,7 +211,7 @@ public final class DeviceBatchOpener: @unchecked Sendable {
     /// deadline or after the end throws `DeviceKeyError.invalidated`; any error ends it.
     public func open(_ value: String, info: Data) throws -> Data {
         let opener = lock.withLock { () -> (@Sendable (Data, Data) throws -> Data)? in
-            guard let opener, now() < deadline, left.remove(value) != nil else { return nil }
+            guard let opener = self.opener, now() < deadline, left.remove(value) != nil else { return nil }
             return opener
         }
         guard let opener else {
