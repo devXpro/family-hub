@@ -81,7 +81,7 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
       <CardDivider />
       <Row
         onClick={() => setOpen(true)}
-        title={personal ? t('connect.setup.mine', { module: m.name }) : t('connect.setup')}
+        title={personal ? t('connect.setup.mine', { module: m.title ?? m.name }) : t('connect.setup')}
         trailing={configured !== undefined && <span className={warn ? 'text-warning-text' : undefined}>{t(configured ? 'connect.setup.done' : 'connect.setup.needed')}</span>}
         chevron
       />
@@ -169,7 +169,7 @@ function ServiceSwitch({ resource, owner }: CardSlotProps) {
           await api.post(`/account/modules/${seg(m.id)}/${on ? 'enable' : 'disable'}`, {})
           return true
         },
-        t(on ? 'stepup.action.enable' : 'stepup.action.disable', { module: quote(m.name, lang) }),
+        t(on ? 'stepup.action.enable' : 'stepup.action.disable', { module: quote(m.title ?? m.name, lang) }),
       ),
     // The switch is optimistic (DESIGN.md §7): flip it at once, roll back on an error or a cancelled confirmation.
     onMutate: async (on) => {

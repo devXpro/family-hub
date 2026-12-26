@@ -149,12 +149,12 @@ describe('serviceCards', () => {
     expect(serviceCards({ ...family([diary]), leaving: undefined }, 'en')).toEqual([diary])
   })
 
-  it('names a module with a tab as its tab does, in the viewer’s language, and keeps the name of one without', () => {
+  it('titles a module with a tab as its tab does, in the viewer’s language, and keeps every manifest name (the connector’s)', () => {
     const browser: AccountModule = { ...diary, id: 'browser', name: 'Browser', tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe' } }
     const [b, d] = serviceCards(family([browser, diary]), 'ru')
-    expect(b.name).toBe('Браузер')
-    expect(d.name).toBe('Diary')
-    expect(serviceCards(family([browser]), 'pl')[0].name).toBe('Browser')
+    expect(b).toMatchObject({ name: 'Browser', title: 'Браузер' })
+    expect(d).toEqual(diary)
+    expect(serviceCards(family([browser]), 'pl')[0]).toMatchObject({ name: 'Browser', title: 'Browser' })
   })
 })
 

@@ -45,14 +45,14 @@ export function SetupSheet({ module: m, open, onClose }: { module: AccountModule
   const { t } = useTranslation()
   const shown = useSticky(open ? m : undefined)
   return (
-    <Sheet open={open} onClose={onClose} title={t('setup.title', { module: shown?.name ?? '' })}>
+    <Sheet open={open} onClose={onClose} title={t('setup.title', { module: shown ? (shown.title ?? shown.name) : '' })}>
       {shown && <SetupForm key={shown.id} module={shown} onDone={onClose} />}
     </Sheet>
   )
 }
 
 /** SetupTarget is what a setup write needs of its module: also a bare card of /connect, which is no AccountModule. */
-type SetupTarget = Pick<AccountModule, 'id' | 'name' | 'setup_scope'>
+type SetupTarget = Pick<AccountModule, 'id' | 'name' | 'title' | 'setup_scope'>
 
 const setupPath = (m: SetupTarget) => `/account/modules/${seg(m.id)}/setup`
 
@@ -126,7 +126,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
 
   const save = useMutation({
     // A setup write needs a fresh passkey (step-up); withStepUp asks for it only when the hub does.
-    mutationFn: (v: Record<string, string>) => withStepUp(() => api.put<SetupState>(setupPath(m), { values: v }), t('stepup.action.setup', { module: quote(m.name, lang) })),
+    mutationFn: (v: Record<string, string>) => withStepUp(() => api.put<SetupState>(setupPath(m), { values: v }), t('stepup.action.setup', { module: quote(m.title ?? m.name, lang) })),
     onSuccess: (next, sent) => {
       if (!next) return // the confirmation was cancelled: the form keeps what was typed (sealed values are gone already)
       saved(qc, m, next)
@@ -280,7 +280,7 @@ function Reset({ module: m, fields, card, onDone }: { module: SetupTarget; field
   const { t } = useTranslation()
   const lang = useLang()
   const [asking, setAsking] = useState(false)
-  const name = quote(m.name, lang)
+  const name = quote(m.title ?? m.name, lang)
   const personal = isPersonal(m)
   const words = personal ? 'setup.signout' : 'setup.reset'
   const off = useClear(m, fields, t(personal ? 'stepup.action.signout' : 'stepup.action.reset', { module: name }), () => {
@@ -328,7 +328,7 @@ export function SignOutRow({ module: m }: { module: SetupTarget }) {
 function StartOver({ module: m, fields }: { module: AccountModule; fields: SetupField[] }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const again = useClear(m, fields, t('stepup.action.start_over', { module: quote(m.name, lang) }), () => undefined)
+  const again = useClear(m, fields, t('stepup.action.start_over', { module: quote(m.title ?? m.name, lang) }), () => undefined)
   return (
     <Section className="mt-8">
       <Row title={t('setup.start_over')} accent centered disabled={again.isPending} onClick={() => again.mutate()} />
