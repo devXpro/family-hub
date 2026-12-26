@@ -4,13 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-26
+
 A confirmation can ask the person's iPhone to **mint** a bundle (make a password itself and save it sealed to the
 phone, as if the person had filled the module's form), and a module can let the iPhone app **export** its stored
-bundles as credentials to another app on the phone. Both are generic contract features; the iPhone app that uses them
-comes later (it lists `mint` only in the build that does all of it).
+bundles as credentials to another app on the phone. Both are generic contract features; the iPhone app 1.4.0 uses
+both.
 
 ### Upgrade notes
 
+- **The deployer changes too** (its manifest parse learns `exports`, and the conformance suite the export check):
+  `docker compose up -d --build`, so every module restarts once. No `.env`, compose or data change.
 - **Hub first.** A module whose manifest declares `exports` needs this hub (an older one refuses the manifest), and a
   module that writes a `mint` needs it too (an older hub would push it as a plain confirmation, whose approval then
   fails the module's check). Nothing changes for released apps or modules: every request hash and the v1 decision of
@@ -1285,7 +1289,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.20.1...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.21.0...HEAD
+[1.21.0]: https://github.com/devXpro/family-hub/compare/v1.20.1...v1.21.0
 [1.20.1]: https://github.com/devXpro/family-hub/compare/v1.20.0...v1.20.1
 [1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0
 [1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
