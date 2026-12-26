@@ -31,8 +31,6 @@ Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
-7. NEW IN 1.2.0
-Not in Demo mode or on the demo hub (no public live browser, tunnels off): they need a family's own hub with the Browser module and a WireGuard router.
-- Live screen: a picture of a page the hub's browser opens for the person's assistant; watch, "Take control" to help (captcha, code, payment), "Done". No web view or address field.
-- On the iPhone: a scroll stick; a tap on a page's field raises the keyboard.
-- Tunnel cards: Family > "Family internet", Admin > "Hub tunnel" send a WireGuard profile to the hub (no VPN on the iPhone). On the demo hub (owner link): "Unavailable".
+7. NEW IN 1.3.0
+"Resources" (Admin > System) is admin-only and appears only when the hub server runs version 1.20.0 or later. The demo hub runs 1.18.0 and Demo mode has no such page, so it is hidden there by design. It shows the server's memory, CPU and disk, per module and family, with alerts and a "Free up space" button that removes only build leftovers the hub no longer needs.
+Still from 1.2.0: the live screen and the tunnel cards need a family's own hub with the Browser module and a WireGuard router; on the demo hub (owner link) the tunnel cards say "Unavailable".

@@ -1,0 +1,5 @@
+Nouveau pour les administrateurs du hub : « Ressources », dans Admin → Système, affiche la mémoire, le CPU et le disque du serveur.
+Voyez le hub entier et chaque module, conteneur par conteneur, et le disque par type, par module et par famille.
+« Libérer de l’espace » supprime les anciennes images Docker et le cache de compilation dont le hub n’a plus besoin, jamais vos données ni les versions de secours.
+Des alertes vous préviennent quand la mémoire ou le disque viennent à manquer. Nécessite Family Hub 1.20.0 ou ultérieur sur votre serveur.
+Améliorations et corrections.

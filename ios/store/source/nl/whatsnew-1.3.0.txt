@@ -1,0 +1,5 @@
+Nieuw voor hubbeheerders: “Resources” onder Beheer → Systeem toont het geheugen, de CPU en de schijf van de server.
+Bekijk de hele hub en elke module, container voor container, en de schijf per soort, per module en per gezin.
+“Maak ruimte vrij” verwijdert oude Docker-images en buildcache die de hub niet meer nodig heeft, nooit je gegevens of wat nodig is om terug te draaien.
+Meldingen waarschuwen je als geheugen of schijfruimte opraakt. Vereist Family Hub 1.20.0 of nieuwer op je server.
+Verbeteringen en fixes.

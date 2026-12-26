@@ -1,0 +1,5 @@
+Neu für Hub-Admins: „Ressourcen“ unter Admin → System zeigt Arbeitsspeicher, CPU und Festplatte des Servers.
+Sieh den gesamten Hub und jedes Modul, Container für Container, und die Festplatte nach Art, nach Modul und nach Familie.
+„Speicher freigeben“ entfernt alte Docker-Images und Build-Cache, die der Hub nicht mehr braucht – nie deine Daten oder die Images für Rollbacks.
+Warnungen melden sich, wenn Arbeitsspeicher oder Festplatte knapp werden. Erfordert Family Hub 1.20.0 oder neuer auf deinem Server.
+Verbesserungen und Fehlerbehebungen.
