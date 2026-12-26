@@ -98,9 +98,10 @@ final class AssistantConnector {
         self.copy = copy
     }
 
-    /// Claude's add-connector link for a service.
+    /// Claude's add-connector link for a service. The connector is named by the manifest, not by the tab in the app's
+    /// language: Claude warns on each tool approval when a connector's name is not ASCII («Браузер»).
     static func claudeURL(for card: ServiceCard) -> URL? {
-        AssistantLinks.claude(name: card.name, mcpURL: card.mcpURL)
+        AssistantLinks.claude(name: card.module?.name ?? card.name, mcpURL: card.mcpURL)
     }
 
     /// "Connect in ChatGPT / Claude": after the browser-key step when this hub needs it, ChatGPT's sheet or Claude's
