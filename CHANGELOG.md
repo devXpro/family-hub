@@ -43,7 +43,7 @@ comes later (it lists `mint` only in the build that does all of it).
 - **Conformance**: mints in the outbox are checked against the manifest's forms; a module with exports must refuse an
   export of an unknown action with a 4xx and a message.
 
-## [1.20.0] - not released yet
+## [1.20.0] - 2026-12-25
 
 ### Added
 
@@ -1265,7 +1265,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.20.0...HEAD
+[1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0
 [1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/devXpro/family-hub/compare/v1.11.0...v1.12.0

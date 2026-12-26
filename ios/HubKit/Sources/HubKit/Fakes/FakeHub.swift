@@ -1488,7 +1488,11 @@ public actor FakeHub: HubAPI {
             db.switches.removeAll { $0.module == j.module }
             audit("module.remove.done", target: j.module)
         case .clean:
+            #if !os(watchOS)
             applyClean()
+            #else
+            break
+            #endif
         }
     }
 
