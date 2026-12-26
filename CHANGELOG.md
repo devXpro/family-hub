@@ -4,6 +4,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-26
+
+«Connect in Claude» names the connector by the service's manifest again, not by its tab in the person's language.
+Gatekeeper v0.12.1; the iPhone app does the same from its next build.
+
+### Fixed
+
+- **A connector named in Cyrillic** (/connect): «Connect in Claude» filled Claude's add dialog with the tab's name in the
+  person's language («Браузер»), and Claude warns on each tool approval of a connector whose name is not ASCII. It now
+  fills in the manifest's name (`Browser`). The card, the setup sheet, the confirmations and the delete page still show
+  the tab's name, now as the gatekeeper's `title`. A connector added before keeps its name in Claude: to drop the
+  warning, remove it there and connect it again.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.20.0 needs no data
+  step either.
+- Gatekeeper v0.12.1 changes only its UI (a resource's `title` names it on every page); its Go code is v0.12.0's.
+
 ## [1.20.0] - 2026-12-25
 
 ### Added
@@ -1226,7 +1246,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.20.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.20.1...HEAD
+[1.20.1]: https://github.com/devXpro/family-hub/compare/v1.20.0...v1.20.1
 [1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0
 [1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
