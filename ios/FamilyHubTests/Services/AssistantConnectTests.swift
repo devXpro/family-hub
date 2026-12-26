@@ -78,6 +78,18 @@ struct AssistantConnectTests {
         #expect(AssistantConnector.claudeURL(for: card) == url)
     }
 
+    @Test func claudesConnectorIsNamedByTheManifestNotByTheTab() {
+        let browser = ServiceCard(
+            module: AccountModule(id: "browser", name: "Browser", description: "", enabled: true, configured: true,
+                                  healthy: true, mcpURL: "https://hub.example.org/mcp/browser",
+                                  tab: ModuleTab(title: ["en": "Web browser", "ru": "Браузер"], icon: "globe")),
+            leaving: nil)
+        #expect(browser.name != "Browser", "the card shows the tab's name")
+        #expect(AssistantConnector.claudeURL(for: browser)?.absoluteString
+            == "https://claude.ai/customize/connectors?modal=add-custom-connector"
+            + "&connectorName=Browser&connectorUrl=https%3A%2F%2Fhub.example.org%2Fmcp%2Fbrowser")
+    }
+
     // MARK: The browser-key step's rule
 
     @Test func theStepAppliesOnlyToAnAppKeyHubWithoutABrowserKey() {
