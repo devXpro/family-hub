@@ -119,7 +119,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   and is deleted; on **another person's** device only that token is cleared (that device gets no pushes of that kind
   until its app sends the token again: the iPhone's own entry does so at every launch, and a watch's entries are put
   again once per launch too, from the phone), and the hub logs both device ids. A token never deletes a stranger's
-  device.
+  device. An Android phone's `fcm_token` is the same rule among `fcm_token`s only: an FCM token is never matched
+  against a `voip_token` or an `alert_token`, nor an APNs token against an `fcm_token`.
 
 `Device`, as every device API answers it:
 
@@ -193,10 +194,12 @@ a recovery link; app connect checks Apple's App Attest by default, which an Andr
 An Android device registers with no `voip_token` and no `alert_token` (either is 400 `invalid`, an empty one is
 none), `env` `production` (never checked against the relay's Apple environments) and `name` `Android phone`, with
 `seal_key` as every device, and an `fcm_token` when the app has one and discovery says `fcm`. Its one FCM token takes
-its calls (with `ring` on), its alerts and its confirmations, so `alerts` says whether it has one. Without one it
-takes no push: its `ring` changes nothing, a test push is 400 `invalid`, and it confirms from the app's list. Its own
-secret ([updates](#the-devices-own-updates)) refuses Apple's tokens too, and deletes it as any device's. An entry never
-changes between `android` and Apple's platforms (400 `invalid`).
+its calls (with `ring` on), its alerts and its confirmations, so `alerts` says whether it has one. With one it takes
+everything an iPhone takes, by the same rules: [hub alerts](#hub-alerts) too (its `lang` counts as an iPhone's for
+their language), and both [test pushes](#post-apimedevicesdevicetest), whatever its `ring`. Without one it takes no
+push: its `ring` changes nothing, a test push of either kind is 400 `invalid`, and it confirms from the app's list. Its
+own secret ([updates](#the-devices-own-updates)) refuses Apple's tokens too, and deletes it as any device's. An entry
+never changes between `android` and Apple's platforms (400 `invalid`).
 
 **Its pushes.** The hub sends them through `FH_PUSH_RELAY_ANDROID`'s relay (else `FH_PUSH_RELAY`'s) as FCM pushes
 ([the relay](#the-relay)): `service` `fcm`, the applicationId as the topic, `push_type` `voip` for a call and `alert`
@@ -209,13 +212,32 @@ together, at most 4096 bytes: with a device id of 64 characters that is a sealed
 alert's body is on Apple; every other field fits whole at the contract's longest, a confirmation's too
 (`TestFCMLargestCallFits`).
 
+**What the app reads in it.** The sealed JSON is an iPhone's ([the sealed payload](#the-sealed-payload)), with two more
+keys that only an Android phone's push carries: an iPhone's push says them outside the seal, in its `aps` and its
+`apns-collapse-id`, and an FCM data message has no such place but the clear text Google and the relay read. Each is
+left out when it does not apply, so an app that predates them reads every push as before.
+
+| Key | When | What the app does (what an iPhone does) |
+|---|---|---|
+| `quiet` | `true` for a quiet [hub alert](#hub-alerts) (a tunnel's "restored") | Shows it without a sound or vibration and without a pop-up of its own (a notification channel of low importance), never as a loud one (an iPhone's comes with no `sound` and `interruption-level` `passive`). |
+| `collapse` | a hub alert of a group: 32 hex digits, the same in every alert of the group for that person | Posts the notification under this tag, so a later alert of the group takes the place of the earlier one in the shade (a tunnel's "restored" replaces its "down"); without `collapse`, under the alert's `id`, so a push of an alert sent again replaces its first. On an iPhone this is the `apns-collapse-id`, the same value. |
+
+Every other key means on Android what it means on an iPhone: `kind` (`call` rings, `alert` and `confirm` show a
+notification, `test` rings or shows the app's own words), `urgent` (an iPhone's `time-sensitive`: the app's channel of
+high importance), `id` (shown loudly once, a repeat quietly, acted on once), `t0`, `exp` (a call or a confirmation past
+its `exp` is dropped), `cap`, `api`, `live` and `url`, and an alert without `module` is a hub alert from the hub
+itself.
+
 **FCM's answers** come back as Apple's do, its error code as the reason: 404 `UNREGISTERED` (the app is gone, its
 Keystore keys with it) drops the device while it still holds that token, as Apple's refusal of a VoIP token drops an
 iPhone, and its person's open confirmations are looked at again; 403 `SENDER_ID_MISMATCH` (a token of another Firebase
 project: most likely `FH_PUSH_RELAY_ANDROID` names the wrong relay, for every phone at once) clears that token only, so
 the phone keeps its keys and confirms from the list until its app sends a token again; 429 and 5xx are tried again;
 anything else (400 `INVALID_ARGUMENT`) fails that device only. The relay's `refused` for an Android push (Google
-refuses its service account) pauses Android pushes alone for 10 minutes.
+refuses its service account) pauses Android pushes alone for 10 minutes. The Android relay's `Retry-After`, and that
+pause, hold back Android phones only: an item that an iPhone or a watch is still to get is tried again at their own
+backoff (or Apple's relay's `Retry-After`), and its Android phone is tried with it (while paused, it is not sent to);
+only an item left to Android phones alone waits the Android relay's `Retry-After`.
 
 What it is for is the [device keys](#device-keys). The Android app keeps them in the Android Keystore, hardware-backed
 (the TEE, or StrongBox where the phone has one): the signing and the key agreement key need a strong biometric for
@@ -247,7 +269,8 @@ Any session of the person, the browser's too (the web lists and switches devices
 
 `{"kind": "call"}` or `{"kind": "alert"}` → 202 `{"id": "<notification id>"}`: the hub itself sends a test call or
 alert to that device at once (`kind` `test` in the payload, no module), whatever its `ring`; an alert to a device
-without an alert token is 400 `invalid`. 5 per person in 10 minutes, then 429.
+without an alert token is 400 `invalid`. An Android phone takes both through its `fcm_token`, and neither without one
+(400 `invalid`). 5 per person in 10 minutes, then 429.
 
 ### The device's own updates
 
@@ -407,13 +430,15 @@ Alerts of the hub's own to a family, not a module's: the first is the [tunnel](S
 family's tunnel is down while traffic should go through it (and, quietly, when it is back). Internally
 `notify.Service.SendHubAlert` queues them; the sources pick the people (the tunnels: the family's active owners).
 
-- One item per person, delivered as a module's `alert` is: to every device of the person with an `alert_token`, the
-  watch's own included, with the retries and the deadline of an alert; the relay and Apple see nothing new.
+- One item per person, delivered as a module's `alert` is: to every device of the person with an `alert_token` (an
+  Android phone: its `fcm_token`), the watch's own included, with the retries and the deadline of an alert; the
+  relays, Apple and Google see nothing new.
 - The payload is `kind` `alert` with a `title` and a `body` and **no `module`**: the app shows the title, "Family Hub"
   as the sender and the body, and a tap opens the app. No `url`, `subtitle` or `urgent`.
 - A quiet one (a "restored") has no `sound` in `aps` and asks for `interruption-level` `passive`; the sealed payload is
   the same as a loud one's. The app's extension sets the level again when it opens the payload, so the banner shows,
-  without a sound.
+  without a sound. An Android phone's push has no `aps`: its sealed payload says `"quiet": true` instead
+  ([Android](#android)), and the app shows it without a sound.
 - No switch, no module checks, no result: a round that sends checks only that the person is still an active member of
   the family, and still an owner of it for an alert to owners only (the tunnels' are), else the item ends
   `refused`/`person`; nobody hears what became of it.
@@ -431,7 +456,9 @@ family's tunnel is down while traffic should go through it (and, quietly, when i
   group and the person: Apple reads nothing of the group and cannot link two people), so a later one takes the place
   of the earlier on the device. A tunnel's incident is a group: its quiet "restored" replaces its "down" on the lock
   screen and in Notification Center, so no stale "down" stays there. An alert without a group keeps the collapse id of
-  its own (its id).
+  its own (its id). An Android phone's push has no collapse id: its sealed payload carries the same 32 hex digits as
+  `collapse` ([Android](#android)), the tag the app posts the notification under, so the same replacement happens in
+  its shade.
 - How often is the source's business. The tunnels send one alert per incident, a "restored" only once the tunnel has
   been back for 10 minutes, and at most 6 a day (Europe/Warsaw) per tunnel, the 6th saying that the rest of the day is
   muted ([SECURITY.md](SECURITY.md#tunnels)).

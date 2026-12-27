@@ -291,8 +291,11 @@ Packages worth knowing:
   push token, device keys, a `requires: device` confirmation taken quietly and answered from the person's list, a trust
   confirmation only with `trust` in `confirm_features`, and their agree keys for forms;
   their FCM pushes (`fcm_test.go`): the token by session and by the device's secret, calls, alerts and confirmations as
-  FCM pushes, the largest call and confirmation within FCM's 4096 bytes, FCM's answers that drop a device and those
-  that do not, `FH_PUSH_RELAY_ANDROID`'s own relay and pause, and a push through the real relay to the fake FCM.
+  FCM pushes, test pushes, a quiet hub alert and an alert of a group with `quiet` and `collapse` sealed (never in an
+  iPhone's sealed JSON), a hub alert in the Android phone's `lang`, the largest call and confirmation within FCM's
+  4096 bytes, FCM's answers that drop a device and those that do not, an FCM token never matched against an APNs
+  token, `FH_PUSH_RELAY_ANDROID`'s own relay and pause, its `Retry-After` and pause never delaying an iPhone of the
+  same item, and a push through the real relay to the fake FCM.
 - `internal/pushrelay`, `cmd/pushrelay`: the relay's wire, signature, replays, limits and payload shapes against fakes of
   Apple (`apns/apnstest`) and of Google's token endpoint and FCM (`fcm/fcmtest`, which checks the RS256 assertion):
   FCM's request, its rules and refusals, a relay with FCM alone or APNs alone, the service account file's checks.
@@ -619,7 +622,8 @@ no relay, waits in the person's list, and the app's own session hands it its cap
 and answers with a signed approval, which reaches the module from `Android phone` and passes its own check. No secret
 reaches a log line. `TestEndToEndAndroidPush` sets `FH_PUSH_RELAY_ANDROID` to a second fake relay: discovery says
 `fcm`, the phone registers its FCM token, and a module's call reaches that relay as an FCM push whose payload opens for
-the app and the device, within FCM's size, while `FH_PUSH_RELAY`'s relay gets nothing.
+the app and the device, within FCM's size, and so do the phone's test call and test alert (`kind` `test`), while
+`FH_PUSH_RELAY`'s relay gets nothing.
 
 `TestEndToEndModuleAccess` walks the per-person module access through every door of the real hub. Alice (the owner), Bob
 and Carol sign up with virtual passkeys, each connects an assistant to hello (DCR, PKCE, consent) and pins its tab; Dana
