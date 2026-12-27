@@ -3571,91 +3571,91 @@
       }
     },
     "confirm.otherdevice" : {
-      "comment" : "Opened from the banner on an iPhone the request was not sent to: it can only deny.",
+      "comment" : "Opened from the banner on an iPhone the request was not sent to (it went to another of the person's devices, an iPhone or an Android phone): it can only deny.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يستطيع الموافقة على هذا الطلب إلا الـ iPhone الذي أُرسل إليه."
+            "value" : "لا يستطيع الموافقة على هذا الطلب إلا الجهاز الذي أُرسل إليه."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur das iPhone, an das diese Anfrage gesendet wurde, kann sie bestätigen."
+            "value" : "Nur das Gerät, an das diese Anfrage gesendet wurde, kann sie bestätigen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Only the iPhone this request was sent to can approve it."
+            "value" : "Only the device this request was sent to can approve it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo el iPhone al que se envió esta solicitud puede aprobarla."
+            "value" : "Solo el dispositivo al que se envió esta solicitud puede aprobarla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seul l'iPhone auquel cette demande a été envoyée peut l'approuver."
+            "value" : "Seul l'appareil auquel cette demande a été envoyée peut l'approuver."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo l'iPhone a cui è stata inviata questa richiesta può approvarla."
+            "value" : "Solo il dispositivo a cui è stata inviata questa richiesta può approvarla."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alleen de iPhone waarnaar dit verzoek is gestuurd, kan het goedkeuren."
+            "value" : "Alleen het apparaat waarnaar dit verzoek is gestuurd, kan het goedkeuren."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zatwierdzić tę prośbę może tylko iPhone, do którego ją wysłano."
+            "value" : "Zatwierdzić tę prośbę może tylko urządzenie, do którego ją wysłano."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só o iPhone para o qual este pedido foi enviado pode aprová-lo."
+            "value" : "Só o dispositivo para o qual este pedido foi enviado pode aprová-lo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подтвердить этот запрос может только iPhone, на который он отправлен."
+            "value" : "Подтвердить этот запрос может только устройство, на которое он отправлен."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu isteği yalnızca gönderildiği iPhone onaylayabilir."
+            "value" : "Bu isteği yalnızca gönderildiği aygıt onaylayabilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Підтвердити цей запит може лише iPhone, на який його надіслано."
+            "value" : "Підтвердити цей запит може лише пристрій, на який його надіслано."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有收到此请求的那部 iPhone 才能批准它。"
+            "value" : "只有收到此请求的那台设备才能批准它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有收到此請求的那部 iPhone 才能批准它。"
+            "value" : "只有收到此請求的那部裝置才能批准它。"
           }
         }
       }

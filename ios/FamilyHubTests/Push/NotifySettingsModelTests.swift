@@ -127,6 +127,52 @@ struct NotifySettingsModelTests {
         #expect(push.type == (kind == .call ? .voip : .alert))
     }
 
+    @Test func anIPhoneOnlyHubShowsTheCardsAsBefore() async throws {
+        let p = try await Self.page()
+        let devices = p.model.devices
+        #expect(devices.map(\.platform) == [.ios, .ios])
+        // This iPhone: ring, a test call and a test notification; the old iPhone: ring only.
+        #expect(devices.map { p.model.showsRing($0) } == [true, true])
+        #expect(devices.map { p.model.testKinds($0) } == [[.call, .alert], []])
+        #expect(devices.map { NotifySettingsModel.symbol($0.platform) } == ["iphone", "iphone"])
+    }
+
+    @Test func anAndroidPhoneAndAnUnknownDeviceAreListedTestedAndRemovable() async throws {
+        let p = try await Self.page()
+        let android = await p.hub.addOtherAppDevice(platform: .android, name: "Android phone", alerts: true)
+        let future = await p.hub.addOtherAppDevice(platform: .other("harmonyos"), name: "Future phone", alerts: false)
+        await p.model.load()
+        #expect(p.model.loadError == nil)
+        let devices = p.model.devices
+        #expect(devices.count == 4)
+        #expect(p.model.isThisDevice(devices[0]), "this iPhone stays first")
+        let a = try #require(devices.first { $0.id == android })
+        let f = try #require(devices.first { $0.id == future })
+        #expect(a.name == "Android phone" && f.name == "Future phone")
+        #expect(NotifySettingsModel.symbol(a.platform) == "smartphone")
+        #expect(NotifySettingsModel.symbol(f.platform) == "smartphone")
+        // As on the web: with its push token it rings and takes both tests; without one, neither.
+        #expect(p.model.showsRing(a) && p.model.testKinds(a) == [.call, .alert])
+        #expect(!p.model.showsRing(f) && p.model.testKinds(f).isEmpty)
+        // The iPhones' cards are as they were.
+        #expect(p.model.testKinds(devices[0]) == [.call, .alert])
+        #expect(!p.model.offersThisPhone)
+
+        try await p.model.test(.alert, on: a)
+        let push = try #require(await p.hub.sentPushes().last)
+        #expect(push.device == android && push.payload.kind == .test && push.type == .alert)
+
+        await p.model.setRing(a, false)
+        #expect(p.model.devices.first { $0.id == android }?.ring == false)
+
+        let mine = p.model.thisDeviceID
+        try await p.model.remove(a)
+        try await p.model.remove(f)
+        #expect(p.model.devices.map(\.id).allSatisfy { $0 != android && $0 != future })
+        #expect(try await p.hub.devices().allSatisfy { $0.id != android && $0.id != future })
+        #expect(p.model.thisDeviceID == mine && mine != nil, "removing another app's device keeps this iPhone")
+    }
+
     @Test func notificationsOffInSettingsAreShown() async throws {
         let p = try await Self.page()
         p.app.system.permissionState = .denied
