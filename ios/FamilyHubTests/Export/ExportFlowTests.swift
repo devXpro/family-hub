@@ -168,4 +168,11 @@ struct ExportFlowTests {
         // Nothing came back at all (the rows are gone): a message, never a checkmark toast.
         #expect(ExportOutcome().notice.message == "None of these logins can be moved from this iPhone.")
     }
+
+    @Test func aLoginSavedOnAnAndroidPhoneIsOnAnotherDevice() {
+        let outcome = ExportOutcome(moved: 0, skipped: [.init(title: "a.example", reason: .otherPhone),
+                                                         .init(title: "b.example", reason: .otherDevice)], dropped: 0)
+        #expect(outcome.notice.message?.contains("a.example — On another iPhone") == true)
+        #expect(outcome.notice.message?.contains("b.example — On another device") == true)
+    }
 }

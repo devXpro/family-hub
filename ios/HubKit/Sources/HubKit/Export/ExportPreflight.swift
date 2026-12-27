@@ -10,6 +10,8 @@ import Foundation
 public enum ExportSkip: String, Sendable, Hashable, CaseIterable {
     /// Sealed to another of the person's iPhones.
     case otherPhone
+    /// Sealed to another of the person's devices that is not an iPhone: another app's (an Android phone).
+    case otherDevice
     /// Sealed to a key this iPhone does not hold, and no other iPhone of the person's is known to.
     case notHere
     /// Not of a form the export takes, malformed, or not signed by this iPhone for this hub, module, account, person
@@ -46,17 +48,20 @@ public enum ExportPreflight {
     ///   - own: this iPhone's key agreement key id (`DeviceKeyRecord.agreeKID`);
     ///   - others: the agree key fingerprints of the person's other iPhones (`PushDevice.keys?.agree`), which only
     ///     name the reason;
+    ///   - otherDevices: the same of the person's devices of another app (an Android phone): only the reason, too;
     ///   - bundleKey: this iPhone's bundle key (65 bytes);
     ///   - binding: the hub, the module and the session's account and person.
     public static func check(_ item: TabExportItem, export: ExportMapping, own: String, others: [String],
-                             bundleKey: Data, binding: SealedPrefill.Binding) -> ExportSkip? {
+                             otherDevices: [String] = [], bundleKey: Data,
+                             binding: SealedPrefill.Binding) -> ExportSkip? {
         let form = item.bundle.form
         guard export.isUsable, DeviceBundle.isKey(form), export.forms.contains(form),
               let kid = try? DeviceBundle.parse(item.bundle.value).kid
         else { return .notMade }
         guard kid == own else {
-            let print = ConfirmFormat.fingerprint(kid: kid)
-            return print.map { others.contains($0) } == true ? .otherPhone : .notHere
+            guard let print = ConfirmFormat.fingerprint(kid: kid) else { return .notHere }
+            if others.contains(print) { return .otherPhone }
+            return otherDevices.contains(print) ? .otherDevice : .notHere
         }
         do {
             try DeviceBundle.verify(item.bundle.value, bundleKey: bundleKey, hub: binding.hub, module: binding.module,
@@ -70,14 +75,14 @@ public enum ExportPreflight {
     /// `check` over a whole answer: the items that may be opened, in order (a bundle string a second time is
     /// skipped, as the batch opener opens each once), and the skipped ones with their reasons.
     public static func split(_ items: [TabExportItem], export: ExportMapping, own: String, others: [String],
-                             bundleKey: Data, binding: SealedPrefill.Binding)
+                             otherDevices: [String] = [], bundleKey: Data, binding: SealedPrefill.Binding)
         -> (open: [TabExportItem], skipped: [(item: TabExportItem, reason: ExportSkip)]) {
         var open: [TabExportItem] = []
         var skipped: [(item: TabExportItem, reason: ExportSkip)] = []
         var seen = Set<String>()
         for item in items {
-            if let reason = check(item, export: export, own: own, others: others, bundleKey: bundleKey,
-                                  binding: binding) {
+            if let reason = check(item, export: export, own: own, others: others, otherDevices: otherDevices,
+                                  bundleKey: bundleKey, binding: binding) {
                 skipped.append((item, reason))
             } else if !seen.insert(item.bundle.value).inserted {
                 skipped.append((item, .notMade))

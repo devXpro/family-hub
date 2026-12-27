@@ -169,6 +169,21 @@ extension FakeHub: PushPublicAPI {
     /// Acts as another person of the seed from now on (tests of what one person may do to another's devices).
     func actAs(_ person: String) { db.viewer = person }
 
+    /// Adds a device another app registered for the viewer (an Android phone, or a platform this app does not know),
+    /// listed with the person's devices. With `alerts` it has a push token, so it rings and takes both tests; without
+    /// one it takes no push. Answers its id.
+    @discardableResult
+    public func addOtherAppDevice(platform: PushPlatform, name: String, alerts: Bool, ring: Bool = true) -> String {
+        let id = newID("dev")
+        let token = alerts ? String(repeating: "c3", count: 32) : nil
+        db.push.devices.append(MDevice(id: id, person: db.viewer ?? "per_alice", platform: platform,
+                                       bundle: "com.example.familyhub.other", env: .production, voipToken: token,
+                                       alertToken: token, sealKey: PushDeviceEntry.randomBytes(32), name: name,
+                                       ring: ring, secretHash: Data(count: 32),
+                                       createdAt: now().addingTimeInterval(-86400), lastUsedAt: nil))
+        return id
+    }
+
     /// The tokens the hub keeps for a device (nil for an unknown id).
     public func tokens(ofDevice id: String) -> (voip: String?, alert: String?)? {
         db.push.devices.first { $0.id == id }.map { ($0.voipToken, $0.alertToken) }

@@ -79,13 +79,16 @@ struct ExportRun {
         }
         let items = asked.items
         var outcome = ExportOutcome(dropped: answer.dropped + asked.extra)
-        // The person's other iPhones only name a reason; without the list every foreign key is "not on this iPhone".
-        let others = ((try? await hub.call { try await $0.devices() }) ?? [])
+        // The person's other devices only name a reason; without the list every foreign key is "not on this iPhone".
+        let devices = (try? await hub.call { try await $0.devices() }) ?? []
+        let others = devices.filter { $0.platform == .ios }
             .compactMap { $0.keys?.agree }.filter { $0 != record.agreeFingerprint }
+        let otherDevices = devices.filter { !$0.platform.isApple }.compactMap { $0.keys?.agree }
         let binding = SealedPrefill.Binding(hub: hub.origin.string, module: moduleID, account: me.account.id,
                                             person: me.person.id)
         let (open, skipped) = ExportPreflight.split(items, export: answer.export, own: record.agreeKID,
-                                                    others: others, bundleKey: record.bundlePublic, binding: binding)
+                                                    others: others, otherDevices: otherDevices,
+                                                    bundleKey: record.bundlePublic, binding: binding)
         outcome.skipped = skipped.map { .init(title: $0.item.title, reason: $0.reason) }
         guard !open.isEmpty else { return outcome }
 

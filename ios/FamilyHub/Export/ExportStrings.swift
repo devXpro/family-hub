@@ -68,7 +68,7 @@ extension L.Export {
 
     static var noKeys: LocalizedStringResource {
         .init("ios.export.nokeys",
-              defaultValue: "Confirmations aren't turned on on this iPhone. Only the iPhone that saved a login can open it.",
+              defaultValue: "Confirmations aren't turned on on this iPhone. Only the device that saved a login can open it.",
               table: "Export",
               comment: "Shown when the person tries to move logins to another app but this iPhone has no confirmation keys for the hub.")
     }
@@ -86,6 +86,9 @@ extension L.Export {
         case .otherPhone:
             .init("ios.export.skip.other_phone", defaultValue: "On another iPhone", table: "Export",
                   comment: "Why a login was not moved: it was saved on another of the person's iPhones. Short.")
+        case .otherDevice:
+            .init("ios.export.skip.other_device", defaultValue: "On another device", table: "Export",
+                  comment: "Why a login was not moved: it was saved on another of the person's devices that is not an iPhone (an Android phone). Short.")
         case .notHere:
             .init("ios.export.skip.not_here", defaultValue: "Not on this iPhone", table: "Export",
                   comment: "Why a login was not moved: it was saved with keys this iPhone does not have (an old or unknown device). Short.")

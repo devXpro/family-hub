@@ -106,6 +106,57 @@ struct PushTabsClientTests {
         #expect(dbody.isEmpty)
     }
 
+    /// An Android phone (PR #14's `android`) and a platform this app does not know, among an iPhone and a watch.
+    static let otherDevices = #"""
+        {"id":"dAlice-Watch-0000001","platform":"watchos","name":"Apple Watch","ring":true,"alerts":false,"created_at":"2026-12-10T09:00:00.000Z"},
+        {"id":"dAlice-Android-00001","platform":"android","name":"Android phone","ring":true,"alerts":true,"created_at":"2026-12-11T09:00:00.000Z","keys":{"sign":"B3DF 6SAX B3X2 OPHT","agree":"H3CZ ZIXI XBQF BK27","set_at":"2026-12-11T09:00:00.000Z"},"confirm_features":["trust"],"lang":"pl"},
+        {"id":"dAlice-Future-000001","platform":"harmonyos","name":"Future phone","ring":false,"alerts":false,"created_at":"2026-12-12T09:00:00.000Z"}
+        """#
+
+    /// What the four devices of `otherDevices` and `device` decode to.
+    func expectAllFour(_ list: [PushDevice]) {
+        #expect(list.map(\.platform) == [.ios, .watchos, .android, .other("harmonyos")])
+        #expect(list.map(\.name) == ["iPhone", "Apple Watch", "Android phone", "Future phone"])
+        #expect(list.map(\.platform.isApple) == [true, true, false, false])
+        #expect(list[2].alerts && list[2].ring && list[2].keys?.agree == "H3CZ ZIXI XBQF BK27")
+        #expect(!list[3].alerts && !list[3].ring)
+    }
+
+    @Test func anAndroidPhoneOrAnUnknownPlatformNeverFailsTheDeviceList() async throws {
+        let (c, _) = try client { _, _ in .answer(.json(200, #"{"devices":[\#(Self.device),\#(Self.otherDevices)]}"#)) }
+        expectAllFour(try await c.devices())
+    }
+
+    @Test func anAndroidPhoneOrAnUnknownPlatformNeverFailsTheSettings() async throws {
+        let (c, _) = try client { _, _ in
+            .answer(.json(200, #"{"push":true,"modules":[{"id":"school","name":"School","kinds":["alert"]}],"devices":[\#(Self.device),\#(Self.otherDevices)]}"#))
+        }
+        let s = try await c.notifySettings()
+        #expect(s.push && s.modules.map(\.id) == ["school"])
+        expectAllFour(s.devices)
+        // The snapshot keeps the settings as they came: an unknown platform is written back as the hub wrote it.
+        let again = try HubJSON.decoder().decode(NotifySettings.self, from: HubJSON.encoder().encode(s))
+        #expect(again == s)
+        #expect(String(decoding: try HubJSON.encoder().encode(s.devices[3]), as: UTF8.self)
+                    .contains(#""platform":"harmonyos""#))
+    }
+
+    @Test func aPlatformReadsAndWritesItsWireName() throws {
+        for (wire, platform) in [("ios", PushPlatform.ios), ("watchos", .watchos), ("android", .android),
+                                 ("visionos", .other("visionos")), ("", .other(""))] {
+            #expect(PushPlatform(rawValue: wire) == platform)
+            #expect(platform.rawValue == wire)
+            let decoded = try HubJSON.decoder().decode([PushPlatform].self, from: Data(#"["\#(wire)"]"#.utf8))
+            #expect(decoded == [platform])
+        }
+        #expect(PushPlatform.android.deviceName == "Android phone")
+        // A device entry handed over with another platform (the watch's transfer, the Keychain) still reads.
+        let entry = PushDeviceEntry.make(origin: HubOrigin("https://hub.example.com")!, personID: "per_a",
+                                         platform: .other("visionos"))
+        let back = try JSONDecoder().decode(PushDeviceEntry.self, from: JSONEncoder().encode(entry))
+        #expect(back.platform == .other("visionos"))
+    }
+
     @Test func anEmptyDeviceListMayBeNull() async throws {
         let (c, _) = try client { _, _ in .answer(.json(200, #"{"devices":null}"#)) }
         #expect(try await c.devices().isEmpty)

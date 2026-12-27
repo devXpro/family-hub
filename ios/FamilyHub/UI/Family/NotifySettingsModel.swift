@@ -81,6 +81,28 @@ final class NotifySettingsModel {
     /// «Тестовый звонок» on this iPhone and on its watch.
     func offersTestCall(_ device: PushDevice) -> Bool { isThisDevice(device) || isMyWatch(device) }
 
+    /// The tests a device's card offers, in order. This iPhone: a test call and, with an alert token, a test
+    /// notification; its watch: a test call; another iPhone or watch: none. Another app's device (an Android phone, or
+    /// a platform this app does not know) as on the web: both through its one push token (`alerts`), none without one.
+    func testKinds(_ device: PushDevice) -> [NotifyKind] {
+        guard device.platform.isApple else { return device.alerts ? [.call, .alert] : [] }
+        if isThisDevice(device) { return device.alerts ? [.call, .alert] : [.call] }
+        return isMyWatch(device) ? [.call] : []
+    }
+
+    /// «Звонить на это устройство» means something for the device, as on the web: an iPhone or a watch always; another
+    /// app's device only with its push token (`alerts`).
+    func showsRing(_ device: PushDevice) -> Bool { device.platform.isApple || device.alerts }
+
+    /// The device's icon: an iPhone, a watch, or a plain phone for another app's device.
+    static func symbol(_ platform: PushPlatform) -> String {
+        switch platform {
+        case .ios: "iphone"
+        case .watchos: "applewatch"
+        default: "smartphone"
+        }
+    }
+
     /// This iPhone is not among the hub's devices: «Получать на этом iPhone».
     var offersThisPhone: Bool { settings?.push == true && !(settings?.devices.contains { $0.id == thisDeviceID } ?? false) }
 
@@ -147,7 +169,7 @@ final class NotifySettingsModel {
         keep()
     }
 
-    /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone, or a test call to its watch.
+    /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone (or `device`: its watch, another app's device).
     func test(_ kind: NotifyKind, on device: PushDevice? = nil) async throws {
         guard let id = device?.id ?? thisDeviceID else { return }
         busy = true
