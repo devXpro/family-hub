@@ -59,10 +59,11 @@ type AndroidStatusSource struct {
 // until a list has loaded, every certificate counts as revoked, so Android app connect is refused. A failed refresh
 // keeps the last list.
 type androidStatus struct {
-	url    string
-	client *http.Client
-	log    *zap.Logger
-	now    func() time.Time
+	url      string
+	client   *http.Client // the source's, with redirectRule
+	log      *zap.Logger
+	now      func() time.Time
+	maxBytes int // statusMaxBytes; tests set less
 
 	cur        atomic.Pointer[statusSnapshot] // nil until the first list loads
 	lastErr    atomic.Pointer[string]         // the last failure, for the refusal's log line
@@ -85,14 +86,34 @@ func newAndroidStatus(src AndroidStatusSource, log *zap.Logger, clock core.Clock
 	if src.URL == "" {
 		src.URL = GoogleStatusURL
 	}
-	if src.Client == nil {
-		src.Client = &http.Client{Timeout: statusTimeout}
+	client := http.Client{Timeout: statusTimeout}
+	if src.Client != nil {
+		client = *src.Client // a copy: the caller's client keeps its own redirect rule
 	}
+	client.CheckRedirect = redirectRule
 	now := time.Now
 	if clock != nil {
 		now = clock
 	}
-	return &androidStatus{url: src.URL, client: src.Client, log: log, now: now}
+	return &androidStatus{url: src.URL, client: &client, log: log, now: now, maxBytes: statusMaxBytes}
+}
+
+// maxRedirects bounds the redirects of one fetch.
+const maxRedirects = 3
+
+// redirectRule is the status client's CheckRedirect: a redirect is followed only to https on the host first asked
+// (the port included), at most maxRedirects times. Anything else fails the fetch, which keeps the last list: a hop to
+// http or to another host would put the list, and with it every revocation, in someone else's hands.
+func redirectRule(req *http.Request, via []*http.Request) error {
+	switch {
+	case len(via) >= maxRedirects:
+		return fmt.Errorf("the list redirected more than %d times", maxRedirects)
+	case req.URL.Scheme != "https":
+		return fmt.Errorf("the list redirected to %s, which is not https", req.URL.Redacted())
+	case req.URL.Host != via[0].URL.Host:
+		return fmt.Errorf("the list redirected to another host, %s", req.URL.Host)
+	}
+	return nil
 }
 
 // Revoked is auth.AndroidAttest.Revoked: whether the list names the serial; true for every serial until a list has
@@ -169,9 +190,17 @@ func (a *androidStatus) refresh(ctx context.Context) time.Duration {
 	if a.failures <= 6 { // 30 s · 2⁵ = 16 min: past the cap anyway
 		retry = min(statusRetryFirst<<(a.failures-1), statusRetryCap)
 	}
+	// An answer's Retry-After may make the wait longer, never longer than a regular refresh.
+	var refused *statusRefused
+	if errors.As(err, &refused) {
+		retry = max(retry, min(refused.retryAfter, statusFloor))
+	}
 	fields := []zap.Field{zap.String("url", a.url), zap.Error(err), zap.Duration("retry_in", retry)}
 	cur := a.cur.Load()
 	switch {
+	case errors.Is(err, errEmptyList):
+		a.log.Error("Google's attestation status list came back empty: the last one stays, so no revocation is "+
+			"dropped", append(fields, zap.Int("entries", cur.list.Len()), zap.Duration("age", a.now().Sub(cur.at)))...)
 	case cur == nil:
 		a.log.Warn("Google's attestation status list did not load: Android app connect is refused until it does",
 			fields...)
@@ -213,18 +242,21 @@ func (a *androidStatus) fetch(ctx context.Context) (time.Duration, error) {
 		a.log.Debug("Google's attestation status list is unchanged", zap.Duration("next_in", wait))
 		return wait, nil
 	case resp.StatusCode != http.StatusOK:
-		return 0, fmt.Errorf("the list answered %s", resp.Status)
+		return 0, &statusRefused{status: resp.Status, retryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, statusMaxBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, int64(a.maxBytes)+1))
 	if err != nil {
 		return 0, err
 	}
-	if len(body) > statusMaxBytes {
-		return 0, fmt.Errorf("the list is larger than %d MiB", statusMaxBytes>>20)
+	if len(body) > a.maxBytes {
+		return 0, fmt.Errorf("the list is larger than %d bytes", a.maxBytes)
 	}
 	list, err := auth.ParseAndroidStatusList(body)
 	if err != nil {
 		return 0, err
+	}
+	if list.Len() == 0 && cur != nil && cur.list.Len() > 0 {
+		return 0, errEmptyList
 	}
 	a.etag, a.lastModified = resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
 	a.cur.Store(&statusSnapshot{list: list, at: a.now()})
@@ -266,6 +298,31 @@ func cacheMaxAge(cc string) (time.Duration, bool) {
 		}
 	}
 	return maxAge, found
+}
+
+// errEmptyList is a fetched list with no entries while the loaded one has some. Google's list is never empty (it has
+// named leaked keys for years), so it is a glitch on the way, and taking it would drop every revocation until the next
+// refresh: the last list stays.
+var errEmptyList = errors.New("the list has no entries, the loaded one has")
+
+// statusRefused is an answer other than 200 or 304, with the wait its Retry-After asks for (0 without one).
+type statusRefused struct {
+	status     string
+	retryAfter time.Duration
+}
+
+func (e *statusRefused) Error() string { return "the list answered " + e.status }
+
+// retryAfter reads Retry-After as seconds or as an HTTP date; 0 when it is neither or in the past.
+func retryAfter(v string) time.Duration {
+	v = strings.TrimSpace(v)
+	if s, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return time.Duration(max(min(s, 1<<31), 0)) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return max(time.Until(t), 0)
+	}
+	return 0
 }
 
 // errNoAppleWithAndroid stops the start of a hub that serves an Android app while FH_APP_ATTEST_APP_IDS is none.

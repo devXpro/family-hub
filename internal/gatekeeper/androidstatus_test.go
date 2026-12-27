@@ -25,6 +25,8 @@ type fakeStatus struct {
 	cache    string // its Cache-Control
 	age      string // its Age
 	etag     string // its ETag; with it, a request that names it gets 304
+	modified string // its Last-Modified; with it, a request that names it gets 304
+	retry    string // its Retry-After
 	requests []http.Header
 	srv      *httptest.Server
 }
@@ -48,6 +50,16 @@ func newFakeStatus(t *testing.T, body string) *fakeStatus {
 				w.WriteHeader(http.StatusNotModified)
 				return
 			}
+		}
+		if f.modified != "" {
+			w.Header().Set("Last-Modified", f.modified)
+			if r.Header.Get("If-Modified-Since") == f.modified {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+		if f.retry != "" {
+			w.Header().Set("Retry-After", f.retry)
 		}
 		w.WriteHeader(f.status)
 		_, _ = fmt.Fprint(w, f.body)
@@ -156,9 +168,18 @@ func TestAndroidStatusKeepsTheLastList(t *testing.T) {
 	require.Len(t, stale, 1)
 	assert.True(t, s.Revoked("2c8cdddfd5e03bfc"), "even a stale list stays: it still names every key revoked before")
 
+	// An empty list never replaces one with entries: a glitch would drop every revocation.
 	f.set(func(f *fakeStatus) { f.status, f.body = http.StatusOK, `{"entries": {}}` })
 	s.refresh(t.Context())
-	assert.False(t, s.Revoked("2c8cdddfd5e03bfc"), "a new list replaces the old one")
+	assert.True(t, s.Revoked("2c8cdddfd5e03bfc"), "the last list stays")
+	empty := logs.FilterMessageSnippet("came back empty").FilterLevelExact(zapcore.ErrorLevel).All()
+	require.Len(t, empty, 1)
+	assert.EqualValues(t, 2, empty[0].ContextMap()["entries"])
+
+	f.set(func(f *fakeStatus) { f.body = `{"entries": {"abc": {"status": "REVOKED"}}}` })
+	s.refresh(t.Context())
+	assert.False(t, s.Revoked("2c8cdddfd5e03bfc"), "a new list with entries replaces the old one")
+	assert.True(t, s.Revoked("abc"))
 	assert.Equal(t, statusRetryFirst, func() time.Duration {
 		f.set(func(f *fakeStatus) { f.status = http.StatusInternalServerError })
 		return s.refresh(t.Context())
@@ -186,6 +207,104 @@ func TestAndroidStatusConditional(t *testing.T) {
 	now := s.cur.Load()
 	assert.Same(t, first.list, now.list, "304: the same list")
 	assert.Equal(t, clock.now(), now.at, "and fresh again")
+
+	// Last-Modified alone works the same way.
+	g := newFakeStatus(t, statusList)
+	g.set(func(f *fakeStatus) { f.modified = "Sun, 27 Dec 2026 10:00:00 GMT" })
+	s, _ = observedStatus(g, clock)
+	s.refresh(t.Context())
+	first = s.cur.Load()
+	s.refresh(t.Context())
+	seen = g.seen()
+	require.Len(t, seen, 2)
+	assert.Empty(t, seen[0].Get("If-Modified-Since"))
+	assert.Equal(t, "Sun, 27 Dec 2026 10:00:00 GMT", seen[1].Get("If-Modified-Since"))
+	assert.Empty(t, seen[1].Get("If-None-Match"), "no ETag to send")
+	assert.Same(t, first.list, s.cur.Load().list)
+}
+
+// TestAndroidStatusRedirects: a redirect is followed only to https on the same host; one to http, to another host or
+// past the limit fails the fetch, and the last list stays.
+func TestAndroidStatusRedirects(t *testing.T) {
+	var hops atomic.Int32
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"entries": {}}`)
+	}))
+	t.Cleanup(other.Close)
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"entries": {}}`)
+	}))
+	t.Cleanup(plain.Close)
+	var target atomic.Pointer[string]
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			http.Redirect(w, r, *target.Load(), http.StatusFound)
+		case "/moved":
+			_, _ = fmt.Fprint(w, statusList)
+		case "/loop":
+			hops.Add(1)
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	clock := newFakeClock()
+	s := newAndroidStatus(AndroidStatusSource{URL: srv.URL + "/status", Client: srv.Client()}, zap.NewNop(),
+		clock.source())
+
+	same := srv.URL + "/moved"
+	target.Store(&same)
+	_, err := s.fetch(t.Context())
+	require.NoError(t, err, "https on the same host is followed")
+	assert.True(t, s.Revoked("2c8cdddfd5e03bfc"))
+	assert.Nil(t, srv.Client().CheckRedirect, "the source's own client keeps its rule")
+
+	for name, to := range map[string]string{
+		"http":         plain.URL + "/",
+		"another host": other.URL + "/",
+		"a loop":       srv.URL + "/loop",
+	} {
+		target.Store(&to)
+		_, err := s.fetch(t.Context())
+		require.Error(t, err, name)
+		assert.True(t, s.Revoked("2c8cdddfd5e03bfc"), "%s: the last list stays", name)
+	}
+	assert.EqualValues(t, maxRedirects-1, hops.Load(), "the loop is cut at the limit")
+}
+
+// TestAndroidStatusLimits: a list past the size cap is refused, an empty first list is taken (there is nothing to
+// keep), and an answer's Retry-After lengthens the wait up to a regular refresh.
+func TestAndroidStatusLimits(t *testing.T) {
+	f := newFakeStatus(t, statusList)
+	s, _ := observedStatus(f, newFakeClock())
+	s.maxBytes = len(statusList) - 1
+	_, err := s.fetch(t.Context())
+	require.ErrorContains(t, err, "larger than")
+	assert.Nil(t, s.cur.Load())
+	s.maxBytes = len(statusList)
+	_, err = s.fetch(t.Context())
+	require.NoError(t, err, "exactly the cap")
+
+	g := newFakeStatus(t, `{"entries": {}}`)
+	s, _ = observedStatus(g, newFakeClock())
+	_, err = s.fetch(t.Context())
+	require.NoError(t, err)
+	assert.False(t, s.Revoked("2c8cdddfd5e03bfc"), "an empty first list is a list")
+
+	for retry, want := range map[string]time.Duration{
+		"":                              statusRetryFirst,
+		"5":                             statusRetryFirst,
+		"600":                           10 * time.Minute,
+		"999999":                        statusFloor,
+		"soon":                          statusRetryFirst,
+		"-3":                            statusRetryFirst,
+		"Wed, 21 Oct 2015 07:28:00 GMT": statusRetryFirst,
+	} {
+		h := newFakeStatus(t, "")
+		h.set(func(f *fakeStatus) { f.status, f.retry = http.StatusTooManyRequests, retry })
+		s, _ := observedStatus(h, newFakeClock())
+		assert.Equal(t, want, s.refresh(t.Context()), "Retry-After %q", retry)
+	}
 }
 
 func TestFreshness(t *testing.T) {

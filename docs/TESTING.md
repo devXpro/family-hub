@@ -427,9 +427,11 @@ Packages worth knowing:
   Android app and app connect on (discovery says `android_key_attestation`; otherwise the iPhone's part, and nothing
   fetched), `FH_APP_ATTEST_APP_IDS=none` with it stops the start, and Google's status list against a fake server, never
   Google: every serial refused until a list loads (logged once a minute), then only the listed ones; a failed or
-  malformed refresh keeps the last list, the retry doubles from 30 seconds to 15 minutes, a list past 48 hours is
-  logged as an error; `ETag` and `304`; `Cache-Control` max-age less `Age` between 1 and 24 hours (`TestFreshness`);
-  `Revoked` under `-race` while the loop swaps lists.
+  malformed refresh keeps the last list, and so does an empty one (logged as an error), the retry doubles from 30
+  seconds to 15 minutes and follows `Retry-After` up to an hour, a list past 48 hours is logged as an error; `ETag`,
+  `Last-Modified` and `304`; redirects only to https on the same host, at most 3 (`TestAndroidStatusRedirects`); the
+  size cap; `Cache-Control` max-age less `Age` between 1 and 24 hours (`TestFreshness`); `Revoked` under `-race` while
+  the loop swaps lists.
 - `internal/tunnels`: the WireGuard tunnels' hub side over an in-memory store, a fake registry, deployer, notifier and
   Telegram: the profile parser (`profile_test.go`: a router's profile, every refusal with its code and line, the
   warnings, no key in a message or a print, refusals past the 20 listed after a flood of warnings, `Profile.Check`, the

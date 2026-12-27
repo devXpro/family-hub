@@ -2499,12 +2499,18 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     - **It fails closed.** Until a list has loaded, every certificate counts as revoked: Android app connect is
       refused (`400 attestation_invalid`, the gatekeeper's one answer), and the hub logs, at most once a minute,
       `android app connect refused: Google's attestation status list has not loaded yet` with the last fetch error. A
-      failed fetch is retried after 30 seconds, doubling up to 15 minutes, each failure logged as a warning.
+      failed fetch is retried after 30 seconds, doubling up to 15 minutes (longer when the answer's `Retry-After` asks,
+      up to an hour), each failure logged as a warning.
     - **The last list stays.** A failed refresh (the network, an answer other than `200`, a body that is no list, more
-      than 32 MiB) keeps the last list and logs a warning with its age; past 48 hours (two ceilings) the line is an
-      error, "stale": revocations Google published since are not applied. A stale list still refuses everything it
-      names. Failing closed then would lock every Android phone out for an outage of Google's or of the hub's network,
-      which the operator should see in the log and fix instead.
+      than 32 MiB, a redirect to `http` or to another host, more than 3 redirects) keeps the last list and logs a
+      warning with its age; past 48 hours (two ceilings) the line is an error, "stale": revocations Google published
+      since are not applied. A stale list still refuses everything it names. Failing closed then would lock every
+      Android phone out for an outage of Google's or of the hub's network, which the operator should see in the log and
+      fix instead.
+    - **An empty list never replaces one with entries.** Google's list has named leaked keys for years; an empty one is
+      a glitch on the way, and taking it would drop every revocation until the next refresh. The hub keeps the last
+      list, logs an error ("came back empty") and tries again as after any failure. An empty first list is taken:
+      there is nothing to keep.
     - `REVOKED` and `SUSPENDED` both refuse. The gatekeeper parses the list (`auth.ParseAndroidStatusList`); the hub
       keeps it in memory only and swaps it atomically, and stores nothing of it.
     - **Never set `FH_APP_ATTEST_APP_IDS=none` to let Android in.** It switches App Attest off for the iPhone app, and
