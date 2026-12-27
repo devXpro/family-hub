@@ -4,14 +4,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Before you add `android:`**, every iPhone on the hub must run Family Hub AI 1.4.0 or later: older versions fail to
+  read a device list that contains an Android phone. Taking the entry out again stops those phones' device keys only;
+  the Android app's passkey and session stay, so delete its passkey to cut a phone off. Never set
+  `FH_APP_ATTEST_APP_IDS=none` to let Android in: it switches App Attest off for the iPhone app too.
+
 ### Added
 
 - **Android devices, opt-in** ([docs/PUSH.md, "Android"](docs/PUSH.md#android)): `FH_APP_BUNDLES` takes
   `android:<applicationId>`, and a hub that names an Android app takes its phones' registrations (`platform: android`,
   `name: "Android phone"`, `env: production`) with no push token, and their device keys. Such a phone confirms
   `requires: device` from the app's list with its own capability and fills forms sealed to the device; it pairs a
-  receiver when it lists `trust` in `confirm_features`; the module's result names it `Android phone`. No default names
-  an Android app, so nothing changes for a hub that does not add one.
+  receiver when it lists `trust` in `confirm_features`, takes [mint](docs/CONTRACT.md#minting-a-bundle) confirmations
+  when it lists `mint`, and its sealed bundles pass the 1.21.0 export like an iPhone's; the module's result names it
+  `Android phone`. No default names an Android app: a hub that does not add one keeps every status code and behaviour,
+  and only a few error texts for requests the official apps never send now mention Android.
 - **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says
   `"fcm": true`), and its calls, alerts and confirmations go as FCM data messages with the same sealed `{"r","s"}`
   payload; a call's texts are shortened to FCM's 4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device

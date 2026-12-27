@@ -1232,10 +1232,13 @@ so no message of one kind reads as another.
   an iPhone's Secure Enclave: it verifies no Android Key Attestation chain. That the signing key needs a strong
   biometric for every use, is invalidated by a new enrolment and never leaves the Keystore rests on the Android app, as
   the same for an iPhone rests on the iPhone app. A hub that names an Android app trusts that app's publisher with its
-  people's confirmations and device-sealed forms as it trusts the iPhone app's; one that names none takes no Android
-  device, and taking the name out takes the keys of the Android phones already registered out of every form and
-  every decision at once, and out of an open confirmation's devices at its next round, within a minute (their entries
-  stay until deleted).
+  people's confirmations, mints, exports and device-sealed forms as it trusts the iPhone app's; one that names none
+  takes no Android device. Taking the name out stops the device keys only: the keys of the Android phones already
+  registered leave every form and every decision made with device keys at once, and an open confirmation's devices at
+  its next round, within a minute (their entries stay until deleted). The Android app's passkey and session stay, and
+  a capability it already took still reads that open confirmation until it ends; to cut a phone off, delete its
+  passkey. Never set `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone
+  app too.
 - **A person left out of the module** ("Module access per person" below) decides nothing more of it, even with a
   capability their phone already holds. Every round of a confirmation (and of an alert or a call) checks that the
   owner has not left the person out of the module (`core.ModuleRegistry.Allowed`) and ends it `refused`/`no_access`
