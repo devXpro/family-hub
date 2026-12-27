@@ -700,3 +700,238 @@ test.describe('a phone: the scroll stick and the keyboard', () => {
     })
   })
 })
+
+// The address bar, «Paste», the rings and the notices (LIVE-SPEC), on a phone upright, against the mock module: it
+// loads an address (refusing a «casino» host), answers a paste, and its agent clicks while the person watches.
+test.describe('a phone: the address bar, «Paste», the rings and the notices', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] })
+
+  interface Wire { t: string; url?: string; text?: string }
+  const wire = (page: Page) => sent(page) as Promise<Wire[]>
+  interface Ring { by: string; x: number; y: number; ring: boolean }
+  /** watchRings records every ring the viewer draws (they live 400 ms): who, where on screen, and that it is a ring. */
+  const watchRings = (page: Page) =>
+    page.addInitScript(() => {
+      const w = window as unknown as { __rings: Ring[] }
+      w.__rings = []
+      new MutationObserver((list) => {
+        for (const m of list) {
+          for (const n of m.addedNodes) {
+            if (!(n instanceof HTMLElement)) continue
+            for (const el of [n, ...n.querySelectorAll<HTMLElement>('[data-ripple]')]) {
+              if (!el.dataset.ripple) continue
+              const r = el.getBoundingClientRect()
+              const cs = getComputedStyle(el)
+              w.__rings.push({ by: el.dataset.ripple, x: r.left + r.width / 2, y: r.top + r.height / 2, ring: cs.borderTopWidth === '2px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' })
+            }
+          }
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+  const rings = (page: Page) => page.evaluate(() => (window as unknown as { __rings: Ring[] }).__rings)
+  const pageAt = async (page: Page, x: number, y: number) => {
+    const c = await page.locator('canvas').boundingBox()
+    if (!c) throw new Error('no layout')
+    return { x: c.x + c.width * x, y: c.y + c.height * y }
+  }
+
+  test('the address: a tap edits the whole address, «Go» loads it, a refused one says so, ↻ reloads', async ({ page }) => {
+    const csp = await guardCSP(page)
+    await open(page, VIEWER, 'live')
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    const pill = page.getByRole('button', { name: /^Page address/ })
+    await expect(pill).toHaveText(/shop\.example\.net$/)
+    // Upright, the pill takes the place of the tile and the title; ✕, «Done» and the moon stay.
+    await expect(page.getByText('Sklep Przykład — logowanie')).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible()
+    await pill.tap()
+    const field = page.getByRole('textbox', { name: 'Page address' })
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('https://shop.example.net/login?next=/cart')
+    expect(await field.evaluate((f: HTMLInputElement) => [f.selectionStart, f.selectionEnd, f.value.length])).toEqual([0, 41, 41])
+    await expect(field).toHaveAttribute('inputmode', 'url')
+    await expect(field).toHaveAttribute('enterkeyhint', 'go')
+    await field.fill('4pda.to')
+    await field.press('Enter')
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'navigate')).toEqual([{ t: 'navigate', url: '4pda.to' }])
+    await expect(field).toHaveCount(0)
+    await expect(pill).toHaveText(/4pda\.to$/)
+
+    await pill.tap()
+    await field.fill('casino-royal.example')
+    await field.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'This address is closed to the browser' })).toBeVisible()
+    await expect(pill).toHaveText(/4pda\.to$/)
+
+    // Esc goes back with nothing sent.
+    const n = (await wire(page)).length
+    await pill.tap()
+    await field.press('Escape')
+    await expect(field).toHaveCount(0)
+    await page.getByRole('button', { name: 'Reload page' }).tap()
+    await expect.poll(async () => (await wire(page)).slice(n)).toEqual([{ t: 'reload' }])
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map((v) => v.id)).toEqual([])
+    await csp.expectClean()
+  })
+
+  test('«Paste» above ⌨ sends the phone’s clipboard as one paste; with no field it says to tap one', async ({ page }) => {
+    const csp = await guardCSP(page)
+    await open(page, VIEWER, 'live')
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    const text = 'Всем привет! Полгода хожу с Pixel 9.\n'.repeat(80)
+    await page.evaluate((t) => navigator.clipboard.writeText(t), text)
+    const paste = page.getByRole('button', { name: 'Paste' })
+    const kbd = page.getByRole('button', { name: 'Keyboard' })
+    const p = await paste.boundingBox()
+    const k = await kbd.boundingBox()
+    if (!p || !k) throw new Error('no layout')
+    // Right above ⌨, the same round button.
+    expect(p.y + p.height).toBeLessThan(k.y)
+    expect(k.y - (p.y + p.height)).toBeLessThanOrEqual(16)
+    expect(Math.abs(p.x - k.x)).toBeLessThan(1)
+    expect(p.width).toBe(44)
+
+    // No field focused: the module says so.
+    await paste.tap()
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste')).toEqual([{ t: 'paste', text }])
+    await expect(page.getByRole('status').filter({ hasText: 'No field to paste into — tap a field' })).toBeVisible()
+
+    // Into the e-mail field, with the keyboard up: «Paste» on the key row, between «Tab» and «Hide»; it goes in whole.
+    const email = await pageAt(page, 0.3, 0.295)
+    await page.touchscreen.tap(email.x, email.y)
+    await expect(page.getByLabel('Typing into the page')).toBeFocused()
+    const row = page.getByRole('button', { name: 'Paste' })
+    await expect(row).toHaveCount(1)
+    const [tab, mid, hide] = await Promise.all([page.getByRole('button', { name: 'Tab' }).boundingBox(), row.boundingBox(), page.getByRole('button', { name: 'Hide' }).boundingBox()])
+    if (!tab || !mid || !hide) throw new Error('no layout')
+    expect(tab.x + tab.width).toBeLessThan(mid.x)
+    expect(mid.x + mid.width).toBeLessThan(hide.x)
+    await page.evaluate(() => navigator.clipboard.writeText('alice@example.net'))
+    await row.tap()
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste').at(-1)).toEqual({ t: 'paste', text: 'alice@example.net' })
+    // The keyboard stays.
+    await expect(page.getByLabel('Typing into the page')).toBeFocused()
+    await csp.expectClean()
+  })
+
+  test('a ring at the person’s tap where the click lands, and the agent’s rings in watch, orange; watch has no editing and no «Paste»', async ({ page }) => {
+    await watchRings(page)
+    await open(page, VIEWER, 'live', '&live=watch')
+    await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    // Watch: the domain read-only, nothing to edit, no ↻, no «Paste».
+    await expect(page.locator('[data-address="read"]')).toHaveText(/shop\.example\.net$/)
+    await expect(page.getByRole('button', { name: /^Page address/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Reload page' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Paste' })).toHaveCount(0)
+    // The agent clicks the captcha: orange rings where its taps say.
+    await expect.poll(async () => (await rings(page)).filter((r) => r.by === 'agent').length, { timeout: 5000 }).toBeGreaterThan(0)
+    const a = (await rings(page)).find((r) => r.by === 'agent')
+    const at = await pageAt(page, 0.682, 0.36)
+    expect(a?.ring).toBe(true)
+    expect(Math.abs((a?.x ?? 0) - at.x)).toBeLessThan(2)
+    expect(Math.abs((a?.y ?? 0) - at.y)).toBeLessThan(2)
+    // A tap in watch is no click: no ring of the person's.
+    const blank = await pageAt(page, 0.3, 0.6)
+    await page.touchscreen.tap(blank.x, blank.y)
+    await page.waitForTimeout(500)
+    expect((await rings(page)).filter((r) => r.by === 'person')).toEqual([])
+
+    // In control the person's tap draws its ring where the click goes.
+    await page.getByRole('button', { name: 'Take control' }).tap()
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Page address/ })).toBeVisible()
+    const n = (await sent(page)).length
+    const p = await pageAt(page, 0.3, 0.6)
+    await page.touchscreen.tap(p.x, p.y)
+    await expect.poll(async () => (await rings(page)).filter((r) => r.by === 'person').length).toBe(1)
+    const ring = (await rings(page)).find((r) => r.by === 'person')
+    expect(ring?.ring).toBe(true)
+    expect(Math.abs((ring?.x ?? 0) - p.x)).toBeLessThan(2)
+    expect(Math.abs((ring?.y ?? 0) - p.y)).toBeLessThan(2)
+    const up = (await sent(page)).slice(n).find((m) => (m as { phase?: string }).phase === 'up') as unknown as { x: number; y: number }
+    expect(up.x).toBeCloseTo(0.3, 2)
+    expect(up.y).toBeCloseTo(0.6, 2)
+  })
+})
+
+test('pictures of the address bar, «Вставить», the rings and a notice on a phone, dark (FH_SHOTS_DIR)', async ({ browser }) => {
+  const dir = process.env.FH_SHOTS_DIR
+  test.skip(!dir, 'set FH_SHOTS_DIR to save pictures')
+  for (const [side, viewport] of [
+    ['p', { width: 390, height: 844 }],
+    ['l', { width: 844, height: 390 }],
+  ] as const) {
+    const ctx = await browser.newContext({ viewport, hasTouch: true, deviceScaleFactor: 2, locale: 'ru-RU', timezoneId: 'Europe/Warsaw', colorScheme: 'dark' })
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await ctx.addInitScript(() => {
+      localStorage.setItem('fh.theme', 'dark')
+      localStorage.setItem('fh.lang', 'ru')
+      // A ring stays mid-way (150 ms of its 350) for the picture: its 400 ms removal never comes.
+      const st = window.setTimeout.bind(window)
+      window.setTimeout = ((fn: TimerHandler, ms?: number, ...a: unknown[]) => (ms === 400 ? 0 : st(fn, ms, ...a))) as typeof window.setTimeout
+      new MutationObserver(() => {
+        for (const el of document.querySelectorAll<HTMLElement>('[data-ripple]')) {
+          el.style.animationDelay = '-150ms'
+          el.style.animationPlayState = 'paused'
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+    const page = await ctx.newPage()
+    const shot = async (name: string) => {
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${dir}/W-${side}-${name}.png` })
+    }
+    const at = async (x: number, y: number) => {
+      const c = await page.locator('canvas').boundingBox()
+      if (!c) throw new Error('no layout')
+      return { x: c.x + c.width * x, y: c.y + c.height * y }
+    }
+
+    // Control: the pill with ↻, «Вставить» above ⌨, and the person's ring on a captcha tile.
+    await open(page, VIEWER, 'live')
+    await expect(page.locator('[data-live-state="live"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    const tile = await at(0.682, 0.36)
+    await page.touchscreen.tap(tile.x, tile.y)
+    await expect(page.locator('[data-ripple="person"]')).toHaveCount(1)
+    await shot('1-control')
+
+    // Editing the address (the ring is gone by now: the picture's hold on it ends).
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-ripple]').forEach((el) => (el.style.display = 'none')))
+    await page.getByRole('button', { name: /^Адрес страницы/ }).tap()
+    await expect(page.getByRole('textbox', { name: 'Адрес страницы' })).toBeFocused()
+    await shot('2-edit')
+
+    // A refused address: the notice over the picture.
+    await page.getByRole('textbox', { name: 'Адрес страницы' }).fill('casino-royal.example')
+    await page.getByRole('textbox', { name: 'Адрес страницы' }).press('Enter')
+    await expect(page.getByText('Этот адрес закрыт для браузера')).toBeVisible()
+    await shot('6-refused')
+
+    // The keyboard up: «Вставить» on the key row (once the notice has gone).
+    await expect(page.getByText('Этот адрес закрыт для браузера')).toBeHidden({ timeout: 6000 })
+    const email = await at(0.3, 0.295)
+    await page.touchscreen.tap(email.x, email.y)
+    await expect(page.getByLabel('Ввод на страницу')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Скрыть' })).toBeVisible()
+    await shot('3-keyboard')
+
+    // A hand-off: control with the hub's line, the pill with ↻.
+    await open(page, VIEWER, 'live', '&live=handoff')
+    await expect(page.getByText('Ассистент просит вас вмешаться')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    await shot('4-handoff')
+
+    // Watch: the domain read-only, and the agent's orange ring.
+    await open(page, VIEWER, 'live', '&live=watch')
+    await expect(page.locator('[data-live-state="watching"]')).toBeVisible()
+    await expect.poll(() => painted(page)).toBe(true)
+    await expect(page.locator('[data-ripple="agent"]').first()).toBeAttached({ timeout: 5000 })
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-ripple="agent"]').forEach((el, i, all) => i < all.length - 1 && (el.style.display = 'none')))
+    await shot('5-watch-agent')
+    await ctx.close()
+  }
+})

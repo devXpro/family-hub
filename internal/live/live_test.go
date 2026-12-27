@@ -1108,3 +1108,42 @@ func TestFocusRelaysUnchanged(t *testing.T) {
 		assert.Equal(t, wsMsg{websocket.MessageText, in}, m.recv(t))
 	}
 }
+
+// TestInputMessagesRelayUnchanged: paste, navigate and reload (viewer to module) and tap and notice (module to viewer)
+// (docs/CONTRACT.md, "Live sessions") need nothing of the hub but the relay: each reaches the other side exactly as
+// sent, a paste as long as fits LiveMaxText too.
+func TestInputMessagesRelayUnchanged(t *testing.T) {
+	e := newEnv(t, Options{})
+	s := e.session("l-0123456789abcdef", "browser", alice, time.Hour)
+	v := e.view(s.ID, "tok-alice")
+	m := e.mod.next(t)
+
+	paste := text(contract.LivePaste{T: contract.LiveMsgPaste, Text: "Всем привет!\nPixel 9 «тест» \"q\""})
+	navigate := text(contract.LiveNavigate{T: contract.LiveMsgNavigate, URL: "4pda.to/forum"})
+	assert.JSONEq(t, `{"t":"navigate","url":"4pda.to/forum"}`, string(navigate))
+	reload := text(contract.LiveReload{T: contract.LiveMsgReload})
+	assert.JSONEq(t, `{"t":"reload"}`, string(reload))
+	// The longest paste a hub passes: the whole message at LiveMaxText.
+	head := []byte(`{"t":"paste","text":"`)
+	long := append(append(head, bytes.Repeat([]byte("a"), contract.LiveMaxText-len(head)-2)...), '"', '}')
+	require.Len(t, long, contract.LiveMaxText)
+	for _, in := range [][]byte{paste, navigate, reload, long} {
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, in))
+		assert.Equal(t, wsMsg{websocket.MessageText, in}, m.recv(t))
+	}
+
+	tap := text(contract.LiveTap{T: contract.LiveMsgTap, X: 0.42, Y: 0.31, By: contract.LiveTapByAgent})
+	assert.JSONEq(t, `{"t":"tap","x":0.42,"y":0.31,"by":"agent"}`, string(tap))
+	partial := text(contract.LiveNotice{T: contract.LiveMsgNotice, Code: contract.LiveNoticePastePartial, N: 150, Of: 3000})
+	assert.JSONEq(t, `{"t":"notice","code":"paste_partial","n":150,"of":3000}`, string(partial))
+	refused := text(contract.LiveNotice{T: contract.LiveMsgNotice, Code: contract.LiveNoticeAddressRefused})
+	assert.JSONEq(t, `{"t":"notice","code":"address_refused"}`, string(refused))
+	for _, out := range [][]byte{
+		tap, partial, refused,
+		text(contract.LiveNotice{T: contract.LiveMsgNotice, Code: contract.LiveNoticeNothingFocused}),
+		text(contract.LiveNotice{T: contract.LiveMsgNotice, Code: contract.LiveNoticePasteDone, N: 12, Of: 12}),
+	} {
+		m.send(t, websocket.MessageText, out)
+		assert.Equal(t, wsMsg{websocket.MessageText, out}, read(t, v))
+	}
+}

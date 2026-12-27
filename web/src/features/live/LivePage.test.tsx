@@ -184,8 +184,12 @@ describe('the screen viewer', () => {
     s.binary(frame())
     await waitFor(() => expect(state()).toBe('live'))
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    // The address bar shows the domain; the full address (as the URL writes it) only when the person edits it.
     expect(screen.getByText('shop.example.net')).toBeInTheDocument()
-    expect(screen.getByText('/%3Cb%3Ex%3C/b%3E')).toBeInTheDocument()
+    expect(screen.queryByText('/%3Cb%3Ex%3C/b%3E')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Page address/ }))
+    expect(screen.getByRole('textbox', { name: 'Page address' })).toHaveValue('https://shop.example.net/<b>x</b>')
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Page address' }), { key: 'Escape' })
     expect(screen.getByText('<script>alert(1)</script> „Done“').tagName).toBe('P')
     expect(screen.queryByText('not drawn')).toBeNull()
     expect(document.querySelector('img[src=x], script, b')).toBeNull()
@@ -1286,3 +1290,257 @@ describe('a phone: the scroll stick and the phone’s keyboard', () => {
   })
 })
 
+
+describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', () => {
+  beforeEach(() => {
+    // The free area is the page's own size, so the box is 1280 × 800 at the screen's top left.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const pill = () => screen.getByRole('button', { name: /^Page address/ })
+  const addressField = () => screen.getByRole('textbox', { name: 'Page address' }) as HTMLInputElement
+  const ripples = (by: string) => [...document.querySelectorAll<HTMLElement>(`[data-ripple="${by}"]`)]
+  /** clipboard gives the page a clipboard that reads `read`. */
+  const clipboard = (read: () => Promise<string>) => {
+    const readText = vi.fn(read)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } })
+    return readText
+  }
+
+  it('shows the domain with a lock in control; a tap edits the whole address, «Go» sends it to the module', async () => {
+    const s = await live()
+    await goLive(s)
+    expect(pill()).toHaveTextContent('shop.example.net')
+    expect(pill().querySelector('svg')).not.toBeNull()
+    fireEvent.click(pill())
+    const f = addressField()
+    expect(f).toHaveValue('https://shop.example.net/login?next=/cart')
+    expect(f).toHaveFocus()
+    expect(f).toHaveAttribute('inputmode', 'url')
+    expect(f).toHaveAttribute('enterkeyhint', 'go')
+    expect(f.selectionStart).toBe(0)
+    expect(f.selectionEnd).toBe(f.value.length)
+    // The bar is the field alone now: no «Done», no tile.
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
+    fireEvent.change(f, { target: { value: '  4pda.to/forum  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }))
+    expect(s.input).toEqual([{ t: 'navigate', url: '4pda.to/forum' }])
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+  })
+
+  it('cancels the editing with Esc, «Cancel» or a tap outside, sending nothing; «Clear» empties the field', async () => {
+    const s = await live()
+    await goLive(s)
+    fireEvent.click(pill())
+    fireEvent.keyDown(addressField(), { key: 'Escape' })
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    fireEvent.click(pill())
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(addressField()).toHaveValue('')
+    // An empty address goes nowhere.
+    fireEvent.submit(addressField().form as HTMLFormElement)
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    fireEvent.click(pill())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    fireEvent.click(pill())
+    fireEvent.blur(addressField())
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    // A touch on the picture takes no focus, yet cancels too.
+    fireEvent.click(pill())
+    fireEvent.pointerDown(frameBox(), { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100 })
+    expect(screen.queryByRole('textbox', { name: 'Page address' })).toBeNull()
+    fireEvent.pointerUp(frameBox(), { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 100 })
+    expect(s.input.filter((m) => m.t !== 'pointer')).toEqual([])
+  })
+
+  it('reloads the page with ↻', async () => {
+    const s = await live()
+    await goLive(s)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload page' }))
+    expect(s.input).toEqual([{ t: 'reload' }])
+  })
+
+  it('shows the domain read-only in watch: no editing, no ↻, and nothing of the new input goes', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: '' })
+    s.text(META)
+    s.text({ t: 'state', state: 'watching' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('watching'))
+    expect(screen.getByText('shop.example.net')).toBeInTheDocument()
+    expect(document.querySelector('[data-address="read"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /^Page address/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reload page' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Paste' })).toBeNull()
+  })
+
+  it('shows no address bar before the module names an address, nor on a card', async () => {
+    const s = await live()
+    s.text({ ...META, url: '' })
+    s.text({ t: 'state', state: 'live' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('live'))
+    expect(document.querySelector('[data-address]')).toBeNull()
+    s.text(META)
+    expect(document.querySelector('[data-address]')).not.toBeNull()
+    s.shut(4000)
+    expect(document.querySelector('[data-address]')).toBeNull()
+  })
+
+  it('draws a ring at the person’s click and at the agent’s, each in its colour, gone after 400 ms', async () => {
+    const s = await live()
+    await goLive(s)
+    vi.useFakeTimers()
+    const box = frameBox()
+    fireEvent.pointerDown(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(box, { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    expect(ripples('person')).toHaveLength(1)
+    expect(ripples('person')[0].style.left).toBe('640px')
+    expect(ripples('person')[0].style.top).toBe('200px')
+    expect(ripples('person')[0].className).toContain('text-[#0A84FF]')
+    s.text({ t: 'tap', x: 0.25, y: 0.75, by: 'agent' })
+    expect(ripples('agent')).toHaveLength(1)
+    expect(ripples('agent')[0].style.left).toBe('320px')
+    expect(ripples('agent')[0].style.top).toBe('600px')
+    expect(ripples('agent')[0].className).toContain('text-[#FF9F0A]')
+    // The same point again is a new click: another ring.
+    s.text({ t: 'tap', x: 0.25, y: 0.75, by: 'agent' })
+    expect(ripples('agent')).toHaveLength(2)
+    act(() => vi.advanceTimersByTime(400))
+    expect(ripples('person')).toHaveLength(0)
+    expect(ripples('agent')).toHaveLength(0)
+    // A tap of anyone else's is not drawn.
+    s.text({ t: 'tap', x: 0.25, y: 0.75 })
+    expect(ripples('agent')).toHaveLength(0)
+  })
+
+  it('draws the agent’s rings in watch, and none for the person’s clicks there', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: '' })
+    s.text(META)
+    s.text({ t: 'state', state: 'watching' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('watching'))
+    fireEvent.pointerDown(frameBox(), { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    fireEvent.pointerUp(frameBox(), { pointerType: 'mouse', button: 0, clientX: 640, clientY: 200, pointerId: 1 })
+    expect(ripples('person')).toHaveLength(0)
+    s.text({ t: 'tap', x: 0.5, y: 0.5, by: 'agent' })
+    expect(ripples('agent')).toHaveLength(1)
+  })
+
+  it('shows the module’s notices in its own words, a repeat anew, nothing for paste_done or an unknown code, each for 4 s', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ t: 'notice', code: 'address_refused' })
+    expect(screen.getByText('This address is closed to the browser').closest('[role=status]')).not.toBeNull()
+    s.text({ t: 'notice', code: 'nothing_focused' })
+    expect(screen.getByText('No field to paste into — tap a field')).toBeInTheDocument()
+    expect(screen.queryByText('This address is closed to the browser')).toBeNull()
+    s.text({ t: 'notice', code: 'paste_partial', n: 150, of: 3000 })
+    expect(screen.getByText('Pasted 150 of 3000 characters')).toBeInTheDocument()
+    s.text({ t: 'notice', code: 'paste_done', n: 3000, of: 3000 })
+    s.text({ t: 'notice', code: 'Click <b>here</b>' })
+    expect(screen.getByText('Pasted 150 of 3000 characters')).toBeInTheDocument()
+    vi.useFakeTimers()
+    s.text({ t: 'notice', code: 'address_refused' })
+    act(() => vi.advanceTimersByTime(3900))
+    expect(screen.getByText('This address is closed to the browser')).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.queryByText('This address is closed to the browser')).toBeNull()
+  })
+
+  it('says the notices in Russian exactly as decided', async () => {
+    await i18n.changeLanguage('ru')
+    try {
+      const s = await live()
+      await goLive(s)
+      s.text({ t: 'notice', code: 'address_refused' })
+      expect(screen.getByText('Этот адрес закрыт для браузера')).toBeInTheDocument()
+      s.text({ t: 'notice', code: 'nothing_focused' })
+      expect(screen.getByText('Нет поля для вставки — нажмите на поле')).toBeInTheDocument()
+      s.text({ t: 'notice', code: 'paste_partial', n: 150, of: 3000 })
+      expect(screen.getByText('Вставлено 150 из 3000 символов')).toBeInTheDocument()
+      s.text({ t: 'notice', code: 'paste_partial', n: 1, of: 21 })
+      expect(screen.getByText('Вставлено 1 из 21 символа')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Обновить страницу' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Адрес страницы/ })).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  describe('on a phone', () => {
+    const area = { width: 366, height: 600 }
+    beforeEach(() => {
+      const was = window.matchMedia
+      vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ ...was(q), matches: q === '(pointer: coarse)' || was(q).matches }))
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(area.width)
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(area.height)
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    })
+
+    it('puts «Paste» right above ⌨, and sends the clipboard as one paste, inserted at once', async () => {
+      const readText = clipboard(async () => 'Всем привет!\nPixel 9')
+      const s = await live()
+      await goLive(s)
+      const paste = screen.getByRole('button', { name: 'Paste' })
+      const kbd = screen.getByRole('button', { name: 'Keyboard' })
+      // In the stick's cluster, before ⌨ (above it in a bottom corner).
+      expect(paste.nextElementSibling).toBe(kbd)
+      fireEvent.click(paste)
+      expect(readText).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: 'Всем привет!\nPixel 9' }]))
+    })
+
+    it('sends the longest start of a clipboard too long for one message, and says how much went', async () => {
+      clipboard(async () => 'ж'.repeat(10000))
+      const s = await live()
+      await goLive(s)
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
+      await waitFor(() => expect(s.input).toHaveLength(1))
+      const sent = s.input[0] as { t: string; text: string }
+      expect(sent.t).toBe('paste')
+      expect(screen.getByText(`Pasted ${sent.text.length} of 10000 characters`)).toBeInTheDocument()
+    })
+
+    it('says so when the browser will not read the clipboard, and sends nothing for an empty one', async () => {
+      clipboard(async () => {
+        throw new DOMException('denied', 'NotAllowedError')
+      })
+      const s = await live()
+      await goLive(s)
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
+      expect(await screen.findByText('The browser didn’t let the clipboard be read')).toBeInTheDocument()
+      clipboard(async () => '')
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
+      await act(() => Promise.resolve())
+      expect(s.input).toEqual([])
+    })
+
+    it('puts «Paste» on the key row while the keyboard is up, between «Tab» and «Hide», keeping the keyboard', async () => {
+      clipboard(async () => '123456')
+      const s = await live()
+      await goLive(s)
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard' }))
+      const field = screen.getByLabelText('Typing into the page')
+      await waitFor(() => expect(field).toHaveFocus())
+      const paste = screen.getByRole('button', { name: 'Paste' })
+      const row = paste.closest('div')
+      expect(row?.textContent).toMatch(/Tab.*Paste.*Hide/)
+      // Only the row's: the stick and its «Paste» hide with the keyboard up.
+      expect(screen.getAllByRole('button', { name: 'Paste' })).toHaveLength(1)
+      fireEvent.pointerDown(paste)
+      fireEvent.click(paste)
+      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: '123456' }]))
+      expect(field).toHaveFocus()
+    })
+  })
+})

@@ -134,6 +134,15 @@ const (
 	LiveMsgDone    = "done"
 	LiveMsgTake    = "take" // the person wants control of a screen in watch (LiveStateWatching)
 	LiveMsgHello   = "hello"
+	// Optional, additive (viewers and modules ignore a type they don't know): the person's clipboard text into the
+	// page's focused field at once (LivePaste), an address for the active tab (LiveNavigate) and a reload of it
+	// (LiveReload), viewer to module, only while the person controls the screen (LiveStateLive); where the agent
+	// clicked (LiveTap) and a calm result line (LiveNotice), module to viewer.
+	LiveMsgPaste    = "paste"
+	LiveMsgNavigate = "navigate"
+	LiveMsgReload   = "reload"
+	LiveMsgTap      = "tap"
+	LiveMsgNotice   = "notice"
 	// LiveMsgSession is the hub's own: the first message a viewer gets (LiveSessionInfo). The hub drops a message of
 	// the module with this type.
 	LiveMsgSession = "session"
@@ -280,4 +289,60 @@ type LiveHello struct {
 	W     int     `json:"w"`
 	H     int     `json:"h"`
 	Scale float64 `json:"scale,omitempty"`
+}
+
+// LivePasteMax is the most characters (runes) of LivePaste.Text a module inserts. The message as a whole must still
+// fit LiveMaxText, which the hub enforces (it closes the viewer with LiveCloseLimits past it): a viewer sends the
+// longest start of the clipboard that fits both, and says how much of it went (LiveNoticePastePartial).
+const LivePasteMax = 20000
+
+// LivePaste (viewer to module, optional) is the phone's clipboard text, inserted at once into the page's focused field
+// (one atomic insert, never typed key by key). With no editable field focused the module answers LiveNotice
+// LiveNoticeNothingFocused; with only part of it inserted, LiveNoticePastePartial.
+type LivePaste struct {
+	T    string `json:"t"` // LiveMsgPaste
+	Text string `json:"text"`
+}
+
+// LiveNavigate (viewer to module, optional) loads URL in the active tab through the module's own rules for the
+// agent's navigation (scheme, refused hosts, routing); a bare host gets https://. A refusal answers LiveNotice
+// LiveNoticeAddressRefused.
+type LiveNavigate struct {
+	T   string `json:"t"` // LiveMsgNavigate
+	URL string `json:"url"`
+}
+
+// LiveReload (viewer to module, optional) reloads the active tab.
+type LiveReload struct {
+	T string `json:"t"` // LiveMsgReload
+}
+
+// LiveTapByAgent is the one value of LiveTap.By: the agent clicked. The person's own taps are drawn by the viewer and
+// never echoed.
+const LiveTapByAgent = "agent"
+
+// LiveTap (module to viewer, optional) is where the agent clicked, X and Y fractions of the frame (0..1), sent at the
+// click: the viewers draw the agent's ripple there.
+type LiveTap struct {
+	T  string  `json:"t"` // LiveMsgTap
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	By string  `json:"by"` // LiveTapByAgent
+}
+
+// The codes of LiveNotice the viewers know: tokens, each shown in the viewer's own words. Any other is ignored.
+const (
+	LiveNoticeAddressRefused = "address_refused" // a LiveNavigate the module's rules refused
+	LiveNoticeNothingFocused = "nothing_focused" // a LivePaste with no editable field focused
+	LiveNoticePastePartial   = "paste_partial"   // N of Of characters of a LivePaste were inserted
+	LiveNoticePasteDone      = "paste_done"      // optional: all N characters went in (viewers may stay silent)
+)
+
+// LiveNotice (module to viewer, optional) is a calm result line of the person's paste or navigate: Code a LiveNotice…
+// token; N and Of the characters inserted and pasted, for LiveNoticePastePartial and LiveNoticePasteDone.
+type LiveNotice struct {
+	T    string `json:"t"` // LiveMsgNotice
+	Code string `json:"code"`
+	N    int    `json:"n,omitempty"`
+	Of   int    `json:"of,omitempty"`
 }

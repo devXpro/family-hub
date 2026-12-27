@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Live sessions: paste, the address bar, reload, the agent's clicks and notices** (CONTRACT.md "Live sessions";
+  `contract.LivePaste`, `LiveNavigate`, `LiveReload`, `LiveTap`, `LiveNotice`, `LivePasteMax`, `LiveNotice…`): optional,
+  additive messages, relayed as every other (released viewers and modules ignore them, a deployed hub passes them).
+  The web viewer gets a Safari-like address pill with ↻ in control and hand-off (the domain alone in watch), editing
+  with a URL keyboard and «Перейти»; a round «Вставить» above ⌨ and on the keyboard's key row (the phone's clipboard
+  as one `paste`; a clipboard past the hub's 8 KiB of a message goes as its longest start, and says how much); an
+  expanding ring at every click, the person's blue and the agent's orange (Reduce Motion: a still ring); the module's
+  notices as a short line. In 14 languages.
+
 ## [1.21.0] - 2026-12-26
 
 A confirmation can ask the person's iPhone to **mint** a bundle (make a password itself and save it sealed to the

@@ -1,6 +1,6 @@
 import { Button, ButtonLink, cn, errorText, ErrorState, isApiError, Spinner, SuccessCheck, useAccount, useLang, useMe } from '@devxpro/mcp-gatekeeper-ui'
 import { CirclePause, CircleStop, Clock, Lock, MessageSquareText, Monitor, MonitorSmartphone, Moon, RotateCcw, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useRef, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
@@ -8,10 +8,13 @@ import { DEFAULT_FRAME, isLiveSession, isOver, MODULE_ID, splitURL, viewOf, type
 import { moduleScreenPath, tabLabel } from '@/lib/tabs'
 import { splitWords } from '@/lib/words'
 import type { FHAccount } from '@/lib/types'
+import { AddressEditor, AddressPill } from './AddressBar'
 import { LiveFrame } from './LiveFrame'
+import { NoticeLine } from './NoticeLine'
 import { HiddenField, KeyRow } from './PhoneKeyboard'
 import { useDarkScreen } from './useDarkScreen'
 import { useLiveSession } from './useLiveSession'
+import { usePaste } from './usePaste'
 import { useKeyboardRoom, usePhoneKeyboard, useTouch } from './usePhoneKeyboard'
 import { HubLines } from './WatchStrip'
 
@@ -27,6 +30,10 @@ import { HubLines } from './WatchStrip'
 // the hub's own line says so above that slot, until the module's next state or the person's take or «Готово». Each
 // mode uses all its space: on take, «Готово» and a hand-off the frame re-fits once (LiveFrame). The module's texts (the words, `meta`) are drawn strictly as text. Over, or open on another
 // device, the controls hide but keep their place, and one solid card sits centred on the frame.
+// The address bar (LIVE-SPEC, A1): once the module's `meta` names an address, the bar shows it as a pill, editable with
+// ↻ beside it in control and hand-off (`navigate`, `reload`), the domain alone in watch; on a phone held upright it
+// takes the place of the tile and the title. «Вставить» (`paste`) sits above ⌨ and on the key row; the module's
+// `notice` shows as a line over the picture, its `tap` as the agent's ring.
 
 export function LivePage() {
   const { module = '', session = '' } = useParams()
@@ -69,6 +76,10 @@ function Viewer({ module, session }: { module: string; session: string }) {
   const on = model.phase === 'live' && !model.pending
   const kb = usePhoneKeyboard({ enabled: touch, on, focus: model.focus })
   const room = useKeyboardRoom(kb.up)
+  const paste = usePaste(send, live.notify)
+  const [editing, setEditing] = useState(false)
+  // The end of the control (watch, «Готово», a card) ends the editing: it does not come back with the next control.
+  if (editing && !on) setEditing(false)
 
   if (isApiError(me.error, 'no_session')) {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />
@@ -91,6 +102,9 @@ function Viewer({ module, session }: { module: string; session: string }) {
   // box takes its ratio from the frames themselves, never from the remote window's size.
   const meta = model.frame ? model.meta : undefined
   const frame = model.frame ?? DEFAULT_FRAME
+  // The address bar, once the module named an address: editable in control, read-only in watch, none when over.
+  const address = meta?.url && !over ? meta.url : undefined
+  const edit = editing && !!address
 
   return (
     // The page keeps clear of the home indicator; with the keyboard up it is the part of the screen above it, the key row last.
@@ -98,28 +112,52 @@ function Viewer({ module, session }: { module: string; session: string }) {
       <header className="z-10 shrink-0 material hairline-b pt-[env(safe-area-inset-top)]">
         {/* A phone on its side: a slimmer bar, clear of the notch. */}
         <div className="mx-auto flex h-[60px] max-w-[1180px] items-center gap-2.5 ps-1.5 pe-2 sm:ps-3 sm:pe-4 short:h-12 short:ps-[max(6px,env(safe-area-inset-left))] short:pe-[max(8px,env(safe-area-inset-right))]">
-          {/* 44 pt targets: the ✕ around its 36 pt circle, and «Готово». */}
-          <Link to={backTo} aria-label={t('live.close')} className="grid size-11 shrink-0 place-items-center rounded-full">
-            <span className="grid size-9 place-items-center rounded-full bg-fill text-label hover:opacity-80">
-              <X aria-hidden className="size-[18px]" strokeWidth={2.4} />
-            </span>
-          </Link>
-          {/* An unknown module gets a neutral tile with the screen glyph, never a blank one that reads as a broken icon. */}
-          {mod ? (
-            <ModuleTile id={mod.id} size="sm" />
+          {edit && address ? (
+            <AddressEditor
+              url={address}
+              onGo={(url) => {
+                setEditing(false)
+                send({ t: 'navigate', url })
+              }}
+              onCancel={() => setEditing(false)}
+            />
           ) : (
-            <span aria-hidden className="grid size-[30px] shrink-0 place-items-center rounded-sm bg-fill text-label-2">
-              <Monitor className="size-[18px]" strokeWidth={2} />
-            </span>
+            <>
+              {/* 44 pt targets: the ✕ around its 36 pt circle, and «Готово». */}
+              <Link to={backTo} aria-label={t('live.close')} className="grid size-11 shrink-0 place-items-center rounded-full">
+                <span className="grid size-9 place-items-center rounded-full bg-fill text-label hover:opacity-80">
+                  <X aria-hidden className="size-[18px]" strokeWidth={2.4} />
+                </span>
+              </Link>
+              {/* An unknown module gets a neutral tile with the screen glyph, never a blank one that reads as a broken icon. On
+                  a phone held upright the address pill takes the place of the tile and the title. */}
+              <span className={cn('contents', address && 'max-sm:hidden')}>
+                {mod ? (
+                  <ModuleTile id={mod.id} size="sm" />
+                ) : (
+                  <span aria-hidden className="grid size-[30px] shrink-0 place-items-center rounded-sm bg-fill text-label-2">
+                    <Monitor className="size-[18px]" strokeWidth={2} />
+                  </span>
+                )}
+              </span>
+              <BarText phase={phase} meta={meta} name={name} pill={!!address} />
+              {address && (
+                <AddressPill
+                  url={address}
+                  onEdit={on ? () => setEditing(true) : undefined}
+                  onReload={on ? () => send({ t: 'reload' }) : undefined}
+                  className="flex-1 sm:max-w-[340px] short:h-9"
+                />
+              )}
+              <span className={cn('ms-auto shrink-0', (over || watch) && 'invisible')}>
+                <Button variant="filled" size="sm" disabled={!on} onClick={live.done} className="min-h-11 px-4">
+                  {t('live.done')}
+                </Button>
+              </span>
+              {/* Last in the bar, so in watch the hidden «Готово» leaves no gap after it. */}
+              <DarkSwitch on={dark} onToggle={toggleDark} />
+            </>
           )}
-          <BarText phase={phase} meta={meta} name={name} />
-          <span className={cn('ms-auto shrink-0', (over || watch) && 'invisible')}>
-            <Button variant="filled" size="sm" disabled={!on} onClick={live.done} className="min-h-11 px-4">
-              {t('live.done')}
-            </Button>
-          </span>
-          {/* Last in the bar, so in watch the hidden «Готово» leaves no gap after it. */}
-          <DarkSwitch on={dark} onToggle={toggleDark} />
         </div>
       </header>
       <main className="mx-auto flex min-h-0 w-full max-w-[1180px] flex-1 flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4 short:gap-1.5 short:ps-[max(12px,env(safe-area-inset-left))] short:pe-[max(12px,env(safe-area-inset-right))] short:py-1.5">
@@ -148,11 +186,14 @@ function Viewer({ module, session }: { module: string; session: string }) {
           zoomable={phase === 'live' || phase === 'watching'}
           live={input}
           keyboard={touch ? kb : undefined}
+          agentTap={model.agentTap}
+          paste={paste}
+          top={!over && <NoticeLine notice={model.notice} />}
         >
           {over && <StateCard phase={phase} idle={model.idle} endReason={model.endReason} name={name} backTo={backTo} backName={backName} onReconnect={live.reconnect} />}
         </LiveFrame>
       </main>
-      {kb.up && <KeyRow onHide={kb.hide} send={send} />}
+      {kb.up && <KeyRow onHide={kb.hide} onPaste={paste} send={send} />}
       {touch && <HiddenField input={kb.input} focus={kb.focus} setUp={kb.setUp} send={send} />}
     </div>
   )
@@ -190,7 +231,7 @@ function StatePill({ phase }: { phase: LivePhase }) {
  * mono, left to right, the host in the label colour and the rest in the secondary one. Before the module's first
  * `meta` it is the module's name and «Подключение…», never a guessed title or address. Text only.
  */
-function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; name: string }) {
+function BarText({ phase, meta, name, pill }: { phase: LivePhase; meta?: LiveMeta; name: string; pill?: boolean }) {
   const { t } = useTranslation()
   if (!meta) {
     return (
@@ -202,6 +243,17 @@ function BarText({ phase, meta, name }: { phase: LivePhase; meta?: LiveMeta; nam
             {t('live.connecting')}
           </span>
         )}
+      </span>
+    )
+  }
+  // With the address pill beside it: the title and the state alone, on one line (none on a phone held upright).
+  if (pill) {
+    return (
+      <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:hidden">
+        <span className="truncate type-headline">{meta.title || name}</span>
+        <span role="status" className="shrink-0">
+          <StatePill phase={phase} />
+        </span>
       </span>
     )
   }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addressOf,
+  CONTROL_ONLY,
+  LIVE_MAX_TEXT,
+  LIVE_PASTE_MAX,
+  pasteCut,
   fieldOnScreen,
   fieldView,
   FIELD_SCALE,
@@ -685,5 +690,67 @@ describe('the auto-pan above the keyboard', () => {
     // A tablet's wide box needs little zoom.
     const wide = { width: 800, height: 500 }
     expect(fieldView(rect, baseView(wide, { width: 800, height: 700 }), wide, { width: 800, height: 700 }, frame).scale).toBeCloseTo((FIELD_SCALE * 1280) / 800, 6)
+  })
+})
+
+describe('paste, address, reload, the agent’s tap and notices (LIVE-SPEC)', () => {
+  it('reads the agent’s tap, clamped into the frame, and nothing that is not the agent’s', () => {
+    expect(parseLiveText('{"t":"tap","x":0.42,"y":0.31,"by":"agent"}')).toEqual({ t: 'tap', x: 0.42, y: 0.31 })
+    expect(parseLiveText('{"t":"tap","x":1.7,"y":-2,"by":"agent"}')).toEqual({ t: 'tap', x: 1, y: 0 })
+    expect(parseLiveText('{"t":"tap","x":0.4,"y":0.3}')).toBeNull()
+    expect(parseLiveText('{"t":"tap","x":0.4,"y":0.3,"by":"person"}')).toBeNull()
+    expect(parseLiveText('{"t":"tap","x":"0.4","y":0.3,"by":"agent"}')).toBeNull()
+  })
+
+  it('reads the notices it knows, with their counts, and drops any other code', () => {
+    expect(parseLiveText('{"t":"notice","code":"paste_partial","n":150,"of":3000}')).toEqual({ t: 'notice', notice: { code: 'paste_partial', n: 150, of: 3000 } })
+    expect(parseLiveText('{"t":"notice","code":"address_refused"}')).toEqual({ t: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(parseLiveText('{"t":"notice","code":"nothing_focused","n":-1,"of":1.5}')).toEqual({ t: 'notice', notice: { code: 'nothing_focused', n: 0, of: 0 } })
+    expect(parseLiveText('{"t":"notice","code":"paste_done","n":7,"of":7}')).toEqual({ t: 'notice', notice: { code: 'paste_done', n: 7, of: 7 } })
+    expect(parseLiveText('{"t":"notice","code":"clipboard"}')).toBeNull()
+    expect(parseLiveText('{"t":"notice","code":"Your bank wants <b>you</b>"}')).toBeNull()
+  })
+
+  it('sends a clipboard whole when it fits, and the longest start that fits otherwise, never half a character', () => {
+    expect(pasteCut('Всем привет!')).toEqual({ text: 'Всем привет!', n: 12, of: 12 })
+    // 3000 Cyrillic characters (the 4pda reply) fit one message.
+    const reply = 'ж'.repeat(3000)
+    expect(pasteCut(reply)).toEqual({ text: reply, n: 3000, of: 3000 })
+    // Past LIVE_MAX_TEXT: the message is exactly as long as fits, and says how much went.
+    const long = 'ж'.repeat(10000)
+    const cut = pasteCut(long)
+    expect(cut.of).toBe(10000)
+    expect(cut.n).toBeLessThan(10000)
+    const bytes = (s: string) => new TextEncoder().encode(JSON.stringify({ t: 'paste', text: s })).length
+    expect(bytes(cut.text)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
+    expect(bytes(cut.text + 'ж')).toBeGreaterThan(LIVE_MAX_TEXT)
+    // An emoji (two UTF-16 units) is never split, and quotes count as JSON writes them.
+    const emoji = pasteCut('😀'.repeat(5000))
+    expect(Array.from(emoji.text).every((c) => c === '😀')).toBe(true)
+    expect(bytes(pasteCut('"'.repeat(8000)).text)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
+    // Never more than LIVE_PASTE_MAX characters, whatever fits.
+    expect(LIVE_PASTE_MAX).toBe(20000)
+  })
+
+  it('shows the address bar’s domain, with the lock only for https', () => {
+    expect(addressOf('https://shop.example.net/login?next=/cart')).toEqual({ host: 'shop.example.net', secure: true })
+    expect(addressOf('http://4pda.to:8080/forum')).toEqual({ host: '4pda.to', secure: false })
+    expect(addressOf('about:blank')).toEqual({ host: 'about:blank', secure: false })
+    expect(addressOf('not a url')).toEqual({ host: 'not a url', secure: false })
+  })
+
+  it('numbers each notice and each agent tap, stays silent for paste_done, and sends the new input only in control', () => {
+    let m = liveReducer({ ...initialLive, phase: 'live', framed: true }, { type: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(m.notice).toEqual({ code: 'address_refused', n: 0, of: 0, seq: 1 })
+    m = liveReducer(m, { type: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(m.notice?.seq).toBe(2)
+    expect(liveReducer(m, { type: 'notice', notice: { code: 'paste_done', n: 3, of: 3 } })).toBe(m)
+    m = liveReducer(m, { type: 'tap', x: 0.5, y: 0.25 })
+    m = liveReducer(m, { type: 'tap', x: 0.5, y: 0.25 })
+    expect(m.agentTap).toEqual({ x: 0.5, y: 0.25, seq: 2 })
+    const over = { ...initialLive, phase: 'ended' as const }
+    expect(liveReducer(over, { type: 'tap', x: 0.5, y: 0.5 })).toBe(over)
+    for (const t of ['paste', 'navigate', 'reload', 'pointer', 'wheel', 'key', 'text'] as const) expect(CONTROL_ONLY.has(t)).toBe(true)
+    for (const t of ['done', 'take', 'hello'] as const) expect(CONTROL_ONLY.has(t)).toBe(false)
   })
 })
