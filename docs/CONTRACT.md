@@ -2223,7 +2223,8 @@ action exists for that person and is that export (a row or page action only for 
 
 **The hub** checks the shapes (`contract.ParseTabExportList`, `contract.ParseTabExportBundles`; an answer that breaks
 them, or names an id it was not asked for, is 502 `upstream`), then each bundle: its form is one of the export's
-forms, it has a bundle's shape (`confirm.ValidBundle`) and it is sealed to one of the person's iPhones; a bundle that
+forms, it has a bundle's shape (`confirm.ValidBundle`) and it is sealed to one of the person's phones with device keys
+(iPhones, and Android phones on a hub that names the Android app, PUSH.md "Android"); a bundle that
 is not is dropped and counted, its rule logged once per module, never the bundle. It never stores, logs, audits or
 echoes a bundle. The app gets `{"export": <the export of the hub's copy of your manifest>, "items": […]}` and, for
 bundles, `"dropped": n`: the mapping never comes from your answer.
