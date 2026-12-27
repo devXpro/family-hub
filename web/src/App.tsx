@@ -65,6 +65,7 @@ const routes: RouteObject[] = [
   admin('admin/allowlist', 'AdminAllowlist', { page: 'admin/allowlist', tab: 'admin', depth: 1 }),
   admin('admin/audit', 'AdminAudit', { page: 'admin/audit', tab: 'admin', depth: 1 }),
   admin('admin/alerts', 'AdminAlerts', { page: 'admin/alerts', tab: 'admin', depth: 1 }),
+  admin('admin/resources', 'AdminResources', { page: 'admin/resources', tab: 'admin', depth: 1 }),
 ]
 
 // The screen viewer of a module's live session, outside the shell: a focused full-screen task (FORKS.md Part L). It

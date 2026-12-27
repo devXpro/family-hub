@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -33,8 +34,11 @@ const (
 	TabRuleLead         = "lead"          // a lead has neither or both of symbol and monogram, or a bad monogram
 	TabRuleTap          = "tap"           // a row's tap names none of its actions, or comes with page or url
 	TabRulePreview      = "preview"       // a section's preview is outside 0..TabMaxRows
-	// TabRuleKind: an action has more than one of form, copy, url and live, or a confirm with copy, url or live; or a
-	// live session id (of an action or of an action's answer) breaks LiveSessionPattern.
+	// TabRuleExport: an action's export is no export id or is not declared, or an item of an export's answer breaks a
+	// rule of its bundle or expect.
+	TabRuleExport = "export"
+	// TabRuleKind: an action has more than one of form, copy, url, live and export, or a confirm with copy, url, live
+	// or export; or a live session id (of an action or of an action's answer) breaks LiveSessionPattern.
 	TabRuleKind = "kind"
 )
 
@@ -616,19 +620,21 @@ func checkTabActions(list []TabAction, path string, limit int) error {
 }
 
 // checkTabActionKind checks and cleans the kinds the apps run themselves: a copy of 1..TabMaxCopy characters, an https
-// url, a live session id; at most one of form, copy, url and live, and no confirm with the last three.
+// url, a live session id, an export id; at most one of form, copy, url, live and export, and no confirm with the last
+// four.
 func checkTabActionKind(a *TabAction, apath string) error {
 	kinds := 0
-	for _, set := range []bool{a.Form != "", a.Copy != "", a.URL != "", a.Live != ""} {
+	for _, set := range []bool{a.Form != "", a.Copy != "", a.URL != "", a.Live != "", a.Export != ""} {
 		if set {
 			kinds++
 		}
 	}
 	if kinds > 1 {
-		return &TabError{Rule: TabRuleKind, Path: apath, Msg: "at most one of form, copy, url and live"}
+		return &TabError{Rule: TabRuleKind, Path: apath, Msg: "at most one of form, copy, url, live and export"}
 	}
 	if a.Form == "" && kinds == 1 && a.Confirm != "" {
-		return &TabError{Rule: TabRuleKind, Path: apath + ".confirm", Msg: "an action with copy, url or live asks nothing first"}
+		return &TabError{Rule: TabRuleKind, Path: apath + ".confirm",
+			Msg: "an action with copy, url, live or export asks nothing first"}
 	}
 	var err error
 	switch {
@@ -639,6 +645,8 @@ func checkTabActionKind(a *TabAction, apath string) error {
 		err = tabURL(a.URL, apath+".url")
 	case a.Live != "" && !LiveSessionPattern.MatchString(a.Live):
 		err = &TabError{Rule: TabRuleKind, Path: apath + ".live", Msg: "must match " + LiveSessionPattern.String()}
+	case a.Export != "" && !reKey.MatchString(a.Export):
+		err = &TabError{Rule: TabRuleExport, Path: apath + ".export", Msg: "must match " + reKey.String()}
 	}
 	return err
 }
@@ -686,6 +694,166 @@ func CheckTabPageForms(page TabPage, forms map[string]Form) error {
 	if e := page.Edit; e != nil {
 		if _, ok := forms[e.Form]; !ok {
 			return &TabError{Rule: TabRuleForm, Path: "edit.form", Msg: "names a form the manifest does not declare"}
+		}
+	}
+	return nil
+}
+
+// CheckTabExports checks that every action of doc of kind export (TabAction.Export) names one of exports, the
+// manifest's Exports; ParseTabDocument and ParseTabActionResult check only the shape of the name. The hub calls it
+// where it calls CheckTabForms. The error is a *TabError of TabRuleExport.
+func CheckTabExports(doc TabDocument, exports map[string]Export) error {
+	if err := checkExportNames(doc.Actions, "actions", exports); err != nil {
+		return err
+	}
+	if a := doc.Attention; a != nil {
+		if err := checkExportNames([]TabAction{a.Action}, "attention.action", exports); err != nil {
+			if te, ok := errors.AsType[*TabError](err); ok {
+				te.Path = strings.Replace(te.Path, "attention.action[0]", "attention.action", 1)
+			}
+			return err
+		}
+	}
+	for i, s := range doc.Sections {
+		for j, r := range s.Rows {
+			if err := checkExportNames(r.Actions, fmt.Sprintf("sections[%d].rows[%d].actions", i, j), exports); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// CheckTabPageExports is CheckTabExports for a page: every action of page of kind export names one of exports. The
+// error is a *TabError of TabRuleExport.
+func CheckTabPageExports(page TabPage, exports map[string]Export) error {
+	return checkExportNames(page.Actions, "actions", exports)
+}
+
+// checkExportNames checks the export names of the actions of list (path names it).
+func checkExportNames(list []TabAction, path string, exports map[string]Export) error {
+	for k, a := range list {
+		if _, ok := exports[a.Export]; a.Export != "" && !ok {
+			return &TabError{Rule: TabRuleExport, Path: fmt.Sprintf("%s[%d].export", path, k),
+				Msg: "names an export the manifest does not declare"}
+		}
+	}
+	return nil
+}
+
+// ValidTabExportRequest reports whether req has the shape the hub passes on to POST /hub/v1/tab/export: the ids of a
+// tab action (ValidTabActionRequest), an export id, and IDs absent or 1..TabMaxExportIDs unique ids of the form of a
+// row's (ValidTabID).
+func ValidTabExportRequest(req TabExportRequest) bool {
+	if !ValidTabActionRequest(TabActionRequest{Section: req.Section, Row: req.Row, Action: req.Action}) ||
+		!reKey.MatchString(req.Export) {
+		return false
+	}
+	if req.IDs == nil {
+		return true
+	}
+	if len(req.IDs) < 1 || len(req.IDs) > TabMaxExportIDs {
+		return false
+	}
+	seen := make(map[string]bool, len(req.IDs))
+	for _, id := range req.IDs {
+		if !ValidTabID(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+// ParseTabExportList parses and checks the answer of POST /hub/v1/tab/export without ids (TabExportList): at most
+// TabMaxDocumentBytes, 1..TabMaxExportItems items, ids unique of a row's form, a title of 1..TabMaxText characters and
+// a subtitle of at most TabMaxSubtitle, cleaned (CleanTabText). The error is a *TabError.
+func ParseTabExportList(raw []byte) (TabExportList, error) {
+	var list TabExportList
+	if err := decodeTab(raw, &list); err != nil {
+		return TabExportList{}, err
+	}
+	if n := len(list.Items); n < 1 || n > TabMaxExportItems {
+		return TabExportList{}, &TabError{Rule: TabRuleCount, Path: "items",
+			Msg: fmt.Sprintf("1 to %d items, got %d", TabMaxExportItems, n)}
+	}
+	ids := make(map[string]bool, len(list.Items))
+	for i := range list.Items {
+		e, path := &list.Items[i], fmt.Sprintf("items[%d]", i)
+		if err := tabID(e.ID, path+".id", ids); err != nil {
+			return TabExportList{}, err
+		}
+		var err error
+		if e.Title, err = tabText(e.Title, path+".title", TabMaxText, true); err != nil {
+			return TabExportList{}, err
+		}
+		if e.Subtitle, err = tabText(e.Subtitle, path+".subtitle", TabMaxSubtitle, false); err != nil {
+			return TabExportList{}, err
+		}
+	}
+	return list, nil
+}
+
+// ParseTabExportBundles parses and checks the answer of POST /hub/v1/tab/export with ids (TabExportBundles): at most
+// TabMaxDocumentBytes, at most TabMaxExportIDs items, ids unique of a row's form, a title of 1..TabMaxText characters
+// and a note of at most TabMaxExportNote, cleaned (CleanTabText), a bundle with a form id and a value, and an expect
+// of a confirmation's shape (at most ConfirmMaxExpect entries, keys of a form field's form, values of at most
+// ConfirmMaxExpectValue bytes of clean text, refused rather than cleaned: the phone compares them exactly). Whether
+// the ids are the request's, and each bundle's form, shape and key, are the caller's to check. The error is a
+// *TabError.
+func ParseTabExportBundles(raw []byte) (TabExportBundles, error) {
+	var b TabExportBundles
+	if err := decodeTab(raw, &b); err != nil {
+		return TabExportBundles{}, err
+	}
+	if b.Items == nil {
+		return TabExportBundles{}, &TabError{Rule: TabRuleJSON, Path: "items", Msg: "must be a list"}
+	}
+	if n := len(b.Items); n > TabMaxExportIDs {
+		return TabExportBundles{}, &TabError{Rule: TabRuleCount, Path: "items",
+			Msg: fmt.Sprintf("at most %d items, got %d", TabMaxExportIDs, n)}
+	}
+	ids := make(map[string]bool, len(b.Items))
+	for i := range b.Items {
+		e, path := &b.Items[i], fmt.Sprintf("items[%d]", i)
+		if err := tabID(e.ID, path+".id", ids); err != nil {
+			return TabExportBundles{}, err
+		}
+		var err error
+		if e.Title, err = tabText(e.Title, path+".title", TabMaxText, true); err != nil {
+			return TabExportBundles{}, err
+		}
+		if e.Note, err = tabText(e.Note, path+".note", TabMaxExportNote, false); err != nil {
+			return TabExportBundles{}, err
+		}
+		if !reKey.MatchString(e.Bundle.Form) {
+			return TabExportBundles{}, &TabError{Rule: TabRuleExport, Path: path + ".bundle.form",
+				Msg: "must match " + reKey.String()}
+		}
+		if e.Bundle.Value == "" {
+			return TabExportBundles{}, &TabError{Rule: TabRuleExport, Path: path + ".bundle.value", Msg: "must not be empty"}
+		}
+		if err := checkExportExpect(e.Expect, path+".expect"); err != nil {
+			return TabExportBundles{}, err
+		}
+	}
+	return b, nil
+}
+
+// checkExportExpect checks an export item's expect: a confirmation's shape, values clean as written.
+func checkExportExpect(expect map[string]string, path string) error {
+	if len(expect) > ConfirmMaxExpect {
+		return &TabError{Rule: TabRuleCount, Path: path, Msg: fmt.Sprintf("at most %d entries", ConfirmMaxExpect)}
+	}
+	for _, k := range slices.Sorted(maps.Keys(expect)) {
+		v := expect[k]
+		if !reKey.MatchString(k) {
+			return &TabError{Rule: TabRuleExport, Path: path, Msg: "a key does not match " + reKey.String()}
+		}
+		if len(v) > ConfirmMaxExpectValue || !utf8.ValidString(v) || CleanTabText(v) != v ||
+			strings.ContainsAny(v, "\n\u2028\u2029") {
+			return &TabError{Rule: TabRuleLength, Path: path + "." + k,
+				Msg: fmt.Sprintf("at most %d bytes of text without control or format characters", ConfirmMaxExpectValue)}
 		}
 	}
 	return nil

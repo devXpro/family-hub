@@ -544,6 +544,20 @@ public actor HubClient: HubAPI {
                                URLQueryItem(name: "row", value: row)])
     }
 
+    public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportList {
+        var request = request
+        request.ids = nil
+        return try await call(TabExportList.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                              query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
+    public func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles {
+        try await call(TabExportBundles.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
     // MARK: Forms
 
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
@@ -642,6 +656,25 @@ public actor HubClient: HubAPI {
         try await perform("POST", "/api/admin/modules/\(Self.seg(moduleID))/workers/\(Self.seg(id))/stop")
     }
 
+    // MARK: Superadmin: «Ресурсы»
+
+    public func resources(history: Bool) async throws -> ServerResources {
+        try await call(ServerResources.self, "GET", "/api/admin/resources",
+                       query: history ? [URLQueryItem(name: "history", value: "1")] : [])
+    }
+
+    public func resourcesDisk() async throws -> DiskUsage {
+        try await call(DiskUsage.self, "GET", "/api/admin/resources/disk")
+    }
+
+    public func cleanDisk() async throws -> String {
+        try await call(CleanStarted.self, "POST", "/api/admin/resources/disk/clean").job
+    }
+
+    public func moduleResources(moduleID: String) async throws -> ModuleResources {
+        try await call(ModuleResources.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/resources")
+    }
+
     // MARK: Tunnels
 
     public func tunnel(_ scope: TunnelScope) async throws -> TunnelState {
@@ -724,7 +757,8 @@ public actor HubClient: HubAPI {
     }
 
     public func alerts() async throws -> [ModuleAlert] {
-        try await list(ModuleAlert.self, "/api/admin/alerts")
+        // `kinds=all`: the resource alerts too (a plain read answers module alerts only, for released apps).
+        try await list(ModuleAlert.self, "/api/admin/alerts", query: [URLQueryItem(name: "kinds", value: "all")])
     }
 
     public func telegramSettings() async throws -> TelegramSettings {

@@ -36,7 +36,9 @@ export interface BareCard {
 
 /**
  * serviceCards are the cards of /connect for account a: its modules, then the bare cards of what it no longer lists. A
- * module with a tab is named as its tab is, in language lang (the admin pages' adminName); one without keeps its name.
+ * module with a tab is titled as its tab is, in language lang (the admin pages' adminName), and keeps its manifest
+ * name: that is the connector's name in Claude's add dialog, and Claude warns on each tool approval when it is not
+ * ASCII.
  */
 export function serviceCards(a: FHAccount, lang: string): ServiceCard[] {
   const modules = a.modules ?? []
@@ -44,8 +46,9 @@ export function serviceCards(a: FHAccount, lang: string): ServiceCard[] {
   return [
     ...modules.map((m) => {
       const l = leaving.find((x) => x.id === m.id)
-      const named = m.tab ? { ...m, name: tabLabel(m.tab, lang) || m.name } : m
-      return l ? { ...named, leaving: l } : named
+      const label = m.tab ? tabLabel(m.tab, lang) : ''
+      const titled = label ? { ...m, title: label } : m
+      return l ? { ...titled, leaving: l } : titled
     }),
     ...leaving
       .filter((l) => !modules.some((m) => m.id === l.id))

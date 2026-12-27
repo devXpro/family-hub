@@ -350,7 +350,7 @@ extension FakeHub {
     }
 
     /// The key ids of the key agreement keys of the person's iPhones (the hub's `AgreeKIDs`), sorted.
-    private func agreeKIDs(of person: String) -> [String] {
+    func agreeKIDs(of person: String) -> [String] {
         db.push.devices.filter { $0.person == person && $0.platform == .ios }
             .compactMap { $0.keys.map { ConfirmFormat.kid($0.agree) } }.sorted()
     }

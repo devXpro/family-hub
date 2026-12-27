@@ -46,6 +46,8 @@ type fakeDocker struct {
 	// output is what a container prints, by name prefix: the firewall helper's report.
 	output   map[string]string
 	exitCode map[string]int64 // by name prefix: how a one-shot container exits
+	// resources is the resources' part (fake_docker_resources_test.go); made on first use.
+	resources *fakeResources
 }
 
 type fakeContainer struct {
@@ -332,6 +334,7 @@ func (f *fakeDocker) ContainerList(_ context.Context, o client.ContainerListOpti
 			mounts = append(mounts, container.MountPoint{Type: m.Type, Source: m.Source, Destination: m.Target, RW: !m.ReadOnly})
 		}
 		out = append(out, container.Summary{ID: c.id, Names: []string{"/" + c.name}, Labels: c.cfg.Labels, State: st,
+			Image: c.cfg.Image, ImageID: cmp.Or(c.imageID, f.images[c.cfg.Image].ID, c.cfg.Image),
 			Status: fmt.Sprintf("Exited (%d)", c.code), Mounts: mounts})
 	}
 	slices.SortFunc(out, func(a, b container.Summary) int { return strings.Compare(a.Names[0], b.Names[0]) })

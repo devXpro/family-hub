@@ -603,7 +603,7 @@ Accepted or open:
 - A module call that fails (down, refused, no answer in time) is logged with the route's template (`/mcp/:id`,
   `/api/:id/*rest`), the door, the module, the status and the cause without the URL: never the caller's path or query
   string, which may hold a capability of the public sub-path.
-- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"); timeouts 10 s (status, setup read), 90 s
+- `core.ModuleCaller`: `clt=hub`, scope `status`, `setup` or `delete` (and `tab` and `form`, see section 4, "Module tabs"; `outbox` and `notify`, see "Pushes and calls"; `requests` and `live`, see "Module requests and live sessions"; `usage`, see "The no-data-path rule"); timeouts 10 s (status, setup read), 90 s
   (setup write), 130 s (delete); answers capped at 64 KiB. The viewer must belong to the viewer's account.
   `DeleteAccount` sends the actor as `sub` without name or role. The Caller does not check the module switch; that
   policy belongs to its callers.
@@ -962,6 +962,17 @@ secrets and visibility. A member is told `forbidden` rather than asked for a pas
   it, so it is never stored (`module_alerts` keeps ids, times and two flags), logged or answered. A module that
   answers no family is one alert with no account id. `TestNoDataPath` covers the alerts route too;
   `alerts.TestNoDetailAnywhere` checks the messages, the stored rows and the logs.
+- **Sizes are metadata, like counts** (the «Ресурсы» page, `internal/resources`). The superadmin sees how much memory,
+  CPU and disk each module and container takes, and how many bytes each family keeps across the modules that declare
+  `usage` (docs/CONTRACT.md, "Usage"): the hub asks such a module, as itself (`clt` `hub`, scope `usage`, naming
+  nobody), at most every 10 minutes, and gets sizes per account id, never content, item counts or names; the family's
+  name comes from the hub's own accounts. The page names the person of a worker container (from the hub's workers
+  records, as the module's sessions page already does). The resource alerts (`internal/alerts`, a container at 90 % of
+  its memory limit for 3 minutes, the disk under 10 % free) carry a module id, a container's name and role and
+  percentages, in the admin list (`GET /api/admin/alerts?kinds=all`) and in Telegram, never a person's or a family's
+  name; they live in memory. The clean
+  (`POST /api/admin/resources/disk/clean`) needs step-up and is audited as `resources.clean`, with the job id when it
+  starts and its state and the bytes freed when it ends; what it removes is the deployer's (section 5).
 - A person's name in an audit row is the current name when the actor is in the reader's account, else the name stored
   in the entry's `detail.actor_name` (removed from `detail` by the API). The stored name is personal data
   kept after the person is gone; it goes with the account's entries.
@@ -1025,7 +1036,7 @@ so no message of one kind reads as another.
 
 | Part | Sees | Cannot |
 |---|---|---|
-| The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
+| The module | its own items; each result: the decision, the device's public signing key, the signature, the envelope and a minted bundle as ciphertext; the bundles as ciphertext, with the text fields of each submission in the clear | open a bundle or an envelope; make a bundle the phone accepts; learn devices or tokens; make a device's signature |
 | The hub, its database, backups, logs and operator | the items (title, lines, code, expected values, context, receiver ids, names and keys, bundles as ciphertext); the devices' public keys; the answers (signatures, envelopes as ciphertext) | open a bundle or an envelope (it holds no private key of either); make a bundle the phone accepts (it holds the public agree keys, never the bundle key); make a signature that verifies against a device key the module or the receiver pinned; swap the key of a receiver a phone has pinned |
 | The push relay, Cloudflare, Apple | a sealed push with the id, the title and the code inside | anything inside it |
 | The phone, after Face ID | the whole confirmation; the opened values for the moment of the re-seal, the seconds of `show`, or while a form it prefilled is open (best effort) | bundles sealed to another device |
@@ -1148,6 +1159,47 @@ so no message of one kind reads as another.
   - one edit of a site field carries the stored secrets with it (the phone says so under the field; every later use
     still shows the new site);
   - the wipe is best effort (the platform's strings, an input's undo history).
+- **Minting** (CONTRACT.md "Minting a bundle"). A mint asks the phone to make values (a new password) and seal them as
+  a new bundle of a module form; every such record is still made by the phone after Face ID, with its own keys, so the
+  phone later opens it as one of its own, and the rule that the phone opens only bundles its own bundle key signed holds.
+  - *A lying module* can mint a record for any site and login: the sheet shows every given value and bound text in
+    full ("To save, sealed to this iPhone", first on the sheet with the bound site leading, above the module's own
+    title; a zero-width joiner or non-joiner written out). The hub refuses a given value for a field the manifest marks
+    as a password (`autocomplete` `current-password` or `new-password`); that check rests on the module's own manifest
+    (a module that ships its password field without the token passes it, and a lying hub shows the phone what it
+    likes), so the real barrier is that, whatever the item says, the phone shows every given value in clear. The
+    generated value goes only into the bundle and to a receiver the phone trusts (the same key and pin checks as a
+    login). The harm is clutter. It cannot choose or weaken the value beyond the floor: every candidate is uniformly
+    random over the alphabet, `pattern`, `max_consecutive` and the class check only reject (at most 1000 candidates),
+    and the length is at least 12 (the site's maximum when it caps lower, never under 8). It cannot get the phone to
+    mint twice for one item: a retry sends the same answer.
+  - *A lying hub* can swap the returned bundle for another authentic bundle of the person: the v2 decision signs the
+    SHA-256 of the bundle string, and the request hash binds the hub, the module, the account, the person and the form,
+    so a module that checks the answer (`confirm.VerifyAnswer`) refuses the swap; the phone binds the same values into
+    the bundle itself and refuses it later if anything differs. An honest hub refuses a bundle sealed to another key
+    than the approving phone's. It cannot read the bundle (no private key) nor the envelope.
+  - *A lying module or hub* cannot pass a stored bundle's values off as a mint's, nor the other way round: the phone
+    marks a mint's envelope (`mint`) under its own signature, and only there, while `context` is the module's text. A
+    receiver that puts a mint's fresh values where it would never put stored ones (a sign-up form in a tab an agent
+    controls) must refuse an envelope whose `context` and mark disagree (CONTRACT.md "Receivers and the envelope");
+    without that check the module's `context` alone would send a stored password there, behind a sheet that looks like
+    an ordinary login.
+  - *An old app* never gets a mint: the hub routes it only to phones that registered `mint`. A lying hub that delivers
+    one to an old app gets a plain v1 approval over a hash without the mint, which the honest hub's own check and any
+    module's `VerifyAnswer` refuse; nothing is saved or sent.
+  - *Residual*: the given values and bound texts (a login, a site) are in clear at the hub, in the item, as a login's
+    expected values are.
+- **Exports** (CONTRACT.md "Exports"). The hub hands a module's stored bundles to the app's session only (403
+  `device_required` for a browser), with the mapping from its own copy of the manifest, after checking each bundle's
+  form, shape and key; it never stores, logs, audits or echoes one. The plaintext exists only on the phone that sealed
+  the bundles, after one Face ID for exactly the bundles the person ticked (one per ticked id: the app refuses an answer
+  that repeats an id; a batch opener bound to those strings, each opened once, within 60 s), and leaves it only
+  through the system's export to an app the person picks in the system sheet. No MCP tool and no web page can start
+  it. A lying hub or module can withhold, reorder or substitute bundles: only bundles this phone signed open; another
+  of the person's own bundles carries its own bound address (so a credential keeps its own site); `expect` catches a
+  swap where it matters; a wrong title is the residual. The mapping names three different fields (the hub's
+  validation and the app both check), and the app reads the website only from the bundle's bound text, so a sealed
+  value never leaves as a username's or a website's field by the mapping's word.
 - **A stolen receiver identity key** lets the thief sign short-lived keys for that receiver id. It gets values only if
   the module also puts its key into a confirmation and the person approves it; each use is a confirmation on the phone.
   The module's own defences decide the rest (a tripwire on two keys for one receiver, revoking it); the person forgets
@@ -1194,9 +1246,10 @@ so no message of one kind reads as another.
   item of the people without access due at once (`AccessLost`), so a pending confirmation ends and a ringing call
   stops (its `GET` reads `missed`) without waiting for the minute's look. A decision taken in the moment between the
   check and the store's write still counts, as one taken just before the change would.
-- **What the hub keeps.** A confirmation's item (texts, bundle, receiver) until it ends; the decision's envelope until
-  the module has taken the result (at most the result's day of retries); the devices' public keys. Its logs and audit
-  name ids, states and key ids only: never a text, a code, a key, a signature, a capability or an envelope.
+- **What the hub keeps.** A confirmation's item (texts, bundle, mint, receiver) until it ends; the decision's envelope
+  and minted bundle until the module has taken the result (at most the result's day of retries); the devices' public
+  keys. Its logs and audit name ids, states and key ids only: never a text, a code, a key, a signature, a capability,
+  an envelope or a bundle.
 
 **Accepted or open.**
 
@@ -2170,6 +2223,32 @@ runs in it handles one person's untrusted input (a browser on any site), so it g
   that is not in the record, whose module does not run or runs another version, or that ended. A module's stop
   removes its workers first (10 s of `SIGTERM` grace while the main process still runs). The hub reconciles its records
   with the deployer's list every 30 s: a container it does not know goes, a record without a container is dropped. While the firewall is down the workers are paused with the modules, and none starts.
+
+### Resources and freeing disk space
+
+- **Reading.** `GET /v1/resources` and `GET /v1/resources/disk` only read: Docker's stats, `info` and `system df`,
+  the host's `/proc/meminfo` and `/proc/stat`, `statfs` and a walk of the stack folder that sums sizes and never opens
+  a file or follows a link. The answers hold container names, roles, module ids, worker ids and sizes, never a
+  person's or family's name or any module data; nothing is stored, the history (an hour) lives in memory.
+- **The clean job** (`POST /v1/disk/clean`, a job like a deploy; the hub asks for step-up and audits it) removes
+  exactly:
+  - images of the hub's own compose project (labelled `com.docker.compose.project` = the project of
+    `FD_HUB_CONTAINER`) that no container uses, but the newest of each service (`com.docker.compose.service`), tagged
+    or not (its rollback);
+  - module images (labelled `family-hub.module`) of the modules in the deployer's state that are neither the module's
+    current nor its previous version and that no container uses, untagged ones among them;
+  - Docker's build cache that no build uses (`docker builder prune --all`).
+
+  **The build cache is the one host-wide item:** Docker keeps one build cache for the whole server, so the prune
+  also drops the cache of builds that are not the hub's (the next builds on the server take longer); the page says
+  so. Everything else is the hub's by its labels: other compose projects, images pulled or built by hand, untagged
+  images without those labels and the images of a module the deployer has no record of are never touched.
+  It never removes with force, so Docker refuses an image any container (running or not) was created from. It never
+  touches volumes (the module builder's state among them), the stack folder, data or databases, the managed
+  databases' and the module builder's images, the deployer's own image or its firewall and tunnel images. It is
+  refused (409 `busy`) while a deploy or another clean runs, and a deploy is refused while it runs, so it never meets
+  a module image that is not yet current. `TestCleanKeepsEveryRollback` and `TestCleanNeverTouchesWhatIsNotTheHubs`
+  hold that list.
 
 ### Accepted or open
 

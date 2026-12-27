@@ -147,6 +147,19 @@ private struct ModuleTabScreen: View {
             }) { form in
                 ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
             }
+            // A document export action's checklist; how an export ended, when it is more than a toast (a row's page
+            // shows it from here too, as the link's question).
+            .sheet(item: $model.exportList, onDismiss: { model.exportSheetClosed() }) { list in
+                ExportChecklistSheet(model: list) { ids in await model.moveTicked(ids) }
+            }
+            .alert(Text(verbatim: model.exportNotice?.title ?? ""),
+                   isPresented: Binding(get: { model.exportNotice != nil },
+                                        set: { if !$0 { model.exportNotice = nil } }),
+                   presenting: model.exportNotice) { _ in
+                Button(role: .cancel) {} label: { Text(L.ok) }
+            } message: { notice in
+                Text(verbatim: notice.message ?? "")
+            }
             #if DEBUG
             .task { await ModuleTabDebug.stage(model) }
             #endif

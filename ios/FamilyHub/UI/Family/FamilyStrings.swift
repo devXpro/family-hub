@@ -975,6 +975,9 @@ extension L {
             case "alerts.telegram":
                 .init("audit.action.alerts.telegram", defaultValue: "Telegram settings changed", table: "Family",
                       comment: "The log's words for the event \"alerts.telegram\". Short.")
+            case "resources.clean":
+                .init("audit.action.resources.clean", defaultValue: "Disk space freed", table: "Family",
+                      comment: "The log's words for the event \"resources.clean\": the superadmin freed disk space on the server (old build caches and images; the detail is the bytes freed). Short.")
             case "alerts.watched":
                 .init("audit.action.alerts.watched", defaultValue: "Watched modules changed", table: "Family",
                       comment: "The log's words for the event \"alerts.watched\". Short.")

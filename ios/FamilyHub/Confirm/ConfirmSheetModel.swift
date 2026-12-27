@@ -85,6 +85,9 @@ final class ConfirmSheetModel: Identifiable {
     private(set) var phase: Phase = .loading
     private(set) var request: ConfirmRequest?
     private(set) var status: ReceiverStatus = .none
+    /// A mint's "To save" facts: what this iPhone will make and save. Nil for any other request, and for a mint this
+    /// iPhone cannot make (refused at once, `rules`).
+    private(set) var mintFacts: MintFacts?
     private(set) var shown: [Shown] = []
     /// The trust step and a pairing's sheet: the receivers this iPhone already trusts for the request's module (none:
     /// a first receiver).
@@ -277,6 +280,7 @@ final class ConfirmSheetModel: Identifiable {
         }
         request = r
         status = engine.status(r)
+        mintFacts = engine.mintFacts(r)
         if r.trust != nil {
             keptCodes = kept?.codes(origin: ref.origin, module: r.module, now: engine.now()) ?? []
             codeOnSheet = keptCodes.isEmpty
@@ -294,6 +298,11 @@ final class ConfirmSheetModel: Identifiable {
         }
         phase = .ready
         guard canApprove, let record else { return }
+        // A mint this iPhone cannot make (its rules or its shape): refused before Face ID and before any trust step.
+        if r.mint != nil, mintFacts == nil {
+            Task { await refuse(.rules) }
+            return
+        }
         // A bundle this iPhone did not sign was not saved here: refused before Face ID and before any trust step.
         guard engine.bundleSigned(r, by: record.bundlePublic) else {
             Task { await refuse(.open, as: .forged) }
@@ -431,8 +440,11 @@ final class ConfirmSheetModel: Identifiable {
         }
         guard !expireIfDue(from: .working) else { return }
         let approval: ConfirmApproval
+        let provider = keyring.provider
         do {
-            approval = try engine.approve(r, keys: keys, trust: trust || r.trust != nil, kept: enteredCodes)
+            // A mint's new bundle is signed with this iPhone's bundle key, as a form saved on it.
+            approval = try engine.approve(r, keys: keys, trust: trust || r.trust != nil, kept: enteredCodes,
+                                          signBundle: { try provider.signBundle(record, $0) })
         } catch is ConfirmTrustError {
             // Never reached through the sheet (Approve is disabled without a match): nothing was sent.
             phase = back

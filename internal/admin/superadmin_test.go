@@ -395,9 +395,9 @@ func TestNoDataPath(t *testing.T) {
 		}
 	}
 	w := e.do(http.MethodGet, "/api/admin/alerts", nil, tok)
-	assert.JSONEq(t, `[{"module":"school","account":"`+string(acc.ID)+`","since":"`+
+	assert.JSONEq(t, `[{"kind":"module","module":"school","account":"`+string(acc.ID)+`","since":"`+
 		e.st.Alerts()[0].DownSince.Format("2006-01-02T15:04:05.000Z07:00")+`"}]`, w.Body.String(),
-		"the alert: module, account id and time, nothing more")
+		"the alert: its kind, module, account id and time, nothing more")
 	assert.NotContains(t, e.allLogs(), "status-secret")
 	assert.NotContains(t, e.allLogs(), "Kowalscy")
 	// The account routes take no account id: a query or body naming the other account changes nothing.

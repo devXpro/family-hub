@@ -38,6 +38,12 @@ extension FakeHub {
         /// "Log in to example.com?" with a bundle the fake module forged: sealed to the phone's public agree key with
         /// the right binding, but signed with a key of its own. The phone must refuse it (`open`) and warn.
         case forged
+        /// "Create a login on example.com?": a mint for the receiver (the login given, a 20-character password made on
+        /// the phone), as vault's sign-up asks. Only iPhones whose registration lists `mint` get it.
+        case signup
+        /// A sign-up whose password rule no value fits (`min` above `max`): the phone refuses it before Face ID
+        /// (`rules`).
+        case signupRules
     }
 
     /// The person's iPhone sealing and signing a bundle for `form` of `person` in `account` at `module`, as it does
@@ -70,6 +76,8 @@ extension FakeHub {
         public let signed: Bool
         /// What the receiver opened from the envelope (its values), for an approval for a receiver.
         public let envelope: ConfirmEnvelope?
+        /// The bundle the phone made, for the approval of a mint.
+        public let bundle: String?
     }
 
     struct MConfirm: Sendable {
@@ -85,6 +93,7 @@ extension FakeHub {
         var reason = ""
         var signed = false
         var envelope: ConfirmEnvelope?
+        var bundle: String?
         /// When the hub took it, and whether its push broke through Focus (the first 3 of an hour per person and
         /// module, as the hub's `ConfirmUrgentPerHour`).
         var taken = Date.distantPast
@@ -232,6 +241,20 @@ extension FakeHub {
             return deliver(item, to: targets, person: pid, module: m, expires: expires, t0: t0)
         }
         switch kind {
+        case .signup, .signupRules:
+            // Only a phone that can make a mint gets one.
+            targets = targets.filter { $0.confirmFeatures.contains(ConfirmMint.feature) }
+            let rule = kind == .signup ? GenerateRule(length: 20, symbols: GenerateRule.Symbols.basic, max: 32)
+                : GenerateRule(length: 20, symbols: GenerateRule.Symbols.basic, min: 40, max: 30)
+            let mint = ConfirmMint(form: "add", values: ["login": "alice@example.com"], generate: ["password": rule],
+                                   bound: ["site": "https://example.com", "alias": "example.com"],
+                                   receiver: makeReceiverKey(module: moduleID, nonce: "c_\(n)", now: t0),
+                                   context: "{\"v\":1,\"req\":\"c_\(n)\",\"mode\":\"signup\"}")
+            item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid,
+                               title: "Create a login on example.com?",
+                               lines: ["Through: \(db.push.receiver.name)", "Agent: Shop helper", "Asked by: Claude"],
+                               code: code, requires: ConfirmRequires.device, createdAt: created,
+                               expiresAt: Self.rfc3339(expires), mint: mint)
         case .plain:
             item = ConfirmItem(id: "\(moduleID):c_\(n)", account: p.account, person: pid, title: "Send the message?",
                                lines: ["To: Bella's teacher", "Subject: Field trip"], code: code,
@@ -337,7 +360,8 @@ extension FakeHub {
         guard let i = db.push.confirms.firstIndex(where: { $0.id == id }) else { return nil }
         settleConfirm(i)
         let c = db.push.confirms[i]
-        return FakeConfirmResult(state: c.state, reason: c.reason, signed: c.signed, envelope: c.envelope)
+        return FakeConfirmResult(state: c.state, reason: c.reason, signed: c.signed, envelope: c.envelope,
+                                 bundle: c.bundle)
     }
 
     /// An open confirmation ends `expired` once its time is up.
@@ -388,9 +412,18 @@ extension FakeHub {
         guard let device = db.push.devices.first(where: { $0.id == body.device && $0.person == c.person }),
               let keys = device.keys
         else { throw fail(400, "invalid", "not a device that can confirm") }
-        let receiver = c.item.bundle?.receiver
+        let receiver = c.item.bundle?.receiver ?? c.item.mint?.receiver
         let wantsEnvelope = body.decision == .approved && receiver != nil
         guard (body.envelope != nil) == wantsEnvelope else { throw fail(400, "invalid", "an envelope where none belongs") }
+        // A mint's approval carries the bundle the phone made, sealed to its own agree key; nothing else carries one.
+        let mint = c.item.mint != nil
+        let wantsBundle = mint && body.decision == .approved
+        guard (body.bundle != nil) == wantsBundle else { throw fail(400, "invalid", "a bundle where none belongs") }
+        if let bundle = body.bundle {
+            guard DeviceBundle.kid(of: bundle) == ConfirmFormat.kid(keys.agree) else {
+                throw fail(400, "invalid", "the bundle is not sealed to the approving device")
+            }
+        }
         var signed = false
         if body.decision == .approved || body.sig != nil {
             guard let sigText = body.sig, let sig = ConfirmFormat.decode(sigText),
@@ -399,7 +432,8 @@ extension FakeHub {
             let request = ConfirmCrypto.requestHash(hub: origin.string, module: c.module, c.item)
             let statement = ConfirmCrypto.decisionStatement(request: request, decision: body.decision,
                                                             reason: body.reason, deviceKey: body.deviceKey ?? "",
-                                                            decidedAt: body.decidedAt, envelope: body.envelope)
+                                                            decidedAt: body.decidedAt, envelope: body.envelope,
+                                                            mint: mint, bundle: body.bundle)
             do {
                 try ConfirmFormat.verify(key: keys.sign, message: statement, signature: sig)
             } catch {
@@ -421,6 +455,7 @@ extension FakeHub {
         db.push.confirms[i].reason = body.reason
         db.push.confirms[i].signed = signed
         db.push.confirms[i].envelope = opened
+        db.push.confirms[i].bundle = body.bundle
     }
 
     // MARK: The session's routes
@@ -431,7 +466,7 @@ extension FakeHub {
         guard conditions.confirm else { throw fail(404, "not_found", "not found") }
         for i in db.push.confirms.indices { settleConfirm(i) }
         return db.push.confirms.filter { $0.person == v.id && $0.state == "open" }.reversed().map { c in
-            let r = c.item.bundle?.receiver
+            let r = c.item.bundle?.receiver ?? c.item.mint?.receiver
             let trust = c.item.trust.map { t in
                 PendingConfirm.Receiver(name: t.name, fingerprint: ReceiverCode.of(identity: t.identity)
                     .map(ReceiverCode.grouped) ?? "")

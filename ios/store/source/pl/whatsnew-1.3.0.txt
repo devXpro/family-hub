@@ -1,0 +1,5 @@
+Nowość dla administratorów huba: „Zasoby” w Admin → System pokazują pamięć, CPU i dysk serwera.
+Zobacz cały hub i każdy moduł, kontener po kontenerze, a dysk według rodzaju, modułu i rodziny.
+„Zwolnij miejsce” usuwa stare obrazy Dockera i pamięć podręczną kompilacji, których hub już nie potrzebuje – nigdy twoich danych ani kopii do przywrócenia.
+Alerty ostrzegają, gdy kończy się pamięć lub miejsce na dysku. Wymaga Family Hub 1.20.0 lub nowszego na twoim serwerze.
+Ulepszenia i poprawki.

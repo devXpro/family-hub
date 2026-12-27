@@ -84,7 +84,8 @@ struct TabElementsAppTests {
         model.choose(download, on: row)
         for _ in 0..<50 where opener.urls.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(opener.urls.count == 1 && model.linking == nil, "the module's own public path: no host sheet")
-        model.run(.url(URL(string: "https://elsewhere.example.net/file")!))
+        model.run(.url(URL(string: "https://elsewhere.example.net/file")!), title: download.title,
+                  opener: TabActionRequest(section: "files", row: "f2", action: download.id))
         #expect(opener.urls.count == 1 && model.linking?.host == "elsewhere.example.net", "another link asks first")
         model.show(try #require(model.linking?.url))
         for _ in 0..<50 where opener.urls.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }

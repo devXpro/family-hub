@@ -23,11 +23,13 @@ import {
   useStepUp,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, CircleCheck, Send } from 'lucide-react'
+import { Bell, CircleCheck, HardDrive, Send, Server } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
+import { moduleAlerts, resourceAlerts } from '@/lib/alerts'
 import { qk, useAdminModules, useAlerts, useTelegram } from '@/lib/queries'
+import { fmtShare, type ResourceAlert } from '@/lib/resources'
 import { adminName } from '@/lib/tabs'
 import type { TelegramSettings } from '@/lib/types'
 
@@ -44,6 +46,7 @@ export function AlertsPage() {
   const [editing, setEditing] = useState(false)
   const [sending, setSending] = useState(false)
   const showSkeleton = useDelayed(alerts.isPending)
+  const active = moduleAlerts(alerts.data)
   const nameOf = (id: string) => {
     const m = modules.data?.find((x) => x.id === id)
     return m ? adminName(m, lang) : id
@@ -85,15 +88,15 @@ export function AlertsPage() {
 
       <WatchedSection />
 
-      <Section header={t('alerts.active')} footer={alerts.data && alerts.data.length > 0 ? t('alerts.footer') : undefined} className="mt-8">
+      <Section header={t('alerts.active')} footer={active.length > 0 ? t('alerts.footer') : undefined} className="mt-8">
         {alerts.error && !alerts.data ? (
           <ErrorState compact text={errorText(alerts.error, t)} onRetry={() => void alerts.refetch()} />
         ) : !alerts.data ? (
           showSkeleton && <SkeletonRows rows={2} bare />
-        ) : alerts.data.length === 0 ? (
+        ) : active.length === 0 ? (
           <EmptyState compact icon={CircleCheck} title={t('alerts.empty')} text={t('alerts.empty.text')} />
         ) : (
-          alerts.data.map((a) => (
+          active.map((a) => (
             <Row
               key={`${a.module}|${a.account ?? ''}`}
               to={`/admin/modules/${encodeURIComponent(a.module)}`}
@@ -113,8 +116,64 @@ export function AlertsPage() {
         )}
       </Section>
 
+      <ResourceAlertsSection alerts={resourceAlerts(alerts.data)} nameOf={nameOf} />
+
       <TelegramSheet open={editing} settings={telegram.data} onClose={() => setEditing(false)} />
     </Page>
+  )
+}
+
+
+/**
+ * ResourceAlertsSection lists the resource alerts: a container at 90 % of its own memory limit for 3 minutes (its
+ * module, its role and the share, never a person's or family's name) and a disk under 10 % free. Each opens its
+ * section of «Ресурсы». Nothing shows while there are none.
+ */
+function ResourceAlertsSection({ alerts, nameOf }: { alerts: ResourceAlert[]; nameOf: (id: string) => string }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  if (alerts.length === 0) return null
+  const since = (at: string) => t('alerts.since', { time: fmtDateTime(at, lang) })
+  return (
+    <Section id="alerts-resources" header={t('alerts.resources')} footer={t('alerts.resources.footer')} className="mt-8">
+      {alerts.map((a) =>
+        a.kind === 'disk' ? (
+          <Row
+            key="disk"
+            to="/admin/resources?tab=disk"
+            iconInset
+            leading={<IconTile icon={HardDrive} color="red" />}
+            title={t('alerts.disk')}
+            subtitle={
+              <span className="inline-flex items-center gap-1.5">
+                <StatusDot tone="danger" />
+                <span>
+                  {t('alerts.disk.text', { percent: fmtShare(a.free_percent, lang) })} · {since(a.since)}
+                </span>
+              </span>
+            }
+            chevron
+          />
+        ) : (
+          <Row
+            key={a.container}
+            to="/admin/resources?tab=modules"
+            className="[--row-inset:60px]"
+            leading={a.module ? <ModuleTile id={a.module} size="sm" /> : <IconTile icon={Server} color="gray" />}
+            title={a.module ? nameOf(a.module) : t('res.core')}
+            subtitle={
+              <span className="inline-flex items-center gap-1.5">
+                <StatusDot tone="danger" />
+                <span>
+                  {t('alerts.memory.text', { role: t(`res.role_plain.${a.role}`, { defaultValue: a.role }), percent: fmtShare(a.percent, lang) })} · {since(a.since)}
+                </span>
+              </span>
+            }
+            chevron
+          />
+        ),
+      )}
+    </Section>
   )
 }
 

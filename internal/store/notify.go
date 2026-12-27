@@ -369,8 +369,8 @@ type notifyConfirm struct {
 	Admitted bool   `bson:"admitted,omitempty"`
 }
 
-// notifyConfirmAnswer is a confirmation's decision (contract.ConfirmAnswer); the envelope is gone once the module
-// took the result.
+// notifyConfirmAnswer is a confirmation's decision (contract.ConfirmAnswer); the envelope and the minted bundle are
+// gone once the module took the result.
 type notifyConfirmAnswer struct {
 	Via       string `bson:"via"`
 	DecidedAt int64  `bson:"decided_at"`
@@ -379,6 +379,7 @@ type notifyConfirmAnswer struct {
 	Request   string `bson:"request,omitempty"`
 	Sig       string `bson:"sig,omitempty"`
 	Envelope  string `bson:"envelope,omitempty"`
+	Bundle    string `bson:"bundle,omitempty"`
 }
 
 // confirmDoc is the stored form of a confirmation's state; an item that does not encode cannot happen (its fields are
@@ -427,7 +428,7 @@ func itemDoc(it notify.Item) notifyItemDoc {
 		d.Result = &notifyResultDoc{State: r.State, Reason: r.Reason, Device: r.Device, At: r.At}
 		if a := r.Confirm; a != nil {
 			d.Result.Confirm = &notifyConfirmAnswer{Via: a.Via, DecidedAt: a.DecidedAt, DeviceKey: a.DeviceKey,
-				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope}
+				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope, Bundle: a.Bundle}
 		}
 	}
 	return d
@@ -454,7 +455,7 @@ func (d notifyItemDoc) toItem() notify.Item {
 		it.Result = &notify.Result{State: r.State, Reason: r.Reason, Device: r.Device, At: utc(r.At)}
 		if a := r.Confirm; a != nil {
 			it.Result.Confirm = &contract.ConfirmAnswer{Via: a.Via, DecidedAt: a.DecidedAt, DeviceKey: a.DeviceKey,
-				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope}
+				DevicePub: a.DevicePub, Request: a.Request, Sig: a.Sig, Envelope: a.Envelope, Bundle: a.Bundle}
 		}
 	}
 	return it

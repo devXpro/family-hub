@@ -23,6 +23,7 @@ import (
 	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/notify"
 	"github.com/devXpro/family-hub/internal/people"
+	"github.com/devXpro/family-hub/internal/resources"
 	"github.com/devXpro/family-hub/internal/store"
 	"github.com/devXpro/family-hub/internal/tabs"
 	"github.com/devXpro/family-hub/internal/tunnels"
@@ -68,6 +69,7 @@ func Options(cfg config.Config, log *zap.Logger, extra ...fx.Option) fx.Option {
 		fx.Decorate(live.WithAccessWatcher),
 		tunnels.Module,
 		workers.Module,
+		resources.Module,
 		// The workers' ops on the request channel; the routes of the workers that go through a tunnel join its desired
 		// state, a change of the tunnels releases the workers it would move, and new workers take their routes from
 		// the tunnels (set here: an fx edge both ways would be a cycle).

@@ -1,0 +1,5 @@
+Hub yöneticileri için yeni: Yönetici → Sistem altındaki «Kaynaklar», sunucunun belleğini, CPU’sunu ve diskini gösterir.
+Tüm hub’ı ve her modülü konteyner konteyner, diski ise türe, modüle ve aileye göre görün.
+«Yer Aç», hub’ın artık ihtiyaç duymadığı eski Docker imajlarını ve derleme önbelleğini siler; verilerinize ve geri almalara asla dokunmaz.
+Bellek veya disk azaldığında uyarılar sizi bilgilendirir. Sunucunuzda Family Hub 1.20.0 veya üstü gerekir.
+İyileştirmeler ve düzeltmeler.

@@ -4,6 +4,7 @@
 // struct sends may be null.
 
 import type { Account } from '@devxpro/mcp-gatekeeper-ui'
+import type { ResourceAlert } from './resources'
 import type { ModuleTab } from './tabs'
 
 // ---------------------------------------------------------------- account
@@ -42,6 +43,11 @@ export interface AccountModule {
   tab?: ModuleTab
   /** who may use the module: sent to the owner only, and only by a hub that knows module access */
   access?: ModuleAccess
+  /**
+   * not sent by the API: the name the pages show, the tab's in the viewer's language (lib/setup.ts serviceCards), while
+   * `name` stays the manifest's, the connector's (the gatekeeper's Resource.title)
+   */
+  title?: string
 }
 
 /**
@@ -286,12 +292,16 @@ export interface Allowlist {
 
 // ---------------------------------------------------------------- superadmin: the admin alerts (internal/alerts)
 
-/** GET /api/admin/alerts: a module unhealthy for a family (account) or, without one, not answering at all. */
+/** GET /api/admin/alerts, kind `module`: a module unhealthy for a family (account) or, without one, not answering at all. */
 export interface ModuleAlert {
+  kind: 'module'
   module: string
   account?: string
   since: string
 }
+
+/** GET /api/admin/alerts: a module's alert, or a resource alert (a container near its memory limit, a full disk). */
+export type AdminAlert = ModuleAlert | ResourceAlert
 
 /** GET and PUT /api/admin/alerts/telegram: never the token, only whether one is set; and the watched modules. */
 export interface TelegramSettings {
