@@ -24,6 +24,7 @@ func TestLiveInputMessagesWire(t *testing.T) {
 		{LiveNotice{T: LiveMsgNotice, Code: LiveNoticePastePartial, N: 150, Of: 3000}, `{"t":"notice","code":"paste_partial","n":150,"of":3000}`},
 		{LiveNotice{T: LiveMsgNotice, Code: LiveNoticeAddressRefused}, `{"t":"notice","code":"address_refused"}`},
 		{LiveNotice{T: LiveMsgNotice, Code: LiveNoticeNothingFocused}, `{"t":"notice","code":"nothing_focused"}`},
+		{LiveNotice{T: LiveMsgNotice, Code: LiveNoticeNavigateFailed}, `{"t":"notice","code":"navigate_failed"}`},
 		{LiveNotice{T: LiveMsgNotice, Code: LiveNoticePasteDone, N: 7, Of: 7}, `{"t":"notice","code":"paste_done","n":7,"of":7}`},
 	} {
 		b, err := json.Marshal(c.v)

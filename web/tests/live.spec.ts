@@ -763,6 +763,32 @@ test.describe('a phone: the address bar, «Paste», the rings and the notices', 
     await field.press('Enter')
     await expect(page.getByRole('status').filter({ hasText: 'This address is closed to the browser' })).toBeVisible()
     await expect(pill).toHaveText(/4pda\.to$/)
+    await pill.tap()
+    await field.fill('unreachable.example')
+    await field.press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'The page didn’t open' })).toBeVisible()
+
+    // A deceptive subdomain: the host is cut at its start, so the domain that owns it shows whole.
+    await pill.tap()
+    await field.fill('paypal.com.secure-login.account-check.evil.example')
+    await field.press('Enter')
+    const host = page.locator('[data-host]')
+    await expect(host).toHaveText('paypal.com.secure-login.account-check.evil.example')
+    const shown = await host.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const text = el.querySelector('bdi')?.firstChild as Text
+      const at = (i: number) => {
+        const r = document.createRange()
+        r.setStart(text, i)
+        r.setEnd(text, i + 1)
+        const b = r.getBoundingClientRect()
+        return b.left >= box.left - 0.5 && b.right <= box.right + 0.5
+      }
+      return { first: at(0), last: at(text.length - 1), cut: el.scrollWidth > el.clientWidth }
+    })
+    expect(shown).toEqual({ first: false, last: true, cut: true })
+    // Upright, the state shows as a dot leading the pill.
+    await expect(page.getByRole('img', { name: 'Connected' })).toBeVisible()
 
     // Esc goes back with nothing sent.
     const n = (await wire(page)).length

@@ -236,6 +236,7 @@
   "live.noaccess.text": "Du hast keinen Zugriff auf diesen Bildschirm.",
   "live.noaccess.title": "Kein Zugriff",
   "live.notice.clipboard": "Der Browser hat das Lesen der Zwischenablage nicht erlaubt",
+  "live.notice.failed": "Die Seite wurde nicht geöffnet",
   "live.notice.nofield": "Kein Feld zum Einfügen – tippe auf ein Feld",
   "live.notice.partial_one": "{{n}} von {{count}} Zeichen eingefügt",
   "live.notice.partial_other": "{{n}} von {{count}} Zeichen eingefügt",

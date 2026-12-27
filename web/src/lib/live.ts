@@ -65,12 +65,13 @@ export type LiveIncoming =
   | { t: 'notice'; notice: LiveNotice }
 
 /**
- * The notice codes the viewer knows (contract.LiveNotice…): the module's `address_refused`, `nothing_focused`,
+ * The notice codes the viewer knows (contract.LiveNotice…): the module's `address_refused`, `navigate_failed` (the page
+ * did not open), `nothing_focused`,
  * `paste_partial` (n of m characters) and `paste_done` (shown as nothing), and the viewer's own `clipboard`: the
  * browser would not let the clipboard be read.
  */
-export type LiveNoticeCode = 'address_refused' | 'nothing_focused' | 'paste_partial' | 'paste_done' | 'clipboard'
-const NOTICES: readonly unknown[] = ['address_refused', 'nothing_focused', 'paste_partial', 'paste_done'] satisfies LiveNoticeCode[]
+export type LiveNoticeCode = 'address_refused' | 'navigate_failed' | 'nothing_focused' | 'paste_partial' | 'paste_done' | 'clipboard'
+const NOTICES: readonly unknown[] = ['address_refused', 'navigate_failed', 'nothing_focused', 'paste_partial', 'paste_done'] satisfies LiveNoticeCode[]
 
 export interface LiveNotice {
   code: LiveNoticeCode

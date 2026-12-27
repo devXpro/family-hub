@@ -594,6 +594,7 @@
   "live.address.go": "Go",
   "live.address.clear": "Clear",
   "live.notice.refused": "This address is closed to the browser",
+  "live.notice.failed": "The page didn’t open",
   "live.notice.nofield": "No field to paste into — tap a field",
   "live.notice.partial_one": "Pasted {{n}} of {{count}} character",
   "live.notice.partial_other": "Pasted {{n}} of {{count}} characters",

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useTranslation } from 'react-i18next'
 import { addressOf } from '@/lib/live'
 
+/** The state the address pill's dot shows on a phone held upright. */
+export type PillStatus = 'live' | 'handoff' | 'waiting'
+
 /** The longest address the field takes. */
 const MAX_URL = 2048
 
@@ -11,29 +14,55 @@ const MAX_URL = 2048
  * AddressPill is the address bar of the viewer's top line (LIVE-SPEC, A1): a Safari-like pill with a lock (https) and
  * the page's domain. In control and hand-off (`onEdit`, `onReload`) a tap on it edits the address and ↻ beside it
  * reloads the page; in watch it is the domain alone, read-only, with no ↻. The module's address is drawn as text only.
+ * A long host is cut at its START, so its end, the domain that owns it, always shows («…com.evil.example», never
+ * «paypal.com.ev…»). On a phone held upright, where the bar's state pill hides with the title, a dot leads the pill
+ * (`status`): green live, orange a hand-off, grey waiting.
  */
-export function AddressPill({ url, onEdit, onReload, className }: { url: string; onEdit?: () => void; onReload?: () => void; className?: string }) {
+export function AddressPill({
+  url,
+  status,
+  onEdit,
+  onReload,
+  className,
+}: {
+  url: string
+  status: PillStatus
+  onEdit?: () => void
+  onReload?: () => void
+  className?: string
+}) {
   const { t } = useTranslation()
   const { host, secure } = addressOf(url)
+  const dot = (
+    <span
+      role="img"
+      data-status={status}
+      aria-label={t(status === 'handoff' ? 'live.handoff' : status === 'waiting' ? 'live.connecting' : 'live.live')}
+      className={cn('ms-1.5 size-2 shrink-0 rounded-full sm:hidden', status === 'handoff' ? 'bg-warning' : status === 'waiting' ? 'bg-label-3' : 'bg-success')}
+    />
+  )
   const content = (
     <>
       {secure && <Lock aria-hidden className="size-3.5 shrink-0 text-label-2" strokeWidth={2.4} />}
       <span className="sr-only">{t('live.address')}: </span>
-      <span dir="ltr" className="min-w-0 truncate type-subheadline text-label">
-        {host}
+      {/* Right to left, so an overflow is cut at the start; the host itself reads left to right. */}
+      <span dir="rtl" data-host className="min-w-0 truncate text-left type-subheadline text-label">
+        <bdi dir="ltr">{host}</bdi>
       </span>
     </>
   )
   const shell = 'flex h-10 min-w-0 items-center rounded-full bg-fill'
   if (!onEdit) {
     return (
-      <span data-address="read" className={cn(shell, 'gap-1.5 px-3.5', className)}>
+      <span data-address="read" className={cn(shell, 'gap-1.5 px-3.5 max-sm:ps-2', className)}>
+        {dot}
         {content}
       </span>
     )
   }
   return (
     <span data-address="edit" className={cn(shell, 'ps-1', className)}>
+      {dot}
       <button type="button" onClick={onEdit} className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-full ps-2.5 pe-1 text-start hover:opacity-80">
         {content}
       </button>

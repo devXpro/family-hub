@@ -236,6 +236,7 @@
   "live.noaccess.text": "Vous n’avez pas accès à cet écran.",
   "live.noaccess.title": "Aucun accès",
   "live.notice.clipboard": "Le navigateur n’a pas permis de lire le presse-papiers",
+  "live.notice.failed": "La page ne s’est pas ouverte",
   "live.notice.nofield": "Aucun champ où coller — touchez un champ",
   "live.notice.partial_one": "{{n}} collé sur {{count}} caractère",
   "live.notice.partial_other": "{{n}} collés sur {{count}} caractères",

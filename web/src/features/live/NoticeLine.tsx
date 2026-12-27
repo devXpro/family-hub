@@ -24,7 +24,9 @@ export function NoticeLine({ notice }: { notice?: LiveNotice & { seq: number } }
   const text =
     notice.code === 'address_refused'
       ? t('live.notice.refused')
-      : notice.code === 'nothing_focused'
+      : notice.code === 'navigate_failed'
+        ? t('live.notice.failed')
+        : notice.code === 'nothing_focused'
         ? t('live.notice.nofield')
         : notice.code === 'paste_partial'
           ? t('live.notice.partial', { n: notice.n, count: notice.of })

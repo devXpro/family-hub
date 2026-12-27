@@ -144,6 +144,7 @@ function Viewer({ module, session }: { module: string; session: string }) {
               {address && (
                 <AddressPill
                   url={address}
+                  status={phase === 'connecting' ? 'waiting' : model.handoff && phase === 'live' ? 'handoff' : 'live'}
                   onEdit={on ? () => setEditing(true) : undefined}
                   onReload={on ? () => send({ t: 'reload' }) : undefined}
                   className="flex-1 sm:max-w-[340px] short:h-9"

@@ -251,6 +251,7 @@
   "live.noaccess.text": "ليس لديك إذن للوصول إلى هذه الشاشة.",
   "live.noaccess.title": "لا يوجد وصول",
   "live.notice.clipboard": "لم يسمح المتصفح بقراءة الحافظة",
+  "live.notice.failed": "لم تُفتح الصفحة",
   "live.notice.nofield": "لا يوجد حقل للصق — اضغط على حقل",
   "live.notice.partial_few": "تم لصق {{n}} من {{count}} أحرف",
   "live.notice.partial_many": "تم لصق {{n}} من {{count}} حرفًا",

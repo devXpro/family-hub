@@ -236,6 +236,7 @@
   "live.noaccess.text": "Bu ekrana erişiminiz yok.",
   "live.noaccess.title": "Erişim yok",
   "live.notice.clipboard": "Tarayıcı panonun okunmasına izin vermedi",
+  "live.notice.failed": "Sayfa açılmadı",
   "live.notice.nofield": "Yapıştırılacak alan yok — bir alana dokunun",
   "live.notice.partial_one": "{{count}} karakterden {{n}} tanesi yapıştırıldı",
   "live.notice.partial_other": "{{count}} karakterden {{n}} tanesi yapıştırıldı",

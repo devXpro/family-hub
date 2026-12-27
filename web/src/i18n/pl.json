@@ -244,6 +244,7 @@
   "live.noaccess.text": "Nie masz dostępu do tego ekranu.",
   "live.noaccess.title": "Brak dostępu",
   "live.notice.clipboard": "Przeglądarka nie pozwoliła odczytać schowka",
+  "live.notice.failed": "Strona się nie otworzyła",
   "live.notice.nofield": "Brak pola do wklejenia — dotknij pola",
   "live.notice.partial_few": "Wklejono {{n}} z {{count}} znaków",
   "live.notice.partial_many": "Wklejono {{n}} z {{count}} znaków",

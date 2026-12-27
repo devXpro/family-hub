@@ -232,6 +232,7 @@
   "live.noaccess.text": "你無權存取此螢幕。",
   "live.noaccess.title": "無權存取",
   "live.notice.clipboard": "瀏覽器不允許讀取剪貼簿",
+  "live.notice.failed": "頁面未能開啟",
   "live.notice.nofield": "沒有可貼上的輸入框——請點一下輸入框",
   "live.notice.partial_other": "已貼上 {{n}}/{{count}} 個字元",
   "live.notice.refused": "此位址對瀏覽器關閉",

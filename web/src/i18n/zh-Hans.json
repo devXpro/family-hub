@@ -232,6 +232,7 @@
   "live.noaccess.text": "你无权访问此屏幕。",
   "live.noaccess.title": "无权访问",
   "live.notice.clipboard": "浏览器不允许读取剪贴板",
+  "live.notice.failed": "页面未能打开",
   "live.notice.nofield": "没有可粘贴的输入框——请点按一个输入框",
   "live.notice.partial_other": "已粘贴 {{n}}/{{count}} 个字符",
   "live.notice.refused": "此地址对浏览器关闭",

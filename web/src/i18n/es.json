@@ -236,6 +236,7 @@
   "live.noaccess.text": "No tienes acceso a esta pantalla.",
   "live.noaccess.title": "Sin acceso",
   "live.notice.clipboard": "El navegador no permitió leer el portapapeles",
+  "live.notice.failed": "La página no se abrió",
   "live.notice.nofield": "No hay campo para pegar: toca un campo",
   "live.notice.partial_one": "Pegado {{n}} de {{count}} carácter",
   "live.notice.partial_other": "Pegados {{n}} de {{count}} caracteres",

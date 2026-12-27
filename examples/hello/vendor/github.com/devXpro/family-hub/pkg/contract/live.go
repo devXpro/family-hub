@@ -341,6 +341,7 @@ type LiveTap struct {
 // The codes of LiveNotice the viewers know: tokens, each shown in the viewer's own words. Any other is ignored.
 const (
 	LiveNoticeAddressRefused = "address_refused" // a LiveNavigate the module's rules refused
+	LiveNoticeNavigateFailed = "navigate_failed" // a LiveNavigate that failed otherwise (the page did not open)
 	LiveNoticeNothingFocused = "nothing_focused" // a LivePaste with no editable field focused
 	LiveNoticePastePartial   = "paste_partial"   // N of Of characters of a LivePaste were inserted
 	LiveNoticePasteDone      = "paste_done"      // optional: all N characters went in (viewers may stay silent)

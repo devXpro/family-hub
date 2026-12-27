@@ -12,7 +12,7 @@
 // still frame's search, e-mail or password field focuses it, a tap elsewhere blurs it, Tab goes from the e-mail to the
 // password.
 // The address bar, «Вставить» and the rings (LIVE-SPEC): `navigate` to a host with «casino» in it is refused
-// (`notice` address_refused), any other loads (a new `meta`, https:// before a bare host); `reload` re-sends the frame;
+// (`notice` address_refused), one with «unreachable» fails (navigate_failed), any other loads (a new `meta`, https:// before a bare host); `reload` re-sends the frame;
 // `paste` (in parts) with a field focused goes in whole (`paste_done` after the last part), with none answers
 // `nothing_focused`. In watch the agent clicks the captcha's tiles, one `tap` every 1.5 s.
 
@@ -177,6 +177,7 @@ export const liveHandlers = [
       if (control && msg.t === 'navigate') {
         const url = navigated(String((msg as { url?: unknown }).url ?? ''))
         if (!url) notice('address_refused')
+        else if (new URL(url).hostname.includes('unreachable')) notice('navigate_failed')
         else {
           meta = { ...meta, url, title: new URL(url).hostname }
           client.send(JSON.stringify(meta))

@@ -236,6 +236,7 @@
   "live.noaccess.text": "Non hai accesso a questo schermo.",
   "live.noaccess.title": "Nessun accesso",
   "live.notice.clipboard": "Il browser non ha permesso di leggere gli appunti",
+  "live.notice.failed": "La pagina non si è aperta",
   "live.notice.nofield": "Nessun campo in cui incollare: tocca un campo",
   "live.notice.partial_one": "Incollati {{n}} di {{count}} carattere",
   "live.notice.partial_other": "Incollati {{n}} di {{count}} caratteri",

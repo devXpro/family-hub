@@ -622,6 +622,7 @@
   "live.address.go": "Перейти",
   "live.address.clear": "Очистить",
   "live.notice.refused": "Этот адрес закрыт для браузера",
+  "live.notice.failed": "Страница не открылась",
   "live.notice.nofield": "Нет поля для вставки — нажмите на поле",
   "live.notice.partial_one": "Вставлено {{n}} из {{count}} символа",
   "live.notice.partial_few": "Вставлено {{n}} из {{count}} символов",

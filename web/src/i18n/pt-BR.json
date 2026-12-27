@@ -236,6 +236,7 @@
   "live.noaccess.text": "Você não tem acesso a esta tela.",
   "live.noaccess.title": "Sem acesso",
   "live.notice.clipboard": "O navegador não permitiu ler a área de transferência",
+  "live.notice.failed": "A página não abriu",
   "live.notice.nofield": "Nenhum campo para colar — toque em um campo",
   "live.notice.partial_one": "Colado {{n}} de {{count}} caractere",
   "live.notice.partial_other": "Colados {{n}} de {{count}} caracteres",

@@ -244,6 +244,7 @@
   "live.noaccess.text": "У вас немає доступу до цього екрана.",
   "live.noaccess.title": "Немає доступу",
   "live.notice.clipboard": "Браузер не дозволив прочитати буфер обміну",
+  "live.notice.failed": "Сторінка не відкрилася",
   "live.notice.nofield": "Немає поля для вставлення — торкніться поля",
   "live.notice.partial_few": "Вставлено {{n}} з {{count}} символів",
   "live.notice.partial_many": "Вставлено {{n}} з {{count}} символів",

@@ -1556,6 +1556,7 @@ Module → viewer:
   | `code` | When |
   |---|---|
   | `address_refused` | a `navigate` your rules refused; the page stays as it was |
+  | `navigate_failed` | a `navigate` that failed for another reason: the page did not open (a network error, a timeout) |
   | `nothing_focused` | a `paste` with no editable field focused |
   | `paste_partial` | only `n` of the `of` characters of a `paste` went in |
   | `paste_done` | all `n` characters went in (viewers may stay silent) |

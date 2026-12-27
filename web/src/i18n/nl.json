@@ -236,6 +236,7 @@
   "live.noaccess.text": "Je hebt geen toegang tot dit scherm.",
   "live.noaccess.title": "Geen toegang",
   "live.notice.clipboard": "De browser liet het klembord niet lezen",
+  "live.notice.failed": "De pagina is niet geopend",
   "live.notice.nofield": "Geen veld om in te plakken — tik op een veld",
   "live.notice.partial_one": "{{n}} van {{count}} teken geplakt",
   "live.notice.partial_other": "{{n}} van {{count}} tekens geplakt",

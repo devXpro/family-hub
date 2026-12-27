@@ -1359,6 +1359,32 @@ describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', 
     expect(s.input.filter((m) => m.t !== 'pointer')).toEqual([])
   })
 
+  it('cuts a long host at its start, so a deceptive subdomain never hides the domain that owns it', async () => {
+    const s = await live()
+    await goLive(s)
+    s.text({ ...META, url: 'https://paypal.com.secure-login.evil.example/signin' })
+    const host = document.querySelector('[data-host]') as HTMLElement
+    // Right to left: an overflow is cut at the start, the end («evil.example») stays; the host reads left to right.
+    expect(host).toHaveAttribute('dir', 'rtl')
+    expect(host.className).toContain('truncate')
+    expect(host.querySelector('bdi')).toHaveAttribute('dir', 'ltr')
+    expect(host.textContent).toBe('paypal.com.secure-login.evil.example')
+  })
+
+  it('leads the pill with a state dot for a phone held upright: live, a hand-off, waiting', async () => {
+    const s = await live()
+    s.text({ t: 'session', title: '' })
+    s.text(META)
+    s.text({ t: 'state', state: 'watching' })
+    s.binary(frame())
+    await waitFor(() => expect(state()).toBe('watching'))
+    expect(screen.getByRole('img', { name: 'Connected' })).toHaveAttribute('data-status', 'live')
+    s.text({ t: 'state', state: 'live', reason: 'handoff' })
+    expect(screen.getByRole('img', { name: 'Your assistant asks you to step in' })).toHaveAttribute('data-status', 'handoff')
+    s.shut(1006)
+    expect(screen.getByRole('img', { name: 'Connecting…' })).toHaveAttribute('data-status', 'waiting')
+  })
+
   it('reloads the page with ↻', async () => {
     const s = await live()
     await goLive(s)
@@ -1439,6 +1465,8 @@ describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', 
     await goLive(s)
     s.text({ t: 'notice', code: 'address_refused' })
     expect(screen.getByText('This address is closed to the browser').closest('[role=status]')).not.toBeNull()
+    s.text({ t: 'notice', code: 'navigate_failed' })
+    expect(screen.getByText('The page didn’t open')).toBeInTheDocument()
     s.text({ t: 'notice', code: 'nothing_focused' })
     expect(screen.getByText('No field to paste into — tap a field')).toBeInTheDocument()
     expect(screen.queryByText('This address is closed to the browser')).toBeNull()
@@ -1462,6 +1490,8 @@ describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', 
       await goLive(s)
       s.text({ t: 'notice', code: 'address_refused' })
       expect(screen.getByText('Этот адрес закрыт для браузера')).toBeInTheDocument()
+      s.text({ t: 'notice', code: 'navigate_failed' })
+      expect(screen.getByText('Страница не открылась')).toBeInTheDocument()
       s.text({ t: 'notice', code: 'nothing_focused' })
       expect(screen.getByText('Нет поля для вставки — нажмите на поле')).toBeInTheDocument()
       s.text({ t: 'notice', code: 'paste_partial', n: 150, of: 3000 })
