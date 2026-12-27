@@ -21,6 +21,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **Discovery's `fcm` follows the Android relay**: the hub keeps the `fcm` list of the `GET /v1/info` of the relay of
+  Android pushes (`FH_PUSH_RELAY`'s answer it reads anyway, or `FH_PUSH_RELAY_ANDROID`'s, read at the same times and
+  only with an Android app), and says `"fcm": true` only while it lists the app (or has not answered yet). Left at an
+  iPhone-only relay such as `push.devxpro.net`, Android phones register no token, and their person's pushes end
+  `no_devices` instead of `failed`.
+- **A test call to an Android phone without an FCM token** is taken (202) and ends `no_devices`, as an iPhone's
+  without a VoIP token does; it was 400. A test alert without the token stays 400, as on an iPhone.
+- **Push relay:** a relay without the APNs key refuses to start when `PUSHRELAY_APNS_KEY_ID`,
+  `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS` or a `PUSHRELAY_ENVS` other than `production` is set, so a relay for
+  both that lost its key file line never runs with Apple switched off. While Google refuses the service account, the
+  relay remembers it (after a second refusal in a row: 30 s, doubling up to 5 minutes) instead of asking Google again
+  at every push; a token Google hands out ends it. The JWT assertion's `iat` is a minute back (`exp` an hour after
+  it), so a relay clock a little ahead is no refused key. An APNs-only relay answers exactly as before.
 - **Gatekeeper v0.13.0** (the Go module and the web UI package). The UI offers the app to an Android phone
   (`appLinks.android`, which the hub sets from the `fh-app-android` tag of a hub with an Android app) and, where Apple
   and Google name a passkey differently, uses Google's word in Ukrainian, Dutch, Polish, Brazilian Portuguese and

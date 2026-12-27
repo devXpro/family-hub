@@ -114,6 +114,8 @@ type fakeRelay struct {
 	sent []pushrelay.SendRequest
 	// infoReads counts the hub's GET /v1/info.
 	infoReads int
+	// fcm is the Info's fcm: the Android apps a relay with FCM sends to.
+	fcm []string
 }
 
 func (r *fakeRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -123,7 +125,7 @@ func (r *fakeRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(pushrelay.Info{Version: "test", Topics: []string{ringBundle, ringBundle + ".voip"},
-			Envs: []string{pushrelay.EnvProduction}})
+			Envs: []string{pushrelay.EnvProduction}, FCM: r.fcm})
 		return
 	}
 	body, _ := io.ReadAll(req.Body)

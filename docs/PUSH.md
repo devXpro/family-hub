@@ -39,7 +39,9 @@ the hub to the relay cannot make one. A new `call-cap.key` ends only the calls r
 
 The hub reads the relay's `GET /v1/info` at the start and every 10 minutes, and keeps the last good answer: the
 environments it lists (`envs`) are the ones devices may register for. Until the relay has answered, and for a relay
-that lists none, that is `production` alone.
+that lists none, that is `production` alone. A hub that names an Android app also keeps the Android apps the relay of
+its pushes lists (`fcm`): from that same answer, or, with `FH_PUSH_RELAY_ANDROID`, from that relay's own
+`GET /v1/info`, read at the same times (a hub without an Android app never reads it).
 
 The discovery document (`GET /.well-known/family-hub`) gains `"push": true` when the hub can send; the app offers
 notifications and calls only then. It also says `"watch_alerts": true` whenever `push` is true (false otherwise): this
@@ -50,12 +52,15 @@ that says so. It says `"confirm": true` when the hub takes [device keys](#device
 `keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so. It says
 `"live": true` (since v1.18.0, with or without pushes) when it serves modules' [live sessions](CONTRACT.md#live-sessions):
 the app opens an alert's `live` in its viewer only then, and the module's tab otherwise. It says `"fcm": true` when it
-takes an Android device's `fcm_token` and pushes to it ([Android](#android)): when `push` is true and `FH_APP_BUNDLES`
-names an Android app. Otherwise the key is left out (read it as false): a hub without it ignores an `fcm_token` without
-a word, so the Android app sends one only to a hub that says so. It says what the hub takes, not that its relay serves
-the app: an operator who names an Android app also sets `FH_PUSH_RELAY_ANDROID` to a relay that holds its Firebase
-project's account (one that does not refuses every push, 403 `topic`, or 400 `bad_request` from a relay older than
-FCM, and the hub fails those pushes).
+takes an Android device's `fcm_token` and pushes to it ([Android](#android)): when `push` is true, `FH_APP_BUNDLES`
+names an Android app, and the relay of its pushes serves that app, as far as the hub knows: its last good
+`GET /v1/info` lists the applicationId in `fcm`, or it has not answered yet. Otherwise the key is left out (read it as
+false): a hub without it ignores an `fcm_token` without a word, so the Android app sends one only to a hub that says
+so. An operator who names an Android app sets `FH_PUSH_RELAY_ANDROID` to a relay that holds its Firebase project's
+account; without it, an iPhone-only relay (`push.devxpro.net` lists no `fcm`) takes `fcm` out of the document within
+a moment of the hub's start, so the app registers no token and its person's pushes end `no_devices` rather than
+`failed`. A phone that registered a token before keeps it, and its pushes fail at such a relay (403 `topic`, or 400
+`bad_request` from a relay older than FCM).
 
 ## Devices
 
@@ -236,7 +241,8 @@ none), `env` `production` (never checked against the relay's Apple environments)
 its calls (with `ring` on), its alerts and its confirmations, so `alerts` says whether it has one. With one it takes
 everything an iPhone takes, by the same rules: [hub alerts](#hub-alerts) too (its `lang` counts as an iPhone's for
 their language), and both [test pushes](#post-apimedevicesdevicetest), whatever its `ring`. Without one it takes no
-push: its `ring` changes nothing, a test push of either kind is 400 `invalid`, and it confirms from the app's list. Its
+push: its `ring` changes nothing, a test alert is 400 `invalid` and a test call is taken (202) and ends `no_devices`,
+as an iPhone's without an alert token or a VoIP token, and it confirms from the app's list. Its
 own secret ([updates](#the-devices-own-updates)) refuses Apple's tokens too, and deletes it as any device's. An entry
 never changes between `android` and Apple's platforms (400 `invalid`).
 
@@ -324,8 +330,9 @@ Any session of the person, the browser's too (the web lists and switches devices
 
 `{"kind": "call"}` or `{"kind": "alert"}` → 202 `{"id": "<notification id>"}`: the hub itself sends a test call or
 alert to that device at once (`kind` `test` in the payload, no module), whatever its `ring`; an alert to a device
-without an alert token is 400 `invalid`. An Android phone takes both through its `fcm_token`, and neither without one
-(400 `invalid`). 5 per person in 10 minutes, then 429.
+without an alert token is 400 `invalid`, and a call to one without a VoIP token is taken and ends `no_devices`. An
+Android phone takes both through its `fcm_token`; without one, as an iPhone without either token. 5 per person in 10
+minutes, then 429.
 
 ### The device's own updates
 
@@ -813,8 +820,11 @@ Content-Type: application/json
   `expiration` in whole seconds (`0s` without one, at most a day: no item lives longer in the hub, and FCM keeps up to
   100 pushes for an offline install) and `restricted_package_name` the topic. It
   authorizes with an OAuth 2.0 access token for the scope `https://www.googleapis.com/auth/firebase.messaging`, got
-  from Google's token endpoint with an RS256 assertion signed by the service account and kept until 5 minutes before
-  it expires; a 401 gets a new token and the push once more; the whole send has 12 s. A relay without FCM answers an
+  from Google's token endpoint with an RS256 assertion signed by the service account (its `iat` a minute before the
+  relay's clock, so a clock a little ahead is no refusal; `exp` an hour after `iat`) and kept until 5 minutes before
+  it expires; a 401 gets a new token and the push once more; the whole send has 12 s. While the token endpoint refuses
+  the assertion, the relay does not ask it at every push: after a second refusal in a row every FCM push gets
+  `refused` at once for 30 s, then 1, 2, 4 and at most 5 minutes between asks; a token Google hands out ends it. A relay without FCM answers an
   FCM push 403 `topic` (a relay older than FCM: 400 `bad_request`), one without APNs an Apple push 403 `env`.
 - **200** is Apple's own answer, whatever it was: `{"status": 410, "reason": "Unregistered", "apns_id": "…"}`. For FCM
   it is FCM's status and its error code: `{"status": 404, "reason": "UNREGISTERED"}`.
@@ -895,7 +905,7 @@ relay starts with its whole burst, except an address (10) and an IPv6 /48 (20), 
   | `PUSHRELAY_FCM_APPS` | required with FCM | comma-separated applicationIds of the Android apps FCM pushes may go to |
   | `PUSHRELAY_TOPICS` | the app's four topics: `com.devxpro.familyhub`, `com.devxpro.familyhub.voip`, `com.devxpro.familyhub.watchkitapp`, `com.devxpro.familyhub.watchkitapp.voip` | comma-separated |
   | `PUSHRELAY_ENVS` | `production` | comma-separated environments the key serves, `production` and/or `sandbox`; a topic-specific key serves one |
-  | | | At least one of the APNs key and the FCM service account is required; `PUSHRELAY_TOPICS` and `PUSHRELAY_ENVS` are Apple's only. |
+  | | | At least one of the APNs key and the FCM service account is required; `PUSHRELAY_TOPICS` and `PUSHRELAY_ENVS` are Apple's only. Without the APNs key, the relay refuses to start when `PUSHRELAY_APNS_KEY_ID`, `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS` or `PUSHRELAY_ENVS` (other than its default `production`) is set: a relay for Apple that lost its key file line does not run with Apple switched off. |
   | `PUSHRELAY_LISTEN` | `:8080` | the listen address |
   | `PUSHRELAY_TRUSTED_PROXIES` | none | comma-separated CIDRs whose `CF-Connecting-IP` or `X-Forwarded-For` names the client |
 

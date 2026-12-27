@@ -257,7 +257,7 @@ func androidOwner(t *testing.T, h *hub, modules ...string) (*appClient, string, 
 // discovery document says fcm; an Android phone registers its FCM token, and a module's call to its person reaches
 // that relay as an FCM push, sealed for the app and the device, while FH_PUSH_RELAY's relay gets nothing.
 func TestEndToEndAndroidPush(t *testing.T) {
-	apple, android := &fakeRelay{t: t}, &fakeRelay{t: t}
+	apple, android := &fakeRelay{t: t}, &fakeRelay{t: t, fcm: []string{androidApp}}
 	appleSrv, androidSrv := httptest.NewServer(apple), httptest.NewServer(android)
 	t.Cleanup(appleSrv.Close)
 	t.Cleanup(androidSrv.Close)

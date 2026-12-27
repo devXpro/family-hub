@@ -425,6 +425,14 @@ func (b *bundleHarness) moduleCallLine(t *testing.T, module core.ModuleID) map[s
 	return line
 }
 
+// down stops module m as a module that is down is: nothing listens at its address, and the hub keeps no connection
+// to it. A kept-alive one the hub has not yet seen closed would take the next call, written before the hub learns
+// the module is gone, and such a call may have reached it.
+func (b *bundleHarness) down(m *fakeModule) {
+	m.srv.Close()
+	b.gw.proxied.close()
+}
+
 // toolCalls are the tools/call requests module m got.
 func toolCalls(m *fakeModule) []received {
 	var out []received

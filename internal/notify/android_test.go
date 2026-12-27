@@ -45,7 +45,7 @@ func (e *env) androidPhone(k phone, p core.PersonID) {
 
 // TestAndroidDeviceRegisters: on a hub that names the Android app, an Android phone registers with its session and no
 // push token, with or without device keys, under its own name; it refuses Apple's tokens and environments, and takes
-// no test push. Its own secret deletes it.
+// no test push (a test call ends no_devices, as an iPhone's without a VoIP token). Its own secret deletes it.
 func TestAndroidDeviceRegisters(t *testing.T) {
 	e := newAndroidEnv(t)
 	e.cred = []byte("cred-alice")
@@ -115,14 +115,15 @@ func TestAndroidDeviceRegisters(t *testing.T) {
 	a = e.do(aliceBrowser, http.MethodPut, "/api/me/devices/dAlice-Android-00004", androidBody(key))
 	assert.Equal(t, http.StatusForbidden, a.code, "the app's session only, as on an iPhone")
 
-	// The web lists it; a test push has nowhere to go.
+	// The web lists it; a test push has nowhere to go: a test alert is 400, a test call is taken and ends
+	// no_devices, as an iPhone's without a VoIP token (TestAndroidTestCallWithoutToken).
 	a = e.do(aliceBrowser, http.MethodGet, "/api/me/devices", nil)
 	require.Equal(t, http.StatusOK, a.code)
 	assert.Len(t, a.body["devices"], 2)
-	for _, kind := range []string{"call", "alert"} {
-		a = e.do(aliceBrowser, http.MethodPost, "/api/me/devices/"+id+"/test", map[string]any{"kind": kind})
-		assert.Equal(t, http.StatusBadRequest, a.code, kind)
-	}
+	a = e.do(aliceBrowser, http.MethodPost, "/api/me/devices/"+id+"/test", map[string]any{"kind": "alert"})
+	assert.Equal(t, http.StatusBadRequest, a.code)
+	a = e.do(aliceBrowser, http.MethodPost, "/api/me/devices/"+id+"/test", map[string]any{"kind": "call"})
+	assert.Equal(t, http.StatusAccepted, a.code)
 
 	// Its own secret: Apple's tokens are refused, a delete works.
 	path := PublicPrefix + "/devices/" + id

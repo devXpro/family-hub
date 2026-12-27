@@ -573,9 +573,9 @@ func TestBundleFramesItsOwnEventStream(t *testing.T) {
 	b.photosAnswer(func(w http.ResponseWriter, id json.RawMessage) {
 		events(w, ": the module's comment\nid: 9\nretry: 1\nevent: other\n\n")
 		time.Sleep(100 * time.Millisecond)
+		sent.Store(true) // before the write: the client may read the response before the write returns
 		events(w, "id: 10\r\nevent: message\r\ndata: {\"jsonrpc\":\"2.0\",\r\ndata:\"id\":"+string(id)+
 			",\r\ndata:  \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"multi\\nline\"}]}}\r\n\r\n")
-		sent.Store(true)
 	})
 	req := b.request(t, http.MethodPost, "/mcp/all", "Bearer tok-all-alice",
 		strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"photos_album_show"}}`))
@@ -1123,7 +1123,7 @@ func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
 		status   int64
 		end      string
 	}{
-		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.photos.srv.Close() }, false,
+		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.down(b.photos) }, false,
 			unreachable, http.StatusBadGateway, ""},
 		{"the module refuses the hub's identity", Options{}, func(b *bundleHarness, _ <-chan struct{}) {
 			b.photosAnswer(func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnauthorized) })

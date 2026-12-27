@@ -19,7 +19,8 @@
 //	                            mode 0400 or 0600; empty: no pushes to FCM
 //	PUSHRELAY_FCM_APPS          comma-separated Android applicationIds FCM messages may go to (required with FCM)
 //
-// At least one of the APNs key and the FCM credentials is required.
+// At least one of the APNs key and the FCM credentials is required. Without the APNs key, the APNs settings stay
+// empty (PUSHRELAY_ENVS may be its default, production): a relay that lost its key file line refuses to start.
 //
 //	PUSHRELAY_TRUSTED_PROXIES   comma-separated CIDRs whose CF-Connecting-IP or X-Forwarded-For names the client
 //	                            (default none)
@@ -94,6 +95,7 @@ func loadConfig(environ map[string]string) (settings, error) {
 			s.fcmApps = append(s.fcmApps, a)
 		}
 	}
+	apnsSet := apnsSettings(cfg)
 	switch {
 	case s.keyFile == "" && s.fcmFile == "":
 		return settings{}, errors.New("config: PUSHRELAY_APNS_KEY_FILE or PUSHRELAY_FCM_CREDENTIALS_FILE is required")
@@ -101,6 +103,9 @@ func loadConfig(environ map[string]string) (settings, error) {
 		return settings{}, errors.New("config: PUSHRELAY_FCM_APPS is required with PUSHRELAY_FCM_CREDENTIALS_FILE")
 	case s.fcmFile == "" && len(s.fcmApps) > 0:
 		return settings{}, errors.New("config: PUSHRELAY_FCM_APPS needs PUSHRELAY_FCM_CREDENTIALS_FILE")
+	case s.keyFile == "" && len(apnsSet) > 0:
+		return settings{}, fmt.Errorf("config: %s set without PUSHRELAY_APNS_KEY_FILE: a relay for Apple needs its key "+
+			"file, and one for an Android app alone leaves the APNs settings empty", strings.Join(apnsSet, ", "))
 	case s.keyFile == "":
 		return s.withProxies(cfg)
 	case !apns.ValidID(s.keyID):
@@ -131,6 +136,29 @@ func loadConfig(environ map[string]string) (settings, error) {
 		s.envs = pushrelay.DefaultEnvs
 	}
 	return s.withProxies(cfg)
+}
+
+// apnsSettings names the APNs settings cfg sets: on a relay without the APNs key they would do nothing, so a relay
+// that lost its key file line refuses to start rather than run with Apple switched off. PUSHRELAY_ENVS=production is
+// the default (deploy/pushrelay's compose file always passes it), so it says nothing.
+func apnsSettings(cfg config) []string {
+	var set []string
+	if strings.TrimSpace(cfg.KeyID) != "" {
+		set = append(set, "PUSHRELAY_APNS_KEY_ID")
+	}
+	if strings.TrimSpace(cfg.TeamID) != "" {
+		set = append(set, "PUSHRELAY_APNS_TEAM_ID")
+	}
+	if slices.ContainsFunc(cfg.Topics, func(t string) bool { return strings.TrimSpace(t) != "" }) {
+		set = append(set, "PUSHRELAY_TOPICS")
+	}
+	if slices.ContainsFunc(cfg.Envs, func(e string) bool {
+		e = strings.TrimSpace(e)
+		return e != "" && e != pushrelay.EnvProduction
+	}) {
+		set = append(set, "PUSHRELAY_ENVS")
+	}
+	return set
 }
 
 // withProxies is s with cfg's trusted proxies parsed.

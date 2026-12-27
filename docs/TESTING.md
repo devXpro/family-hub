@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidAppConnect`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidFCMFromRelay`, `TestEndToEndAndroidAppConnect`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -296,10 +296,16 @@ Packages worth knowing:
   `lang`, the largest call and confirmation within FCM's 4096 bytes, FCM's answers that drop a device and those that
   do not, an FCM token never matched against an APNs token, `FH_PUSH_RELAY_ANDROID`'s own relay and pause, its `Retry-After` and pause never postponing an iPhone of the
   same item, a hanging Android relay holding at most half the delivery workers while another person's iPhone call and
-  alert go out at once (`TestFCMSlowRelayHoldsNoIPhone`), and a push through the real relay to the fake FCM.
+  alert go out at once (`TestFCMSlowRelayHoldsNoIPhone`), and a push through the real relay to the fake FCM;
+  discovery's `fcm` following the `fcm` list of the Android relay's `GET /v1/info` (`fcminfo_test.go`: `FH_PUSH_RELAY`'s
+  answer, or `FH_PUSH_RELAY_ANDROID`'s own, read only with an Android app); a test call to a phone without its token,
+  Android or iPhone, taken and ended `no_devices` (`testcall_test.go`). `internal/wellknown`'s `fcm_test.go`: the
+  document without `fcm` while the relay does not list the app, and as before otherwise.
 - `internal/pushrelay`, `cmd/pushrelay`: the relay's wire, signature, replays, limits and payload shapes against fakes of
   Apple (`apns/apnstest`) and of Google's token endpoint and FCM (`fcm/fcmtest`, which checks the RS256 assertion):
-  FCM's request, its rules and refusals, a relay with FCM alone or APNs alone, the service account file's checks.
+  FCM's request, its rules and refusals, a relay with FCM alone or APNs alone, the service account file's checks; a
+  refused service account remembered with its backoff and a backdated assertion (`fcm/refusal_test.go`); a relay with
+  FCM and APNs settings but no APNs key refusing to start (`cmd/pushrelay/apnssettings_test.go`).
 - `internal/deployer/*`, `cmd/deployer`: the allowlist, source fetch, Dockerfile checks, plans, jobs, the runtime
   profile and the firewall over an in-memory Docker daemon, with the DNS probe of Docker's default bridge (its
   container, the resolvers opened for the default bridge alone, a probe that fails and is tried again) and the wait
@@ -645,7 +651,8 @@ and answers with a signed approval, which reaches the module from `Android phone
 reaches a log line. `TestEndToEndAndroidPush` sets `FH_PUSH_RELAY_ANDROID` to a second fake relay: discovery says
 `fcm`, the phone registers its FCM token, and a module's call reaches that relay as an FCM push whose payload opens for
 the app and the device, within FCM's size, and so do the phone's test call and test alert (`kind` `test`), while
-`FH_PUSH_RELAY`'s relay gets nothing.
+`FH_PUSH_RELAY`'s relay gets nothing. `TestEndToEndAndroidFCMFromRelay` names an Android app on a hub whose only relay
+lists no FCM app: once the hub has read its `GET /v1/info`, discovery leaves `fcm` out.
 
 `TestEndToEndModuleAccess` walks the per-person module access through every door of the real hub. Alice (the owner), Bob
 and Carol sign up with virtual passkeys, each connects an assistant to hello (DCR, PKCE, consent) and pins its tab; Dana
