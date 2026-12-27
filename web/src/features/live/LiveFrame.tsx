@@ -25,6 +25,8 @@ import {
   type Size,
   type ZoomView,
 } from '@/lib/live'
+import { Ripples } from './Ripples'
+import { useRipples } from './useRipples'
 import { ScrollStick } from './ScrollStick'
 import type { PhoneKeyboard } from './usePhoneKeyboard'
 import type { LiveSession } from './useLiveSession'
@@ -66,9 +68,12 @@ const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
  *   while the phone's keyboard is up); a tap into the page's focused field raises the keyboard, one outside it lets it
  *   go down; with the keyboard up the picture zooms and pans so the field sits above it; iOS Safari's «Печатать» chip
  *   sits under the field.
+ * - Every click of the person's (a mouse's press, a tap once it goes) draws a ring at its point, and so does every
+ *   click of the agent's (`agentTap`, the module's `tap`), in its own colour (Ripples). On a phone in control «Вставить»
+ *   (`paste`) sits above ⌨.
  * In watch (`zoomable`, not `interactive`) the zoom and its pan work alike and nothing goes to the page: a tap is no
  * click, two fingers at no zoom scroll nothing, the frame takes no focus. The page in the module's browser never
- * changes size (FORKS.md Part L).
+ * changes size (FORKS.md Part L). `top` is a line over the picture's top (a notice).
  */
 export function LiveFrame({
   canvas,
@@ -81,6 +86,9 @@ export function LiveFrame({
   label,
   live,
   keyboard,
+  agentTap,
+  paste,
+  top,
   children,
 }: {
   canvas: RefObject<HTMLCanvasElement | null>
@@ -103,6 +111,12 @@ export function LiveFrame({
   live: Pick<LiveSession, 'send' | 'move' | 'wheel'>
   /** a phone's keyboard flow (usePhoneKeyboard): with it come the scroll stick and ⌨, in control */
   keyboard?: PhoneKeyboard
+  /** the agent's last click (the module's `tap`): each new one draws its ring */
+  agentTap?: Point & { seq: number }
+  /** «Вставить» above ⌨, on a phone in control (called inside the tap: the clipboard is read there) */
+  paste?: () => void
+  /** a line over the top of the picture (a notice) */
+  top?: ReactNode
   /** the state's card, centred on the frame */
   children?: ReactNode
 }) {
@@ -173,6 +187,11 @@ export function LiveFrame({
     if (!interactive && document.activeElement === boxEl.current) boxEl.current?.blur()
   }, [interactive])
 
+  const { ripples, add: ripple } = useRipples()
+  useEffect(() => {
+    if (agentTap) ripple({ x: agentTap.x, y: agentTap.y }, 'agent')
+  }, [agentTap, ripple])
+
   const gesture = useRef<Gesture>({ mode: 'idle' })
   const touches = useRef(new Map<number, Point>())
   const mouse = useRef<LiveButton | null>(null)
@@ -242,6 +261,7 @@ export function LiveFrame({
       e.currentTarget.setPointerCapture?.(e.pointerId)
       mouse.current = e.button === 2 ? 'right' : 'left'
       live.send(pointerMsg('down', page(p), mouse.current))
+      ripple(page(p), 'person')
       return
     }
     // A touch never takes the focus (no mouse events follow it): the frame's keys are a computer's, and the phone's
@@ -369,6 +389,8 @@ export function LiveFrame({
       lastTap.current = null
       live.send(pointerMsg('down', at))
       live.send(pointerMsg('up', at))
+      // The ring when the click goes: a double tap (the zoom) draws none.
+      ripple(at, 'person')
     }, DOUBLE_TAP_MS)
   }
 
@@ -453,6 +475,8 @@ export function LiveFrame({
           )}
         </div>
       </div>
+      <Ripples ripples={ripples} box={box} view={clampView(view, box, areaSize)} />
+      {top && <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center px-3">{top}</div>}
       {stick && (
         <ScrollStick
           area={areaSize}
@@ -461,6 +485,7 @@ export function LiveFrame({
           }}
           onNotch={(dx, dy) => live.send(wheelMsg(anchor.current, dx, dy))}
           onKeyboard={keyboard.raise}
+          onPaste={paste}
         />
       )}
       {chip && keyboard && (

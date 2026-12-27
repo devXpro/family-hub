@@ -1,5 +1,5 @@
 import { cn } from '@devxpro/mcp-gatekeeper-ui'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Keyboard } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardPaste, Keyboard } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { nearestCorner, STICK_CORNERS, STICK_DEAD, stickDelay, stickKnob, stickRate, WHEEL_NOTCH, type Point, type Size, type StickCorner } from '@/lib/live'
@@ -39,7 +39,8 @@ type Grip =
   | { mode: 'move'; id: number; at: Point }
 
 /**
- * ScrollStick is the live viewer's thumbstick (JOY part 1, A) with the ⌨ button above it (T1): a 64 px ball in a corner
+ * ScrollStick is the live viewer's thumbstick (JOY part 1, A) with the ⌨ button above it (T1) and the round «Вставить»
+ * above ⌨ (LIVE-SPEC; mirrored in a top corner, always the farthest from the stick): a 64 px ball in a corner
  * of the free area, floating over the picture at any zoom. Pull the knob and the page scrolls that way, faster the
  * further it goes: one wheel notch at a time, at a human cadence with jitter (stickRate, stickDelay), so the page sees
  * a hand's wheel, never a burst. Release and it springs back. A long press picks it up to move it to another corner,
@@ -51,12 +52,15 @@ export function ScrollStick({
   onStart,
   onNotch,
   onKeyboard,
+  onPaste,
 }: {
   area: Size
   onStart: () => void
   onNotch: (dx: number, dy: number) => void
   /** ⌨: raises the phone's keyboard by hand (in the tap itself, so iOS Safari lets it) */
   onKeyboard?: () => void
+  /** «Вставить»: the phone's clipboard into the page's field (in the tap itself, where the clipboard may be read) */
+  onPaste?: () => void
 }) {
   const { t } = useTranslation()
   const [corner, setCorner] = useState(storedCorner)
@@ -209,6 +213,22 @@ export function ScrollStick({
     place = { left: grip.at.x, top: grip.at.y, transform: 'translate(-50%, -50%)' }
   }
   const arrow = (lit: boolean) => cn('absolute size-3', held && lit ? 'text-accent' : 'text-label-2')
+  const round =
+    'grid place-items-center rounded-full bg-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_8px_22px_rgba(0,0,0,0.25)] backdrop-blur-md dark:bg-[rgba(44,44,46,0.78)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.28),0_8px_22px_rgba(0,0,0,0.55)]'
+  const pasteButton = onPaste && !moving && (
+    <button
+      type="button"
+      aria-label={t('live.paste')}
+      onClick={onPaste}
+      // Like ⌨: never takes the focus, so an open keyboard and the hidden field keep it.
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+      style={{ width: KEY_BUTTON, height: KEY_BUTTON }}
+      className={cn(round, 'text-accent')}
+    >
+      <ClipboardPaste aria-hidden className="size-[22px]" strokeWidth={1.9} />
+    </button>
+  )
   const keyButton = onKeyboard && !moving && (
     <button
       type="button"
@@ -218,7 +238,7 @@ export function ScrollStick({
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       style={{ width: KEY_BUTTON, height: KEY_BUTTON }}
-      className="grid place-items-center rounded-full bg-white/80 text-label shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_8px_22px_rgba(0,0,0,0.25)] backdrop-blur-md dark:bg-[rgba(44,44,46,0.78)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.28),0_8px_22px_rgba(0,0,0,0.55)]"
+      className={cn(round, 'text-label')}
     >
       <Keyboard aria-hidden className="size-[22px]" strokeWidth={1.8} />
     </button>
@@ -230,6 +250,7 @@ export function ScrollStick({
       style={place}
       className={cn('absolute z-10 flex items-center gap-3 transition-opacity duration-300', bottom ? 'flex-col' : 'flex-col-reverse', faded && !held && !moving ? 'opacity-60' : 'opacity-100')}
     >
+      {pasteButton}
       {keyButton}
       <div role="group" aria-label={t('live.stick')} className="relative">
         <div

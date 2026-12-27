@@ -11,6 +11,10 @@
 // In control the module reports the page's focus as the Browser module does (`focus`, on a change only): a tap on the
 // still frame's search, e-mail or password field focuses it, a tap elsewhere blurs it, Tab goes from the e-mail to the
 // password.
+// The address bar, «Вставить» and the rings (LIVE-SPEC): `navigate` to a host with «casino» in it is refused
+// (`notice` address_refused), one with «unreachable» fails (navigate_failed), any other loads (a new `meta`, https:// before a bare host); `reload` re-sends the frame;
+// `paste` (in parts) with a field focused goes in whole (`paste_done` after the last part), with none answers
+// `nothing_focused`. In watch the agent clicks the captcha's tiles, one `tap` every 1.5 s.
 
 import { ws } from 'msw'
 import type { TabActionResult, TabDocument } from '@/lib/tabs'
@@ -60,6 +64,25 @@ const focusMsg = (i: number) => {
   return { t: 'focus', editable: true, ...f, otp: false, x: round(f.x), y: round(f.y), w: round(f.w), h: round(f.h) }
 }
 
+/** Where the agent clicks while the person watches: the captcha's tiles of the still frame, 0..1. */
+const AGENT_TAPS = [
+  { x: 0.682, y: 0.36 },
+  { x: 0.783, y: 0.36 },
+  { x: 0.783, y: 0.507 },
+]
+
+/** navigated is the address a `navigate` loads, as the module would: https:// before a bare host; null if refused. */
+function navigated(raw: string): string | null {
+  let u: URL
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  return u.hostname.includes('casino') ? null : u.href
+}
+
 const lang = () => (document.documentElement.lang || 'en').split('-')[0]
 
 const link = ws.link(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/account/modules/:id/live/:session`)
@@ -85,6 +108,9 @@ export const liveHandlers = [
     client.send(JSON.stringify({ t: 'session', title: watch ? '' : (TITLE[lang()] ?? TITLE.en) }))
     if (mode === 'connecting') return
     let timer: ReturnType<typeof setInterval> | undefined
+    let agent: ReturnType<typeof setInterval> | undefined
+    let meta = { ...META }
+    let pasted = 0
     let closed = false
     let control = !watch
     let focused = -1
@@ -97,6 +123,15 @@ export const liveHandlers = [
       const f = await frameMessage()
       if (!closed) client.send(f)
     }
+    // The agent clicks while the person only watches.
+    if (watch) {
+      let i = 0
+      agent = setInterval(() => {
+        if (closed || control) return
+        const p = AGENT_TAPS[i++ % AGENT_TAPS.length]
+        client.send(JSON.stringify({ t: 'tap', ...p, by: 'agent' }))
+      }, 1500)
+    }
     setTimeout(() => {
       client.send(JSON.stringify(META))
       client.send(JSON.stringify({ t: 'state', state: watch ? 'watching' : 'live', reason: '' }))
@@ -105,11 +140,18 @@ export const liveHandlers = [
       timer = setInterval(() => void sendFrame(), 1000)
     }, 120)
     const ends: Record<string, [number, string]> = { replaced: [4002, 'replaced'], ended: [4000, 'ended'], expired: [4001, 'expired'] }
-    if (mode === 'handoff') setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'handoff' })), 1200)
+    if (mode === 'handoff') {
+      setTimeout(() => {
+        if (closed) return
+        control = true
+        client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'handoff' }))
+      }, 1200)
+    }
     if (mode === 'restart') setTimeout(() => !closed && client.send(JSON.stringify({ t: 'state', state: 'live', reason: 'memory' })), 1200)
     if (ends[mode]) {
       setTimeout(() => {
         clearInterval(timer)
+        clearInterval(agent)
         closed = true
         client.close(...ends[mode])
       }, 600)
@@ -131,6 +173,28 @@ export const liveHandlers = [
         focus(FIELDS.findIndex((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h))
       }
       if (m.t === 'key' && m.phase === 'down' && m.key === 'Tab' && focused === 1) focus(2)
+      const notice = (code: string, n?: number) => client.send(JSON.stringify(n === undefined ? { t: 'notice', code } : { t: 'notice', code, n, of: n }))
+      if (control && msg.t === 'navigate') {
+        const url = navigated(String((msg as { url?: unknown }).url ?? ''))
+        if (!url) notice('address_refused')
+        else if (new URL(url).hostname.includes('unreachable')) notice('navigate_failed')
+        else {
+          meta = { ...meta, url, title: new URL(url).hostname }
+          client.send(JSON.stringify(meta))
+        }
+      }
+      if (control && msg.t === 'reload') void sendFrame()
+      // A paste in parts: each inserted as it comes, the answer after the last.
+      if (control && msg.t === 'paste') {
+        const p = msg as { text?: unknown; part?: unknown; parts?: unknown }
+        if (p.part === 1 || p.part === undefined) pasted = 0
+        pasted += Array.from(String(p.text ?? '')).length
+        const last = p.part === p.parts || p.parts === undefined
+        if (last) {
+          if (focused < 0) notice('nothing_focused')
+          else notice('paste_done', pasted)
+        }
+      }
       if (msg.t === 'take') control = true
       if (msg.t === 'done') {
         control = false
@@ -144,6 +208,7 @@ export const liveHandlers = [
       }
       if (msg.t === 'done') {
         clearInterval(timer)
+        clearInterval(agent)
         closed = true
         client.send(JSON.stringify({ t: 'state', state: 'done', reason: '' }))
         setTimeout(() => client.close(1000, 'bye'), 100)
@@ -152,6 +217,7 @@ export const liveHandlers = [
     client.addEventListener('close', () => {
       closed = true
       clearInterval(timer)
+      clearInterval(agent)
     })
   }),
 ]

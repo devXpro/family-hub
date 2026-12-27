@@ -27,6 +27,10 @@ export function liveSocketURL(loc: Pick<Location, 'protocol' | 'host'>, module: 
 export const LIVE_FRAME = 0x01
 /** The longest text the module takes in one `text` message, in UTF-8 bytes (contract.LiveMaxTextInput). */
 export const LIVE_MAX_TEXT_INPUT = 4 << 10
+/** The longest text message either way, in UTF-8 bytes (contract.LiveMaxText): the hub closes the viewer past it. */
+export const LIVE_MAX_TEXT = 8 << 10
+/** The most characters (code points) of one `paste` the module inserts (contract.LivePasteMax). */
+export const LIVE_PASTE_MAX = 20000
 /** The frame size the box keeps before the module's `meta` says otherwise. */
 export const DEFAULT_FRAME = { w: 1280, h: 800 } as const
 /** Longest title, URL, words and reason kept from a message: anything past it is cut (the hub caps a text message at 8 KiB). */
@@ -55,6 +59,27 @@ export type LiveIncoming =
   | { t: 'state'; state: LiveState; reason: string }
   /** the page's focused field (null: none, the blur) */
   | { t: 'focus'; focus: LiveFocus | null }
+  /** where the agent clicked, 0..1 over the frame (contract.LiveTap) */
+  | { t: 'tap'; x: number; y: number }
+  /** a result line of the person's paste or address (contract.LiveNotice), of a code the viewer knows */
+  | { t: 'notice'; notice: LiveNotice }
+
+/**
+ * The notice codes the viewer knows (contract.LiveNotice…): the module's `address_refused`, `navigate_failed` (the page
+ * did not open), `nothing_focused`,
+ * `paste_partial` (n of m characters) and `paste_done` (shown as nothing), and the viewer's own `clipboard`: the
+ * browser would not let the clipboard be read.
+ */
+export type LiveNoticeCode = 'address_refused' | 'navigate_failed' | 'nothing_focused' | 'paste_partial' | 'paste_done' | 'clipboard'
+const NOTICES: readonly unknown[] = ['address_refused', 'navigate_failed', 'nothing_focused', 'paste_partial', 'paste_done'] satisfies LiveNoticeCode[]
+
+export interface LiveNotice {
+  code: LiveNoticeCode
+  /** characters inserted (paste_partial, paste_done) */
+  n: number
+  /** characters pasted (paste_partial, paste_done) */
+  of: number
+}
 
 /** The kinds of a focused field (contract.LiveFocus…): any other is `other`. */
 export type LiveFocusKind = 'text' | 'email' | 'password' | 'number' | 'tel' | 'url' | 'search' | 'textarea' | 'other'
@@ -113,9 +138,14 @@ export function parseLiveText(data: string): LiveIncoming | null {
     return { t: 'state', state: o.state as LiveState, reason: text(o.reason) }
   }
   if (o.t === 'focus') return { t: 'focus', focus: o.editable === true ? focusOf(o) : null }
+  // Only the agent's clicks: the person's own are drawn here and never echoed.
+  if (o.t === 'tap' && o.by === 'agent' && finite(o.x) && finite(o.y)) return { t: 'tap', x: unit(o.x), y: unit(o.y) }
+  if (o.t === 'notice' && NOTICES.includes(o.code)) return { t: 'notice', notice: { code: o.code as LiveNoticeCode, n: count(o.n), of: count(o.of) } }
   return null
 }
 
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e9 ? v : 0)
 const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : 0)
 
 /** focusOf reads an editable field's report: only known tokens, the rectangle clamped into the frame. */
@@ -294,7 +324,10 @@ export type PointerPhase = 'down' | 'move' | 'up'
 export type LiveButton = 'left' | 'right'
 export type LiveMod = 'shift' | 'ctrl' | 'alt' | 'meta'
 
-/** The viewer's messages (contract.LivePointer, LiveWheel, LiveKey, LiveText, LiveDone, LiveTake, LiveHello). */
+/**
+ * The viewer's messages (contract.LivePointer, LiveWheel, LiveKey, LiveText, LiveDone, LiveTake, LiveHello, and the
+ * optional LivePaste, LiveNavigate and LiveReload).
+ */
 export type LiveOutgoing =
   | { t: 'pointer'; phase: PointerPhase; x: number; y: number; button: LiveButton }
   | { t: 'wheel'; x: number; y: number; dx: number; dy: number }
@@ -304,6 +337,15 @@ export type LiveOutgoing =
   /** «Взять управление»: the person wants control of a screen in watch */
   | { t: 'take' }
   | { t: 'hello'; w: number; h: number; scale: number }
+  /** «Вставить»: the phone's clipboard into the page's focused field, at once */
+  | { t: 'paste'; text: string; part: number; parts: number }
+  /** the address bar's «Перейти» */
+  | { t: 'navigate'; url: string }
+  /** ↻ «Обновить страницу» */
+  | { t: 'reload' }
+
+/** CONTROL_ONLY are the viewer's messages that go only while the person controls the screen (none in watch). */
+export const CONTROL_ONLY: ReadonlySet<LiveOutgoing['t']> = new Set(['pointer', 'wheel', 'key', 'text', 'paste', 'navigate', 'reload'])
 
 /** round4 keeps a normalised coordinate short on the wire. */
 const round4 = (v: number) => Math.round(v * 10_000) / 10_000
@@ -337,6 +379,41 @@ export const utf8Length = (s: string) => new TextEncoder().encode(s).length
 
 /** textFits says whether s may go as one `text` message: not empty, and at most LIVE_MAX_TEXT_INPUT bytes. */
 export const textFits = (s: string) => s.length > 0 && utf8Length(s) <= LIVE_MAX_TEXT_INPUT
+
+/** The most UTF-8 bytes of the text of one part of a paste (contract.LivePastePartBytes). */
+export const LIVE_PASTE_PART_BYTES = 6000
+/** Room in a message for its `t`, `part` and `parts` around the text. */
+const PASTE_FRAME_BYTES = 64
+
+/**
+ * pasteMessages is the clipboard's text as `paste` messages (docs/CONTRACT.md "paste"): at most LIVE_PASTE_MAX
+ * characters (code points), split on character boundaries into parts of at most LIVE_PASTE_PART_BYTES bytes of UTF-8
+ * whose messages, as JSON writes them, keep within LIVE_MAX_TEXT, numbered `part` 1…`parts` in order. `of` is the
+ * clipboard's whole length; `cut` says it was longer than LIVE_PASTE_MAX. Empty text is no message.
+ */
+export function pasteMessages(s: string): { messages: Extract<LiveOutgoing, { t: 'paste' }>[]; of: number; cut: boolean } {
+  const all = Array.from(s)
+  const chars = all.slice(0, LIVE_PASTE_MAX)
+  const texts: string[] = []
+  let cur = ''
+  let raw = 0
+  let encoded = 0
+  for (const c of chars) {
+    const r = utf8Length(c)
+    const e = utf8Length(JSON.stringify(c)) - 2
+    if (cur && (raw + r > LIVE_PASTE_PART_BYTES || encoded + e > LIVE_MAX_TEXT - PASTE_FRAME_BYTES)) {
+      texts.push(cur)
+      cur = ''
+      raw = 0
+      encoded = 0
+    }
+    cur += c
+    raw += r
+    encoded += e
+  }
+  if (cur) texts.push(cur)
+  return { messages: texts.map((text, i) => ({ t: 'paste', text, part: i + 1, parts: texts.length })), of: all.length, cut: all.length > chars.length }
+}
 
 // ---------------------------------------------------------------- the state machine
 
@@ -391,6 +468,10 @@ export interface LiveModel {
    * clears it; a reconnect keeps it.
    */
   restart?: LiveRestart
+  /** the last result line (the module's `notice`, or the viewer's own), numbered so a repeat shows again */
+  notice?: LiveNotice & { seq: number }
+  /** the agent's last click (the module's `tap`), numbered so each one ripples */
+  agentTap?: Point & { seq: number }
 }
 
 /**
@@ -430,6 +511,10 @@ export type LiveEvent =
   | { type: 'take' }
   /** the module's `focus`: the page's focused field, or none */
   | { type: 'focus'; focus: LiveFocus | null }
+  /** a result line: the module's `notice`, or the viewer's own */
+  | { type: 'notice'; notice: LiveNotice }
+  /** the module's `tap`: the agent clicked at x, y */
+  | { type: 'tap'; x: number; y: number }
   | { type: 'close'; code: number; reason: string }
   /** a new connection: «Открыть здесь», «Открыть снова», «Попробовать снова», or a quiet reconnect */
   | { type: 'connect' }
@@ -483,6 +568,11 @@ export function liveReducer(m: LiveModel, e: LiveEvent): LiveModel {
       return m.words || !e.title ? { ...m, drops: 0 } : { ...m, words: e.title, drops: 0 }
     case 'meta':
       return { ...m, meta: e.meta, drops: 0 }
+    case 'notice':
+      // `paste_done` is shown as nothing: the text on the page says it.
+      return e.notice.code === 'paste_done' ? m : { ...m, notice: { ...e.notice, seq: (m.notice?.seq ?? 0) + 1 } }
+    case 'tap':
+      return { ...m, agentTap: { x: e.x, y: e.y, seq: (m.agentTap?.seq ?? 0) + 1 } }
     case 'focus':
       // A field counts only while the person controls the screen: never in watch (the module sends none there).
       return { ...m, focus: e.focus && m.phase === 'live' && !m.watch && !m.pending ? e.focus : undefined, drops: 0 }
@@ -550,6 +640,21 @@ export function splitURL(raw: string): { host: string; rest: string } {
   if (!u.host) return { host: '', rest: raw }
   const rest = (u.pathname === '/' && !u.search && !u.hash ? '' : u.pathname) + u.search + u.hash
   return { host: u.host, rest }
+}
+
+/**
+ * addressOf is the address bar's short form of the page's address: the host alone, with whether it is https (the
+ * lock). Something that is no http(s) URL with a host is shown as it is, with no lock. Text only.
+ */
+export function addressOf(raw: string): { host: string; secure: boolean } {
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return { host: raw, secure: false }
+  }
+  if (!u.host || (u.protocol !== 'https:' && u.protocol !== 'http:')) return { host: raw, secure: false }
+  return { host: u.hostname, secure: u.protocol === 'https:' }
 }
 
 // ---------------------------------------------------------------- geometry and zoom

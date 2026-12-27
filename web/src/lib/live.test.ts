@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addressOf,
+  CONTROL_ONLY,
+  LIVE_MAX_TEXT,
+  LIVE_PASTE_MAX,
+  pasteMessages,
+  LIVE_PASTE_PART_BYTES,
   fieldOnScreen,
   fieldView,
   FIELD_SCALE,
@@ -685,5 +691,75 @@ describe('the auto-pan above the keyboard', () => {
     // A tablet's wide box needs little zoom.
     const wide = { width: 800, height: 500 }
     expect(fieldView(rect, baseView(wide, { width: 800, height: 700 }), wide, { width: 800, height: 700 }, frame).scale).toBeCloseTo((FIELD_SCALE * 1280) / 800, 6)
+  })
+})
+
+describe('paste, address, reload, the agent’s tap and notices (LIVE-SPEC)', () => {
+  it('reads the agent’s tap, clamped into the frame, and nothing that is not the agent’s', () => {
+    expect(parseLiveText('{"t":"tap","x":0.42,"y":0.31,"by":"agent"}')).toEqual({ t: 'tap', x: 0.42, y: 0.31 })
+    expect(parseLiveText('{"t":"tap","x":1.7,"y":-2,"by":"agent"}')).toEqual({ t: 'tap', x: 1, y: 0 })
+    expect(parseLiveText('{"t":"tap","x":0.4,"y":0.3}')).toBeNull()
+    expect(parseLiveText('{"t":"tap","x":0.4,"y":0.3,"by":"person"}')).toBeNull()
+    expect(parseLiveText('{"t":"tap","x":"0.4","y":0.3,"by":"agent"}')).toBeNull()
+  })
+
+  it('reads the notices it knows, with their counts, and drops any other code', () => {
+    expect(parseLiveText('{"t":"notice","code":"paste_partial","n":150,"of":3000}')).toEqual({ t: 'notice', notice: { code: 'paste_partial', n: 150, of: 3000 } })
+    expect(parseLiveText('{"t":"notice","code":"address_refused"}')).toEqual({ t: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(parseLiveText('{"t":"notice","code":"nothing_focused","n":-1,"of":1.5}')).toEqual({ t: 'notice', notice: { code: 'nothing_focused', n: 0, of: 0 } })
+    expect(parseLiveText('{"t":"notice","code":"paste_done","n":7,"of":7}')).toEqual({ t: 'notice', notice: { code: 'paste_done', n: 7, of: 7 } })
+    expect(parseLiveText('{"t":"notice","code":"navigate_failed"}')).toEqual({ t: 'notice', notice: { code: 'navigate_failed', n: 0, of: 0 } })
+    expect(parseLiveText('{"t":"notice","code":"clipboard"}')).toBeNull()
+    expect(parseLiveText('{"t":"notice","code":"Your bank wants <b>you</b>"}')).toBeNull()
+  })
+
+  it('sends a short clipboard as part 1 of 1, and a long one in ordered parts that each fit a message', () => {
+    expect(pasteMessages('Всем привет!')).toEqual({ messages: [{ t: 'paste', text: 'Всем привет!', part: 1, parts: 1 }], of: 12, cut: false })
+    expect(pasteMessages('')).toEqual({ messages: [], of: 0, cut: false })
+    const bytes = (m: object) => new TextEncoder().encode(JSON.stringify(m)).length
+    // A whole 20 000-character Cyrillic paste (40 000 bytes): parts of at most 6000 bytes, in order, all of it.
+    const long = 'ж'.repeat(20000)
+    const { messages, of, cut } = pasteMessages(long)
+    expect(of).toBe(20000)
+    expect(cut).toBe(false)
+    expect(messages.length).toBe(7)
+    messages.forEach((m, i) => {
+      expect(m.part).toBe(i + 1)
+      expect(m.parts).toBe(7)
+      expect(new TextEncoder().encode(m.text).length).toBeLessThanOrEqual(LIVE_PASTE_PART_BYTES)
+      expect(bytes(m)).toBeLessThan(LIVE_MAX_TEXT)
+    })
+    expect(messages.map((m) => m.text).join('')).toBe(long)
+    // An emoji (two UTF-16 units) is never split; text JSON escapes goes in smaller parts that still fit.
+    const emoji = pasteMessages('😀'.repeat(5000)).messages
+    for (const m of emoji) expect(Array.from(m.text).every((c) => c === '😀')).toBe(true)
+    for (const m of pasteMessages('"\u0001'.repeat(4000)).messages) expect(bytes(m)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
+    // Past LIVE_PASTE_MAX characters only the first go, and it says so.
+    const over = pasteMessages('a'.repeat(LIVE_PASTE_MAX + 5))
+    expect(over.cut).toBe(true)
+    expect(over.of).toBe(LIVE_PASTE_MAX + 5)
+    expect(over.messages.map((m) => m.text).join('').length).toBe(LIVE_PASTE_MAX)
+  })
+
+  it('shows the address bar’s domain, with the lock only for https', () => {
+    expect(addressOf('https://shop.example.net/login?next=/cart')).toEqual({ host: 'shop.example.net', secure: true })
+    expect(addressOf('http://4pda.to:8080/forum')).toEqual({ host: '4pda.to', secure: false })
+    expect(addressOf('about:blank')).toEqual({ host: 'about:blank', secure: false })
+    expect(addressOf('not a url')).toEqual({ host: 'not a url', secure: false })
+  })
+
+  it('numbers each notice and each agent tap, stays silent for paste_done, and sends the new input only in control', () => {
+    let m = liveReducer({ ...initialLive, phase: 'live', framed: true }, { type: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(m.notice).toEqual({ code: 'address_refused', n: 0, of: 0, seq: 1 })
+    m = liveReducer(m, { type: 'notice', notice: { code: 'address_refused', n: 0, of: 0 } })
+    expect(m.notice?.seq).toBe(2)
+    expect(liveReducer(m, { type: 'notice', notice: { code: 'paste_done', n: 3, of: 3 } })).toBe(m)
+    m = liveReducer(m, { type: 'tap', x: 0.5, y: 0.25 })
+    m = liveReducer(m, { type: 'tap', x: 0.5, y: 0.25 })
+    expect(m.agentTap).toEqual({ x: 0.5, y: 0.25, seq: 2 })
+    const over = { ...initialLive, phase: 'ended' as const }
+    expect(liveReducer(over, { type: 'tap', x: 0.5, y: 0.5 })).toBe(over)
+    for (const t of ['paste', 'navigate', 'reload', 'pointer', 'wheel', 'key', 'text'] as const) expect(CONTROL_ONLY.has(t)).toBe(true)
+    for (const t of ['done', 'take', 'hello'] as const) expect(CONTROL_ONLY.has(t)).toBe(false)
   })
 })
