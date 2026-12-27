@@ -291,11 +291,12 @@ Packages worth knowing:
   push token, device keys, a `requires: device` confirmation taken quietly and answered from the person's list, a trust
   confirmation only with `trust` in `confirm_features`, and their agree keys for forms;
   their FCM pushes (`fcm_test.go`): the token by session and by the device's secret, calls, alerts and confirmations as
-  FCM pushes, test pushes, a quiet hub alert and an alert of a group with `quiet` and `collapse` sealed (never in an
-  iPhone's sealed JSON), a hub alert in the Android phone's `lang`, the largest call and confirmation within FCM's
-  4096 bytes, FCM's answers that drop a device and those that do not, an FCM token never matched against an APNs
-  token, `FH_PUSH_RELAY_ANDROID`'s own relay and pause, its `Retry-After` and pause never delaying an iPhone of the
-  same item, and a push through the real relay to the fake FCM.
+  FCM pushes, test pushes (a test call with `exp` and `cap`, a test alert without), a quiet hub alert and an alert of a
+  group with `quiet` and `collapse` sealed (never in an iPhone's sealed JSON), a hub alert in the Android phone's
+  `lang`, the largest call and confirmation within FCM's 4096 bytes, FCM's answers that drop a device and those that
+  do not, an FCM token never matched against an APNs token, `FH_PUSH_RELAY_ANDROID`'s own relay and pause, its `Retry-After` and pause never postponing an iPhone of the
+  same item, a hanging Android relay holding at most half the delivery workers while another person's iPhone call and
+  alert go out at once (`TestFCMSlowRelayHoldsNoIPhone`), and a push through the real relay to the fake FCM.
 - `internal/pushrelay`, `cmd/pushrelay`: the relay's wire, signature, replays, limits and payload shapes against fakes of
   Apple (`apns/apnstest`) and of Google's token endpoint and FCM (`fcm/fcmtest`, which checks the RS256 assertion):
   FCM's request, its rules and refusals, a relay with FCM alone or APNs alone, the service account file's checks.

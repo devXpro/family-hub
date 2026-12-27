@@ -30,8 +30,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   token takes what an iPhone takes: hub alerts in its `lang`, and both test pushes (the web shows its ring switch and
   test rows then). What an iPhone's push says outside the seal travels sealed to it: a quiet hub alert says
   `"quiet": true`, and an alert of a group its `collapse` (the iPhone's `apns-collapse-id`), the tag the app posts it
-  under. The Android relay's `Retry-After` and pause never delay an iPhone or a watch of the same item. An FCM token
-  is matched against FCM tokens only when another device holds it, never against an APNs token.
+  under. The Android relay's `Retry-After` and pause hold back Android phones only, never the retry of an iPhone or a
+  watch of the same item; a slow or hanging Android relay holds at most half of the hub's 8 delivery workers, each for
+  at most 15 s (an Android push that finds that half busy waits for its next round), so the other half keeps
+  delivering iPhones' and watches' pushes. An FCM token is matched against FCM tokens only when another device holds
+  it, never against an APNs token.
 - **Push relay: FCM HTTP v1** next to APNs (`PUSHRELAY_FCM_CREDENTIALS_FILE`, `PUSHRELAY_FCM_APPS`): a relay may hold
   the APNs key, a Firebase service account, or both, and `/v1/info` lists its Android apps (`fcm`). The service account
   file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of

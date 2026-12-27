@@ -1579,11 +1579,14 @@ so no message of one kind reads as another.
     applicationId as the topic; Google refusing that account pauses Android pushes alone. The Android relay is another
     operator's (whoever ships the Android app): it learns which hubs push to which Android installs, and can drop or
     delay their pushes, or have an Android phone's entry dropped (FCM's `UNREGISTERED`, as Apple's relay can an
-    iPhone's with a refused VoIP token), but cannot open one or make one the app accepts. It never delays an iPhone's
-    or a watch's push: its `Retry-After` and its pause hold back Android phones only. Delivery is at least once: every
-    push carries the notification `id` and `t0` inside the seal, an apns-id made of the notification and the device,
-    and an alert the notification id as its collapse id (an FCM push has neither: an Android phone's carries a hub
-    alert's group, and its quiet, sealed); devices deduplicate by `id`.
+    iPhone's with a refused VoIP token), but cannot open one or make one the app accepts. Its `Retry-After` and its
+    pause hold back Android phones only, never an iPhone's or a watch's retry. Hanging, it holds at most half of the
+    hub's delivery workers, each for at most 15 s (an Android push that finds that half busy waits for its next round
+    without being sent), so the other half keeps delivering iPhones' and watches' pushes, calls included, at 4 items
+    at a time instead of 8. Delivery is at least once: every push carries the notification `id` and `t0` inside the
+    seal, an apns-id made of the notification and the device, and an alert the notification id as its collapse id (an
+    FCM push has neither: an Android phone's carries a hub alert's group, and its quiet, sealed); devices deduplicate
+    by `id`.
   - *Data and its end.* The texts of an item are kept until its result, then cleared; the item (ids, times, the
     result) is forgotten after 7 days. A person who is removed, disabled or past their term loses their devices and
     switches, and their open items end `refused`/`person` with their capabilities forgotten (the person's erase, at
