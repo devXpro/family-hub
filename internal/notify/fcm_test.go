@@ -2,11 +2,14 @@ package notify
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -130,6 +133,15 @@ func TestFCMCallAndAlert(t *testing.T) {
 		assert.Equal(t, []string{pushrelay.PushVoIP, pushrelay.PushAlert}[i], req.PushType, kind)
 		p, _ := e.open(req)
 		assert.Equal(t, KindTest, p.Kind, kind)
+		// The phone never sees the push type: a test call is the test push with exp, cap and api, as every call.
+		if kind == "call" {
+			assert.NotZero(t, p.Exp, kind)
+			assert.Len(t, p.Cap, 43, kind)
+			assert.NotEmpty(t, p.API, kind)
+		} else {
+			assert.Zero(t, p.Exp, kind)
+			assert.Empty(t, p.Cap+p.API, kind)
+		}
 	}
 }
 
@@ -258,6 +270,96 @@ func TestFCMRetryAfterHoldsNoIPhone(t *testing.T) {
 	assert.Equal(t, e.clk.now().Add(2*retryFirst), it.NextAt, "doubled, the iPhone's")
 	assert.Len(t, relay.pushes(), 1, "paused: not sent again")
 	assert.Len(t, e.relay.pushes(), 2)
+}
+
+// hangingRelay is an Android relay that never answers: every push waits until the hub gives up on it. It counts the
+// pushes in flight, and the most at once.
+type hangingRelay struct {
+	mu            sync.Mutex
+	flight, most  int
+	sent, expired int
+}
+
+func (r *hangingRelay) Send(ctx context.Context, _ pushrelay.SendRequest) (pushrelay.Answer, error) {
+	r.mu.Lock()
+	r.sent++
+	r.flight++
+	r.most = max(r.most, r.flight)
+	r.mu.Unlock()
+	<-ctx.Done()
+	r.mu.Lock()
+	r.flight--
+	r.expired++
+	r.mu.Unlock()
+	return pushrelay.Answer{}, ctx.Err()
+}
+
+func (*hangingRelay) Info(context.Context) (pushrelay.Info, error) { return pushrelay.Info{}, nil }
+
+func (r *hangingRelay) counts() (flight, most, sent int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.flight, r.most, r.sent
+}
+
+// TestFCMSlowRelayHoldsNoIPhone: an Android relay that hangs holds at most half of the hub's delivery workers, so with
+// more Android pushes due than there are workers, another person's iPhone call and alert still go out at once; the
+// Android pushes that found the FCM slots taken wait for their next round, pending, without being sent. An FCM push
+// gives up after fcmSendTimeout, Apple's keep sendTimeout.
+func TestFCMSlowRelayHoldsNoIPhone(t *testing.T) {
+	e := newAndroidEnv(t)
+	e.svc.opts = Options{Now: e.clk.now, DispatchEvery: 10 * time.Millisecond, ResultsEvery: time.Hour,
+		SyncEvery: time.Hour, SweepEvery: time.Hour}.withDefaults()
+	require.Equal(t, 8, e.svc.opts.Workers, "the production setting")
+	relay := &hangingRelay{}
+	e.svc.AndroidRelay = relay
+	e.fcmPhone("dAlice-Android-00001", nil)
+	phone := e.device("dBella-iPhone-000001", bella, false)
+	var android []string
+	for i := range 12 { // more than the hub's 8 workers
+		android = append(android, e.take(e.item(fmt.Sprintf("a%d", i), contract.NotifyAlert, alice))...)
+	}
+	require.NoError(t, e.svc.OnStart(ctx))
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		require.NoError(t, e.svc.OnStop(stop))
+	})
+	require.Eventually(t, func() bool {
+		flight, _, _ := relay.counts()
+		return flight >= 4
+	}, 5*time.Second, time.Millisecond, "Android pushes hang at the relay")
+
+	start := time.Now()
+	e.take(e.item("call", contract.NotifyCall, bella), e.item("note", contract.NotifyAlert, bella))
+	require.Eventually(t, func() bool {
+		var call, alert bool
+		for _, p := range e.relay.pushes() {
+			call = call || p.Token == phone.VoIPToken
+			alert = alert || p.Token == phone.AlertToken
+		}
+		return call && alert
+	}, 3*time.Second, 5*time.Millisecond, "the iPhone's call and alert wait for the Android relay")
+	t.Logf("with the Android relay hanging, the iPhone's call and alert went out after %v",
+		time.Since(start).Round(time.Millisecond))
+
+	_, most, sent := relay.counts()
+	assert.Equal(t, 4, most, "never more than half the workers at the Android relay")
+	assert.Equal(t, 4, sent, "the others were not sent")
+	// An Android push that found the slots taken is tried again at its next round; the 4 in flight hold their round's
+	// lease.
+	assert.Eventually(t, func() bool {
+		waiting := 0
+		for _, id := range android {
+			it := e.st.item(t, id)
+			if it.Attempts == 1 && it.State == StatePending && len(it.Targets) == 1 &&
+				it.Targets[0].Status == TargetPending && it.NextAt.Equal(e.clk.now().Add(retryFirst)) {
+				waiting++
+			}
+		}
+		return waiting == 8
+	}, 3*time.Second, 5*time.Millisecond)
+	assert.Less(t, fcmSendTimeout, sendTimeout)
 }
 
 // targetOf is the target of device in item it.

@@ -48,8 +48,8 @@ const (
 	RetryWithin = 2 * time.Second
 
 	// SendWithin bounds one Send, every token exchange and attempt in it, the wait for another send's token exchange
-	// too: below the hub's 35 s for one push, so a push the hub gave up on is not still on its way.
-	SendWithin = 30 * time.Second
+	// too: below the hub's 15 s for one FCM push, so a push the hub gave up on is not still on its way.
+	SendWithin = 12 * time.Second
 
 	// MaxTTL is FCM's longest time to live: four weeks.
 	MaxTTL = 28 * 24 * time.Hour

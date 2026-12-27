@@ -47,6 +47,10 @@ const (
 // pauses those alone, never Apple's environments.
 const pauseFCM = "fcm"
 
+// fcmSendTimeout bounds one FCM push through the Android relay, which tries FCM within fcm.SendWithin: shorter than
+// sendTimeout, as it holds a delivery worker that the hub's other pushes may be waiting for.
+const fcmSendTimeout = 15 * time.Second
+
 // outcome is what became of one push.
 type outcome struct {
 	status     string        // TargetSent, TargetPending, TargetDropped or TargetFailed
@@ -168,8 +172,8 @@ func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now ti
 	wg.Wait()
 
 	// The next round: the backoff, or a relay's Retry-After or pause when it is longer. An Android phone's (another
-	// relay's, another operator's) counts only when no other device is still to get the item: it never holds back an
-	// iPhone's retry, and the Android phone is tried with the iPhone's, its pause still kept by push.
+	// relay's, another operator's) counts only when no other device is still to get the item, so it never postpones an
+	// iPhone's or a watch's retry; the Android phone is tried with theirs, its pause still kept by push.
 	retryAt := now.Add(backoff(it.Attempts))
 	var fcmAt time.Time
 	others := false
@@ -432,7 +436,21 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	if until, paused := s.paused(pause, now); paused {
 		return outcome{status: TargetPending, retryAfter: until.Sub(now), env: pause}
 	}
-	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	timeout := sendTimeout
+	if android {
+		// A slow or hanging Android relay holds at most half the delivery workers, each for at most fcmSendTimeout: the
+		// other half keeps delivering everyone's pushes. A push that finds that half taken waits for its next round
+		// without sending, so it holds no worker.
+		select {
+		case s.fcmSends <- struct{}{}:
+			defer func() { <-s.fcmSends }()
+		default:
+			log.Debug("notify: every FCM slot is taken; the push waits for its next round")
+			return outcome{status: TargetPending}
+		}
+		timeout = fcmSendTimeout
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req := pushrelay.SendRequest{Token: token, Env: d.Env, PushType: pushType, Topic: topic, Priority: priorityNow,
 		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
