@@ -218,6 +218,60 @@ func TestFCMHubAlertLanguage(t *testing.T) {
 	assert.Equal(t, "Туннель не работает", e.hubItem("k", alice).Title)
 }
 
+// TestFCMRetryAfterHoldsNoIPhone: the Android relay's Retry-After, or a pause of Android pushes, never holds back an
+// iPhone of the same item that is still to get it: the next round is the iPhone's backoff, and the Android phone is
+// tried with it (paused, it is not sent to). With no other device left to try, the Android relay's Retry-After counts.
+func TestFCMRetryAfterHoldsNoIPhone(t *testing.T) {
+	e := newAndroidEnv(t)
+	relay := &fakeRelay{answers: map[string][]relayAnswer{}}
+	e.svc.AndroidRelay = relay
+	d := e.fcmPhone("dAlice-Android-00001", nil)
+	ios := e.device("dAlice-iPhone-000001", alice, false)
+	relay.answer(d.FCMToken, relayAnswer{err: relayRefusal(pushrelay.RefusedRateLimited, 6*time.Hour)})
+	e.relay.answer(ios.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}}, relayAnswer{ans: pushrelay.Answer{
+		Status: 200}})
+	id := e.take(e.item("a1", contract.NotifyAlert, alice))[0]
+	it := e.deliver(id)
+	assert.Equal(t, e.clk.now().Add(retryFirst), it.NextAt, "the iPhone's backoff, not the Android relay's 6 h")
+
+	e.clk.add(retryFirst)
+	it = e.deliver(id)
+	assert.Equal(t, TargetSent, targetOf(t, it, ios.ID).Status, "the iPhone got it at its own retry")
+	assert.Equal(t, TargetPending, targetOf(t, it, d.ID).Status)
+	assert.Equal(t, e.clk.now().Add(6*time.Hour), it.NextAt, "the Android phone alone: its relay's Retry-After")
+	assert.Len(t, relay.pushes(), 2, "tried again with the iPhone")
+
+	// Google refusing the Android relay's account pauses Android pushes; an iPhone that Apple answers 503 is tried
+	// again at its backoff, and the paused Android phone is not sent to meanwhile.
+	e = newAndroidEnv(t)
+	relay = &fakeRelay{answers: map[string][]relayAnswer{}}
+	e.svc.AndroidRelay = relay
+	d = e.fcmPhone("dAlice-Android-00001", nil)
+	ios = e.device("dAlice-iPhone-000001", alice, false)
+	relay.answer(d.FCMToken, relayAnswer{err: relayRefusal(pushrelay.RefusedKey, 0)})
+	e.relay.answer(ios.AlertToken, relayAnswer{ans: pushrelay.Answer{Status: 503}})
+	id = e.take(e.item("a1", contract.NotifyAlert, alice))[0]
+	it = e.deliver(id)
+	assert.Equal(t, e.clk.now().Add(retryFirst), it.NextAt, "not the 10 minutes of the pause")
+	e.clk.add(retryFirst)
+	it = e.deliver(id)
+	assert.Equal(t, e.clk.now().Add(2*retryFirst), it.NextAt, "doubled, the iPhone's")
+	assert.Len(t, relay.pushes(), 1, "paused: not sent again")
+	assert.Len(t, e.relay.pushes(), 2)
+}
+
+// targetOf is the target of device in item it.
+func targetOf(t *testing.T, it Item, device string) Target {
+	t.Helper()
+	for _, tg := range it.Targets {
+		if tg.Device == device {
+			return tg
+		}
+	}
+	require.Failf(t, "no target", "device %s", device)
+	return Target{}
+}
+
 // TestFCMConfirm: an Android phone with keys and an FCM token gets a confirmation's push, sealed as an iPhone's,
 // with its own capability; muted, it gets none and stays a quiet device.
 func TestFCMConfirm(t *testing.T) {
