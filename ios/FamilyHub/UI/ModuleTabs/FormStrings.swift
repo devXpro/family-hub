@@ -106,8 +106,8 @@ extension L.Forms {
 
     static var prefillOther: LocalizedStringResource {
         .init("ios.forms.prefill.other",
-              defaultValue: "This data is saved on another iPhone. Empty fields stay unchanged.", table: "Forms",
-              comment: "Under the card of saved fields when the data was saved on another of the person's iPhones: only that iPhone can open it; empty fields keep the saved values.")
+              defaultValue: "This data is saved on another device. Empty fields stay unchanged.", table: "Forms",
+              comment: "Under the card of saved fields when the data was saved on another of the person's devices (an iPhone or an Android phone): only that device can open it; empty fields keep the saved values.")
     }
 
     static var prefillGone: LocalizedStringResource {

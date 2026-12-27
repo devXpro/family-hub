@@ -163,6 +163,20 @@ struct ExportTests {
                                       bundleKey: mine.record.bundlePublic, binding: Self.binding) == .notHere)
     }
 
+    @Test func anAndroidPhonesBundleIsNamedAsAnotherDevice() throws {
+        let mine = Self.phone()
+        let other = Self.phone()
+        let item = Self.item("r1", try Self.seal(other))
+        let print = other.record.agreeFingerprint
+        #expect(ExportPreflight.check(item, export: Self.mapping, own: mine.record.agreeKID, others: [],
+                                      otherDevices: [print], bundleKey: mine.record.bundlePublic,
+                                      binding: Self.binding) == .otherDevice)
+        let (open, skipped) = ExportPreflight.split([item], export: Self.mapping, own: mine.record.agreeKID,
+                                                    others: [], otherDevices: [print],
+                                                    bundleKey: mine.record.bundlePublic, binding: Self.binding)
+        #expect(open.isEmpty && skipped.map(\.reason) == [.otherDevice])
+    }
+
     @Test func aBundleSignedByAnotherKeyIsNotMadeHere() throws {
         let phone = Self.phone()
         // Sealed to this phone's own agree key, but signed with a key that is not its bundle key.

@@ -238,6 +238,8 @@ false when absent, hub v1.9.0) whether the hub takes an Apple Watch's own alert 
   `tab(moduleID:language:)` (`GET /api/account/modules/{id}/tab?lang=`) and `tabAction(moduleID:language:_:)` (`POST …/tab/action?lang=`). The 409s are
   `pushOff`, `deviceTaken` and `tooManyDevices`; a refused tab action is `422 actionRefused`, whose sentence for the
   person is `HubError.refusal` (show it as plain text). A `HubAPI` that does not implement these answers `notFound`.
+- **`PushPlatform`** is `ios`, `watchos`, `android` or `other(String)`: a device of a platform this app does not know
+  never fails a device list or the settings, and is written back as the hub wrote it.
 - **`PushDeviceEntry`**: what the app keeps per (hub origin, person, platform): a random device id
   (`^[A-Za-z0-9_-]{16,64}$`), a random 32-byte seal key, the platform and, once registered, the device's secret.
   `Codable` (snake_case, the key as standard base64) for the watch's hand-over to the phone; `description` never prints
