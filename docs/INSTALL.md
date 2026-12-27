@@ -816,7 +816,9 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
 - `FH_PUSH_RELAY_ANDROID`: the relay of the Android app's pushes, when it is not `FH_PUSH_RELAY`'s (empty, the
   default: the same relay). The Android app's publisher runs it with their Firebase project's service account; the
   iPhone app's relay usually has none, so set it to the relay that publisher names. Same rules as `FH_PUSH_RELAY`, and
-  only with pushes on.
+  only with pushes on. The hub reads that relay's `GET /v1/info` (`FH_PUSH_RELAY`'s when it is empty) and says `fcm`
+  in its discovery document only while the relay lists the Android app: left at an iPhone-only relay, Android phones
+  register no push token and confirm from the app's list.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's

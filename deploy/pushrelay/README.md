@@ -47,7 +47,9 @@ environment are refused with 403 `env` before they reach Apple, and hubs refuse 
 ### FCM, for an Android app
 
 Skip this for a relay of Apple's pushes alone. For a relay of an Android app's alone, of section 2 make only `secrets/`
-and `.env` (`cp .env.example .env`), uncomment the empty `PUSHRELAY_APNS_KEY_FILE=` in it and empty the APNs ids.
+and `.env` (`cp .env.example .env`), uncomment the empty `PUSHRELAY_APNS_KEY_FILE=` in it and empty the APNs ids. A
+relay with an empty key file and APNs ids, `PUSHRELAY_TOPICS` or a `PUSHRELAY_ENVS` other than `production` refuses
+to start, naming them: on a relay for both, a lost key file line stops it rather than switching Apple off.
 
 In the Firebase console, open the project of the Android app, then Project settings → Service accounts → Generate new
 private key, and download its JSON once. The account needs only to send FCM messages for the project (the console's

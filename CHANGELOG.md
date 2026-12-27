@@ -21,25 +21,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   when it lists `mint`, and its sealed bundles pass the 1.21.0 export like an iPhone's; the module's result names it
   `Android phone`. No default names an Android app: a hub that does not add one keeps every status code and behaviour,
   and only a few error texts for requests the official apps never send now mention Android.
-- **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says
-  `"fcm": true`), and its calls, alerts and confirmations go as FCM data messages with the same sealed `{"r","s"}`
-  payload; a call's texts are shortened to FCM's 4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device
-  as Apple's refusal of a VoIP token does; `SENDER_ID_MISMATCH` clears the token and keeps the phone's keys.
-  `FH_PUSH_RELAY_ANDROID` sends Android pushes through a relay of their own (the Firebase project is the Android app's
-  publisher's), else through `FH_PUSH_RELAY`'s; the stock compose file passes it to the hub. An Android phone with a
-  token takes what an iPhone takes: hub alerts in its `lang`, and both test pushes (the web shows its ring switch and
-  test rows then). What an iPhone's push says outside the seal travels sealed to it: a quiet hub alert says
-  `"quiet": true`, and an alert of a group its `collapse` (the iPhone's `apns-collapse-id`), the tag the app posts it
-  under. The Android relay's `Retry-After` and pause hold back Android phones only, never the retry of an iPhone or a
-  watch of the same item; a slow or hanging Android relay holds at most half of the hub's 8 delivery workers, each for
-  at most 15 s (an Android push that finds that half busy waits for its next round), so the other half keeps
-  delivering iPhones' and watches' pushes. An FCM token is matched against FCM tokens only when another device holds
-  it, never against an APNs token.
+- **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says `"fcm": true`
+  while the relay of Android pushes lists the app in its `/v1/info`, or has not answered yet), and its calls, alerts and
+  confirmations go as FCM data messages with the same sealed `{"r","s"}` payload; a call's texts are shortened to FCM's
+  4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device as Apple's refusal of a VoIP token does;
+  `SENDER_ID_MISMATCH` clears the token and keeps the phone's keys. `FH_PUSH_RELAY_ANDROID` sends Android pushes through
+  a relay of their own (the Firebase project is the Android app's publisher's), else through `FH_PUSH_RELAY`'s; the
+  stock compose file passes it to the hub. An Android phone with a token takes what an iPhone takes: hub alerts in its
+  `lang`, and both test pushes (the web shows its ring switch and test rows then); without one, a test call ends
+  `no_devices` as an iPhone's without a VoIP token. What an iPhone's push says outside the seal travels sealed to it: a
+  quiet hub alert says `"quiet": true`, and an alert of a group its `collapse` (the iPhone's `apns-collapse-id`), the
+  tag the app posts it under. The Android relay's `Retry-After` and pause hold back Android phones only, never the retry
+  of an iPhone or a watch of the same item; a slow or hanging Android relay holds at most half of the hub's 8 delivery
+  workers, each for at most 15 s (an Android push that finds that half busy waits for its next round), so the other half
+  keeps delivering iPhones' and watches' pushes. An FCM token is matched against FCM tokens only when another device
+  holds it, never against an APNs token.
 - **Push relay: FCM HTTP v1** next to APNs (`PUSHRELAY_FCM_CREDENTIALS_FILE`, `PUSHRELAY_FCM_APPS`): a relay may hold
   the APNs key, a Firebase service account, or both, and `/v1/info` lists its Android apps (`fcm`). The service account
   file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of
   a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
-  is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
+  is at most a day. `/v1/info` leaves `topics` out on a relay without APNs. A relay without the APNs key refuses to
+  start when APNs settings are set (a lost key file line never switches Apple off), Google's refusal of the service
+  account is remembered for 30 s up to 5 minutes rather than asked again at every push, and the assertion's `iat` is
+  a minute back, so a relay clock a little ahead is no refusal.
 
 ## [1.21.0] - 2026-12-26
 
