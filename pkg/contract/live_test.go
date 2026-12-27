@@ -2,6 +2,7 @@ package contract
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +16,8 @@ func TestLiveInputMessagesWire(t *testing.T) {
 		v    any
 		want string
 	}{
-		{LivePaste{T: LiveMsgPaste, Text: "a\nб"}, `{"t":"paste","text":"a\nб"}`},
+		{LivePaste{T: LiveMsgPaste, Text: "a\nб", Part: 1, Parts: 1}, `{"t":"paste","text":"a\nб","part":1,"parts":1}`},
+		{LivePaste{T: LiveMsgPaste, Text: "б", Part: 2, Parts: 7}, `{"t":"paste","text":"б","part":2,"parts":7}`},
 		{LiveNavigate{T: LiveMsgNavigate, URL: "https://4pda.to/"}, `{"t":"navigate","url":"https://4pda.to/"}`},
 		{LiveReload{T: LiveMsgReload}, `{"t":"reload"}`},
 		{LiveTap{T: LiveMsgTap, X: 0.42, Y: 0.31, By: LiveTapByAgent}, `{"t":"tap","x":0.42,"y":0.31,"by":"agent"}`},
@@ -29,4 +31,8 @@ func TestLiveInputMessagesWire(t *testing.T) {
 		assert.JSONEq(t, c.want, string(b))
 	}
 	assert.Equal(t, 20000, LivePasteMax)
+	// A part of LivePastePartBytes of plain text fits a message with room to spare.
+	part, err := json.Marshal(LivePaste{T: LiveMsgPaste, Text: strings.Repeat("ж", LivePastePartBytes/2), Part: 99, Parts: 99})
+	require.NoError(t, err)
+	assert.Less(t, len(part), LiveMaxText)
 }

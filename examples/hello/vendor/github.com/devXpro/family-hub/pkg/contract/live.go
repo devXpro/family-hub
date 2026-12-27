@@ -291,17 +291,25 @@ type LiveHello struct {
 	Scale float64 `json:"scale,omitempty"`
 }
 
-// LivePasteMax is the most characters (runes) of LivePaste.Text a module inserts. The message as a whole must still
-// fit LiveMaxText, which the hub enforces (it closes the viewer with LiveCloseLimits past it): a viewer sends the
-// longest start of the clipboard that fits both, and says how much of it went (LiveNoticePastePartial).
+// LivePasteMax is the most characters (runes) of one paste a module inserts, over all its parts.
 const LivePasteMax = 20000
 
+// LivePastePartBytes is the most UTF-8 bytes of the text of one part of a paste: a paste longer than that goes in
+// parts, split on rune boundaries, so every message keeps within the hub's LiveMaxText (the hub closes the viewer with
+// LiveCloseLimits past it) and a whole LivePasteMax paste passes any hub. Text that JSON escapes (quotes, backslashes,
+// control characters) goes in smaller parts, so the message as encoded still fits LiveMaxText.
+const LivePastePartBytes = 6000
+
 // LivePaste (viewer to module, optional) is the phone's clipboard text, inserted at once into the page's focused field
-// (one atomic insert, never typed key by key). With no editable field focused the module answers LiveNotice
-// LiveNoticeNothingFocused; with only part of it inserted, LiveNoticePastePartial.
+// (an atomic insert per part, never typed key by key). It comes in Parts messages, Part 1..Parts in order (a short
+// paste is part 1 of 1; both absent counts as 1 of 1): insert each part at the caret as it arrives, and after the last
+// answer LiveNotice LiveNoticePasteDone or LiveNoticePastePartial with the characters inserted of all the parts'. With
+// no editable field focused answer LiveNoticeNothingFocused (once per paste).
 type LivePaste struct {
-	T    string `json:"t"` // LiveMsgPaste
-	Text string `json:"text"`
+	T     string `json:"t"` // LiveMsgPaste
+	Text  string `json:"text"`
+	Part  int    `json:"part,omitempty"`  // 1..Parts
+	Parts int    `json:"parts,omitempty"` // the paste's number of parts
 }
 
 // LiveNavigate (viewer to module, optional) loads URL in the active tab through the module's own rules for the

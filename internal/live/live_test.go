@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
@@ -1131,6 +1132,27 @@ func TestInputMessagesRelayUnchanged(t *testing.T) {
 		require.NoError(t, v.Write(context.Background(), websocket.MessageText, in))
 		assert.Equal(t, wsMsg{websocket.MessageText, in}, m.recv(t))
 	}
+	// A whole LivePasteMax paste of Cyrillic, in parts of at most LivePastePartBytes on rune boundaries: each message
+	// is within LiveMaxText, and they reach the module in order.
+	parts := pasteParts(strings.Repeat("ж", contract.LivePasteMax))
+	require.Greater(t, len(parts), 1)
+	var msgs [][]byte
+	for i, p := range parts {
+		b := text(contract.LivePaste{T: contract.LiveMsgPaste, Text: p, Part: i + 1, Parts: len(parts)})
+		require.Less(t, len(b), contract.LiveMaxText)
+		msgs = append(msgs, b)
+		require.NoError(t, v.Write(context.Background(), websocket.MessageText, b))
+	}
+	var got strings.Builder
+	for i, want := range msgs {
+		in := m.recv(t)
+		assert.Equal(t, wsMsg{websocket.MessageText, want}, in)
+		var lp contract.LivePaste
+		require.NoError(t, json.Unmarshal(in.data, &lp))
+		assert.Equal(t, i+1, lp.Part)
+		got.WriteString(lp.Text)
+	}
+	assert.Equal(t, strings.Repeat("ж", contract.LivePasteMax), got.String())
 
 	tap := text(contract.LiveTap{T: contract.LiveMsgTap, X: 0.42, Y: 0.31, By: contract.LiveTapByAgent})
 	assert.JSONEq(t, `{"t":"tap","x":0.42,"y":0.31,"by":"agent"}`, string(tap))
@@ -1146,4 +1168,21 @@ func TestInputMessagesRelayUnchanged(t *testing.T) {
 		m.send(t, websocket.MessageText, out)
 		assert.Equal(t, wsMsg{websocket.MessageText, out}, read(t, v))
 	}
+}
+
+// pasteParts splits s on rune boundaries into parts of at most contract.LivePastePartBytes bytes, as a viewer does.
+func pasteParts(s string) []string {
+	var parts []string
+	for len(s) > 0 {
+		n := 0
+		for i, r := range s {
+			if i+utf8.RuneLen(r) > contract.LivePastePartBytes {
+				break
+			}
+			n = i + utf8.RuneLen(r)
+		}
+		parts = append(parts, s[:n])
+		s = s[n:]
+	}
+	return parts
 }

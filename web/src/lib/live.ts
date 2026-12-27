@@ -337,7 +337,7 @@ export type LiveOutgoing =
   | { t: 'take' }
   | { t: 'hello'; w: number; h: number; scale: number }
   /** «Вставить»: the phone's clipboard into the page's focused field, at once */
-  | { t: 'paste'; text: string }
+  | { t: 'paste'; text: string; part: number; parts: number }
   /** the address bar's «Перейти» */
   | { t: 'navigate'; url: string }
   /** ↻ «Обновить страницу» */
@@ -379,25 +379,39 @@ export const utf8Length = (s: string) => new TextEncoder().encode(s).length
 /** textFits says whether s may go as one `text` message: not empty, and at most LIVE_MAX_TEXT_INPUT bytes. */
 export const textFits = (s: string) => s.length > 0 && utf8Length(s) <= LIVE_MAX_TEXT_INPUT
 
+/** The most UTF-8 bytes of the text of one part of a paste (contract.LivePastePartBytes). */
+export const LIVE_PASTE_PART_BYTES = 6000
+/** Room in a message for its `t`, `part` and `parts` around the text. */
+const PASTE_FRAME_BYTES = 64
+
 /**
- * pasteCut is what of the clipboard's text goes as one `paste`: the longest start of at most LIVE_PASTE_MAX characters
- * (code points, never half of one) whose message fits LIVE_MAX_TEXT bytes, with how many characters that is (`n`) of
- * all (`of`). A cut one is told to the person (paste_partial); nothing is ever cut silently.
+ * pasteMessages is the clipboard's text as `paste` messages (docs/CONTRACT.md "paste"): at most LIVE_PASTE_MAX
+ * characters (code points), split on character boundaries into parts of at most LIVE_PASTE_PART_BYTES bytes of UTF-8
+ * whose messages, as JSON writes them, keep within LIVE_MAX_TEXT, numbered `part` 1…`parts` in order. `of` is the
+ * clipboard's whole length; `cut` says it was longer than LIVE_PASTE_MAX. Empty text is no message.
  */
-export function pasteCut(s: string): { text: string; n: number; of: number } {
-  const chars = Array.from(s)
-  const fits = (k: number) => utf8Length(JSON.stringify({ t: 'paste', text: chars.slice(0, k).join('') })) <= LIVE_MAX_TEXT
-  let hi = Math.min(chars.length, LIVE_PASTE_MAX)
-  if (!fits(hi)) {
-    let lo = 0
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2)
-      if (fits(mid)) lo = mid
-      else hi = mid - 1
+export function pasteMessages(s: string): { messages: Extract<LiveOutgoing, { t: 'paste' }>[]; of: number; cut: boolean } {
+  const all = Array.from(s)
+  const chars = all.slice(0, LIVE_PASTE_MAX)
+  const texts: string[] = []
+  let cur = ''
+  let raw = 0
+  let encoded = 0
+  for (const c of chars) {
+    const r = utf8Length(c)
+    const e = utf8Length(JSON.stringify(c)) - 2
+    if (cur && (raw + r > LIVE_PASTE_PART_BYTES || encoded + e > LIVE_MAX_TEXT - PASTE_FRAME_BYTES)) {
+      texts.push(cur)
+      cur = ''
+      raw = 0
+      encoded = 0
     }
-    hi = lo
+    cur += c
+    raw += r
+    encoded += e
   }
-  return { text: chars.slice(0, hi).join(''), n: hi, of: chars.length }
+  if (cur) texts.push(cur)
+  return { messages: texts.map((text, i) => ({ t: 'paste', text, part: i + 1, parts: texts.length })), of: all.length, cut: all.length > chars.length }
 }
 
 // ---------------------------------------------------------------- the state machine

@@ -1497,18 +1497,26 @@ describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', 
       expect(paste.nextElementSibling).toBe(kbd)
       fireEvent.click(paste)
       expect(readText).toHaveBeenCalledTimes(1)
-      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: 'Всем привет!\nPixel 9' }]))
+      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: 'Всем привет!\nPixel 9', part: 1, parts: 1 }]))
     })
 
-    it('sends the longest start of a clipboard too long for one message, and says how much went', async () => {
-      clipboard(async () => 'ж'.repeat(10000))
+    it('sends a 20 000-character clipboard whole, in ordered parts that each fit a message, and shows the module’s word on it', async () => {
+      const long = 'ж'.repeat(20000)
+      clipboard(async () => long)
       const s = await live()
       await goLive(s)
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
-      await waitFor(() => expect(s.input).toHaveLength(1))
-      const sent = s.input[0] as { t: string; text: string }
-      expect(sent.t).toBe('paste')
-      expect(screen.getByText(`Pasted ${sent.text.length} of 10000 characters`)).toBeInTheDocument()
+      await waitFor(() => expect(s.input).toHaveLength(7))
+      const parts = s.input as { t: string; text: string; part: number; parts: number }[]
+      parts.forEach((m, i) => {
+        expect(m).toMatchObject({ t: 'paste', part: i + 1, parts: 7 })
+        expect(new TextEncoder().encode(JSON.stringify(m)).length).toBeLessThan(8 << 10)
+      })
+      expect(parts.map((m) => m.text).join('')).toBe(long)
+      // Nothing of its own: the module's notice says how it went.
+      expect(screen.queryByText(/^Pasted/)).toBeNull()
+      s.text({ t: 'notice', code: 'paste_partial', n: 19000, of: 20000 })
+      expect(screen.getByText('Pasted 19000 of 20000 characters')).toBeInTheDocument()
     })
 
     it('says so when the browser will not read the clipboard, and sends nothing for an empty one', async () => {
@@ -1539,7 +1547,7 @@ describe('the address bar, «Paste», the ripples and the notices (LIVE-SPEC)', 
       expect(screen.getAllByRole('button', { name: 'Paste' })).toHaveLength(1)
       fireEvent.pointerDown(paste)
       fireEvent.click(paste)
-      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: '123456' }]))
+      await waitFor(() => expect(s.input).toEqual([{ t: 'paste', text: '123456', part: 1, parts: 1 }]))
       expect(field).toHaveFocus()
     })
   })

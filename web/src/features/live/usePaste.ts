@@ -1,11 +1,12 @@
 import { useCallback } from 'react'
-import { pasteCut, type LiveNotice, type LiveOutgoing } from '@/lib/live'
+import { pasteMessages, type LiveNotice, type LiveOutgoing } from '@/lib/live'
 
 /**
  * usePaste is «Вставить» on the web (LIVE-SPEC): on the tap it reads the clipboard (navigator.clipboard.readText, which
- * a browser allows only inside a tap) and sends it as one `paste`, inserted at once by the module. A clipboard too long
- * for one message goes as its longest start that fits, and the person sees how much of it went (paste_partial); one
- * the browser would not read says so (clipboard). An empty clipboard sends nothing.
+ * a browser allows only inside a tap) and sends it as `paste` messages, a long one in parts, in order; the module
+ * inserts each at once and says how it went (its `notice`). Only a clipboard past the 20 000 characters a module takes
+ * is told here, as the module never sees the rest; one the browser would not read says so (clipboard). An empty
+ * clipboard sends nothing.
  */
 export function usePaste(send: (m: LiveOutgoing) => void, notify: (n: LiveNotice) => void): () => void {
   return useCallback(() => {
@@ -16,10 +17,9 @@ export function usePaste(send: (m: LiveOutgoing) => void, notify: (n: LiveNotice
     }
     read().then(
       (text) => {
-        if (!text) return
-        const cut = pasteCut(text)
-        send({ t: 'paste', text: cut.text })
-        if (cut.n < cut.of) notify({ code: 'paste_partial', n: cut.n, of: cut.of })
+        const { messages, of, cut } = pasteMessages(text)
+        for (const m of messages) send(m)
+        if (cut) notify({ code: 'paste_partial', n: messages.reduce((k, m) => k + Array.from(m.text).length, 0), of })
       },
       () => notify({ code: 'clipboard', n: 0, of: 0 }),
     )

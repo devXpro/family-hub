@@ -1580,12 +1580,14 @@ Viewer → module, text JSON only:
 - `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);
 - `{"t":"take"}`: the person wants control of a screen in watch (below);
 - `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional;
-- `{"t":"paste","text":"…"}` (`contract.LivePaste`, optional): the person's clipboard text. Insert it **at once** into
-  the page's focused field, as one atomic insert (never typed key by key), and answer `notice` `nothing_focused` when no
-  editable field has the focus, or `paste_partial` with `n` and `of` when only part of it went in. At most 20 000
-  characters (`contract.LivePasteMax`, yours to enforce); the whole message must also fit the hub's 8 KiB of a text
-  message (`LiveMaxText`), so a viewer sends the longest start of a longer clipboard that fits, and shows the person
-  how much of it that is;
+- `{"t":"paste","text":"…","part":1,"parts":1}` (`contract.LivePaste`, optional): the person's clipboard text, at
+  most 20 000 characters in all (`contract.LivePasteMax`, yours to enforce). A long one comes in **parts**, split on
+  character boundaries, each at most 6000 bytes of UTF-8 (`contract.LivePastePartBytes`; text that JSON escapes goes
+  in smaller parts, so every message stays within the hub's 8 KiB), sent in order as `part` 1…`parts`; a short paste
+  is `part` 1 of 1 (both absent count as 1 of 1). Insert each part **at once** at the caret of the page's focused field
+  as it arrives, one atomic insert per part (never typed key by key), and after the last part answer `notice`
+  `paste_done` or `paste_partial` with `n` (characters inserted) and `of` (characters of all the parts); with no
+  editable field focused, `nothing_focused`, once per paste;
 - `{"t":"navigate","url":"…"}` (`contract.LiveNavigate`, optional): load the address in the active tab through exactly
   the rules of your agent's own navigation (scheme, refused hosts, routing); a bare host such as `4pda.to` gets
   `https://`. A refusal answers `notice` `address_refused`;

@@ -13,8 +13,8 @@
 // password.
 // The address bar, «Вставить» and the rings (LIVE-SPEC): `navigate` to a host with «casino» in it is refused
 // (`notice` address_refused), any other loads (a new `meta`, https:// before a bare host); `reload` re-sends the frame;
-// `paste` with a field focused goes in whole (`paste_done`), with none answers `nothing_focused`. In watch the agent
-// clicks the captcha's tiles, one `tap` every 1.5 s.
+// `paste` (in parts) with a field focused goes in whole (`paste_done` after the last part), with none answers
+// `nothing_focused`. In watch the agent clicks the captcha's tiles, one `tap` every 1.5 s.
 
 import { ws } from 'msw'
 import type { TabActionResult, TabDocument } from '@/lib/tabs'
@@ -110,6 +110,7 @@ export const liveHandlers = [
     let timer: ReturnType<typeof setInterval> | undefined
     let agent: ReturnType<typeof setInterval> | undefined
     let meta = { ...META }
+    let pasted = 0
     let closed = false
     let control = !watch
     let focused = -1
@@ -182,10 +183,16 @@ export const liveHandlers = [
         }
       }
       if (control && msg.t === 'reload') void sendFrame()
+      // A paste in parts: each inserted as it comes, the answer after the last.
       if (control && msg.t === 'paste') {
-        const text = String((msg as { text?: unknown }).text ?? '')
-        if (focused < 0) notice('nothing_focused')
-        else notice('paste_done', Array.from(text).length)
+        const p = msg as { text?: unknown; part?: unknown; parts?: unknown }
+        if (p.part === 1 || p.part === undefined) pasted = 0
+        pasted += Array.from(String(p.text ?? '')).length
+        const last = p.part === p.parts || p.parts === undefined
+        if (last) {
+          if (focused < 0) notice('nothing_focused')
+          else notice('paste_done', pasted)
+        }
       }
       if (msg.t === 'take') control = true
       if (msg.t === 'done') {

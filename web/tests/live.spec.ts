@@ -706,7 +706,7 @@ test.describe('a phone: the scroll stick and the keyboard', () => {
 test.describe('a phone: the address bar, «Paste», the rings and the notices', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] })
 
-  interface Wire { t: string; url?: string; text?: string }
+  interface Wire { t: string; url?: string; text?: string; part?: number; parts?: number }
   const wire = (page: Page) => sent(page) as Promise<Wire[]>
   interface Ring { by: string; x: number; y: number; ring: boolean }
   /** watchRings records every ring the viewer draws (they live 400 ms): who, where on screen, and that it is a ring. */
@@ -795,7 +795,7 @@ test.describe('a phone: the address bar, «Paste», the rings and the notices', 
 
     // No field focused: the module says so.
     await paste.tap()
-    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste')).toEqual([{ t: 'paste', text }])
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste')).toEqual([{ t: 'paste', text, part: 1, parts: 1 }])
     await expect(page.getByRole('status').filter({ hasText: 'No field to paste into — tap a field' })).toBeVisible()
 
     // Into the e-mail field, with the keyboard up: «Paste» on the key row, between «Tab» and «Hide»; it goes in whole.
@@ -810,7 +810,7 @@ test.describe('a phone: the address bar, «Paste», the rings and the notices', 
     expect(mid.x + mid.width).toBeLessThan(hide.x)
     await page.evaluate(() => navigator.clipboard.writeText('alice@example.net'))
     await row.tap()
-    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste').at(-1)).toEqual({ t: 'paste', text: 'alice@example.net' })
+    await expect.poll(async () => (await wire(page)).filter((m) => m.t === 'paste').at(-1)).toEqual({ t: 'paste', text: 'alice@example.net', part: 1, parts: 1 })
     // The keyboard stays.
     await expect(page.getByLabel('Typing into the page')).toBeFocused()
     await csp.expectClean()

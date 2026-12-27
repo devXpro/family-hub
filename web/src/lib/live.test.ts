@@ -4,7 +4,8 @@ import {
   CONTROL_ONLY,
   LIVE_MAX_TEXT,
   LIVE_PASTE_MAX,
-  pasteCut,
+  pasteMessages,
+  LIVE_PASTE_PART_BYTES,
   fieldOnScreen,
   fieldView,
   FIELD_SCALE,
@@ -711,25 +712,32 @@ describe('paste, address, reload, the agent’s tap and notices (LIVE-SPEC)', ()
     expect(parseLiveText('{"t":"notice","code":"Your bank wants <b>you</b>"}')).toBeNull()
   })
 
-  it('sends a clipboard whole when it fits, and the longest start that fits otherwise, never half a character', () => {
-    expect(pasteCut('Всем привет!')).toEqual({ text: 'Всем привет!', n: 12, of: 12 })
-    // 3000 Cyrillic characters (the 4pda reply) fit one message.
-    const reply = 'ж'.repeat(3000)
-    expect(pasteCut(reply)).toEqual({ text: reply, n: 3000, of: 3000 })
-    // Past LIVE_MAX_TEXT: the message is exactly as long as fits, and says how much went.
-    const long = 'ж'.repeat(10000)
-    const cut = pasteCut(long)
-    expect(cut.of).toBe(10000)
-    expect(cut.n).toBeLessThan(10000)
-    const bytes = (s: string) => new TextEncoder().encode(JSON.stringify({ t: 'paste', text: s })).length
-    expect(bytes(cut.text)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
-    expect(bytes(cut.text + 'ж')).toBeGreaterThan(LIVE_MAX_TEXT)
-    // An emoji (two UTF-16 units) is never split, and quotes count as JSON writes them.
-    const emoji = pasteCut('😀'.repeat(5000))
-    expect(Array.from(emoji.text).every((c) => c === '😀')).toBe(true)
-    expect(bytes(pasteCut('"'.repeat(8000)).text)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
-    // Never more than LIVE_PASTE_MAX characters, whatever fits.
-    expect(LIVE_PASTE_MAX).toBe(20000)
+  it('sends a short clipboard as part 1 of 1, and a long one in ordered parts that each fit a message', () => {
+    expect(pasteMessages('Всем привет!')).toEqual({ messages: [{ t: 'paste', text: 'Всем привет!', part: 1, parts: 1 }], of: 12, cut: false })
+    expect(pasteMessages('')).toEqual({ messages: [], of: 0, cut: false })
+    const bytes = (m: object) => new TextEncoder().encode(JSON.stringify(m)).length
+    // A whole 20 000-character Cyrillic paste (40 000 bytes): parts of at most 6000 bytes, in order, all of it.
+    const long = 'ж'.repeat(20000)
+    const { messages, of, cut } = pasteMessages(long)
+    expect(of).toBe(20000)
+    expect(cut).toBe(false)
+    expect(messages.length).toBe(7)
+    messages.forEach((m, i) => {
+      expect(m.part).toBe(i + 1)
+      expect(m.parts).toBe(7)
+      expect(new TextEncoder().encode(m.text).length).toBeLessThanOrEqual(LIVE_PASTE_PART_BYTES)
+      expect(bytes(m)).toBeLessThan(LIVE_MAX_TEXT)
+    })
+    expect(messages.map((m) => m.text).join('')).toBe(long)
+    // An emoji (two UTF-16 units) is never split; text JSON escapes goes in smaller parts that still fit.
+    const emoji = pasteMessages('😀'.repeat(5000)).messages
+    for (const m of emoji) expect(Array.from(m.text).every((c) => c === '😀')).toBe(true)
+    for (const m of pasteMessages('"\u0001'.repeat(4000)).messages) expect(bytes(m)).toBeLessThanOrEqual(LIVE_MAX_TEXT)
+    // Past LIVE_PASTE_MAX characters only the first go, and it says so.
+    const over = pasteMessages('a'.repeat(LIVE_PASTE_MAX + 5))
+    expect(over.cut).toBe(true)
+    expect(over.of).toBe(LIVE_PASTE_MAX + 5)
+    expect(over.messages.map((m) => m.text).join('').length).toBe(LIVE_PASTE_MAX)
   })
 
   it('shows the address bar’s domain, with the lock only for https', () => {
