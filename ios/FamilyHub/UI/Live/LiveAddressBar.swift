@@ -1,0 +1,167 @@
+import HubKit
+import SwiftUI
+
+// The viewer's address bar (LIVE-SPEC; mock-ups A1): a Safari-like pill in the top line with a lock (https) and the
+// page's domain from `meta`, and ↻ beside it. In control and a hand-off a tap turns it into a text field with the full
+// address selected and a URL keyboard; the keyboard's Go («Перейти») sends `navigate`, «Отмена», Esc or a tap on the
+// picture cancels. In watch the domain shows read-only, with no ↻ and no editing. The module's words (the address) are
+// plain text: the host in its ASCII (`xn--`) form, never a link.
+
+/// The pill: the lock, the domain and, while the person drives, ↻.
+struct LiveAddressPill: View {
+    let url: String
+    /// Control or a hand-off: a tap edits, and ↻ shows.
+    let editable: Bool
+    /// Landscape: a shorter pill.
+    let compact: Bool
+    let edit: () -> Void
+    let reload: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: edit) {
+                HStack(spacing: 6) {
+                    if Self.isSecure(url) {
+                        Image(systemName: "lock.fill")
+                            .font(.footnote)
+                            .foregroundStyle(Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(verbatim: Self.domain(url))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(!editable)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(L.Live.address))
+            .accessibilityValue(Text(verbatim: Self.domain(url)))
+            .accessibilityAddTraits(editable ? .isButton : .isStaticText)
+            .accessibilityRemoveTraits(editable ? [] : .isButton)
+            .accessibilityIdentifier("live.address")
+            if editable {
+                Button(action: reload) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color(.label))
+                        .frame(width: 36, height: 36)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(L.Live.reload))
+                .accessibilityIdentifier("live.reload")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, editable ? 4 : 14)
+        .frame(height: compact ? 36 : 44)
+        .background(Color(.tertiarySystemFill), in: .capsule)
+    }
+
+    /// The page's domain as the pill shows it: the host in its ASCII form (and a port), no scheme, path or user
+    /// info; an address with no host shows as `LiveText.address` writes it.
+    static func domain(_ url: String) -> String {
+        let parts = LiveText.address(url)
+        guard let range = parts.host.range(of: "://") else { return parts.host + parts.rest }
+        return String(parts.host[range.upperBound...])
+    }
+
+    /// An https page: the pill shows the lock.
+    static func isSecure(_ url: String) -> Bool {
+        LiveText.address(url).host.hasPrefix("https://")
+    }
+}
+
+/// The pill while it edits: the full address selected, a URL keyboard whose Go sends it, and «Отмена».
+struct LiveAddressEditor: View {
+    let url: String
+    let go: (String) -> Void
+    let cancel: () -> Void
+    @State private var draft = ""
+    @State private var selection: TextSelection?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TextField(text: $draft, selection: $selection) { Text(L.Live.address) }
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($focused)
+                .onSubmit { go(draft) }
+                .onKeyPress(.escape) {
+                    cancel()
+                    return .handled
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityIdentifier("live.address.field")
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Color(.tertiarySystemFill), in: .capsule)
+                .overlay { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) }
+            Button(action: cancel) { Text(L.cancel).lineLimit(1) }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("live.address.cancel")
+        }
+        .onAppear {
+            draft = url
+            focused = true
+            // The whole address selected, as Safari does: typing replaces it.
+            DispatchQueue.main.async { selection = TextSelection(range: draft.startIndex..<draft.endIndex) }
+        }
+        .onChange(of: focused) { _, now in
+            if !now { cancel() }
+        }
+    }
+}
+
+/// A `notice` as a calm line under the top bar's row; VoiceOver says it when it appears.
+struct LiveNoticeView: View {
+    let line: LiveNoticeLine
+
+    /// The line's words; none for `paste_done`, on which the model stays silent anyway.
+    static func text(_ notice: LiveNotice) -> LocalizedStringResource? {
+        switch notice {
+        case .addressRefused: L.Live.noticeRefused
+        case .nothingFocused: L.Live.noticeNothingFocused
+        case .pastePartial(let n, let m): L.Live.noticePastePartial(n, of: m)
+        case .pasteDone: nil
+        }
+    }
+
+    var body: some View {
+        if let text = Self.text(line.notice) {
+            row(text)
+        }
+    }
+
+    private func row(_ text: LocalizedStringResource) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.subheadline)
+                .foregroundStyle(Color(.systemOrange))
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("live.notice")
+        .onAppear { announce(text) }
+        .onChange(of: line.id) { announce(text) }
+    }
+
+    private func announce(_ text: LocalizedStringResource) {
+        AccessibilityNotification.Announcement(String(localized: text)).post()
+    }
+}

@@ -5,7 +5,8 @@ import UIKit
 // in control only. The direction the knob is pulled scrolls the remote page and the distance sets the speed; released,
 // it springs back and the page stops. On the wire it is wheel notches (a delta of 100 each) at a human cadence: one
 // message per notch, its interval jittered. A long press moves it to another corner, kept on this iPhone; idle, it fades
-// to 60 %; the ⌨ button above it raises the keyboard by hand. VoiceOver reads it as one element with four actions.
+// to 60 %; the ⌨ button above it raises the keyboard by hand, and the system's round «Вставить» above ⌨ sends the
+// clipboard's text to the page's field at once (LIVE-SPEC). VoiceOver reads it as one element with four actions.
 
 /// The stick's numbers.
 enum LiveStick {
@@ -158,6 +159,13 @@ enum LiveStickCorner: String, CaseIterable {
         let d = LiveStick.base / 2 + LiveStick.gap + LiveStick.keyboardButton / 2
         return CGPoint(x: s.x, y: top ? s.y + d : s.y - d)
     }
+
+    /// «Вставить»'s centre: stacked on ⌨, on its far side from the stick (LIVE-SPEC).
+    func paste(in area: CGSize) -> CGPoint {
+        let k = keyboard(in: area)
+        let d = LiveStick.keyboardButton + LiveStick.gap
+        return CGPoint(x: k.x, y: top ? k.y + d : k.y - d)
+    }
 }
 
 /// The stick and the ⌨ button over the free area (`area` is its size).
@@ -168,6 +176,8 @@ struct LiveScrollStick: View {
     /// A scroll at a page point by page pixels.
     let scroll: (CGPoint, CGVector) -> Void
     let showKeyboard: () -> Void
+    /// The clipboard's text, from the system paste control (no permission prompt).
+    let paste: @MainActor (String) -> Void
 
     @AppStorage(LiveStick.cornerKey) private var cornerStored = LiveStickCorner.bottomRight.rawValue
     @State private var knob = CGSize.zero
@@ -184,8 +194,10 @@ struct LiveScrollStick: View {
 
     var body: some View {
         let shift = moving ?? .zero
-        let s = corner.stick(in: area), k = corner.keyboard(in: area)
+        let s = corner.stick(in: area), k = corner.keyboard(in: area), p = corner.paste(in: area)
         ZStack {
+            pasteButton
+                .position(x: p.x + shift.width, y: p.y + shift.height)
             keyboardButton
                 .position(x: k.x + shift.width, y: k.y + shift.height)
             stick
@@ -218,6 +230,22 @@ struct LiveScrollStick: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(L.Live.keyboard))
         .accessibilityIdentifier("live.keyboard")
+    }
+
+    /// The system `PasteButton`: icon only, a circle, in the accent. Its own label («Вставить») is VoiceOver's.
+    private var pasteButton: some View {
+        let paste = paste
+        return PasteButton(payloadType: String.self) { strings in
+            guard let text = strings.first else { return }
+            Task { @MainActor in paste(text) }
+        }
+        .labelStyle(.iconOnly)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .tint(Color.accentColor)
+        .frame(width: LiveStick.keyboardButton, height: LiveStick.keyboardButton)
+        .accessibilityIdentifier("live.paste")
+        .simultaneousGesture(TapGesture().onEnded { rest() })
     }
 
     private var stick: some View {

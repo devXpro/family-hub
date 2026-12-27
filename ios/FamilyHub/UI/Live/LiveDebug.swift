@@ -6,12 +6,13 @@ import HubKit
 /// module and its live session, and the viewer opens on it as a push would.
 ///
 /// - `-fakeLive connecting|live|typing|replaced|done|expired|ended|idle|noaccess|gone|unavailable|reconnecting|`
-///   `old-hub|watch|handoff`: the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states
+///   `old-hub|watch|handoff|agent`: the session's script (`FakeLiveScript`): `connecting` never sends `meta`; the end states
 ///   come about a second after the first frame (`gone` is the hub's 4004); `reconnecting` drops the line and refuses
 ///   every new upgrade; `old-hub` is a hub without `live` in discovery (the module's tab opens instead); `watch` is a
 ///   watch screen (empty title,
 ///   `watching`; «Взять управление» → `live`, «Готово» → `watching` again), and `handoff` the same whose assistant
-///   asks for the person about 2.5 s after the first frame.
+///   asks for the person about 2.5 s after the first frame; `agent` a watch screen whose assistant clicks the page (a
+///   `tap`) with every frame. On every live script a `navigate` to `refused.example` is refused (`address_refused`).
 /// - `-fakeLiveFrame <path>`: the JPEG every frame carries (the mock-ups' `live-frame.jpg`); else a drawn page.
 /// - `-fakeLiveWords person`: the session's title of a screen the person opened themself; else a hand-off's (the
 ///   hub sends it as its first `session` message: fixtures of the module's words, in the app's language).
@@ -27,7 +28,7 @@ enum LiveDebug {
     static var state: String? { arg("fakeLive") }
 
     /// A watch screen: its title is empty (the hub's strip says what happens).
-    static var watches: Bool { state == "watch" || state == "handoff" }
+    static var watches: Bool { state == "watch" || state == "handoff" || state == "agent" }
 
     /// `typing` (L03): the keyboard up by hand once the screen is live.
     static var typing: Bool { state == "typing" }
@@ -58,6 +59,7 @@ enum LiveDebug {
         case "reconnecting": return .drops(after: after)
         case "watch": return .watch(handoffAfter: nil)
         case "handoff": return .watch(handoffAfter: .milliseconds(2500))
+        case "agent": return .agent
         default: return .live
         }
     }

@@ -104,13 +104,18 @@ struct LiveGeometryTests {
         #expect(split("") == ("", ""))
     }
 
-    /// SR3-hub I3: the bar draws a look-alike host in its xn-- form, never the letters it imitates.
-    @Test func theBarDrawsTheASCIIHost() {
-        let parts = LiveText.address("https://shop.ex\u{0430}mple.net/login")
-        let drawn = String(LiveAddress.styled(parts).characters)
-        #expect(drawn.hasPrefix("https://shop.xn--"))
+    /// SR3-hub I3: the address pill draws a look-alike host in its xn-- form, never the letters it imitates; only the
+    /// domain (and a port), with the lock for https alone.
+    @Test func thePillDrawsTheASCIIDomain() {
+        let drawn = LiveAddressPill.domain("https://shop.ex\u{0430}mple.net/login")
+        #expect(drawn.hasPrefix("shop.xn--"))
         #expect(!drawn.unicodeScalars.contains("\u{0430}"))
-        #expect(drawn.hasSuffix("/login"))
+        #expect(!drawn.contains("/login"))
+        #expect(LiveAddressPill.domain("https://user:pw@shop.example.net:8443/a?b#c") == "shop.example.net:8443")
+        #expect(LiveAddressPill.domain("about:blank") == "about:blank")
+        #expect(LiveAddressPill.isSecure("https://shop.example.net/"))
+        #expect(!LiveAddressPill.isSecure("http://shop.example.net/"))
+        #expect(!LiveAddressPill.isSecure("about:blank"))
     }
 }
 

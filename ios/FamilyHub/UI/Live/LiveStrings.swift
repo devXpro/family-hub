@@ -64,11 +64,6 @@ extension L.Live {
               comment: "The screen viewer: the button on the row above the phone's keyboard (a down chevron after it) that lowers the keyboard; the web page's field keeps its focus. One short verb.")
     }
 
-    static var keysHint: LocalizedStringResource {
-        .init("ios.live.keys.hint", defaultValue: "Typing goes to the page", table: "Live",
-              comment: "The screen viewer: the small grey words between «Tab» and «Hide» on the row above the phone's keyboard: every letter typed goes straight into the web page on the screen. Very short.")
-    }
-
     static var done: LocalizedStringResource {
         .init("ios.live.done", defaultValue: "Done", table: "Live",
               comment: "The screen viewer: the filled button at the top that tells the assistant the person is finished (the captcha solved, the code typed). The «You’re in control» line quotes it (ios.live.youControl): keep both the same.")
@@ -219,5 +214,33 @@ extension L.Live {
     static var page: LocalizedStringResource {
         .init("ios.live.page", defaultValue: "Page screen", table: "Live",
               comment: "The screen viewer: the accessibility label of the picture of the web page (VoiceOver reads it before the page's title).")
+    }
+}
+
+// LIVE-SPEC: the address bar, ↻ and the notice lines. «Вставить» and the keyboard's «Перейти» are the system's own.
+extension L.Live {
+    static var reload: LocalizedStringResource {
+        .init("ios.live.reload", defaultValue: "Reload page", table: "Live",
+              comment: "The screen viewer: the accessibility label of the circular-arrow button beside the page's address in the top bar, which reloads the web page on the screen. Short.")
+    }
+
+    static var address: LocalizedStringResource {
+        .init("ios.live.address", defaultValue: "Page address", table: "Live",
+              comment: "The screen viewer: the accessibility label of the rounded address pill in the top bar (a lock and the site's domain), and of the text field it turns into when tapped to type another address. Short.")
+    }
+
+    static var noticeRefused: LocalizedStringResource {
+        .init("ios.live.notice.refused", defaultValue: "This address is closed to the browser", table: "Live",
+              comment: "The screen viewer: a short line after the person typed an address the browser module may not open (its rules refuse that site); the page stays where it was. One short sentence, no final period.")
+    }
+
+    static var noticeNothingFocused: LocalizedStringResource {
+        .init("ios.live.notice.nothingFocused", defaultValue: "No field to paste into — tap a field", table: "Live",
+              comment: "The screen viewer: a short line after «Paste» when no text field of the web page has the focus: the person should tap the page's field first, then paste again. One short sentence, no final period.")
+    }
+
+    static func noticePastePartial(_ n: Int, of m: Int) -> LocalizedStringResource {
+        .init("ios.live.notice.pastePartial", defaultValue: "Pasted \(n) of \(m) characters", table: "Live",
+              comment: "The screen viewer: a short line after «Paste» when only part of the copied text went into the web page's field. The first number is how many characters went in, the second how many were copied (always several). Prefer a wording whose noun does not change with the numbers, e.g. «Characters pasted: 150 of 3000».")
     }
 }

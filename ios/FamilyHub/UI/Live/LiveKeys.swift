@@ -73,6 +73,8 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
     var onText: ((String) -> Void)?
     /// Backspace, return, «⇥ Tab».
     var onKey: ((LiveKey) -> Void)?
+    /// The accessory's «Вставить» (the system paste control): the clipboard's text, as one paste.
+    var onPaste: ((String) -> Void)?
     /// «Скрыть», or the keyboard went by itself.
     var onHide: (() -> Void)?
     private(set) var traits = LiveKeyTraits()
@@ -95,6 +97,8 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
         accessibilityLabel = String(localized: L.Live.field)
         // VoiceOver meets it only while it holds the keyboard.
         isAccessibilityElement = false
+        // The accessory's paste control pastes into this field: plain text only.
+        pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
         inputAccessoryView = accessory()
         addTarget(self, action: #selector(changed), for: .editingChanged)
     }
@@ -151,6 +155,15 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
         onText?(t)
     }
 
+    /// The accessory's «Вставить»: the clipboard's text goes to the page as one `paste`, never typed in pieces.
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+        _ = provider.loadObject(ofClass: NSString.self) { [weak self] object, _ in
+            guard let text = (object as? NSString).map({ String($0) }), !text.isEmpty else { return }
+            Task { @MainActor in self?.onPaste?(text) }
+        }
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         onKey?(.enter)
         return false
@@ -161,7 +174,7 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
         onHide?()
     }
 
-    /// The row on the keyboard: «⇥ Tab», what the keys do, «Скрыть».
+    /// The row on the keyboard: «⇥ Tab», the system's «Вставить», «Скрыть» (LIVE-SPEC; mock-up P2).
     private func accessory() -> UIView {
         let bar = UIInputView(frame: CGRect(x: 0, y: 0, width: 320, height: 52), inputViewStyle: .keyboard)
         bar.allowsSelfSizing = true
@@ -182,19 +195,21 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
             _ = self?.resignFirstResponder()
         })
         hideButton.accessibilityIdentifier = "live.keys.hide"
-        let hint = UILabel()
-        hint.text = String(localized: L.Live.keysHint)
-        hint.font = .preferredFont(forTextStyle: .footnote)
-        hint.adjustsFontForContentSizeCategory = true
-        hint.textColor = .secondaryLabel
-        hint.textAlignment = .center
-        hint.adjustsFontSizeToFitWidth = true
-        hint.minimumScaleFactor = 0.7
-        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [tabButton, hint, hideButton])
+        let paste = UIPasteControl(configuration: {
+            let c = UIPasteControl.Configuration()
+            c.displayMode = .iconAndLabel
+            c.cornerStyle = .capsule
+            c.baseBackgroundColor = UIColor(named: "AccentColor") ?? .systemBlue
+            c.baseForegroundColor = .white
+            return c
+        }())
+        paste.target = self
+        paste.accessibilityIdentifier = "live.keys.paste"
+        let row = UIStackView(arrangedSubviews: [tabButton, paste, hideButton])
         row.axis = .horizontal
         row.spacing = 8
         row.alignment = .center
+        row.distribution = .equalCentering
         row.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(row)
         NSLayoutConstraint.activate([
@@ -204,6 +219,7 @@ final class LiveKeyTextField: UITextField, UITextFieldDelegate {
             row.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -6),
             tabButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 40),
             hideButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 40),
+            paste.heightAnchor.constraint(equalToConstant: 40),
         ])
         return bar
     }
@@ -215,6 +231,7 @@ struct LiveKeyField: UIViewRepresentable {
     let focus: LiveFocus?
     let onText: (String) -> Void
     let onKey: (LiveKey) -> Void
+    let onPaste: (String) -> Void
     let onHide: () -> Void
 
     func makeUIView(context: Context) -> LiveKeyTextField {
@@ -224,6 +241,7 @@ struct LiveKeyField: UIViewRepresentable {
     func updateUIView(_ field: LiveKeyTextField, context: Context) {
         field.onText = onText
         field.onKey = onKey
+        field.onPaste = onPaste
         field.onHide = onHide
         field.apply(LiveKeyTraits.of(focus))
         guard active != field.isFirstResponder else { return }

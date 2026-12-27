@@ -63,6 +63,9 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
         imageView.layer.cornerRadius = Self.cornerRadius
         imageView.layer.borderWidth = 0.5
         addSubview(imageView)
+        #if DEBUG
+        _ = probe
+        #endif
 
         doubleTap.numberOfTapsRequired = 2
         doubleTap.addTarget(self, action: #selector(doubleTapped(_:)))
@@ -237,8 +240,78 @@ final class LiveFrameScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRe
             onMiss?()
             return
         }
-        if sendsInput { onTap?(p) }
+        if sendsInput {
+            ripple(at: point, agent: false)
+            onTap?(p)
+        }
     }
+
+    // MARK: Ripples (LIVE-SPEC)
+
+    /// The last agent click drawn (`LiveAgentTap.id`).
+    var agentTapID = 0
+    /// Ripples drawn so far, by whom (the debug probe's value).
+    private(set) var drawn = (person: 0, agent: 0)
+
+    /// The agent's click at a page point (0…1): its ring, orange, where that point shows now (through the zoom).
+    func agentRipple(at page: CGPoint) {
+        let b = imageView.bounds
+        guard b.width > 0, b.height > 0 else { return }
+        ripple(at: imageView.convert(CGPoint(x: page.x * b.width, y: page.y * b.height), to: self), agent: true)
+    }
+
+    /// A ring at a point of this view: 2 pt, growing from 0.3× to 1.6× of 44 pt and fading over 350 ms; with Reduce
+    /// Motion a still ring fading over 200 ms. It sits over the picture at any zoom and takes no touches.
+    func ripple(at point: CGPoint, agent: Bool) {
+        let style = LiveRules.ripple(reduceMotion: UIAccessibility.isReduceMotionEnabled)
+        let ring = CAShapeLayer()
+        ring.fillColor = nil
+        ring.lineWidth = LiveRipple.stroke
+        let rgb = agent ? LiveRipple.agentRGB : LiveRipple.personRGB
+        ring.strokeColor = UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                                   blue: CGFloat(rgb & 0xFF) / 255, alpha: 1).cgColor
+        ring.position = point
+        func circle(_ scale: Double) -> CGPath {
+            let r = LiveRipple.size / 2 * CGFloat(scale)
+            return CGPath(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r), transform: nil)
+        }
+        ring.path = circle(style.toScale)
+        ring.opacity = 0
+        layer.addSublayer(ring)
+        let grow = CABasicAnimation(keyPath: "path")
+        grow.fromValue = circle(style.fromScale)
+        grow.toValue = circle(style.toScale)
+        grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [grow, fade]
+        group.duration = style.duration
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
+        ring.add(group, forKey: "ripple")
+        CATransaction.commit()
+        if agent { drawn.agent += 1 } else { drawn.person += 1 }
+        #if DEBUG
+        probe?.accessibilityValue = "person \(drawn.person), agent \(drawn.agent)"
+        #endif
+    }
+
+    #if DEBUG
+    /// `-fakeLive` launches: a 1 pt element whose value counts the ripples drawn, for the UI tests (a ring lives only
+    /// 350 ms).
+    private lazy var probe: UIView? = {
+        guard LiveDebug.state != nil else { return nil }
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        v.isUserInteractionEnabled = false
+        v.isAccessibilityElement = true
+        v.accessibilityIdentifier = "live.ripples"
+        v.accessibilityValue = "person 0, agent 0"
+        self.addSubview(v)
+        return v
+    }()
+    #endif
 
     /// One finger scrolls the page: in control, at rest zoom.
     var scrollsPage: Bool { sendsInput && !isZoomed && onScroll != nil }
@@ -388,6 +461,8 @@ struct LiveFrameView: UIViewRepresentable {
     let field: CGRect?
     let fieldCount: Int
     let handle: LiveFrameHandle
+    /// The assistant's last click (`tap`): drawn once per id.
+    let agentTap: LiveAgentTap?
     let onTap: (CGPoint) -> Void
     let onScroll: (CGPoint, CGVector) -> Void
     let onMiss: () -> Void
@@ -407,6 +482,10 @@ struct LiveFrameView: UIViewRepresentable {
         view.onTap = onTap
         view.onScroll = onScroll
         view.onMiss = onMiss
+        if let agentTap, agentTap.id != view.agentTapID {
+            view.agentTapID = agentTap.id
+            view.agentRipple(at: CGPoint(x: agentTap.x, y: agentTap.y))
+        }
         if field != view.field || fieldCount != view.fieldCount {
             view.field = field
             view.fieldCount = fieldCount
