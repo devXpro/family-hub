@@ -191,7 +191,19 @@ func (m *memStore) DevicesWithToken(_ context.Context, token string) ([]Device, 
 	defer m.mu.Unlock()
 	var out []Device
 	for _, d := range m.devices {
-		if d.VoIPToken == token || d.AlertToken == token || d.FCMToken == token {
+		if d.VoIPToken == token || d.AlertToken == token {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) DevicesWithFCMToken(_ context.Context, token string) ([]Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Device
+	for _, d := range m.devices {
+		if d.FCMToken == token {
 			out = append(out, d)
 		}
 	}
@@ -208,9 +220,16 @@ func (m *memStore) ClearToken(_ context.Context, id, token string) error {
 		if d.AlertToken == token {
 			d.AlertToken = ""
 		}
-		if d.FCMToken == token {
-			d.FCMToken = ""
-		}
+		m.devices[id] = d
+	}
+	return nil
+}
+
+func (m *memStore) ClearFCMToken(_ context.Context, id, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if d, ok := m.devices[id]; ok && d.FCMToken == token {
+		d.FCMToken = ""
 		m.devices[id] = d
 	}
 	return nil

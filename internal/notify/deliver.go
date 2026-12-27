@@ -542,7 +542,7 @@ func (s *Service) dropToken(ctx context.Context, log *zap.Logger, d Device, push
 			s.recheckConfirms(ctx, d.Account, d.Person)
 		}
 	case d.Platform == PlatformAndroid:
-		err = s.Store.ClearToken(ctx, d.ID, d.FCMToken)
+		err = s.Store.ClearFCMToken(ctx, d.ID, d.FCMToken)
 		log.Warn("notify: FCM says the device's token is another Firebase project's (check the Android relay); "+
 			"the token is cleared", zap.Int("status", ans.Status), zap.String("reason", ans.Reason))
 	case pushType == pushrelay.PushVoIP:

@@ -199,10 +199,16 @@ type Store interface {
 	DeleteDeviceWithFCMToken(ctx context.Context, id, token string) error
 	// BoundDevices returns every device that remembers a passkey, with its ID, Account, Person and CredentialID only.
 	BoundDevices(ctx context.Context) ([]Device, error)
-	// DevicesWithToken returns every device of the hub whose VoIP, alert or FCM token is token.
+	// DevicesWithToken returns every device of the hub whose VoIP or alert token is token.
 	DevicesWithToken(ctx context.Context, token string) ([]Device, error)
-	// ClearToken clears the VoIP, alert and FCM tokens of device id that are token; a missing one is not an error.
+	// DevicesWithFCMToken returns every device of the hub whose FCM token is token: an FCM token is matched against FCM
+	// tokens only, never an APNs one (an APNs token in hex is a valid FCM token too).
+	DevicesWithFCMToken(ctx context.Context, token string) ([]Device, error)
+	// ClearToken clears the VoIP token and the alert token of device id that are token; a missing one is not an
+	// error.
 	ClearToken(ctx context.Context, id, token string) error
+	// ClearFCMToken clears the FCM token of device id while it is token; a missing one is not an error.
+	ClearFCMToken(ctx context.Context, id, token string) error
 	// TouchDevice sets a device's LastUsedAt; a missing one is not an error.
 	TouchDevice(ctx context.Context, id string, at time.Time) error
 	// ClearAlertToken drops a device's alert token; a missing one is not an error.
