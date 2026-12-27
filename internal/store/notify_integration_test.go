@@ -463,7 +463,8 @@ func TestNotifyConfirm(t *testing.T) {
 }
 
 // TestNotifyAndroidDevice: an Android device's FCM token is kept as it came (case matters), found, cleared and the
-// device deleted with it as a VoIP token's; an Apple device's document has no fcm_token at all.
+// device deleted with it as a VoIP token's; an Apple device's document has no fcm_token at all. An FCM token and an
+// APNs token are never matched or cleared as each other.
 func TestNotifyAndroidDevice(t *testing.T) {
 	s, db := newStoreDB(t)
 	n := s.Notify()
@@ -478,17 +479,35 @@ func TestNotifyAndroidDevice(t *testing.T) {
 	assert.Equal(t, d, got)
 	assert.NotContains(t, rawDoc(t, db, "notify_devices", ios.ID), "fcm_token")
 
-	held, err := n.DevicesWithToken(ctx, d.FCMToken)
+	held, err := n.DevicesWithFCMToken(ctx, d.FCMToken)
 	require.NoError(t, err)
 	require.Len(t, held, 1)
 	assert.Equal(t, d.ID, held[0].ID)
-	held, err = n.DevicesWithToken(ctx, "fmxtoken:apa91b-mixed_case")
+	held, err = n.DevicesWithFCMToken(ctx, "fmxtoken:apa91b-mixed_case")
 	require.NoError(t, err)
 	assert.Empty(t, held, "another case is another token")
+	held, err = n.DevicesWithToken(ctx, d.FCMToken)
+	require.NoError(t, err)
+	assert.Empty(t, held, "an FCM token is no APNs token")
+	held, err = n.DevicesWithFCMToken(ctx, ios.VoIPToken)
+	require.NoError(t, err)
+	assert.Empty(t, held, "an APNs token is no FCM token")
+
+	other := testDevice("dBob-Android-000001", "acc_a", "per_bob", "", now)
+	other.Platform, other.Name, other.FCMToken = notify.PlatformAndroid, notify.DeviceAndroid, ios.VoIPToken
+	require.NoError(t, n.PutDevice(ctx, other))
+	require.NoError(t, n.ClearToken(ctx, other.ID, ios.VoIPToken))
+	require.NoError(t, n.ClearFCMToken(ctx, ios.ID, ios.VoIPToken))
+	got, err = n.GetDevice(ctx, other.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ios.VoIPToken, got.FCMToken, "ClearToken leaves an FCM token alone")
+	got, err = n.GetDevice(ctx, ios.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ios.VoIPToken, got.VoIPToken, "ClearFCMToken leaves an APNs token alone")
 
 	require.ErrorIs(t, n.DeleteDeviceWithFCMToken(ctx, d.ID, "fMxOther:APA91b"), core.ErrNotFound)
 	require.ErrorIs(t, n.DeleteDeviceWithFCMToken(ctx, ios.ID, ""), core.ErrNotFound, "no token is not a match")
-	require.NoError(t, n.ClearToken(ctx, d.ID, d.FCMToken))
+	require.NoError(t, n.ClearFCMToken(ctx, d.ID, d.FCMToken))
 	got, err = n.GetDevice(ctx, d.ID)
 	require.NoError(t, err)
 	assert.Empty(t, got.FCMToken)

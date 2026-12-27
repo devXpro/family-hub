@@ -347,11 +347,16 @@ func token(t string) bool {
 // install is the one that gets its pushes.
 func (s *Service) replaceHolders(c *gin.Context, d Device) error {
 	ctx := c.Request.Context()
-	for _, t := range []string{d.VoIPToken, d.AlertToken, d.FCMToken} {
+	tokens, find, clearOn := []string{d.VoIPToken, d.AlertToken}, s.Store.DevicesWithToken, s.Store.ClearToken
+	if d.Platform == PlatformAndroid {
+		// An FCM token is matched against FCM tokens only: an APNs token in hex is a valid FCM token too.
+		tokens, find, clearOn = []string{d.FCMToken}, s.Store.DevicesWithFCMToken, s.Store.ClearFCMToken
+	}
+	for _, t := range tokens {
 		if t == "" {
 			continue
 		}
-		holders, err := s.Store.DevicesWithToken(ctx, t)
+		holders, err := find(ctx, t)
 		if err != nil {
 			return err
 		}
@@ -366,7 +371,7 @@ func (s *Service) replaceHolders(c *gin.Context, d Device) error {
 				s.log.Info("notify: a device was replaced by another of its person with its token",
 					zap.String("device", h.ID), zap.String("by", d.ID))
 			default:
-				if err := s.Store.ClearToken(ctx, h.ID, t); err != nil {
+				if err := clearOn(ctx, h.ID, t); err != nil {
 					return err
 				}
 				s.log.Warn("notify: another person's device registered a token a device held; the token was cleared "+

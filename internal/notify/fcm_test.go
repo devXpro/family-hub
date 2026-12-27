@@ -272,6 +272,49 @@ func targetOf(t *testing.T, it Item, device string) Target {
 	return Target{}
 }
 
+// TestFCMTokenIsNoAPNsToken: an FCM token is matched against FCM tokens only. An Android phone that registers an
+// iPhone's APNs token as its FCM token (hex is a valid FCM token too) neither deletes its person's iPhone nor clears
+// another person's token; the same FCM token on another Android phone still settles it as on an iPhone.
+func TestFCMTokenIsNoAPNsToken(t *testing.T) {
+	e := newAndroidEnv(t)
+	alicePhone := e.device("dAlice-iPhone-000001", alice, false)
+	bellaPhone := e.device("dBella-iPhone-000001", bella, false)
+	for _, tc := range []struct {
+		app   who
+		id    string
+		token string
+	}{
+		{aliceApp, "dAlice-Android-00001", alicePhone.VoIPToken},
+		{aliceApp, "dAlice-Android-00002", alicePhone.AlertToken},
+		{bellaApp, "dBella-Android-00001", bellaPhone.AlertToken},
+	} {
+		body := androidBody(bytes.Repeat([]byte{7}, 32))
+		body["fcm_token"] = tc.token
+		a := e.do(tc.app, http.MethodPut, "/api/me/devices/"+tc.id, body)
+		require.Equal(t, http.StatusCreated, a.code, "%v", a.body)
+	}
+	for _, want := range []Device{alicePhone, bellaPhone} {
+		got, err := e.st.GetDevice(ctx, want.ID)
+		require.NoError(t, err, want.ID)
+		assert.Equal(t, want.VoIPToken, got.VoIPToken, want.ID)
+		assert.Equal(t, want.AlertToken, got.AlertToken, want.ID)
+	}
+
+	// The same FCM token: Alice's reinstall replaces her older entry; on Bella's phone it is cleared.
+	body := androidBody(bytes.Repeat([]byte{8}, 32))
+	body["fcm_token"] = alicePhone.VoIPToken
+	a := e.do(aliceApp, http.MethodPut, "/api/me/devices/dAlice-Android-00003", body)
+	require.Equal(t, http.StatusCreated, a.code, "%v", a.body)
+	_, err := e.st.GetDevice(ctx, "dAlice-Android-00001")
+	require.ErrorIs(t, err, core.ErrNotFound, "her reinstall")
+	body["fcm_token"] = bellaPhone.AlertToken
+	a = e.do(aliceApp, http.MethodPut, "/api/me/devices/dAlice-Android-00003", body)
+	require.Equal(t, http.StatusOK, a.code, "%v", a.body)
+	got, err := e.st.GetDevice(ctx, "dBella-Android-00001")
+	require.NoError(t, err)
+	assert.Empty(t, got.FCMToken, "another person's: cleared, never deleted")
+}
+
 // TestFCMConfirm: an Android phone with keys and an FCM token gets a confirmation's push, sealed as an iPhone's,
 // with its own capability; muted, it gets none and stays a quiet device.
 func TestFCMConfirm(t *testing.T) {

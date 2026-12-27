@@ -246,8 +246,19 @@ func (n notifyStore) BoundDevices(ctx context.Context) ([]notify.Device, error) 
 
 func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]notify.Device, error) {
 	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices),
-		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token), kv("fcm_token", token)}}},
-		idIs(1))
+		bson.D{{Key: "$or", Value: bson.A{kv("voip_token", token), kv("alert_token", token)}}}, idIs(1))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]notify.Device, len(docs))
+	for i, d := range docs {
+		out[i] = n.device(d)
+	}
+	return out, nil
+}
+
+func (n notifyStore) DevicesWithFCMToken(ctx context.Context, token string) ([]notify.Device, error) {
+	docs, err := findAll[notifyDeviceDoc](ctx, n.s.c(colNotifyDevices), kv("fcm_token", token), idIs(1))
 	if err != nil {
 		return nil, err
 	}
@@ -260,13 +271,18 @@ func (n notifyStore) DevicesWithToken(ctx context.Context, token string) ([]noti
 
 func (n notifyStore) ClearToken(ctx context.Context, id, token string) error {
 	c := n.s.c(colNotifyDevices)
-	for _, field := range []string{"voip_token", "alert_token", "fcm_token"} {
+	for _, field := range []string{"voip_token", "alert_token"} {
 		if err := c.updateMany(ctx, bson.D{{Key: "_id", Value: id}, {Key: field, Value: token}},
 			bson.D{{Key: "$set", Value: kv(field, "")}}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (n notifyStore) ClearFCMToken(ctx context.Context, id, token string) error {
+	return n.s.c(colNotifyDevices).updateMany(ctx, bson.D{{Key: "_id", Value: id}, {Key: "fcm_token", Value: token}},
+		bson.D{{Key: "$set", Value: kv("fcm_token", "")}})
 }
 
 func (n notifyStore) TouchDevice(ctx context.Context, id string, at time.Time) error {
