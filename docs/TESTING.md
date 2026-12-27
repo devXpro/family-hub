@@ -93,10 +93,24 @@ Packages worth knowing:
   hash in hex, the fingerprint, a signed approval with no envelope; write it again with
   `go test ./pkg/contract/confirm -run TestTrustVector -update`), and `TestSwiftTrustVector`, which checks the request
   hash the iPhone app computed for a trust item (`pkg/contract/confirm/testdata/swift_trust_vector.json`: `hub`,
-  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it).
+  `module`, `item`, `request_hash` in hex; skipped while the app's tests have not written it). Mints (`mint_test.go`):
+  `TestCheckItemMint` (every rule of `mint`, errors that name fields, never values), `TestCheckMintForms` (a password
+  among the given values, a generated field not sealed to the device, a bound field that is not text, an unknown form),
+  `TestRequestTupleMint` (the mint part in its order, every part in the hash, an item without a mint unchanged),
+  `TestDecisionV2` and `TestVerifyAnswerMint` (an approval with the bundle and the envelope; without the bundle, with a
+  v1 signature, a bundle on a denial or on a plain item, a swapped bundle refused). `TestVector`'s `mint` case (the item,
+  its hash, the bundle and the envelope the phone made, v2 decisions, refusals) is in `confirm-vector.json`. The
+  generator (`generate_test.go`): `TestGenerateVector` checks `docs/snippets/generate-vector.json` (rules, the random
+  stream in hex, the value, its length and the bytes used; `go test ./pkg/contract/confirm -run TestGenerateVector
+  -update` writes it again), and `TestGenerateLength` and `TestGenerate` the floor, the caps, the alphabets, the pattern
+  filter, the 1000 tries, an rng that fails and a rough uniformity.
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
   rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
-  tab, each form opened by the action of the tab that names it, its key).
+  tab, each form opened by the action of the tab that names it, its key), the refusal of an export of an unknown action
+  (`TestRunTabExport`) and mints in the outbox against the manifest's forms (`TestRunMintOutbox`).
+- `pkg/contract`'s `export_test.go`: the manifest's `exports` and every problem code, export actions and their kind
+  rules, `CheckTabExports` and `CheckTabPageExports`, `ValidTabExportRequest`, `ParseTabExportList` and
+  `ParseTabExportBundles` (limits, ids, expect values refused rather than cleaned).
 - `cmd/hubctl`: the module check with a fake `docker` that starts an in-process module.
 - `cmd/hub/app`: the whole Fx graph (`fx.ValidateApp`), the admin commands, the actor-name stamping.
 - `internal/httpx`, `internal/config`, `internal/web`, `internal/gateway`, `internal/identity`, `internal/admin`,
@@ -107,11 +121,23 @@ Packages worth knowing:
   `module.tools.added` entry with their names (none for a first install, read-only additions or an unchanged tool set;
   a failed append does not fail the sync) (`TestSyncUpdateKeepsGrants`, `TestSyncToolsAddedAuditFailureKeepsTheSync`), while a removal and a module the deployer forgot revoke theirs (`TestRemove`,
   `TestSync`).
+- `internal/resources`: the resources API over a fake deployer and the real module registry: the grouping, the workers'
+  people and colours, the sums and the clamped rest of the server, the history only when asked, the disk with the
+  families from the usage reports (shared bytes, accounts the hub no longer has, modules not reporting), the reports'
+  cache (10 minutes, a failure again after a minute, a slow module not holding the answer), a module's resources, the
+  clean (step-up, 202, the audit at its start and with the bytes freed at its end, 409 `busy`), the guards and the 503.
+  `internal/alerts`' `resources_test.go`: the memory alert (3 minutes from the watcher's checks or from the history, the
+  85 % clear, a container that goes) and the disk alert (10 % and 12 %), one message each way, the retries.
 - `internal/tabs`: the tab, its actions (of a row and of the document), the forms (`forms_test.go`: the answer's
   shape, the value checks before the module is asked, the refusals, the CSRF checks, the write limit and the read
   limit shared with the tab, no value in a log; `TestGetFormDropsPinsPrefill`: a module's prefill of a `pins` field is
-  dropped and logged once, with no value) and the pins, over a fake caller; `internal/gateway`'s
-  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier.
+  dropped and logged once, with no value), the exports (`export_test.go`: a browser's session gets 403, the list and
+  the bundles' shapes with the hub's mapping, bundles of another form, of no bundle's shape or of another person's key
+  dropped and counted and logged once per rule without the bundle, the request's ids and export checked before the
+  module is asked, a module's refusal passed on) and the pins, over a fake caller; `internal/gateway`'s
+  `caller_form_test.go` makes the signed `form` calls to a module behind `pkg/contract`'s verifier, and
+  `caller_export_test.go` the export calls (the list, the bundles, ids not asked for, every rule of the answers, export
+  actions naming undeclared exports).
 - `internal/modreq`: the request channel over a fake module client and registry and a settable clock: a request runs
   through its op with the polled module as its module and its result is posted, an unknown op, args that are no object
   or too long, a panic and a bad status, an id that runs once (nothing while it runs, the stored result after, another
@@ -255,7 +281,12 @@ Packages worth knowing:
   only until the module takes it, the grace after `expires_at`, keys replaced and devices removed while open, the
   person's list and web decisions with the step-up, and logs without content; `trust_test.go`: the device's
   `confirm_features` (only known ones, kept, cleared, never by the device's secret), a trust confirmation delivered
-  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope;
+  only to the phones that list `trust` or `no_devices` at once, and its approval with no envelope; `mint_test.go`: a
+  mint checked against the module's forms at intake, delivered only to the phones that list `mint` (`no_devices`/
+  `no_keys` otherwise), approved with the bundle the phone made and the envelope (the module's own check passes, the
+  bundle opens with the phone's keys, both are forgotten once the module took the result, never logged or audited),
+  and every refused answer (no bundle, another phone's bundle, too small for the bound texts, a v1 signature, a bundle
+  on a denial or on a plain confirmation);
   `android_test.go`: Android phones: `android:` in `FH_APP_BUNDLES` or a refusal without it, a registration with no
   push token, device keys, a `requires: device` confirmation taken quietly and answered from the person's list, a trust
   confirmation only with `trust` in `confirm_features`, and their agree keys for forms.
@@ -265,6 +296,14 @@ Packages worth knowing:
   for a module's database (`dbready_test.go`: no module container before the database accepts connections, at a
   start, an update, in the sandbox and in the supervisor; each kind's port; a database that never accepts, or exits
   first).
+- The resources (docs/SECURITY.md §5, "Resources and freeing disk space"): `internal/deployer/runtime`'s
+  `resources_test.go` (the hub's containers, honest memory with shared memory counted and CPU from deltas, the hour's
+  history and peaks, the fast pace only after a `watch` read, `TestSamplerIsFastWhileWatched`) and `disk_test.go`
+  (the attribution, the reclaimable split, the measure only in the background and at most once a minute,
+  `TestDiskMeasuresInTheBackground`; `TestCleanKeepsEveryRollback`: the clean never removes a rollback image or the
+  deployer's own; `TestCleanNeverTouchesWhatIsNotTheHubs`: nor anything without the hub's labels),
+  `internal/deployer/jobs`' `clean_test.go` (the clean as a job, `busy` both ways) and `internal/deployer/api`'s
+  `resources_test.go` (the routes, the `history` and `watch` flags, 503 before the first disk measure).
 - The tunnels (docs/SECURITY.md §5, "Tunnels"): `internal/deployer/tunnel` holds the pure parts: the wire types (a
   source of an unknown kind decodes and fails alone), the validation and its refusals (no key in a message), the
   rules a config turns into (`TestBuildPlan`: the exclusions, a worker's /32 before its module's /24, the kill
@@ -885,7 +924,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-clean` and `bundle-empty` (the owner with nothing connected on its own: the first with two services ticked, the second with none), `bundle-old-hub` (a hub that has no bundle: both routes are 404), `bundle-recovery` (a member's open recovery link, with their Claude on the bundle as well as on a service); the consent transaction `txn_all` is the bundle's (its tools grouped by service, none when nothing is ticked); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-clean` and `bundle-empty` (the owner with nothing connected on its own: the first with two services ticked, the second with none), `bundle-old-hub` (a hub that has no bundle: both routes are 404), `bundle-recovery` (a member's open recovery link, with their Claude on the bundle as well as on a service); the consent transaction `txn_all` is the bundle's (its tools grouped by service, none when nothing is ticked); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch); then `resources` and `resources-alert` («Ресурсы» with the production server's modules and numbers, in Russian; the second with the browser's session at 94 % of its limit and its memory alert). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -925,6 +964,7 @@ npx --prefix web playwright install chromium
   sheet. The vitest side (`src/features/connect/AccessSheet.test.tsx`) holds the row's values, the body of each mode, the step-up
   words, the error toasts, a module without `access` and no physical left/right utilities in the two files.
 - **Playwright bundle** (`web/tests/bundle.spec.ts`, scenarios `bundle*`, the same project and CSP): the card "All in one" at the end of Services under its heading (none from fewer than two services or on a hub without the bundle), a switch that waits for the hub (removing saves at once, adding asks for Face ID first, cancel changes nothing), nothing ticked (the assistant buttons off and the reason), the one callout about services also connected on their own, the ChatGPT sheet that asks for the name, the bundle's connection named "Family Hub" in the notice a recovered person sees (`connect.resourceName`), and the consent of the bundle (the hub's own sentence under the title, services collapsed with counts, the write warning, Allow after Face ID; empty: no Allow, a link to Services, cancel denies). Vitest (the card through `connect.useExtra`, the consent's `consent.Description` in two languages): `web/src/features/connect/bundle.test.tsx`.
+- **Playwright resources** (`web/tests/resources.spec.ts`, scenarios `resources` and `resources-alert`, the same project and CSP): on a phone the sub-tab bar right above the tab bar and `?tab=` kept across a reload, «Free up space» through the sheet, the passkey step-up, the job and what it freed (the hub log's `resources.clean` with the bytes only), the red dot with the count on «Resources», axe on the four sections in dark; on a desktop the segmented control. With `FH_SHOTS_DIR=<dir>` it saves dark phone pictures in Russian. Vitest: `src/lib/resources.test.ts` (the display rule, levels, the bars' parts) and `src/features/admin/ResourcesPage.test.tsx` (the sections, the clean flow with step-up, the admin row, resource alerts, the module page block).
 - **Playwright confirmations** (`web/tests/confirms.spec.ts`, scenario `confirms`, the same project and CSP): the dot on "Family"
   and the row with the number of open questions (and neither on a hub without them), each question's service, title,
   lines, code, expiry and receiver, Bob's question never shown to Alice, a phone-only question with no Approve and its

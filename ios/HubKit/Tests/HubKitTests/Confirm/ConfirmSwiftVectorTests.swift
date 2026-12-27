@@ -6,7 +6,8 @@ import Testing
 // The Swift-written vector, pkg/contract/confirm/testdata/swift-vector.json: what HubKit's own code makes with the
 // throwaway keys of Go's vector (the device keys' proof, a bundle sealed to the device and signed with its bundle
 // key, the same values signed with another key, which the phone refuses, and the engine's approval of
-// the login confirmation with its envelope, plus a signed mismatch), which Go's TestSwiftVector opens and verifies.
+// the login confirmation with its envelope, plus a signed mismatch, and its approval of Go's mint with the bundle it
+// made and the envelope), which Go's TestSwiftVector opens and verifies.
 // To make it again, from the repository's root:
 //
 //     FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftConfirmVector
@@ -69,6 +70,14 @@ struct ConfirmSwiftVectorTests {
         let refused = try engine.approve(forgedRequest, keys: keys, trust: true)
         #expect(refused.answer.decision == .failed && refused.answer.reason == "open" && refused.answer.envelope == nil)
 
+        // Go's mint, for the same receiver (pinned by the login above): a bundle made here and the envelope.
+        let mintItem = try ConfirmMintVectorTests().m.item
+        let mintRequest = try ConfirmRequest.make(
+            ConfirmDocument(state: "open", hub: v.hub, id: ref.id, module: v.module, item: mintItem), ref: ref)
+        let minted = try engine.approve(mintRequest, keys: keys, trust: false,
+                                        signBundle: { try provider.signBundle(record, $0) })
+        #expect(minted.answer.decision == .approved && minted.answer.bundle != nil && minted.answer.envelope != nil)
+
         func result(_ it: ConfirmItem, _ answer: ConfirmAnswerBody) -> ConfirmVector.Result {
             ConfirmVector.Result(
                 id: it.id, state: answer.decision.rawValue, reason: answer.reason.isEmpty ? nil : answer.reason,
@@ -76,7 +85,7 @@ struct ConfirmSwiftVectorTests {
                 confirm: .init(via: "device", decidedAt: answer.decidedAt, deviceKey: answer.deviceKey ?? "",
                                devicePub: ConfirmFormat.encode(record.signPublic),
                                request: ConfirmFormat.encode(ConfirmCrypto.requestHash(hub: v.hub, module: v.module, it)),
-                               sig: answer.sig ?? "", envelope: answer.envelope))
+                               sig: answer.sig ?? "", envelope: answer.envelope, bundle: answer.bundle))
         }
         return SwiftConfirmVector(
             comment: "Made by the iPhone app's HubKit (ios/HubKit/Tests/HubKitTests/Confirm/ConfirmSwiftVectorTests.swift) "
@@ -86,7 +95,8 @@ struct ConfirmSwiftVectorTests {
                                  agree: ConfirmFormat.encode(record.agreePublic), proof: ConfirmFormat.encode(proof)),
             plain: plain, bundleKey: ConfirmFormat.encode(record.bundlePublic), bundle: value, forged: forged,
             login: item, approval: result(item, approval.answer),
-            mismatchItem: other, mismatch: result(other, mismatch.answer))
+            mismatchItem: other, mismatch: result(other, mismatch.answer),
+            mintItem: mintItem, mintApproval: result(mintItem, minted.answer))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FH_WRITE_SWIFT_VECTOR"] == "1"))
@@ -131,6 +141,26 @@ struct ConfirmSwiftVectorTests {
                                          receiver: "rcv_mac_1", confirm: s.login.id)
         #expect(e.values == Self.plain.values && e.bound == Self.plain.bound)
         #expect(e.context == s.login.bundle?.context)
+
+        // The mint: the approval verifies v2, its bundle opens with the device's keys for the mint's binding and
+        // holds the given values, the bound texts and a value of each rule's length; the envelope carries the same.
+        #expect(ConfirmMintVectorTests.verifies(s.mintApproval, item: s.mintItem, hub: s.hub, module: s.module))
+        let mint = try #require(s.mintItem.mint)
+        let minted = try #require(s.mintApproval.confirm?.bundle)
+        let made = try DeviceBundle.open(minted, agree: agree.publicKey.x963Representation, bundleKey: bundleKey,
+                                         hub: s.hub, module: s.module, account: s.mintItem.account,
+                                         person: s.mintItem.person, form: mint.form,
+                                         with: ConfirmVectorTests.opener(agree))
+        #expect(made.bound == mint.bound)
+        for (k, value) in mint.values { #expect(made.values[k] == value) }
+        for (k, rule) in mint.generate {
+            let n = try PasswordGenerator.length(rule)
+            #expect(made.values[k]?.utf8.count == n, "\(k)")
+        }
+        let mintEnvelope = try #require(s.mintApproval.confirm?.envelope)
+        let me = try ConfirmEnvelope.open(mintEnvelope, with: try v.shortLivedKey(), hub: s.hub, module: s.module,
+                                          receiver: "rcv_mac_1", confirm: s.mintItem.id)
+        #expect(me.values == made.values && me.bound == made.bound && me.context == mint.context)
     }
 }
 
@@ -154,10 +184,15 @@ struct SwiftConfirmVector: Codable {
     let approval: ConfirmVector.Result
     let mismatchItem: ConfirmItem
     let mismatch: ConfirmVector.Result
+    /// Go's mint, and the engine's approval of it with the bundle it made.
+    let mintItem: ConfirmItem
+    let mintApproval: ConfirmVector.Result
 
     enum CodingKeys: String, CodingKey {
         case comment, hub, module, device, acc, person, form, keys, plain, bundle, forged, login, approval, mismatch
         case bundleKey = "bundle_key"
         case mismatchItem = "mismatch_item"
+        case mintItem = "mint_item"
+        case mintApproval = "mint_approval"
     }
 }

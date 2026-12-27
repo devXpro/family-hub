@@ -16,6 +16,8 @@ enum AdminRoute: Hashable {
     case audit
     /// «Туннель хаба» (the tunnel card, hub scope).
     case tunnel
+    /// «Ресурсы», open on a section.
+    case resources(ResTab)
 }
 
 /// What opens the install page: an update names its module; «Установить снова» names a kept one; a screenshot or a
@@ -98,6 +100,7 @@ private struct AdminTabStack: View {
                     case .allowlist: AllowlistView()
                     case .audit: AuditView(hub: hub, scope: .hub)
                     case .tunnel: TunnelPage(scope: .hub, hub: hub, app: app)
+                    case .resources(let tab): ResourcesView(tab: tab)
                     }
                 }
                 .sheet(item: $nav.sheet) { sheet in
@@ -313,6 +316,13 @@ struct AdminHome: View {
                     }
                 }
             }
+            // «Ресурсы», once the hub answered it has the page (an older hub answers 404: no row).
+            if store.resourcesOffered == true {
+                NavigationLink(value: AdminRoute.resources(.overview)) {
+                    ResourcesEntryRow(hub: store.resources, alerts: store.resourceAlerts.count)
+                }
+                .accessibilityIdentifier("admin.resources")
+            }
             NavigationLink(value: AdminRoute.allowlist) {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "checklist", color: Color(tile: .green))
@@ -369,5 +379,31 @@ struct ModuleRow: View {
     private var subtitle: String {
         [alertWords ?? String(localized: module.state.words), "v\(module.version)",
          String(localized: L.Admin.moduleEnabledIn(module.enabledIn))].joined(separator: " · ")
+    }
+}
+
+/// «Ресурсы» in «Система»: the gauge on indigo, the hub's memory and CPU at the trailing edge, and a red dot with the
+/// count of resource alerts.
+struct ResourcesEntryRow: View {
+    let hub: HubResources?
+    let alerts: Int
+
+    var body: some View {
+        AdaptiveHStack(spacing: 12) {
+            IconTile(symbol: "gauge.with.needle", color: Color(tile: .indigo))
+            Text(L.Res.title)
+            Spacer()
+            HStack(spacing: 6) {
+                if alerts > 0 {
+                    Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Text(verbatim: "\(alerts)").foregroundStyle(Color.secondary)
+                }
+                if let hub {
+                    if alerts > 0 { Text(verbatim: "·").foregroundStyle(Color.secondary).accessibilityHidden(true) }
+                    Text(verbatim: "\(ResFormat.mem(hub.mem)) · \(ResFormat.cpu(hub.cpu))").foregroundStyle(Color.secondary)
+                }
+            }
+            .monospacedDigit()
+        }
     }
 }

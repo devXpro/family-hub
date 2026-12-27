@@ -67,6 +67,9 @@ type Server struct {
 	handler http.Handler
 	srv     *http.Server
 	tunnels TunnelService // tunnels.go; nil: the tunnels' endpoints answer 404
+	// resources.go; nil: the resources' endpoints answer 404
+	resources Resources
+	clean     func() (deployapi.Job, error)
 }
 
 // New returns a Server; Start listens.
@@ -86,7 +89,8 @@ type moduleParams struct {
 	Runner    *jobs.Runner
 	Log       *zap.Logger
 	Lifecycle fx.Lifecycle
-	Workers   Workers `optional:"true"`
+	Workers   Workers   `optional:"true"`
+	Resources Resources `optional:"true"`
 }
 
 // Module provides *Server and runs it with the app; with a Workers in the graph it serves the worker routes too.
@@ -95,6 +99,9 @@ var Module = fx.Module("api",
 		var opts []Option
 		if p.Workers != nil {
 			opts = append(opts, WithWorkers(p.Workers))
+		}
+		if p.Resources != nil {
+			opts = append(opts, WithResources(p.Resources, p.Runner.Clean))
 		}
 		s := New(p.Config, p.Runner, p.Log.Named("api"), opts...)
 		p.Lifecycle.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
@@ -188,6 +195,7 @@ func (s *Server) engine() *gin.Engine {
 	})
 	s.tunnelRoutes(e)
 	s.workerRoutes(e)
+	s.resourceRoutes(e)
 	e.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, deployapi.Error{Error: "not_found", Message: "no such endpoint"})
 	})
@@ -251,7 +259,10 @@ func (s *Server) reply(c *gin.Context, status int, v any, err error) {
 // else is logged and answered as "internal".
 func (s *Server) fail(c *gin.Context, err error) {
 	status, code := http.StatusInternalServerError, "internal"
+	var unavailable interface{ Unavailable() bool }
 	switch {
+	case errors.As(err, &unavailable) && unavailable.Unavailable():
+		status, code = http.StatusServiceUnavailable, "unavailable"
 	case errors.Is(err, check.ErrInvalid):
 		status, code = http.StatusBadRequest, "invalid"
 	case errors.Is(err, core.ErrNotFound):

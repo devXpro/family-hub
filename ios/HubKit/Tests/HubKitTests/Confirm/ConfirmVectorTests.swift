@@ -263,9 +263,11 @@ struct ConfirmVector: Decodable {
             let request: String
             let sig: String
             let envelope: String?
+            /// The bundle the phone made, on the approval of a mint.
+            var bundle: String? = nil
 
             enum CodingKeys: String, CodingKey {
-                case via, request, sig, envelope
+                case via, request, sig, envelope, bundle
                 case decidedAt = "decided_at"
                 case deviceKey = "device_key"
                 case devicePub = "device_pub"

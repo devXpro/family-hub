@@ -172,7 +172,8 @@ type Result struct {
 	Reason string
 	Device string
 	At     time.Time
-	// Confirm is a confirmation's decision. Its envelope is forgotten once the module took the result.
+	// Confirm is a confirmation's decision. Its envelope and minted bundle are forgotten once the module took the
+	// result.
 	Confirm *contract.ConfirmAnswer
 }
 

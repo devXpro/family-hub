@@ -42,12 +42,19 @@ var (
 type Options struct {
 	Every time.Duration // how often the modules are checked; 0 means a minute
 	After time.Duration // how long a module must stay unhealthy before the DOWN message; 0 means 15 minutes
+
+	// Resources is the deployer's resources API, for the resource alerts (resources.go); nil: none.
+	Resources ResourceSource
+	// ResourceEvery is how often the memory is checked; 0 means 3 minutes. DiskEvery is the disk's; 0 means 5.
+	ResourceEvery, DiskEvery time.Duration
+	// ResourceAfter is how long a container must stay above (or below) its threshold; 0 means 3 minutes.
+	ResourceAfter time.Duration
 }
 
 func (o Options) withDefaults() Options {
 	o.Every = cmp.Or(o.Every, time.Minute)
 	o.After = cmp.Or(o.After, 15*time.Minute)
-	return o
+	return o.resourceDefaults()
 }
 
 // Watcher checks the watched modules, keeps their alerts (core.ModuleAlertStore) and sends the messages. Its
@@ -60,6 +67,7 @@ type Watcher struct {
 	log     *zap.Logger
 	now     core.Clock
 	opts    Options
+	res     resources
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -77,7 +85,8 @@ func New(st core.Store, caller core.ModuleCaller, mods core.ModuleRegistry, tg *
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Watcher{st: st, caller: caller, modules: mods, tg: tg, log: log,
-		now: func() time.Time { return clock().UTC() }, opts: o.withDefaults(), ctx: ctx, cancel: cancel}
+		now: func() time.Time { return clock().UTC() }, opts: o.withDefaults(), res: resources{alerts: map[string]*resAlert{}},
+		ctx: ctx, cancel: cancel}
 }
 
 // Params is what the fx module needs.
@@ -89,18 +98,26 @@ type Params struct {
 	Modules core.ModuleRegistry
 	Log     *zap.Logger
 	Clock   core.Clock `optional:"true"`
+	// Deployer is optional: the resource alerts run only when it has the resources API (ResourceSource).
+	Deployer core.Deployer `optional:"true"`
 }
 
 // Module provides *Watcher, talking to the real Bot API, and runs it while the app runs.
 var Module = fx.Module("alerts",
 	fx.Provide(func(p Params) *Watcher {
-		return New(p.Store, p.Caller, p.Modules, NewTelegram(""), p.Log.Named("alerts"), p.Clock, Options{})
+		src, _ := p.Deployer.(ResourceSource)
+		return New(p.Store, p.Caller, p.Modules, NewTelegram(""), p.Log.Named("alerts"), p.Clock,
+			Options{Resources: src})
 	}),
 	fx.Invoke(func(lc fx.Lifecycle, w *Watcher) { lc.Append(fx.Hook{OnStart: w.OnStart, OnStop: w.OnStop}) }),
 )
 
-// OnStart runs a round now and then every Every, in the background, until OnStop.
+// OnStart runs a round now and then every Every, in the background, until OnStop; with a ResourceSource, the resource
+// checks too.
 func (w *Watcher) OnStart(context.Context) error {
+	if w.opts.Resources != nil {
+		w.wg.Go(func() { w.runResources(w.ctx) })
+	}
 	w.wg.Go(func() {
 		t := time.NewTicker(w.opts.Every)
 		defer t.Stop()

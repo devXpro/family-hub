@@ -31,6 +31,9 @@ public enum ConfirmReason: String, Sendable, Hashable, Codable {
     case mismatch
     /// Failed: the envelope would pass 4 KiB.
     case tooLarge = "too_large"
+    /// Failed: this iPhone cannot make a value under a mint's generate rules (the floor, `min`, `max` or `pattern`),
+    /// or the mint breaks the phone's own checks. Nothing was made or sent.
+    case rules
 }
 
 /// The receiver of an envelope (`bundle.receiver`).
@@ -155,6 +158,207 @@ public struct ConfirmTrust: Sendable, Hashable, Codable {
     public static let feature = "trust"
 }
 
+/// How the phone makes one value of a mint (Go's `contract.GenerateRule`, docs/CONTRACT.md "Confirmations"): the
+/// length asked for, the symbols, and the site's constraints. The phone never goes under its own floor
+/// (`PasswordGenerator.length`), and `pattern` only filters uniformly random candidates.
+public struct GenerateRule: Sendable, Hashable, Codable {
+    /// The symbol sets (`symbols`).
+    public enum Symbols {
+        /// Letters and digits.
+        public static let none = "none"
+        /// Letters and digits, with a dash after every six characters (Apple's style).
+        public static let basic = "basic"
+        /// Letters, digits and `!#$%&*+-=?@^_`.
+        public static let extended = "extended"
+    }
+
+    /// `length`, `min` and `max` lie in `minLength...maxLength` (`min` from 0, `max` 0 for none).
+    public static let minLength = 8
+    public static let maxLength = 64
+    /// Bytes of `pattern`.
+    public static let maxPattern = 512
+    /// The phone's least length, unless `max` is lower.
+    public static let floor = 12
+    /// Candidates the phone draws before it gives up (`rules`).
+    public static let maxTries = 1000
+
+    /// The length asked for, 8–64.
+    public var length: Int
+    /// `none`, `basic` or `extended`.
+    public var symbols: String
+    /// 0, or 1–64: the site's minimum length.
+    public var min: Int
+    /// 0 (none), or 8–64: the site's maximum length.
+    public var max: Int
+    /// 0 (none), or 1–9: the longest run of one character.
+    public var maxConsecutive: Int
+    /// "", or the site's HTML `pattern` attribute (printable ASCII): a filter, never a recipe.
+    public var pattern: String
+
+    enum CodingKeys: String, CodingKey {
+        case length, symbols, min, max, pattern
+        case maxConsecutive = "max_consecutive"
+    }
+
+    public init(length: Int, symbols: String, min: Int = 0, max: Int = 0, maxConsecutive: Int = 0,
+                pattern: String = "") {
+        self.length = length
+        self.symbols = symbols
+        self.min = min
+        self.max = max
+        self.maxConsecutive = maxConsecutive
+        self.pattern = pattern
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        length = try c.decodeIfPresent(Int.self, forKey: .length) ?? 0
+        symbols = try c.decodeIfPresent(String.self, forKey: .symbols) ?? ""
+        min = try c.decodeIfPresent(Int.self, forKey: .min) ?? 0
+        max = try c.decodeIfPresent(Int.self, forKey: .max) ?? 0
+        maxConsecutive = try c.decodeIfPresent(Int.self, forKey: .maxConsecutive) ?? 0
+        pattern = try c.decodeIfPresent(String.self, forKey: .pattern) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(length, forKey: .length)
+        try c.encode(symbols, forKey: .symbols)
+        if min != 0 { try c.encode(min, forKey: .min) }
+        if max != 0 { try c.encode(max, forKey: .max) }
+        if maxConsecutive != 0 { try c.encode(maxConsecutive, forKey: .maxConsecutive) }
+        if !pattern.isEmpty { try c.encode(pattern, forKey: .pattern) }
+    }
+
+    /// Within the item's rules (Go's `checkMint`): the length, a known symbol set, `min`, `max` and their order, the
+    /// run, and a pattern of at most 512 bytes of printable ASCII.
+    var isValid: Bool {
+        (Self.minLength...Self.maxLength).contains(length)
+            && [Symbols.none, Symbols.basic, Symbols.extended].contains(symbols)
+            && (0...Self.maxLength).contains(min)
+            && (max == 0 || (Self.minLength...Self.maxLength).contains(max))
+            && (max == 0 || min <= max)
+            && (0...9).contains(maxConsecutive)
+            && pattern.utf8.count <= Self.maxPattern && pattern.utf8.allSatisfy { (0x20...0x7e).contains($0) }
+    }
+}
+
+/// A confirmation that asks the phone to create a bundle (Go's `contract.ConfirmMint`, docs/CONTRACT.md
+/// "Confirmations"): after Face ID the phone generates `generate`, seals them with `values` and `bound` as a new bundle
+/// of `form` (exactly as if the person had submitted that form on it), returns it in the answer, and with a receiver
+/// seals the same values into an envelope. Nothing in it is a module's own.
+public struct ConfirmMint: Sendable, Hashable, Codable {
+    /// The feature a phone lists in its device registration (`confirm_features`) when it can approve one (Go's
+    /// `contract.ConfirmFeatureMint`).
+    public static let feature = "mint"
+    /// Entries of `values` and of `bound`, at most.
+    public static let maxValues = 8
+    public static let maxBound = 8
+    /// Entries of `generate`: 1 to 2.
+    public static let maxGenerate = 2
+    /// Bytes of a value of `values` or `bound`.
+    public static let maxValue = 512
+    /// Bytes of `context`.
+    public static let maxContext = 1024
+
+    /// A module form with fields sealed to the device.
+    public var form: String
+    /// Given values of device-sealed fields (never a password: the hub refuses one).
+    public var values: [String: String]
+    /// The device-sealed fields this iPhone generates, 1–2.
+    public var generate: [String: GenerateRule]
+    /// Text fields bound into the bundle.
+    public var bound: [String: String]
+    public var receiver: ConfirmReceiver?
+    /// The module's own, with a receiver only: printable ASCII the phone copies into the envelope.
+    public var context: String
+
+    enum CodingKeys: String, CodingKey { case form, values, generate, bound, receiver, context }
+
+    public init(form: String, values: [String: String] = [:], generate: [String: GenerateRule],
+                bound: [String: String] = [:], receiver: ConfirmReceiver? = nil, context: String = "") {
+        self.form = form
+        self.values = values
+        self.generate = generate
+        self.bound = bound
+        self.receiver = receiver
+        self.context = context
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        form = try c.decodeIfPresent(String.self, forKey: .form) ?? ""
+        values = try c.decodeIfPresent([String: String].self, forKey: .values) ?? [:]
+        generate = try c.decodeIfPresent([String: GenerateRule].self, forKey: .generate) ?? [:]
+        bound = try c.decodeIfPresent([String: String].self, forKey: .bound) ?? [:]
+        receiver = try c.decodeIfPresent(ConfirmReceiver.self, forKey: .receiver)
+        context = try c.decodeIfPresent(String.self, forKey: .context) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(form, forKey: .form)
+        if !values.isEmpty { try c.encode(values, forKey: .values) }
+        try c.encode(generate, forKey: .generate)
+        if !bound.isEmpty { try c.encode(bound, forKey: .bound) }
+        try c.encodeIfPresent(receiver, forKey: .receiver)
+        if !context.isEmpty { try c.encode(context, forKey: .context) }
+    }
+
+    /// M1: the item passes this iPhone's mirror of the hub's mint rules (Go's `checkMint`): `requires: device`, no
+    /// bundle, no trust; a form key; 0–8 given values and 1–2 rules and 0–8 bound texts under field keys, pairwise
+    /// disjoint, each value 1–512 bytes of clean text, not blank; a receiver of a receiver's shape; a
+    /// context of printable ASCII with a receiver only.
+    public func allows(_ item: ConfirmItem) -> Bool {
+        guard item.requires == ConfirmRequires.device, item.bundle == nil, item.trust == nil,
+              DeviceBundle.isKey(form),
+              values.count <= Self.maxValues, (1...Self.maxGenerate).contains(generate.count),
+              bound.count <= Self.maxBound,
+              values.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value) }),
+              bound.allSatisfy({ DeviceBundle.isKey($0.key) && Self.isClean($0.value) }),
+              generate.allSatisfy({ DeviceBundle.isKey($0.key) && $0.value.isValid })
+        else { return false }
+        let keys = [Array(values.keys), Array(generate.keys), Array(bound.keys)].joined()
+        guard Set(keys).count == keys.count else { return false }
+        guard context.utf8.count <= Self.maxContext, context.utf8.allSatisfy({ (0x20...0x7e).contains($0) })
+        else { return false }
+        guard let r = receiver else { return context.isEmpty }
+        return Self.isReceiver(r)
+    }
+
+    /// 1–512 bytes, not only spaces, with no control, format (but the zero-width joiner and non-joiner) or line
+    /// separator character, as Go's `cleanText`.
+    static func isClean(_ s: String) -> Bool {
+        guard (1...maxValue).contains(s.utf8.count),
+              !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return false }
+        return s.unicodeScalars.allSatisfy { u in
+            switch u.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator: false
+            case .format: u.value == 0x200c || u.value == 0x200d
+            default: true
+            }
+        }
+    }
+
+    /// A receiver's shape (Go's `checkBundle`, its receiver part): an id and a nonce of their alphabet, an expiry,
+    /// a name of 1–40 characters of clean text, two different P-256 keys and a 64-byte signature.
+    static func isReceiver(_ r: ConfirmReceiver) -> Bool {
+        func ids(_ s: String, _ range: ClosedRange<Int>) -> Bool {
+            range.contains(s.utf8.count) && s.utf8.allSatisfy {
+                (0x41...0x5a).contains($0) || (0x61...0x7a).contains($0) || (0x30...0x39).contains($0)
+                    || $0 == 0x2e || $0 == 0x5f || $0 == 0x3a || $0 == 0x2d
+            }
+        }
+        guard ids(r.id, 1...64), ids(r.keyNonce, 0...64), r.keyExp > 0,
+              (1...40).contains(r.name.unicodeScalars.count), isClean(r.name),
+              let identity = try? ConfirmFormat.decodeKey(r.identity), let key = try? ConfirmFormat.decodeKey(r.key),
+              identity != key, ConfirmFormat.decode(r.keySig)?.count == ConfirmFormat.signatureLength
+        else { return false }
+        return true
+    }
+}
+
 /// A module's confirmation exactly as the hub took it (`item`): what the phone shows and hashes.
 public struct ConfirmItem: Sendable, Hashable, Codable {
     /// The module's id of it (`vault:lr_7`); the hub's notification id is only the route's.
@@ -172,9 +376,11 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
     public var bundle: ConfirmBundleRef?
     /// A receiver to pin, never with a bundle.
     public var trust: ConfirmTrust?
+    /// Values the phone creates, never with a bundle or a trust.
+    public var mint: ConfirmMint?
 
     enum CodingKeys: String, CodingKey {
-        case id, person, kind, title, lines, code, requires, bundle, trust
+        case id, person, kind, title, lines, code, requires, bundle, trust, mint
         case account = "acc"
         case createdAt = "created_at"
         case expiresAt = "expires_at"
@@ -182,7 +388,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
 
     public init(id: String, account: String, person: String, title: String, lines: [String] = [], code: String,
                 requires: String, createdAt: String, expiresAt: String, bundle: ConfirmBundleRef? = nil,
-                trust: ConfirmTrust? = nil) {
+                trust: ConfirmTrust? = nil, mint: ConfirmMint? = nil) {
         self.id = id
         self.account = account
         self.person = person
@@ -195,6 +401,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         self.expiresAt = expiresAt
         self.bundle = bundle
         self.trust = trust
+        self.mint = mint
     }
 
     public init(from decoder: Decoder) throws {
@@ -211,6 +418,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt) ?? ""
         bundle = try c.decodeIfPresent(ConfirmBundleRef.self, forKey: .bundle)
         trust = try c.decodeIfPresent(ConfirmTrust.self, forKey: .trust)
+        mint = try c.decodeIfPresent(ConfirmMint.self, forKey: .mint)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -227,6 +435,7 @@ public struct ConfirmItem: Sendable, Hashable, Codable {
         try c.encode(expiresAt, forKey: .expiresAt)
         try c.encodeIfPresent(bundle, forKey: .bundle)
         try c.encodeIfPresent(trust, forKey: .trust)
+        try c.encodeIfPresent(mint, forKey: .mint)
     }
 
     /// When it expires, read from `expires_at`; nil when that is not RFC 3339.
@@ -284,16 +493,18 @@ public struct ConfirmAnswerBody: Sendable, Hashable, Codable, CustomStringConver
     public var decidedAt: Int64
     public var deviceKey: String?
     public var envelope: String?
+    /// The bundle the phone made, only on the approval of a mint. Never printed.
+    public var bundle: String?
     public var sig: String?
 
     enum CodingKeys: String, CodingKey {
-        case cap, device, decision, reason, envelope, sig
+        case cap, device, decision, reason, envelope, bundle, sig
         case decidedAt = "decided_at"
         case deviceKey = "device_key"
     }
 
     public init(cap: String, device: String, decision: ConfirmDecision, reason: String = "", decidedAt: Int64,
-                deviceKey: String? = nil, envelope: String? = nil, sig: String? = nil) {
+                deviceKey: String? = nil, envelope: String? = nil, bundle: String? = nil, sig: String? = nil) {
         self.cap = cap
         self.device = device
         self.decision = decision
@@ -301,6 +512,7 @@ public struct ConfirmAnswerBody: Sendable, Hashable, Codable, CustomStringConver
         self.decidedAt = decidedAt
         self.deviceKey = deviceKey
         self.envelope = envelope
+        self.bundle = bundle
         self.sig = sig
     }
 
@@ -313,15 +525,16 @@ public struct ConfirmAnswerBody: Sendable, Hashable, Codable, CustomStringConver
         try c.encode(decidedAt, forKey: .decidedAt)
         try c.encodeIfPresent(deviceKey, forKey: .deviceKey)
         try c.encodeIfPresent(envelope, forKey: .envelope)
+        try c.encodeIfPresent(bundle, forKey: .bundle)
         try c.encodeIfPresent(sig, forKey: .sig)
     }
 
     /// Signed: carries a key id and a signature.
     public var isSigned: Bool { sig != nil && deviceKey != nil }
 
-    /// Never prints the capability or the envelope.
+    /// Never prints the capability, the envelope or the bundle.
     public var description: String {
-        "ConfirmAnswerBody(\(decision.rawValue)\(reason.isEmpty ? "" : "/\(reason)"), signed: \(isSigned), envelope: \(envelope != nil))"
+        "ConfirmAnswerBody(\(decision.rawValue)\(reason.isEmpty ? "" : "/\(reason)"), signed: \(isSigned), envelope: \(envelope != nil), bundle: \(bundle != nil))"
     }
 }
 

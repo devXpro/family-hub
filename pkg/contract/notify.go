@@ -97,6 +97,9 @@ type OutboxItem struct {
 	// Trust is optional: a receiver's identity key for the phone to pin, with no values (a pairing, ConfirmTrust). It
 	// needs RequiresDevice and no Bundle.
 	Trust *ConfirmTrust `json:"trust,omitempty"`
+	// Mint is optional: values for the phone to create and seal as a new bundle (ConfirmMint). It needs
+	// RequiresDevice, no Bundle and no Trust.
+	Mint *ConfirmMint `json:"mint,omitempty"`
 }
 
 // Outbox is the answer of GET /hub/v1/outbox: the items the hub has not acknowledged yet, oldest first, at most

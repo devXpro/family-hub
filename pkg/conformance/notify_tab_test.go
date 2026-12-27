@@ -35,7 +35,10 @@ type notifyTabFaults struct {
 	pageBody          string // overrides the page; setting any page fault serves GET /hub/v1/tab/page
 	pageUnsigned      bool
 	pageAnyScope      bool
-	pageNoGone        bool // answers every row, even one it does not have
+	pageNoGone        bool   // answers every row, even one it does not have
+	exportUnsigned    bool   // POST /hub/v1/tab/export takes any request
+	exportStatus      int    // overrides the 404 of an export of an unknown action
+	exportBody        string // overrides its {"error","message"}
 }
 
 // pageOn reports whether the module serves a page: the tab document then has a row with page: true.
@@ -135,6 +138,21 @@ func notifyTabModule(n notifyTabFaults) faults {
 		} else {
 			mux.Handle("GET "+contract.PathTab, maybe(contract.ScopeTab, n.tabUnsigned, tab))
 		}
+		export := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req contract.TabExportRequest
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Export == "" {
+				status(w, http.StatusBadRequest)
+				return
+			}
+			body := `{"error":"gone","message":"That action is gone."}`
+			if n.exportBody != "" {
+				body = n.exportBody
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(pick(n.exportStatus, http.StatusNotFound))
+			_, _ = io.WriteString(w, body)
+		})
+		mux.Handle("POST "+contract.PathTabExport, maybe(contract.ScopeTab, n.exportUnsigned, export))
 	}}
 }
 
@@ -410,4 +428,88 @@ func TestRunWarnsOfAnAttentionWithoutSubtitle(t *testing.T) {
 	r = runWith(t, notifyTabModule(notifyTabFaults{tabBody: doc}), notifyTabManifest())
 	assert.True(t, r.OK(), r.String())
 	assert.NotContains(t, r.String(), "WARN")
+}
+
+// exportManifest is notifyTabManifest with a form sealed to the device and an export of it.
+func exportManifest() contract.Manifest {
+	m := notifyTabManifest()
+	l := map[string]string{"en": "x"}
+	m.Forms = map[string]contract.Form{"add": {Title: l, Fields: []contract.SetupField{
+		{Key: "site", Label: l, Type: contract.FieldText},
+		{Key: "login", Label: l, Type: contract.FieldSealed, Seal: contract.SealDevice},
+		{Key: "password", Label: l, Type: contract.FieldSealed, Seal: contract.SealDevice, Autocomplete: "new-password"},
+	}}}
+	m.Exports = map[string]contract.Export{"login": {Kind: contract.ExportPassword, Forms: []string{"add"}, URL: "site",
+		Username: "login", Password: "password"}}
+	return m
+}
+
+// TestRunTabExport: a module with exports must refuse an export of an action it does not have with a 4xx and a
+// message, and its identity refusals; its tab may name only declared exports.
+func TestRunTabExport(t *testing.T) {
+	names := []string{"refuse: unsigned tab export", "refuse: wrong scope on tab export", "tab: export of an unknown action"}
+	r := runWith(t, notifyTabModule(notifyTabFaults{}), exportManifest())
+	for _, name := range names {
+		assert.Contains(t, r.String(), "PASS "+name+"\n")
+	}
+	assert.Empty(t, tabFailed(r), r.String())
+	r = runWith(t, notifyTabModule(notifyTabFaults{}), notifyTabManifest())
+	assert.NotContains(t, r.String(), "export", "no exports: not asked")
+
+	tests := []struct {
+		name string
+		f    notifyTabFaults
+		want []string
+	}{
+		{"export unsigned", notifyTabFaults{exportUnsigned: true}, []string{"refuse: unsigned tab export",
+			"refuse: wrong scope on tab export"}},
+		{"an unknown action exported", notifyTabFaults{exportStatus: http.StatusOK, exportBody: `{"items":[]}`},
+			[]string{"tab: export of an unknown action"}},
+		{"a refusal without a message", notifyTabFaults{exportStatus: http.StatusBadRequest, exportBody: `{"error":"x"}`},
+			[]string{"tab: export of an unknown action"}},
+		{"a refusal that is a 500", notifyTabFaults{exportStatus: http.StatusInternalServerError},
+			[]string{"tab: export of an unknown action"}},
+		{"a tab naming an export it lacks", notifyTabFaults{tabBody: `{"version":1,"sections":[],"actions":[` +
+			`{"id":"export","title":"Move","icon":"share","export":"cards"}]}`}, []string{"tab: get"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runWith(t, notifyTabModule(tt.f), exportManifest())
+			assert.Equal(t, tt.want, tabFailed(r), r.String())
+		})
+	}
+}
+
+// TestRunMintOutbox: a mint in the outbox must make a bundle of one of the manifest's forms (confirm.CheckMintForms).
+func TestRunMintOutbox(t *testing.T) {
+	m := exportManifest()
+	m.Notify = []string{contract.NotifyConfirm}
+	mint := func(form, values string) string {
+		return `{"items":[{"id":"c-1","acc":"a","person":"p","kind":"confirm","title":"Create a login?",` +
+			`"code":"4821","requires":"device","created_at":"2026-12-01T10:00:00Z","expires_at":"2026-12-01T10:02:00Z",` +
+			`"mint":{"form":"` + form + `","values":` + values + `,"generate":{"password":{"length":20,"symbols":"basic"}},` +
+			`"bound":{"site":"https://example.com"}}}]}`
+	}
+	r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: mint("add", `{"login":"alice@example.com"}`)}), m)
+	assert.NotContains(t, failed(r), "outbox: get", r.String())
+	for name, body := range map[string]string{
+		"an unknown form":   mint("edit", `{"login":"alice@example.com"}`),
+		"a given password":  strings.Replace(mint("add", `{"password":"hunter2hunter2"}`), `"generate":{"password"`, `"generate":{"login"`, 1),
+		"a bad mint":        mint("add", `{"login":""}`),
+		"requires any mint": strings.Replace(mint("add", `{"login":"a"}`), `"requires":"device"`, `"requires":"any"`, 1),
+	} {
+		r := runWith(t, notifyTabModule(notifyTabFaults{outboxBody: body}), m)
+		assert.Contains(t, failed(r), "outbox: get", "%s: %s", name, r.String())
+	}
+}
+
+// tabFailed are the failed checks of the tab and its exports (the fixture serves no forms, so those fail anyway).
+func tabFailed(r Report) []string {
+	var out []string
+	for _, name := range failed(r) {
+		if strings.HasPrefix(name, "tab") || strings.Contains(name, "tab export") {
+			out = append(out, name)
+		}
+	}
+	return out
 }

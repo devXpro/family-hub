@@ -52,10 +52,11 @@ import UserNotifications
 ///   school:today:t1` pushes a row's page, and `-fakeTabPageEdit YES` opens its "Edit" form (`ModuleTabDebug`).
 /// - `-fakeConfirmKeys YES`: the fake hub says `confirm`, and this iPhone's confirmation keys are made (software keys,
 ///   a Face ID that says yes) and registered once the tabs show.
-///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner|browser` does that too, then the fake module asks and
-///   the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending banner; `changed`: the
-///   receiver was trusted before with another key; `twin`: another receiver of the same name is trusted, so the trust
-///   step warns; `forged`: the bundle is not one this iPhone signed). `pair`, `pair-mismatch` and `pair-scan`: the
+///   `-fakeConfirm login|show|plain|mismatch|forged|changed|twin|banner|browser|signup|signup-rules` does that too, then
+///   the fake module asks and the confirmation sheet opens as from a tapped push (`banner`: it waits in the pending
+///   banner; `changed`: the receiver was trusted before with another key; `twin`: another receiver of the same name is
+///   trusted, so the trust step warns; `forged`: the bundle is not one this iPhone signed; `signup`: a mint, a new
+///   login whose password this iPhone makes; `signup-rules`: a mint whose password rule no value fits). `pair`, `pair-mismatch` and `pair-scan`: the
 ///   fake module pairs a receiver (a confirmation with `trust`), with its code kept on this iPhone as after a form, a
 ///   different code kept, or nothing kept (the sheet asks to scan or type the code); `pair-twin`: as `pair`, with
 ///   another receiver of the same name trusted already, so the sheet warns.
@@ -73,6 +74,8 @@ import UserNotifications
 /// - `-fakeTunnel <sample>[,<sample>]`: the fake hub offers tunnels (see `TunnelDebug`).
 /// - `-fakeWorkers running|empty`: the school module declares workers, with three sessions of two families or none
 ///   (the superadmin's sessions admin on `-adminScreen module:school`).
+/// - `-fakeResources production|alerts|unavailable`: the fake hub has the «Ресурсы» page (with `-adminScreen
+///   resources[:<section>]`): the production numbers, a session at 94 % with both resource alerts, or the deployer down.
 /// - `-fakeSavedLogins YES`: the fake hub says `confirm`, and the school diary's second header button is "Save a login",
 ///   a form whose password is sealed to this iPhone (shown only once confirmations are on); a saved login's "Log in"
 ///   asks a confirmation that opens it (its answer names it, so its sheet opens at once). `vault`: the same form as a
@@ -273,6 +276,7 @@ enum DebugLaunch {
             await hub.offerTabElements(sample)
         }
         if let workers = arg("fakeWorkers") { await hub.offerWorkers(running: workers == "running") }
+        if let sample = arg("fakeResources").flatMap(FakeResourcesSample.init(rawValue:)) { await hub.offerResources(sample) }
         for sample in TunnelDebug.samples { await hub.offerTunnel(sample) }
         if arg("fakeAppKeyOnly") == "YES" {
             // Alice keeps only the app's own key.
@@ -456,6 +460,8 @@ enum DebugLaunch {
         case "mismatch": .mismatch
         case "forged": .forged
         case "browser": .browserLogin
+        case "signup": .signup
+        case "signup-rules": .signupRules
         default: .login
         }
         // `browser`: this iPhone read the vault's form before (as when the login was saved on it), so the checked value

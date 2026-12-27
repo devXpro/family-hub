@@ -65,6 +65,7 @@ struct ModuleView: View {
             sourceSection(module)
             accessSection(module)
             if let workers { WorkersSection(model: workers) }
+            if store.resourcesOffered == true { ModuleResourcesSection(moduleID: module.id) }
             manageSection(module)
             Section {
                 Button(role: .destructive) { removing = true } label: {

@@ -13,6 +13,95 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   receiver when it lists `trust` in `confirm_features`; the module's result names it `Android phone`. No default names
   an Android app, so nothing changes for a hub that does not add one.
 
+## [1.21.0] - 2026-12-26
+
+A confirmation can ask the person's iPhone to **mint** a bundle (make a password itself and save it sealed to the
+phone, as if the person had filled the module's form), and a module can let the iPhone app **export** its stored
+bundles as credentials to another app on the phone. Both are generic contract features; the iPhone app 1.4.0 uses
+both.
+
+### Upgrade notes
+
+- **The deployer changes too** (its manifest parse learns `exports`, and the conformance suite the export check):
+  `docker compose up -d --build`, so every module restarts once. No `.env`, compose or data change.
+- **Hub first.** A module whose manifest declares `exports` needs this hub (an older one refuses the manifest), and a
+  module that writes a `mint` needs it too (an older hub would push it as a plain confirmation, whose approval then
+  fails the module's check). Nothing changes for released apps or modules: every request hash and the v1 decision of
+  an item without a mint are unchanged, and a mint is never routed to an app that did not register `mint`.
+- No data step: the minted bundle is a new optional field of a stored result (`bundle`), forgotten with the envelope.
+
+### Added
+
+- **Mint confirmations** (CONTRACT.md "Minting a bundle"; `contract.ConfirmMint`, `contract.GenerateRule`,
+  `OutboxItem.Mint`, `ConfirmAnswer.Bundle`, `ConfirmFeatureMint`, `ReasonRules`): the item names a form, given
+  values, 1–2 values the phone generates under rules (length, symbols, the site's min, max, longest run and pattern)
+  and bound texts, with an optional receiver. The hub checks it against the module's forms when it takes it
+  (`confirm.CheckMintForms`: no password among the given values), routes it only to iPhones that registered `mint`
+  (`no_devices`/`no_keys` otherwise), takes an approval only with a bundle sealed to the approving phone's own key,
+  keeps that bundle with the result and forgets it with the envelope. The request hash gains a mint part, and every
+  decision of a mint is signed as `fh-confirm-decision/v2`, which covers the bundle (`confirm.LabelDecisionV2`,
+  `Decision.Mint`/`Bundle`; `VerifyAnswer` knows both). New failure reason `rules`. The phone marks a mint's
+  envelope (`confirm.Envelope.Mint`, `"mint": true`, signed; an envelope without it keeps its statement byte for byte),
+  and a receiver must refuse an envelope whose context and mark disagree.
+- **The generator** (`confirm.Generate`, `confirm.GenerateLength`): uniformly random characters of fixed alphabets
+  with no modulo bias, a floor of 12 characters, checks that only reject; `docs/snippets/generate-vector.json` and a
+  mint case in `docs/snippets/confirm-vector.json` for the iPhone app's tests.
+- **Exports** (CONTRACT.md "Exports"; `contract.Manifest.Exports`, `contract.Export`, `TabAction.Export`,
+  `contract.PathTabExport`, `TabExportRequest`, `TabExportList`, `TabExportBundles`): a manifest maps its forms'
+  bundles to credentials, a tab action of kind `export` runs in the iPhone app, and the hub's new
+  `POST /api/account/modules/{id}/tab/export` (the app's session only) asks the module for the list or the bundles and
+  passes on only bundles of the export's forms sealed to one of the person's iPhones, with the mapping from its own
+  copy of the manifest. Problem codes `exports`, `export.id`, `export.kind`, `export.forms`, `export.field`; tab rule
+  `export`.
+- **Conformance**: mints in the outbox are checked against the manifest's forms; a module with exports must refuse an
+  export of an unknown action with a 4xx and a message.
+
+## [1.20.1] - 2026-12-26
+
+«Connect in Claude» names the connector by the service's manifest again, not by its tab in the person's language.
+Gatekeeper v0.12.1; the iPhone app does the same from its next build.
+
+### Fixed
+
+- **A connector named in Cyrillic** (/connect): «Connect in Claude» filled Claude's add dialog with the tab's name in the
+  person's language («Браузер»), and Claude warns on each tool approval of a connector whose name is not ASCII. It now
+  fills in the manifest's name (`Browser`). The card, the setup sheet, the confirmations and the delete page still show
+  the tab's name, now as the gatekeeper's `title`. A connector added before keeps its name in Claude: to drop the
+  warning, remove it there and connect it again.
+
+### Upgrade notes
+
+- **Hub only:** nothing the deployer runs changed, so `docker compose up -d --build --no-deps hub` is enough and no
+  module restarts. No data step, no new collection, no `.env` or `deploy/` change; a rollback to 1.20.0 needs no data
+  step either.
+- Gatekeeper v0.12.1 changes only its UI (a resource's `title` names it on every page); its Go code is v0.12.0's.
+
+## [1.20.0] - 2026-12-25
+
+### Added
+
+- **Resources** (Admin → System → Resources): the server's memory, CPU and disk, the hub as a whole and each module
+  container by container, with a worker named by its person; the disk by kind, by module and by family; and «Free up
+  space», which removes Docker leftovers the hub no longer needs, found by the hub's labels only (old images of the
+  hub's own compose services but the last of each, module images beyond the current and the previous and their
+  untagged leftovers), and Docker's unused build cache, which is the whole server's and says so, with step-up and an entry in the hub log (`resources.clean`, with the bytes freed). The admin API:
+  `GET /api/admin/resources`, `GET /api/admin/resources/disk`, `POST /api/admin/resources/disk/clean` and
+  `GET /api/admin/modules/{id}/resources`.
+- **The contract's `usage`** (docs/CONTRACT.md, "Usage"): a module that declares `usage: true` serves
+  `GET /hub/v1/usage` (scope `usage`, an identity that names nobody, `contract.ScopeUsage`) with the bytes it keeps
+  per account and the shared bytes; the hub asks at most every 10 minutes and sums them by family. The conformance
+  suite checks it. A hub before this version refuses a manifest with `usage`.
+- **Resource alerts:** a container at 90 % of its memory limit for 3 minutes (until it stays under 85 % for 3) and the
+  server's disk under 10 % free (until it has more than 12 %) send one Telegram message when they start and one when
+  they clear, and show in Admin → Alerts. `GET /api/admin/alerts` gives each alert a `kind`: `module` (as before);
+  `?kinds=all` adds the `memory` and `disk` alerts. The plain call keeps to the module alerts, which the released apps
+  read.
+
+### Fixed
+
+- `go get github.com/devXpro/family-hub@…` works again: `e2e/localstack/aux.go` is `helpers.go`, as `aux` is a
+  reserved file name on Windows and made the module's zip invalid.
+
 ## [1.19.0] - 2026-12-24
 
 On a phone, the live viewer scrolls the page with a stick and types into the page's own fields with the phone's own
@@ -1209,7 +1298,10 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.21.0...HEAD
+[1.21.0]: https://github.com/devXpro/family-hub/compare/v1.20.1...v1.21.0
+[1.20.1]: https://github.com/devXpro/family-hub/compare/v1.20.0...v1.20.1
+[1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0
 [1.14.0]: https://github.com/devXpro/family-hub/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/devXpro/family-hub/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/devXpro/family-hub/compare/v1.11.0...v1.12.0

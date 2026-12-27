@@ -23,6 +23,10 @@ const (
 	// PathTabPage is GET /hub/v1/tab/page?section=<id>&row=<id>: the own page of a row that has TabRow.Page, scope
 	// ScopeTab, answered with a TabPage, or 404 {"error":"gone","message":"..."} when the row is gone for the person.
 	PathTabPage = "/hub/v1/tab/page"
+	// PathTabExport is POST /hub/v1/tab/export: a tab action of kind export (TabAction.Export), scope ScopeTab, body
+	// TabExportRequest, answered with a TabExportList (no ids) or TabExportBundles (ids), a module of Manifest.Exports
+	// only.
+	PathTabExport = "/hub/v1/tab/export"
 )
 
 // TabDocumentVersion is the only TabDocument.Version this contract knows.
@@ -63,6 +67,9 @@ const (
 	TabMaxCaption       = 64   // a BlockQR block's Caption
 	TabMaxSteps         = 10   // a BlockSteps block's Steps (and its phone variant's)
 	TabMaxStep          = 300  // one step of a BlockSteps block
+	TabMaxExportIDs     = 50   // TabExportRequest.IDs
+	TabMaxExportItems   = 500  // TabExportList.Items
+	TabMaxExportNote    = 500  // TabExportBundle.Note
 )
 
 // Tab is the manifest's tab: its label and its icon.
@@ -352,6 +359,12 @@ type TabAction struct {
 	URL string `json:"url,omitempty"`
 	// Live is a live session of this module (LiveSessionPattern): the app opens its viewer.
 	Live string `json:"live,omitempty"`
+	// Export names one of the manifest's Exports: the iPhone app runs it itself (POST /hub/v1/tab/export through the
+	// hub, TabExportRequest) and moves the credentials to another app on the phone. Not on a form, copy, url or live
+	// action, and without Confirm. A row's or a page's action exports its own row; a document action lets the person
+	// tick rows from the module's list first. A client that predates it posts the action instead: refuse it with a
+	// message such as "Update the app".
+	Export string `json:"export,omitempty"`
 }
 
 // TabEmpty is the empty state of the tab.
@@ -368,6 +381,51 @@ type TabActionRequest struct {
 	Section string `json:"section"`
 	Row     string `json:"row"`
 	Action  string `json:"action"`
+}
+
+// TabExportRequest is the body of POST /hub/v1/tab/export: the person of the identity chose an action of kind export
+// (Section, Row and Action as in TabActionRequest; Export the action's export id). Without IDs the module answers the
+// list of rows it would export (TabExportList); with IDs (1..TabMaxExportIDs, unique, of the list's or a row's) the
+// bundles of those rows (TabExportBundles). The module checks that the action exists for that person and is that
+// export, as for a tab action, and answers a refusal like one.
+type TabExportRequest struct {
+	Section string   `json:"section"`
+	Row     string   `json:"row"`
+	Action  string   `json:"action"`
+	Export  string   `json:"export"`
+	IDs     []string `json:"ids,omitempty"`
+}
+
+// TabExportList is the answer of POST /hub/v1/tab/export without ids: 1..TabMaxExportItems rows the person may tick,
+// ids unique.
+type TabExportList struct {
+	Items []TabExportEntry `json:"items"`
+}
+
+// TabExportEntry is a row of a TabExportList.
+type TabExportEntry struct {
+	ID       string `json:"id"`                 // ^[A-Za-z0-9._:-]{1,128}$, what the request's IDs name
+	Title    string `json:"title"`              // 1..TabMaxText characters
+	Subtitle string `json:"subtitle,omitempty"` // at most TabMaxSubtitle
+}
+
+// TabExportBundles is the answer of POST /hub/v1/tab/export with ids: the bundles of the rows asked for, ids among the
+// request's and unique; an id the module does not have (any more) is left out.
+type TabExportBundles struct {
+	Items []TabExportBundle `json:"items"`
+}
+
+// TabExportBundle is one credential to export: the bundle the person's phone sealed, the form it is a bundle of, and
+// the texts the app shows and passes on.
+type TabExportBundle struct {
+	ID    string `json:"id"`             // one of the request's IDs
+	Title string `json:"title"`          // 1..TabMaxText characters: the credential's title in the other app
+	Note  string `json:"note,omitempty"` // at most TabMaxExportNote characters: its note there
+	// Bundle is the stored bundle (FormBundle: its form, one of the export's forms, and the bundle string byte for byte).
+	Bundle FormBundle `json:"bundle"`
+	// Expect is optional, as a confirmation's (ConfirmBundle.Expect): text values the bundle must bind exactly; the
+	// phone skips a bundle that does not.
+	Expect map[string]string `json:"expect,omitempty"`
 }
 
 // TabActionResult is the 200 answer of POST /hub/v1/tab/action and of POST /hub/v1/forms/{form}: the tab as it is now

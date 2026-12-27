@@ -22,6 +22,8 @@
 		<string>FamilyHubWatch AppStore</string>
 		<key>com.devxpro.familyhub.watchkitapp.notify</key>
 		<string>FamilyHubWatchNotifications AppStore</string>
+		<key>com.devxpro.familyhub.credentials</key>
+		<string>FamilyHubCredentials AppStore</string>
 	</dict>
 	<key>uploadSymbols</key>
 	<true/>
