@@ -707,7 +707,8 @@ FH_APP_ATTEST_DEVELOPMENT=off
 - `FH_APP_ATTEST_APP_IDS`: the allowed apps, `<TEAMID>.<bundle id>` separated by `,`. Default: the official app,
   `V79UBK43S9.com.devxpro.familyhub`. **You need it only if you build your own copy of the app** under your own Apple
   team: list your ID instead of, or next to, the official one. `none` switches attestation off: the app connect then
-  works as before, with no proof of the app. A malformed ID stops the hub at start, naming the variable.
+  works as before, with no proof of the app, for every app, the iPhone app too, so never use it to let an Android app
+  in. A malformed ID stops the hub at start, naming the variable.
 - `FH_APP_ATTEST_DEVELOPMENT`: `on` or `off` (default). Apps run from Xcode on a device attest in Apple's development
   environment, which the hub refuses unless this is `on`. **You need it only to test such builds** (yours, from Xcode);
   TestFlight and App Store builds are production. The simulator cannot attest at all, so a hub with attestation on
@@ -808,7 +809,10 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   Android app's phones in, add `android:<applicationId>` to the whole list, which replaces the default (e.g.
   `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub`); no default
   names one. An Android phone then registers for confirmations and forms sealed to the device (docs/PUSH.md,
-  "Android"); taking the entry out again makes those phones' keys count no more.
+  "Android"). Before you add it, every iPhone on the hub must run Family Hub AI 1.4.0 or later (older versions fail to
+  read a device list with an Android phone). Taking the entry out again stops those phones' device keys only: the
+  Android app stays signed in, so delete its passkey to cut a phone off. Never set `FH_APP_ATTEST_APP_IDS=none` to
+  let an Android app in: it switches App Attest off for the iPhone app too.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's

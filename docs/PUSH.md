@@ -173,12 +173,24 @@ check. The rules:
 
 A hub serves an Android app only when `FH_APP_BUNDLES` names it, `android:<applicationId>` (two or more segments of
 letters, digits and `_`, each starting with a letter). No default does: without it an `android` device is 400
-`invalid`, and everything else is as above. Taking the name out again keeps the Android entries, but their keys count
-no more: they confirm nothing and take no bundle, until the name is back. Registering needs pushes on, as for every
+`invalid`, and everything else is as above, with the same status codes and behaviour as a hub that predates Android;
+only some error texts differ (they name `android` among the platforms). Registering needs pushes on, as for every
 device (`FH_PUSH_RELAY=off` is 409 `push_off`, and discovery says `"confirm": false`).
 
+**Before an operator adds `android:`**, every iPhone on the hub must run Family Hub AI 1.4.0 or later: older versions
+fail to read a device list that contains an Android phone, so the person's "Notifications and calls" page in the
+iPhone app stops loading.
+
+**Taking the name out again** stops the device keys only. The Android entries stay, but their keys count no more: they
+confirm nothing, mint nothing and take or export no bundle, until the name is back (a module's open confirmation that
+needs a bundle sealed to them ends `no_devices`/`key_gone`, although the stored bundle is usable again once the
+name is back).
+The Android app's passkey and session stay: it is still signed in, and a capability it already took still reads that
+open confirmation until it ends. To cut a phone off, delete its passkey, which ends its sessions.
+
 The Android app signs in as the iPhone app does, as its own passkey authenticator, through an invite, a device link or
-a recovery link; app connect checks Apple's App Attest by default, which an Android app cannot pass.
+a recovery link; app connect checks Apple's App Attest by default, which an Android app cannot pass. Never set
+`FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone app too.
 
 An Android device takes no push yet: it registers with no `voip_token` and no `alert_token` (either is 400 `invalid`,
 an empty one is none), `env` `production` (never checked against the relay, which serves Apple) and `name`
@@ -200,7 +212,13 @@ the private keys live (see SECURITY.md, "Confirmations, device keys and re-seali
   iPhone's does;
 - fills [forms sealed to the device](#confirmations): its `agree` key's id is among the form's `device.agree`, and the
   hub takes a bundle sealed to it. A form's stored bundle comes back to its app session for the sealed prefill
-  (CONTRACT.md, "Sealed prefill"), under the phone's rules given there.
+  (CONTRACT.md, "Sealed prefill"), under the phone's rules given there;
+- takes [mint](CONTRACT.md#minting-a-bundle) confirmations (from hub 1.21.0) only when its registration lists `mint` in
+  `confirm_features`, as an iPhone's does. A mint goes to every phone of the person that lists `mint`, and the first to
+  approve keeps the new values, sealed to its own key: with an iPhone and an Android phone, either may;
+- has its bundles passed on by the [export](CONTRACT.md#exports) (from hub 1.21.0) as an iPhone's are: the hub hands
+  the app's session the bundles sealed to any of the person's phones with device keys, and each phone opens only its
+  own.
 
 ### `GET /api/me/devices` · `PATCH /api/me/devices/{device}` · `DELETE /api/me/devices/{device}`
 
