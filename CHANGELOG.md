@@ -55,10 +55,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- **Gatekeeper v0.13.0** (the Go module and the web UI package). The UI can offer the app to an Android phone
-  (`appLinks.android`, which the hub does not set yet) and, where Apple and Google name a passkey differently, uses
-  Google's word in Ukrainian, Dutch, Polish, Brazilian Portuguese and Traditional Chinese. Texts only: the passkeys
-  page's title and the texts the iPhone app points to by name are unchanged, and the Go code is v0.12.1's.
+- **Gatekeeper v0.13.0** (the Go module and the web UI package). The UI offers the app to an Android phone
+  (`appLinks.android`, which the hub sets from the `fh-app-android` tag of a hub with an Android app) and, where Apple
+  and Google name a passkey differently, uses Google's word in Ukrainian, Dutch, Polish, Brazilian Portuguese and
+  Traditional Chinese. Texts only: the passkeys page's title and the texts the iPhone app points to by name are
+  unchanged, and the Go code is v0.12.1's.
 
 ## [1.21.0] - 2026-12-26
 
