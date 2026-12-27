@@ -207,6 +207,8 @@ struct LiveWireTests {
         #expect(LiveInput.paste("a", part: 2, parts: 1).json == nil)
         #expect(LiveInput.paste("a", part: 0, parts: 1).json == nil)
         #expect(LiveInput.paste(String(repeating: "a", count: LiveWire.pastePartBytes + 1), part: 1, parts: 1).json == nil)
+        #expect(LiveInput.paste(String(repeating: "\"", count: LiveWire.pastePartBytes / 2 + 1), part: 1, parts: 1)
+            .json == nil, "sized as JSON encodes it")
         #expect(LiveInput.navigate("").json == nil)
     }
 
@@ -235,6 +237,7 @@ struct LiveWireTests {
             #expect(part == i + 1 && parts == cut.parts.count)
             #expect(piece.utf8.count <= LiveWire.pastePartBytes)
             let json = try #require(input.json)
+            #expect(json.utf8.count <= LiveWire.pastePartBytes + #"{"part":10,"parts":10,"t":"paste","text":""}"#.utf8.count)
             #expect(json.utf8.count < LiveWire.maxText, "part \(part): \(json.utf8.count) bytes")
             joined += piece
         }
@@ -252,7 +255,8 @@ struct LiveWireTests {
             var joined = ""
             for input in cut.parts {
                 let json = try #require(input.json, "a part encodes")
-                #expect(json.utf8.count <= LiveWire.maxText)
+                // Sized as encoded: escaping text goes in smaller parts, every message about 6000 bytes at most.
+                #expect(json.utf8.count <= LiveWire.pastePartBytes + 64)
                 if case .paste(let piece, _, _) = input { joined += piece }
             }
             #expect(joined.unicodeScalars.count == min(text.unicodeScalars.count, LiveWire.pasteMax))

@@ -324,6 +324,9 @@ final class LiveViewerModel {
     /// How long a `notice` line stays.
     @ObservationIgnored var noticeTime: Duration = .seconds(4)
     @ObservationIgnored private var noticeDrop: Task<Void, Never>?
+    /// The clipboard's length when the last paste went cut (past 20 000 characters): the module's answer counts only
+    /// what it got, so its «n of m» is said of this.
+    @ObservationIgnored private var pasteTotal: Int?
 
     init(target: LiveTarget, opener: any LiveOpener) {
         self.target = target
@@ -468,7 +471,13 @@ final class LiveViewerModel {
             guard !phase.isOver else { return }
             agentTap = LiveAgentTap(id: (agentTap?.id ?? 0) + 1, x: x, y: y)
         case .message(.notice(let n)):
-            show(n)
+            switch n {
+            case .pasteDone(let got, _) where pasteTotal != nil, .pastePartial(let got, _) where pasteTotal != nil:
+                show(.pastePartial(n: got, of: pasteTotal ?? got))
+                pasteTotal = nil
+            default:
+                show(n)
+            }
         case .closed(let close):
             if let end = LiveRules.end(for: close, doneSent: doneSent, wasLive: wasLive) { finish(end) }
         }
@@ -673,7 +682,9 @@ final class LiveViewerModel {
         guard acceptsInput, !text.isEmpty else { return }
         let cut = LiveInput.pasteParts(text)
         for part in cut.parts { send(part) }
-        if cut.sent < cut.total { show(.pastePartial(n: cut.sent, of: cut.total)) }
+        // A cut is never silent: «n of m» now, and the module's answer to the last part is said of the whole text.
+        pasteTotal = cut.sent < cut.total ? cut.total : nil
+        if let pasteTotal { show(.pastePartial(n: cut.sent, of: pasteTotal)) }
     }
 
     /// The address bar's «Перейти»: the address goes as `navigate` (the module's rules decide; a refusal comes back as

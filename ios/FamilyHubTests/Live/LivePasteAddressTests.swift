@@ -132,6 +132,13 @@ struct LivePasteAddressTests {
         model.paste(String(repeating: "ж", count: 25000))
         #expect(await eventually { !line.sent.isEmpty })
         #expect(model.notice?.notice == .pastePartial(n: 20000, of: 25000))
+        // The module's answer to the last part counts what it got: still said of the whole clipboard.
+        line.emit(.message(.notice(.pasteDone(n: 20000, of: 20000))))
+        #expect(await eventually { model.notice?.notice == .pastePartial(n: 20000, of: 25000) && model.notice?.id == 2 })
+        // The next, uncut paste is said as the module says it.
+        model.paste("ok")
+        line.emit(.message(.notice(.pasteDone(n: 2, of: 2))))
+        #expect(await eventually { model.notice?.notice == .pasteDone(n: 2, of: 2) })
     }
 
     // MARK: Notices
