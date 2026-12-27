@@ -490,10 +490,6 @@ func (s *Service) testDevice(c *gin.Context) {
 		s.fail(c, invalid("the device takes no alerts"))
 		return
 	}
-	if body.Kind == contract.NotifyCall && d.Platform == PlatformAndroid && d.callToken() == "" {
-		s.fail(c, invalid("the device takes no calls"))
-		return
-	}
 	now := s.now()
 	if ok, wait := s.tests.allow(now, []string{string(d.Person)}, []int{limitTests}); !ok {
 		s.fail(c, &apiError{status: http.StatusTooManyRequests, code: codeRateLimited,
