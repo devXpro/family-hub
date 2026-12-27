@@ -1550,6 +1550,21 @@ Module → viewer:
   the viewers' usual text: for `ended`, the text for a screen the module closed; for the others, none. Viewers older
   than a token show nothing for it. The viewers never show the string you send: a new reason needs a contract change and new viewers. This
   `idle` is not the hub's own 4008 `idle` close (two minutes without a frame or input; the session lives on).
+- `{"t":"tap","x":0.42,"y":0.31,"by":"agent"}` (`contract.LiveTap`, optional): where **your agent** clicked, as
+  fractions of the frame (0..1), sent at the click. The viewers draw a ripple of their own colour for the agent there.
+  The person's own taps are drawn by the viewer and never echoed: send none for them.
+- `{"t":"notice","code":"…","n":150,"of":3000}` (`contract.LiveNotice`, optional): a calm result line of the person's
+  `paste` or `navigate` (below). The codes the viewers know, each shown in their own words:
+
+  | `code` | When |
+  |---|---|
+  | `address_refused` | a `navigate` your rules refused; the page stays as it was |
+  | `navigate_failed` | a `navigate` that failed for another reason: the page did not open (a network error, a timeout) |
+  | `nothing_focused` | a `paste` with no editable field focused |
+  | `paste_partial` | only `n` of the `of` characters of a `paste` went in |
+  | `paste_done` | all `n` characters went in (viewers may stay silent) |
+
+  Viewers ignore an unknown code.
 - A text message must be exactly one JSON object in valid UTF-8, with nothing around it but JSON's own white space:
   the hub drops one with a byte-order mark, a comment, trailing data, another JSON value or no JSON at all, so every
   viewer reads what the hub checked or nothing.
@@ -1568,7 +1583,24 @@ Viewer → module, text JSON only:
 - `{"t":"text","text":"…"}`: at most 4 KiB (`contract.LiveMaxTextInput`, yours to enforce), typed as it is;
 - `{"t":"done"}`: the person is finished (the captcha solved, the code typed, paid);
 - `{"t":"take"}`: the person wants control of a screen in watch (below);
-- `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional.
+- `{"t":"hello","w":390,"h":844,"scale":3}`: the viewer's size, so you may adapt the quality; optional;
+- `{"t":"paste","text":"…","part":1,"parts":1}` (`contract.LivePaste`, optional): the person's clipboard text, at
+  most 20 000 characters in all (`contract.LivePasteMax`, yours to enforce). A long one comes in **parts**, split on
+  character boundaries, each at most 6000 bytes of UTF-8 (`contract.LivePastePartBytes`; text that JSON escapes goes
+  in smaller parts, so every message stays within the hub's 8 KiB), sent in order as `part` 1…`parts`; a short paste
+  is `part` 1 of 1 (both absent count as 1 of 1). Insert each part **at once** at the caret of the page's focused field
+  as it arrives, one atomic insert per part (never typed key by key), and after the last part answer `notice`
+  `paste_done` or `paste_partial` with `n` (characters inserted) and `of` (characters of all the parts); with no
+  editable field focused, `nothing_focused`, once per paste;
+- `{"t":"navigate","url":"…"}` (`contract.LiveNavigate`, optional): load the address in the active tab through exactly
+  the rules of your agent's own navigation (scheme, refused hosts, routing); a bare host such as `4pda.to` gets
+  `https://`. A refusal answers `notice` `address_refused`;
+- `{"t":"reload"}` (`contract.LiveReload`, optional): reload the active tab.
+
+`paste`, `navigate` and `reload` come only while the person controls the screen (`live`, never `watching`): ignore
+them otherwise. Like `tap` and `notice` they are optional and additive: a viewer or a module that predates them
+ignores a type it does not know, and the hub relays them as every other message (only `session` is the hub's), so
+they need no hub of their own.
 
 Take an input as the person's own and nothing more: check it, and never let it name another session, page or person.
 The hub relays `take` like every other message of the viewer: the same size and rate limits, no filtering of its own.

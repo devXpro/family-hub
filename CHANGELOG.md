@@ -4,6 +4,39 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Android app connect, opt-in** ([docs/INSTALL.md, "The Android app"](docs/INSTALL.md#the-android-app)):
+  `FH_APP_ANDROID_CERT_DIGESTS`, the SHA-256 digests of the Android app's signing certificates, with
+  `android:<applicationId>` in `FH_APP_BUNDLES`, lets the Android app connect the way the iPhone app does. The app
+  connect exchange then also takes Android Key Attestation (MCP Gatekeeper's `auth.Options.AndroidAttest`: the
+  applicationId, the signing certificates, a key in the TEE or StrongBox, a locked and verified boot), next to the
+  iPhone app's App Attest, and discovery says `"android_key_attestation": true`. Every chain is checked against Google's
+  attestation status list, which the hub fetches only then, at start and by its `Cache-Control` within 1 to 24 hours;
+  until a list loads Android app connect is refused, and a failed or empty refresh keeps the last list
+  (docs/SECURITY.md, "App connect"). `/.well-known/assetlinks.json` names the app (Digital Asset Links, for `/join` app links), and the page
+  carries `<meta name="fh-app-android" content="on">` so that a gatekeeper UI that knows it offers "Open in the app" on
+  Android phones. `FH_APP_ATTEST_APP_IDS=none` together with the digests stops the start. Without the digests nothing
+  changes: the same documents byte for byte, and no call to Google.
+
+### Changed
+
+- **Discovery's `fcm` follows the Android relay**: the hub keeps the `fcm` list of the `GET /v1/info` of the relay of
+  Android pushes (`FH_PUSH_RELAY`'s answer it reads anyway, or `FH_PUSH_RELAY_ANDROID`'s, read at the same times and
+  only with an Android app), and says `"fcm": true` only while it lists the app (or has not answered yet). Left at an
+  iPhone-only relay such as `push.devxpro.net`, Android phones register no token, and their person's pushes end
+  `no_devices` instead of `failed`.
+- **A test call to an Android phone without an FCM token** is taken (202) and ends `no_devices`, as an iPhone's
+  without a VoIP token does; it was 400. A test alert without the token stays 400, as on an iPhone.
+- **Push relay:** a relay without the APNs key refuses to start when `PUSHRELAY_APNS_KEY_ID`,
+  `PUSHRELAY_APNS_TEAM_ID`, `PUSHRELAY_TOPICS` or a `PUSHRELAY_ENVS` other than `production` is set, so a relay for
+  both that lost its key file line never runs with Apple switched off. While Google refuses the service account, the
+  relay remembers it (after a second refusal in a row: 30 s, doubling up to 5 minutes) instead of asking Google again
+  at every push; a token Google hands out ends it. The JWT assertion's `iat` is a minute back (`exp` an hour after
+  it), so a relay clock a little ahead is no refused key. An APNs-only relay answers exactly as before.
+
+## [1.22.0] - 2026-12-27
+
 ### Upgrade notes
 
 - **Before you add `android:`**, every iPhone on the hub must run Family Hub AI 1.4.0 or later: older versions fail to
@@ -21,41 +54,33 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   when it lists `mint`, and its sealed bundles pass the 1.21.0 export like an iPhone's; the module's result names it
   `Android phone`. No default names an Android app: a hub that does not add one keeps every status code and behaviour,
   and only a few error texts for requests the official apps never send now mention Android.
-- **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says `"fcm": true`
-  while the relay of Android pushes lists the app in its `/v1/info`, or has not answered yet), and its calls, alerts and
-  confirmations go as FCM data messages with the same sealed `{"r","s"}` payload; a call's texts are shortened to FCM's
-  4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device as Apple's refusal of a VoIP token does;
-  `SENDER_ID_MISMATCH` clears the token and keeps the phone's keys. `FH_PUSH_RELAY_ANDROID` sends Android pushes through
-  a relay of their own (the Firebase project is the Android app's publisher's), else through `FH_PUSH_RELAY`'s; the
-  stock compose file passes it to the hub. An Android phone with a token takes what an iPhone takes: hub alerts in its
-  `lang`, and both test pushes (the web shows its ring switch and test rows then); without one, a test call ends
-  `no_devices` as an iPhone's without a VoIP token. What an iPhone's push says outside the seal travels sealed to it: a
-  quiet hub alert says `"quiet": true`, and an alert of a group its `collapse` (the iPhone's `apns-collapse-id`), the
-  tag the app posts it under. The Android relay's `Retry-After` and pause hold back Android phones only, never the retry
-  of an iPhone or a watch of the same item; a slow or hanging Android relay holds at most half of the hub's 8 delivery
-  workers, each for at most 15 s (an Android push that finds that half busy waits for its next round), so the other half
-  keeps delivering iPhones' and watches' pushes. An FCM token is matched against FCM tokens only when another device
-  holds it, never against an APNs token.
+- **Pushes to Android phones through FCM**: an Android device may register an `fcm_token` (discovery says
+  `"fcm": true`), and its calls, alerts and confirmations go as FCM data messages with the same sealed `{"r","s"}`
+  payload; a call's texts are shortened to FCM's 4096 bytes of keys and values. FCM's `UNREGISTERED` drops the device
+  as Apple's refusal of a VoIP token does; `SENDER_ID_MISMATCH` clears the token and keeps the phone's keys.
+  `FH_PUSH_RELAY_ANDROID` sends Android pushes through a relay of their own (the Firebase project is the Android app's
+  publisher's), else through `FH_PUSH_RELAY`'s; the stock compose file passes it to the hub. An Android phone with a
+  token takes what an iPhone takes: hub alerts in its `lang`, and both test pushes (the web shows its ring switch and
+  test rows then). What an iPhone's push says outside the seal travels sealed to it: a quiet hub alert says
+  `"quiet": true`, and an alert of a group its `collapse` (the iPhone's `apns-collapse-id`), the tag the app posts it
+  under. The Android relay's `Retry-After` and pause hold back Android phones only, never the retry of an iPhone or a
+  watch of the same item; a slow or hanging Android relay holds at most half of the hub's 8 delivery workers, each for
+  at most 15 s (an Android push that finds that half busy waits for its next round), so the other half keeps
+  delivering iPhones' and watches' pushes. An FCM token is matched against FCM tokens only when another device holds
+  it, never against an APNs token.
 - **Push relay: FCM HTTP v1** next to APNs (`PUSHRELAY_FCM_CREDENTIALS_FILE`, `PUSHRELAY_FCM_APPS`): a relay may hold
   the APNs key, a Firebase service account, or both, and `/v1/info` lists its Android apps (`fcm`). The service account
   file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of
   a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
-  is at most a day. `/v1/info` leaves `topics` out on a relay without APNs. A relay without the APNs key refuses to
-  start when APNs settings are set (a lost key file line never switches Apple off), Google's refusal of the service
-  account is remembered for 30 s up to 5 minutes rather than asked again at every push, and the assertion's `iat` is
-  a minute back, so a relay clock a little ahead is no refusal.
-- **Android app connect, opt-in** ([docs/INSTALL.md, "The Android app"](docs/INSTALL.md#the-android-app)):
-  `FH_APP_ANDROID_CERT_DIGESTS`, the SHA-256 digests of the Android app's signing certificates, with
-  `android:<applicationId>` in `FH_APP_BUNDLES`, lets the Android app connect the way the iPhone app does. The app
-  connect exchange then also takes Android Key Attestation (MCP Gatekeeper's `auth.Options.AndroidAttest`: the
-  applicationId, the signing certificates, a key in the TEE or StrongBox, a locked and verified boot), next to the
-  iPhone app's App Attest, and discovery says `"android_key_attestation": true`. Every chain is checked against Google's
-  attestation status list, which the hub fetches only then, at start and by its `Cache-Control` within 1 to 24 hours;
-  until a list loads Android app connect is refused, and a failed or empty refresh keeps the last list
-  (docs/SECURITY.md, "App connect"). `/.well-known/assetlinks.json` names the app (Digital Asset Links, for `/join` app links), and the page
-  carries `<meta name="fh-app-android" content="on">` so that a gatekeeper UI that knows it offers "Open in the app" on
-  Android phones. `FH_APP_ATTEST_APP_IDS=none` together with the digests stops the start. Without the digests nothing
-  changes: the same documents byte for byte, and no call to Google.
+  is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
+- **Live sessions: paste, the address bar, reload, the agent's clicks and notices** (CONTRACT.md "Live sessions";
+  `contract.LivePaste` (with `part` and `parts`), `LiveNavigate`, `LiveReload`, `LiveTap`, `LiveNotice`, `LivePasteMax`, `LivePastePartBytes`, `LiveNotice…`): optional,
+  additive messages, relayed as every other (released viewers and modules ignore them, a deployed hub passes them).
+  The web viewer gets a Safari-like address pill with ↻ in control and hand-off (the domain alone in watch), editing
+  with a URL keyboard and «Перейти»; a round «Вставить» above ⌨ and on the keyboard's key row (the phone's clipboard
+  as `paste` messages, a long one in ordered parts of at most 6000 bytes so a full 20 000 characters pass any hub); an
+  expanding ring at every click, the person's blue and the agent's orange (Reduce Motion: a still ring); the module's
+  notices as a short line. In 14 languages.
 
 ## [1.21.0] - 2026-12-26
 
@@ -1342,7 +1367,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.21.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.22.0...HEAD
+[1.22.0]: https://github.com/devXpro/family-hub/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/devXpro/family-hub/compare/v1.20.1...v1.21.0
 [1.20.1]: https://github.com/devXpro/family-hub/compare/v1.20.0...v1.20.1
 [1.20.0]: https://github.com/devXpro/family-hub/compare/v1.19.0...v1.20.0

@@ -12,3 +12,47 @@
 
 /* A phone on its side (the live viewer's landscape): the chrome compacts so the frame gets the height. */
 @custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
+/* The live viewer's tap ripples (LIVE-SPEC «Ripples»): an expanding ring with a 2 px stroke, from 0.3× to 1.6× of
+   44 px (its size grows, not its scale, so the stroke stays 2 px), fading out over 350 ms: it never hides what was
+   tapped. Reduce Motion: a still 44 px ring fading over 200 ms. */
+@keyframes live-ripple {
+  from {
+    width: 13.2px;
+    height: 13.2px;
+    opacity: 1;
+  }
+  to {
+    width: 70.4px;
+    height: 70.4px;
+    opacity: 0;
+  }
+}
+@keyframes live-ripple-still {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@layer components {
+  .live-ripple {
+    position: absolute;
+    width: 70.4px;
+    height: 70.4px;
+    translate: -50% -50%;
+    border-radius: 9999px;
+    border: 2px solid currentColor;
+    pointer-events: none;
+    opacity: 0;
+    animation: live-ripple 350ms ease-out forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live-ripple {
+      width: 44px;
+      height: 44px;
+      animation: live-ripple-still 200ms linear forwards;
+    }
+  }
+}
