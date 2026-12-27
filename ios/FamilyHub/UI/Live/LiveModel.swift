@@ -364,6 +364,13 @@ final class LiveViewerModel {
     /// The scroll stick and the keyboard button show: the person drives a live picture and the keyboard is down.
     var showsStick: Bool { acceptsInput && frame != nil && !keyboard && !editingAddress }
 
+    /// The pill's dot on an upright phone: orange after a hand-off, grey while «Взять управление» or «Готово» waits
+    /// for the module, green otherwise.
+    var statusDot: LiveStatusDot {
+        if taking || handingBack { return .waiting }
+        return controlLine == .handoff ? .handoff : .live
+    }
+
     /// The address bar edits and ↻ reloads: the person drives (control or a hand-off), never in watch.
     var addressEditable: Bool { acceptsInput }
 

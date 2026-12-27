@@ -243,4 +243,14 @@ extension L.Live {
         .init("ios.live.notice.pastePartial", defaultValue: "Pasted \(n) of \(m) characters", table: "Live",
               comment: "The screen viewer: a short line after «Paste» when only part of the copied text went into the web page's field. The first number is how many characters went in, the second how many were copied (always several). Prefer a wording whose noun does not change with the numbers, e.g. «Characters pasted: 150 of 3000».")
     }
+
+    static var noticeNavigateFailed: LocalizedStringResource {
+        .init("ios.live.notice.navigateFailed", defaultValue: "The page didn’t open", table: "Live",
+              comment: "The screen viewer: a short line after the person typed an address the browser was allowed to open, but the page did not load (no answer, a network error). The old page stays. One short sentence, no final period.")
+    }
+
+    static var statusWaiting: LocalizedStringResource {
+        .init("ios.live.status.waiting", defaultValue: "Waiting", table: "Live",
+              comment: "The screen viewer: the VoiceOver label of the small grey dot in the address pill while the screen waits for the assistant (after «Take control» or «Done», before it answers). One word.")
+    }
 }

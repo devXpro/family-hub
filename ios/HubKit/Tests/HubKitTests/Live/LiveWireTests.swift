@@ -279,6 +279,7 @@ struct LiveWireTests {
     @Test func noticeDecodes() {
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"address_refused"}"#) == .notice(.addressRefused))
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"nothing_focused"}"#) == .notice(.nothingFocused))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"navigate_failed"}"#) == .notice(.navigateFailed))
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done","n":12,"of":12}"#)
             == .notice(.pasteDone(n: 12, of: 12)))
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done"}"#) == .notice(.pasteDone(n: 0, of: 0)))

@@ -5,7 +5,18 @@ import SwiftUI
 // page's domain from `meta`, and ↻ beside it. In control and a hand-off a tap turns it into a text field with the full
 // address selected and a URL keyboard; the keyboard's Go («Перейти») sends `navigate`, «Отмена», Esc or a tap on the
 // picture cancels. In watch the domain shows read-only, with no ↻ and no editing. The module's words (the address) are
-// plain text: the host in its ASCII (`xn--`) form, never a link.
+// plain text: the host in its ASCII (`xn--`) form, never a link. The domain's end (its registrable part, in the label
+// colour) always shows: a long host is cut at its START, so «paypal.com.evil.ru» never reads «paypal.com.ev…».
+
+/// The screen's state as the pill's dot says it on an upright phone (the state pill gives way to the address there).
+enum LiveStatusDot: Equatable {
+    /// Live: green.
+    case live
+    /// The assistant asked the person to step in: orange.
+    case handoff
+    /// Waiting for the module's answer to «Взять управление» or «Готово»: grey.
+    case waiting
+}
 
 /// The pill: the lock, the domain and, while the person drives, ↻.
 struct LiveAddressPill: View {
@@ -14,11 +25,21 @@ struct LiveAddressPill: View {
     let editable: Bool
     /// Landscape: a shorter pill.
     let compact: Bool
+    /// Upright: the screen's state as a small dot at the pill's start; nil in landscape (the state pill shows).
+    var status: LiveStatusDot?
     let edit: () -> Void
     let reload: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
+            if let status {
+                Circle()
+                    .fill(Self.colour(status))
+                    .frame(width: 8, height: 8)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(Self.label(status)))
+                    .accessibilityIdentifier("live.status")
+            }
             Button(action: edit) {
                 HStack(spacing: 6) {
                     if Self.isSecure(url) {
@@ -27,10 +48,11 @@ struct LiveAddressPill: View {
                             .foregroundStyle(Color.secondary)
                             .accessibilityHidden(true)
                     }
-                    Text(verbatim: Self.domain(url))
+                    Text(Self.styled(Self.split(Self.domain(url))))
                         .font(.subheadline)
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        // Never the end: the registrable domain is what tells a site from its look-alike.
+                        .truncationMode(.head)
                         .environment(\.layoutDirection, .leftToRight)
                         .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
                 }
@@ -70,6 +92,50 @@ struct LiveAddressPill: View {
         let parts = LiveText.address(url)
         guard let range = parts.host.range(of: "://") else { return parts.host + parts.rest }
         return String(parts.host[range.upperBound...])
+    }
+
+    /// The domain as two runs: the subdomains (secondary) and the registrable end (the label colour): its last two
+    /// labels, or three where the last is a country code under a short second level (`bbc.co.uk`, `x.com.pl`), and
+    /// the port with it. An IP address or a single label is all end.
+    static func split(_ domain: String) -> (head: String, end: String) {
+        var host = Substring(domain), port = Substring("")
+        if let colon = domain.lastIndex(of: ":"), !domain.contains("/") {
+            host = domain[..<colon]
+            port = domain[colon...]
+        }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let numeric = host.allSatisfy { $0.isNumber || $0 == "." }
+        guard !numeric, labels.count > 2 else { return ("", domain) }
+        let short = labels[labels.count - 1].count == 2 && labels[labels.count - 2].count <= 3
+        let keep = short ? 3 : 2
+        guard labels.count > keep else { return ("", domain) }
+        let end = labels.suffix(keep).joined(separator: ".")
+        let head = labels.dropLast(keep).joined(separator: ".") + "."
+        return (head, end + port)
+    }
+
+    private static func styled(_ parts: (head: String, end: String)) -> AttributedString {
+        var head = AttributedString(parts.head)
+        head.foregroundColor = Color.secondary
+        var end = AttributedString(parts.end)
+        end.foregroundColor = Color.primary
+        return head + end
+    }
+
+    static func colour(_ s: LiveStatusDot) -> Color {
+        switch s {
+        case .live: Color(.systemGreen)
+        case .handoff: Color(.systemOrange)
+        case .waiting: Color(.systemGray)
+        }
+    }
+
+    static func label(_ s: LiveStatusDot) -> LocalizedStringResource {
+        switch s {
+        case .live: L.Live.connected
+        case .handoff: L.Live.handoff
+        case .waiting: L.Live.statusWaiting
+        }
     }
 
     /// An https page: the pill shows the lock.
@@ -132,6 +198,7 @@ struct LiveNoticeView: View {
         switch notice {
         case .addressRefused: L.Live.noticeRefused
         case .nothingFocused: L.Live.noticeNothingFocused
+        case .navigateFailed: L.Live.noticeNavigateFailed
         case .pastePartial(let n, let m): L.Live.noticePastePartial(n, of: m)
         case .pasteDone(let n, let m): m > 0 ? L.Live.noticePastePartial(n, of: m) : nil
         }

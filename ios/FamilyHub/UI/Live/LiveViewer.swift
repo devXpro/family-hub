@@ -242,6 +242,7 @@ private struct LiveTopBar: View {
 
     private var pill: some View {
         LiveAddressPill(url: model.meta?.url ?? "", editable: model.addressEditable, compact: compact,
+                        status: compact ? nil : model.statusDot,
                         edit: { model.editAddress(true) }, reload: { model.reload() })
     }
 

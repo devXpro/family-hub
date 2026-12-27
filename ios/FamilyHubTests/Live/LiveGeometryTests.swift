@@ -117,5 +117,21 @@ struct LiveGeometryTests {
         #expect(!LiveAddressPill.isSecure("http://shop.example.net/"))
         #expect(!LiveAddressPill.isSecure("about:blank"))
     }
+
+    /// The domain's end is never what gets cut: the registrable part is the pill's end run (the label colour), the
+    /// subdomains before it go first (head truncation), so a look-alike never reads as the site it imitates.
+    @Test func thePillKeepsTheRegistrableEnd() {
+        func split(_ d: String) -> [String] { let p = LiveAddressPill.split(d); return [p.head, p.end] }
+        #expect(split("paypal.com.evil.ru") == ["paypal.com.", "evil.ru"])
+        #expect(split("www.paypal.com") == ["www.", "paypal.com"])
+        #expect(split("paypal.com") == ["", "paypal.com"])
+        #expect(split("news.bbc.co.uk") == ["news.", "bbc.co.uk"])
+        #expect(split("bbc.co.uk") == ["", "bbc.co.uk"])
+        #expect(split("shop.example.net:8443") == ["shop.", "example.net:8443"])
+        #expect(split("192.168.1.10:8080") == ["", "192.168.1.10:8080"])
+        #expect(split("localhost") == ["", "localhost"])
+        #expect(split("about:blank") == ["", "about:blank"])
+        #expect(split("login.paypal.com.xn--80ak6aa92e.com").last == "xn--80ak6aa92e.com")
+    }
 }
 

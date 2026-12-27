@@ -152,6 +152,8 @@ struct LivePasteAddressTests {
         line.emit(.message(.notice(.nothingFocused)))
         #expect(await eventually { model.notice?.notice == .nothingFocused })
         #expect(try #require(model.notice?.id) > first)
+        line.emit(.message(.notice(.navigateFailed)))
+        #expect(await eventually { model.notice?.notice == .navigateFailed })
         line.emit(.message(.notice(.pastePartial(n: 150, of: 3000))))
         #expect(await eventually { model.notice?.notice == .pastePartial(n: 150, of: 3000) })
     }
@@ -175,6 +177,11 @@ struct LivePasteAddressTests {
         var refused = try #require(LiveNoticeView.text(.addressRefused))
         refused.locale = Locale(identifier: "ru_RU")
         #expect(String(localized: refused) == "Этот адрес закрыт для браузера")
+        var failed = try #require(LiveNoticeView.text(.navigateFailed))
+        failed.locale = Locale(identifier: "ru_RU")
+        #expect(String(localized: failed) == "Страница не открылась")
+        failed.locale = Locale(identifier: "en_US")
+        #expect(String(localized: failed) == "The page didn’t open")
         var empty = try #require(LiveNoticeView.text(.nothingFocused))
         empty.locale = Locale(identifier: "ru_RU")
         #expect(String(localized: empty) == "Нет поля для вставки — нажмите на поле")
@@ -183,6 +190,16 @@ struct LivePasteAddressTests {
         #expect(String(localized: partial) == "Pasted 15 of 300 characters")
         partial.locale = Locale(identifier: "ru_RU")
         #expect(String(localized: partial) == "Вставлено символов: 15 из 300")
+    }
+
+    /// The pill's dot: green live, orange after a hand-off, grey while «Взять управление» waits.
+    @Test func theStatusDotFollowsTheScreen() async throws {
+        let (model, line) = try await watching()
+        #expect(model.statusDot == .live)
+        model.take()
+        #expect(model.statusDot == .waiting)
+        line.emitState("live", reason: "handoff")
+        #expect(await eventually { model.statusDot == .handoff })
     }
 
     // MARK: Ripples

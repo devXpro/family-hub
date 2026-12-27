@@ -233,6 +233,8 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
         case .navigate(let url):
             if URL(string: url)?.host() == "refused.example" {
                 yield(.message(.notice(.addressRefused)))
+            } else if URL(string: url)?.host() == "failed.example" {
+                yield(.message(.notice(.navigateFailed)))
             } else {
                 let m = lock.withLock { () -> LiveMeta in
                     meta.url = url

@@ -295,6 +295,8 @@ public enum LiveNotice: Sendable, Hashable {
     case addressRefused
     /// `nothing_focused`: a paste came with no editable field focused.
     case nothingFocused
+    /// `navigate_failed`: the address was allowed but the page did not open.
+    case navigateFailed
     /// `paste_partial`: `n` of `of` characters went in.
     case pastePartial(n: Int, of: Int)
     /// `paste_done`: all of it went in, `n` of `of` characters (both 0 when the module did not count them: the viewer
@@ -305,6 +307,7 @@ public enum LiveNotice: Sendable, Hashable {
         switch obj["code"] as? String {
         case "address_refused": return .addressRefused
         case "nothing_focused": return .nothingFocused
+        case "navigate_failed": return .navigateFailed
         case "paste_done":
             guard let n = count(obj["n"]), let of = count(obj["of"]), n <= of else { return .pasteDone(n: 0, of: 0) }
             return .pasteDone(n: n, of: of)
