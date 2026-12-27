@@ -226,7 +226,7 @@ func requireInvalidGrant(t *testing.T, w *httptest.ResponseRecorder, what string
 }
 
 func TestTheHubsCatalogIsPersonal(t *testing.T) {
-	cat := modules.Catalog(registry{})
+	cat := modules.Catalog(registry{}, nil)
 	_, ok := any(cat).(gk.PersonalCatalog)
 	assert.True(t, ok, "oauth.New and mcpguard.New find AllowedFor on the very value the hub passes them")
 }

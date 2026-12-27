@@ -51,7 +51,8 @@ type isolated struct {
 
 // Isolate runs m's main container under the module profile on a new internal network of the pool, without egress:
 // the given JWKS and secrets, a fresh tmpfs /data, and its managed database with throwaway credentials and its
-// files on a tmpfs. Processes do not run: the suite checks the main process. The deployer joins the network.
+// files on a tmpfs, started first and waited for until it accepts connections. Processes do not run: the suite checks
+// the main process. The deployer joins the network.
 func (h *Host) Isolate(ctx context.Context, m jobs.Spec, f sandbox.Files) (sandbox.Isolated, error) {
 	if err := validSpec(m); err != nil {
 		return nil, err
@@ -88,6 +89,9 @@ func (h *Host) Isolate(ctx context.Context, m jobs.Spec, f sandbox.Files) (sandb
 		box := dbBox{kind: kind, spec: m, stack: h.stackID(), sandbox: run, name: sandboxDBName(run), network: name,
 			auth: h.hostPath(rel(dirSandbox, run, "db"))}
 		if err := h.run(ctx, box.create()); err != nil {
+			return nil, err
+		}
+		if err := h.waitDatabase(ctx, name, sandboxDBName(run), kind); err != nil {
 			return nil, err
 		}
 	}

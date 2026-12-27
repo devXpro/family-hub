@@ -170,7 +170,8 @@ func (s *Service) StopModule(ctx context.Context, id core.ModuleID, actor core.P
 }
 
 // Remove starts the removal of module id, keeping or wiping its data. Once the deployer accepted it, every grant of
-// the module is revoked. With keep the switch rows stay, so deleting an account fails closed until the module is
+// the module is revoked and the module is taken out of every person's bundle choice, so a module deployed later
+// under the same id is in nobody's bundle until they tick it again. With keep the switch rows stay, so deleting an account fails closed until the module is
 // back to erase it (people.ErrModuleGone). With wipe they go only once the job ended "succeeded":
 // a failed wipe keeps them, audits module.remove.fail, and the families' deletions keep reaching the module.
 //
@@ -197,6 +198,10 @@ func (s *Service) Remove(ctx context.Context, id core.ModuleID, wipe bool, actor
 			}
 			if err := s.st.OAuth().RevokeGrantsByResource(ctx, id, s.now()); err != nil {
 				return j, fmt.Errorf("modules: the removal of %s started, but revoking its grants failed: %w", id, err)
+			}
+			if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+				return j, fmt.Errorf("modules: the removal of %s started, but pulling it from the bundles failed: %w",
+					id, err)
 			}
 			return j, nil
 		}, onEnd)
@@ -255,13 +260,25 @@ func (s *Service) finishWipe(ctx context.Context, id core.ModuleID, j deployapi.
 }
 
 // deleteSwitches deletes every account's switch row of module id, whose data is gone: nothing of the accounts is
-// left there to erase, and nobody is connected to it any more (its person setups and tab pins go too).
+// left there to erase, and nobody is connected to it any more (its person setups, tab pins, its place in the bundle
+// choices, tunnel rows and worker limits go too).
 func (s *Service) deleteSwitches(ctx context.Context, id core.ModuleID) error {
 	if err := s.st.PersonSetups().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the person setups of %s: %w", id, err)
 	}
 	if err := s.st.TabPins().DeleteModule(ctx, id); err != nil {
 		return fmt.Errorf("modules: delete the tab pins of %s: %w", id, err)
+	}
+	if err := s.st.Bundles().DeleteModule(ctx, id); err != nil {
+		return fmt.Errorf("modules: pull %s from the bundle choices: %w", id, err)
+	}
+	if err := s.st.Tunnels().DeleteModule(ctx, id); err != nil { // its rows in the tunnels go too
+		return fmt.Errorf("modules: delete the tunnel rows of %s: %w", id, err)
+	}
+	if s.drainer != nil { // and its workers' limits
+		if err := s.drainer.Forget(ctx, id); err != nil {
+			return fmt.Errorf("modules: delete the worker limits of %s: %w", id, err)
+		}
 	}
 	accounts, err := s.st.Accounts().List(ctx)
 	if err != nil {
@@ -454,8 +471,10 @@ func (s *Service) job(ctx context.Context, action string, id core.ModuleID, acto
 	detail map[string]string, start func(context.Context) (deployapi.Job, error),
 	onEnd func(context.Context, deployapi.Job)) (deployapi.Job, error) {
 	ctx = context.WithoutCancel(ctx)
+	drained := s.drain(ctx, action, id) // the module's workers go first (drain.go)
 	j, err := start(ctx)
 	if err != nil && j.ID == "" {
+		drained()
 		return deployapi.Job{}, fmt.Errorf("modules: %s %s: %w", action, id, err)
 	}
 	if detail == nil {
@@ -463,7 +482,7 @@ func (s *Service) job(ctx context.Context, action string, id core.ModuleID, acto
 	}
 	detail["job"] = j.ID
 	s.audit(ctx, core.AuditEntry{At: s.now(), Actor: actor, Action: action, Target: string(id), Detail: detail, IP: ip})
-	s.watch(j, onEnd)
+	s.watch(j, onEnd, drained)
 	if err != nil {
 		return deployapi.Job{}, err
 	}
@@ -484,12 +503,21 @@ func finished(j deployapi.Job) bool {
 
 // watch syncs now, then polls job j until it ends, runs onEnd (when set) with the finished job and syncs again. A
 // job that does not end within JobTimeout, or that the deployer no longer knows, is left: onEnd never runs for it.
-func (s *Service) watch(j deployapi.Job, onEnd func(context.Context, deployapi.Job)) {
+// after runs once the watch is over, however it ended.
+func (s *Service) watch(j deployapi.Job, onEnd func(context.Context, deployapi.Job), after ...func()) {
 	s.Kick()
 	if finished(j) && onEnd == nil {
+		for _, fn := range after {
+			fn()
+		}
 		return
 	}
 	s.goBackground(func(ctx context.Context) {
+		defer func() {
+			for _, fn := range after {
+				fn()
+			}
+		}()
 		end, ok := j, finished(j)
 		if !ok {
 			end, ok = s.poll(ctx, j.ID)

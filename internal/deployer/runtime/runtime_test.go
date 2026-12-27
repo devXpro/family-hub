@@ -96,7 +96,8 @@ func TestStartStop(t *testing.T) {
 	assert.Len(t, db.nets, 1)
 	assert.Equal(t, 1, u.countCalls("pull "+MongoImage), "the pinned database image")
 	assert.NotContains(t, u.d.byName(selfName).nets, "fh-mod-school", "the deployer left after the health check")
-	assert.Equal(t, 1, u.countCalls("connect "+selfName+" fh-mod-school"))
+	assert.Equal(t, 1, u.countCalls("connect "+selfName+" fh-mod-school")-u.countCalls("connect "+selfName+" fh-mod-school-db"))
+	assert.NotContains(t, u.d.byName(selfName).nets, "fh-mod-school-db", "and the database's network after its wait")
 
 	// Starting again leaves what runs alone; a stopped process is created again.
 	require.NoError(t, u.rt.Start(ctx, s))

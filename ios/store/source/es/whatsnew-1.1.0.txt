@@ -1,0 +1,1 @@
+Novedad: la sección «Todo en uno» en Servicios: un solo conector para los asistentes que solo admiten uno. Elige los servicios que quieras y Face ID confirma cuando añades uno. Mejoras y correcciones.

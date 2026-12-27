@@ -13,7 +13,7 @@ struct AppInfoTests {
     }
 
     @Test func theVersionIsTwoOhOne() {
-        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "0.7.0")
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "1.4.0")
     }
 
     @Test func familyhubLinksOpenTheApp() throws {
@@ -31,6 +31,24 @@ struct AppInfoTests {
         let appex = plugins.flatMap(Bundle.init(url:))
         #expect(appex?.bundleIdentifier == "com.devxpro.familyhub.notify")
         #expect(appex.flatMap { PushConfig.sharedKeychainGroup($0) } == PushConfig.sharedKeychainGroup())
+    }
+
+    /// The credential provider extension that Credential Exchange needs rides inside the app: an AutoFill extension
+    /// that declares the exchange's version 1.0, with the app's version and its words in every language.
+    @Test func theCredentialsExtensionIsInside() throws {
+        let url = try #require(Bundle.main.builtInPlugInsURL?.appending(path: "FamilyHubCredentials.appex"))
+        let appex = try #require(Bundle(url: url))
+        #expect(appex.bundleIdentifier == "com.devxpro.familyhub.credentials")
+        let ext = try #require(appex.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])
+        #expect(ext["NSExtensionPointIdentifier"] as? String == "com.apple.authentication-services-credential-provider-ui")
+        let caps = (ext["NSExtensionAttributes"] as? [String: Any])?["ASCredentialProviderExtensionCapabilities"]
+            as? [String: Any]
+        #expect(caps?["SupportsCredentialExchange"] as? Bool == true)
+        #expect(caps?["SupportedCredentialExchangeVersions"] as? [String] == ["1.0"])
+        #expect(appex.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        #expect(Set(appex.localizations).isSuperset(of: ["en", "ru", "uk", "de", "pl", "ar", "zh-Hans", "zh-Hant"]),
+                "\(appex.localizations)")
     }
 
     /// The watch app rides inside the iPhone app: standalone, PushKit's background mode, the same version, the shared

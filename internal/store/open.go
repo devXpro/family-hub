@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.uber.org/zap"
 
 	gkstore "github.com/devXpro/mcp-gatekeeper/store"
@@ -64,6 +66,52 @@ func (s *Store) Init(ctx context.Context) error {
 	}
 	s.sealPlainToken(ctx)
 	return nil
+}
+
+// StartWait bounds how long the hub waits for Mongo at start. After a reboot Docker starts every container at once
+// (the compose file's depends_on applies to `docker compose up` only), and Mongo may need a minute or two to recover
+// and become the replica set's primary; the hub waits instead of exiting and being restarted.
+const StartWait = 3 * time.Minute
+
+// startRetry is the pause between two pings while Mongo is not ready; each ping itself waits up to ConnectTimeout.
+const startRetry = 2 * time.Second
+
+// InitWhenReady runs Init once Mongo answers as the primary of its replica set: until then it pings again every
+// retry, for at most wait (ctx bounds it too), and logs the wait once. An error of Init itself, a migration's, is not
+// retried.
+func (s *Store) InitWhenReady(ctx context.Context, wait, retry time.Duration) error {
+	ping := func(ctx context.Context) error { return s.client.Ping(ctx, readpref.Primary()) }
+	if err := waitReady(ctx, wait, retry, ping, s.log); err != nil {
+		return err
+	}
+	return s.Init(ctx)
+}
+
+// waitReady calls ping until it succeeds, pausing retry between calls, for at most wait.
+func waitReady(ctx context.Context, wait, retry time.Duration, ping func(context.Context) error, log *zap.Logger) error {
+	deadline := time.Now().Add(wait)
+	for logged := false; ; {
+		err := ping(ctx)
+		if err == nil {
+			if logged {
+				log.Info("store: Mongo answers")
+			}
+			return nil
+		}
+		if !time.Now().Before(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("store: Mongo did not answer as the primary within %s: %w", wait, err)
+		}
+		if !logged {
+			log.Warn("store: waiting for Mongo to answer as the primary", zap.Duration("at_most", wait),
+				zap.Error(err))
+			logged = true
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("store: Mongo did not answer as the primary: %w", err)
+		case <-time.After(retry):
+		}
+	}
 }
 
 // Open is New followed by Init; on an Init error the client is closed.

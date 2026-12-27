@@ -83,7 +83,7 @@ test('Approve of a question for the web asks for the passkey, then goes through'
   const card = page.getByRole('region', { name: 'Chores' }).filter({ hasText: 'Hand over the chores?' })
   await card.getByRole('button', { name: /^Approve/ }).click()
   const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(dialog).toContainText('To approve a request from Chores, confirm with Face ID or Touch ID.')
+  await expect(dialog).toContainText('To approve a request from Chores, confirm with your passkey.')
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Approved').first()).toBeVisible()
   await expect(page.getByText('Hand over the chores?')).toHaveCount(0)

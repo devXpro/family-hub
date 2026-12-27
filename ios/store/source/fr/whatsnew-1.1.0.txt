@@ -1,0 +1,1 @@
+Nouveau : la section « Tout en un » dans Services : un seul connecteur pour les assistants qui n’en acceptent qu’un. Choisissez les services voulus ; Face ID confirme l’ajout d’un service. Améliorations et corrections.

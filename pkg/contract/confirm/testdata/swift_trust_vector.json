@@ -1,0 +1,25 @@
+{
+  "hub" : "https://hub.example.com",
+  "item" : {
+    "acc" : "acc_aaaaaaaaaaaaaaaa",
+    "code" : "YWKM",
+    "created_at" : "2027-01-15T08:00:00Z",
+    "expires_at" : "2027-01-15T08:05:00Z",
+    "id" : "vault:pair:rcv_k3v7q2m9",
+    "kind" : "confirm",
+    "lines" : [
+      "Code: YWKM KTLR HZN7 PWC2",
+      "For: Paseo"
+    ],
+    "person" : "per_bbbbbbbbbbbbbbbb",
+    "requires" : "device",
+    "title" : "Pair Zoë's MacBook?",
+    "trust" : {
+      "id" : "rcv_k3v7q2m9",
+      "identity" : "BC_fj_Vw26lRt2GoZc42Gx-uy9jDsvO5vmw_naRLPcz8xFHuIWz1u31aXSkd140KBAmgJ5vkG8TQKW8QoVDuFq0",
+      "name" : "Zoë's MacBook"
+    }
+  },
+  "module" : "vault",
+  "request_hash" : "48249b4387a7970844ef13a26febfbac7f12f532447b84ce9fc5582395b5af0d"
+}

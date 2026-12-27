@@ -45,6 +45,7 @@ web's code for the rest (`web/src/lib`, the gatekeeper UI's `ui/src/lib`).
 | `Icons/` | `PNGCheck`, `IconCache`, `ModuleIcons` and `TilePalette` |
 | `Push/` | Devices, switches, the sealed push payload, the device entries in the Keychain and the public call API ([below](#pushes-calls-and-tabs)) |
 | `Tabs/` | A module's tab: `ModuleTab`, `TabIcons`, `TabDocument` |
+| `Live/` | A live session's viewer (docs/CONTRACT.md "Live sessions"): `LiveWire` (ids, the hub's `session`, `meta`, `state`, frames, the inputs' JSON), `LiveConnection` (the WebSocket, close codes as events), `LiveFrameDecoder` and `LiveFrameQueue` (JPEG only, bounded, newest wins) |
 | `Snapshot/` | `HubSnapshot` (the last good answers of a hub and person, nothing secret) and `SnapshotStore` (an actor: one protected, never backed up, schema-versioned and bounded file each, named with a keyed hash under the install's salt; [Snapshots](../README.md#snapshots)) |
 | `Fakes/` | `FakeHub`, a whole hub in memory for previews and tests |
 
@@ -85,7 +86,8 @@ id's UTF-16 units into the same 8 colours (`TileColor.lightRGB`/`darkRGB`, the s
 
 **FakeHub** implements `HubAPI` in memory with the web mocks' data (`web/src/mocks`: the same scenarios by name, the
 same made-up families, modules, jobs and alerts) and the native additions (sessions, device and recovery links, the
-recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). `FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
+recovery notice, and `Me.pendingRecovery` in the `pending-recovery` scenario). The `demo` scenario (`FakeHubDemo.swift`) is the English family of the app's «Try the demo»: Alice, Bob, Bella, Riley and Dana, with modules, tabs and an install catalogue of their own (`FakeCatalog`; the other scenarios keep the web mocks').
+`FakeHub.Conditions` switches the global states: offline, unreachable, the discovery answer (too old,
 app too old, not allowed), access ended, no access, a connection revoke that needs a step-up (`revokeNeedsStepUp`); `endSession()` signs out, `expireStepUp()` / `grantStepUp()` move
 the step-up, `latency` slows answers for previews, and `now` drives the jobs' steps. Scenarios of its own: `app-key-only`
 (a person whose only way in is the app's key), `recovery-live` (live recovery links for a member and an owner) and
@@ -306,17 +308,37 @@ DHKEM(P-256)/HKDF-SHA256/AES-256-GCM through CryptoKit's `HPKE`.
 - `DeviceKeys`: `DeviceKeyProvider` (`SecureEnclaveKeyProvider`; `SoftwareDeviceKeyProvider` only `#if DEBUG`),
   `DeviceKeyProviders.platform` (software only in a DEBUG build on a simulator), the records' stores (Keychain of this
   device only, or memory), `DeviceKeyring` (make and prove, unlock with one Face ID, forget, `sealBundle` for forms,
-  signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID).
+  signed with the record's bundle key through `DeviceKeyProvider.signBundle`, no Face ID; `openBundles`, an export's
+  one Face ID through the batch opener `DeviceBatchOpener`: the key agreement key only, each listed bundle string once,
+  ended after the last, after 60 s, on its first error).
 - `ReceiverPins`: TOFU pins per hub, module and receiver id (Keychain, or memory).
+- `KeptReceiverCodes`: pairing a receiver (docs/CONTRACT.md "Pairing a receiver"): `ReceiverCode` normalises a code as
+  the vault does (`NormCode`) and makes one from an identity key; the store keeps the codes a `pins: receiver` form
+  sent, per hub and module, for ten minutes, in UserDefaults.
 - `ConfirmEngine`: the document checked against its push (`ConfirmRequest.make`), where the receiver stands, the
   approval after Face ID (every refusal after it a signed `failed`; a bundle this phone did not sign is refused
-  first, `bundleSigned`), the unsigned denial, and sending with retries.
+  first, `bundleSigned`), the unsigned denial, and sending with retries. A pairing (`ConfirmItem.trust`, no bundle) is
+  checked against the codes the person entered (kept from a form, or entered on the sheet; `trustCheck`: matches,
+  mismatch, needsCode); only a match is approved: its approval pins the receiver and is signed with no envelope, a
+  mismatch or no code throws `ConfirmTrustError` and sends nothing. `trusted` lists the module's other pinned receivers
+  (a bundle's or a pairing's). `KeychainFormSealPinStore.pinsService` remembers forms with a `pins: receiver` field.
 - The push's kind `confirm` (`PushConfirmRef`), `PushPublicAPI.confirmation`/`answerConfirmation`, and the session's
   `pendingConfirms`, `confirmDocument`, `denyConfirm`; discovery's `confirm`. FakeHub plays a module with a receiver
-  (`askConfirm`, `confirmResult`) and checks answers as the hub does.
+  (`askConfirm`, `askPairing`, `confirmResult`; a lying pairing with `servePairingCode` and `pairAnyCode`), keeps each device's `confirm_features` (pairings go only to devices that
+  list `trust`) and checks answers as the hub does.
+
+`Sources/HubKit/Export` is the export of sealed logins to another app (docs/CONTRACT.md "Tabs", the action kind
+`export`; ios/README.md "Export to another app"): the wire shapes (`ExportMapping`, `TabExportRequest`,
+`TabExportList`, `TabExportBundles`; `HubAPI.tabExportList`/`tabExportBundles`), `ExportPreflight` (before Face ID:
+form, shape, this iPhone's key, this iPhone's signature for the binding; a repeated bundle opens once; `asked`: one
+item per asked id, an id twice refuses the answer), `ExportMap` (after it: a mapping of three different fields,
+`expect`, the password, the username, the addresses from the bound `url` text only) and `ConfirmFormat.fingerprint(kid:)`. `TabAction`
+carries `export` (`Kind.export`). Tests: `Export/ExportTests`.
 
 Tests: `ConfirmVectorTests` reads Go's `docs/snippets/confirm-vector.json` (every deterministic part recomputed, every
 ciphertext opened, every signature and refusal checked); `ConfirmSwiftVectorTests` makes
 `pkg/contract/confirm/testdata/swift-vector.json` (`FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit
---filter writeTheSwiftConfirmVector`), which Go's `TestSwiftVector` opens; `ConfirmEngineTests`, `ConfirmFakeHubTests`
+--filter writeTheSwiftConfirmVector`), which Go's `TestSwiftVector` opens; `ConfirmTrustTests` makes
+`pkg/contract/confirm/testdata/swift_trust_vector.json` (a pairing item and its request hash in hex, `--filter
+writeTheSwiftTrustVector` with the same variable), which Go's `TestSwiftTrustVector` reads; `ConfirmEngineTests`, `ConfirmFakeHubTests`
 and `ConfirmWireTests` cover the steps, the fake hub's round and the clients.

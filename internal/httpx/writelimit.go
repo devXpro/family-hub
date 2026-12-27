@@ -38,10 +38,12 @@ var writeRules = []writeRule{
 
 // remedyWrites are the writes that undo access: removing a member, revoking sessions, device links, recovery links and
 // connections (grants), and removing a passkey (a family that spent its shared budget must still be able to take a lost
-// device's key away), and the superadmin stopping or rolling back a module; and acknowledging the recovery notice,
-// which a person must be able to do after someone else restored their access. They take only from the person's own
-// buckets, so that the rest of the family using up the account's budget can't hold them back.
+// device's key away), and the superadmin stopping or rolling back a module; acknowledging the recovery notice,
+// which a person must be able to do after someone else restored their access; and deleting your own account, which a
+// person must always be able to do. They take only from the person's own buckets, so that the rest of the family
+// using up the account's budget can't hold them back.
 var remedyWrites = map[string]bool{
+	"DELETE /api/me":                           true,
 	"DELETE /api/account/members/:id":          true,
 	"DELETE /api/account/members/:id/recovery": true,
 	"DELETE /api/account/connections/:id":      true,
@@ -66,7 +68,7 @@ func limitedWrite(method, route string) bool {
 		return false
 	}
 	return route == "/api/account" || strings.HasPrefix(route, "/api/account/") ||
-		strings.HasPrefix(route, "/api/admin/") || strings.HasPrefix(route, "/api/me/")
+		strings.HasPrefix(route, "/api/admin/") || route == "/api/me" || strings.HasPrefix(route, "/api/me/")
 }
 
 type writeKey struct {

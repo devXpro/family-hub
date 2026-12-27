@@ -120,15 +120,18 @@ func (m moduleStore) List(ctx context.Context) ([]core.Module, error) {
 	return out, nil
 }
 
-// Delete removes the module and its admin alerts, in one transaction. The per-account switches and the grants stay:
-// the caller revokes the grants (see OAuthStore.RevokeGrantsByResource), and a redeploy with the data kept finds the
-// switches as they were.
+// Delete removes the module, its admin alerts and its live sessions, in one transaction. The per-account switches and
+// the grants stay: the caller revokes the grants (see OAuthStore.RevokeGrantsByResource), and a redeploy with the data
+// kept finds the switches as they were.
 func (m moduleStore) Delete(ctx context.Context, id core.ModuleID) error {
 	return m.s.Tx(ctx, func(ctx context.Context) error {
 		if err := m.s.c(colModules).deleteOne(ctx, idIs(string(id))); err != nil {
 			return err
 		}
-		return m.s.c(colModuleAlerts).deleteMany(ctx, kv("module_id", string(id)))
+		if err := m.s.c(colModuleAlerts).deleteMany(ctx, kv("module_id", string(id))); err != nil {
+			return err
+		}
+		return m.s.c(colLiveSessions).deleteMany(ctx, kv("module_id", string(id)))
 	})
 }
 

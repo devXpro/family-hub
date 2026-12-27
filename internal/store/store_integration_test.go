@@ -75,8 +75,9 @@ func TestMigrationsAndIndexes(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"accounts", "people", "passkeys", "sessions", "invites", "oauth_clients",
 		"oauth_codes", "oauth_grants", "oauth_tokens", "modules", "account_modules", "person_erases", "module_alerts",
-		"hub_settings", "person_setups", "tab_pins", "notify_devices", "notify_switches", "notify_items", "audit",
-		"schema_migrations"}, names, "no legacy_keys in a new database")
+		"hub_settings", "person_setups", "tab_pins", "bundle_choices", "notify_devices", "notify_switches", "notify_items", "audit",
+		"schema_migrations", "live_sessions", "tunnels", "workers", "worker_limits"}, names,
+		"no legacy_keys in a new database")
 	specs, err := db.Collection("person_setups").Indexes().ListSpecifications(ctx)
 	require.NoError(t, err)
 	var keys []string
@@ -713,4 +714,85 @@ func TestTabPins(t *testing.T) {
 	require.NoError(t, s.Accounts().Delete(ctx, acc.ID))
 	assert.Empty(t, pinned(acc.ID, p1.ID), "gone with the account")
 	assert.Equal(t, []core.ModuleID{"notes"}, pinned(other.ID, p3.ID), "another account's stays")
+}
+
+// TestBundleChoices: a person's bundle choice by (account, person), ids sorted and without duplicates; deleting a
+// person or an account takes theirs along; DeleteModule pulls a module from every choice.
+func TestBundleChoices(t *testing.T) {
+	s, dbName := newStoreDB(t)
+	acc, other := seedAccount(t, s, "A"), seedAccount(t, s, "B")
+	p1, p2 := seedPerson(t, s, acc.ID, "One", false), seedPerson(t, s, acc.ID, "Two", false)
+	p3 := seedPerson(t, s, other.ID, "Three", false)
+	bundles := s.Bundles()
+	at := time.Date(2026, 12, 21, 12, 0, 0, 123_000_000, time.UTC)
+	get := func(a core.AccountID, p core.PersonID) (core.BundleChoice, bool) {
+		c, ok, err := bundles.Get(ctx, a, p)
+		require.NoError(t, err)
+		return c, ok
+	}
+	put := func(a core.AccountID, p core.PersonID, c core.BundleChoice) {
+		require.NoError(t, bundles.Put(ctx, a, p, c))
+	}
+
+	_, ok := get(acc.ID, p1.ID)
+	assert.False(t, ok, "never chose")
+
+	put(acc.ID, p1.ID, core.BundleChoice{Modules: []core.ModuleID{"photos", "notes", "notes"},
+		Seen: []core.ModuleID{"photos", "notes", "calendar"}, UpdatedAt: at})
+	c, ok := get(acc.ID, p1.ID)
+	require.True(t, ok)
+	assert.Equal(t, []core.ModuleID{"notes", "photos"}, c.Modules, "sorted, no duplicates")
+	assert.Equal(t, []core.ModuleID{"calendar", "notes", "photos"}, c.Seen)
+	assert.True(t, at.Equal(c.UpdatedAt))
+
+	put(acc.ID, p1.ID, core.BundleChoice{Modules: []core.ModuleID{"notes"}, Seen: []core.ModuleID{"notes"}, UpdatedAt: at})
+	c, _ = get(acc.ID, p1.ID)
+	assert.Equal(t, []core.ModuleID{"notes"}, c.Modules, "Put replaces")
+	put(acc.ID, p1.ID, core.BundleChoice{UpdatedAt: at})
+	c, ok = get(acc.ID, p1.ID)
+	require.True(t, ok, "an empty choice is a choice")
+	assert.NotNil(t, c.Modules)
+	assert.Empty(t, c.Modules)
+
+	// One document per person: the unique index on (account, person) is made.
+	client, err := mongo.Connect(options.Client().ApplyURI(mongoURI))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Disconnect(ctx) })
+	specs, err := client.Database(dbName).Collection("bundle_choices").Indexes().ListSpecifications(ctx)
+	require.NoError(t, err)
+	var unique bool
+	for _, sp := range specs {
+		unique = unique || sp.Name == "account_id_1_person_id_1" && sp.Unique != nil && *sp.Unique
+	}
+	assert.True(t, unique, "unique index on (account_id, person_id)")
+
+	put(acc.ID, p1.ID, core.BundleChoice{Modules: []core.ModuleID{"notes", "photos"}, Seen: []core.ModuleID{"notes", "photos"}})
+	put(acc.ID, p2.ID, core.BundleChoice{Modules: []core.ModuleID{"notes"}, Seen: []core.ModuleID{"calendar", "notes"}})
+	put(other.ID, p3.ID, core.BundleChoice{Modules: []core.ModuleID{"notes"}, Seen: []core.ModuleID{"notes"}})
+	require.NoError(t, bundles.DeleteModule(ctx, "notes"))
+	require.NoError(t, bundles.DeleteModule(ctx, "never-there"))
+	c, _ = get(acc.ID, p1.ID)
+	assert.Equal(t, []core.ModuleID{"photos"}, c.Modules)
+	assert.Equal(t, []core.ModuleID{"photos"}, c.Seen)
+	c, ok = get(acc.ID, p2.ID)
+	require.True(t, ok, "the choice stays, with the module pulled")
+	assert.Empty(t, c.Modules)
+	assert.Equal(t, []core.ModuleID{"calendar"}, c.Seen)
+	c, _ = get(other.ID, p3.ID)
+	assert.Empty(t, c.Modules)
+
+	put(acc.ID, p2.ID, core.BundleChoice{Modules: []core.ModuleID{"photos"}})
+	put(other.ID, p3.ID, core.BundleChoice{Modules: []core.ModuleID{"photos"}})
+	require.NoError(t, s.People().Delete(ctx, p2.ID))
+	_, ok = get(acc.ID, p2.ID)
+	assert.False(t, ok, "gone with the person")
+	_, ok = get(acc.ID, p1.ID)
+	assert.True(t, ok, "the other person's stays")
+
+	require.NoError(t, s.Accounts().Delete(ctx, acc.ID))
+	_, ok = get(acc.ID, p1.ID)
+	assert.False(t, ok, "gone with the account")
+	c, ok = get(other.ID, p3.ID)
+	require.True(t, ok, "another account's stays")
+	assert.Equal(t, []core.ModuleID{"photos"}, c.Modules)
 }

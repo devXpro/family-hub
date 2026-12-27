@@ -180,7 +180,7 @@ func TestRefuseKeepsNativeApps(t *testing.T) {
 	require.False(t, sw.connector)
 	h := newOAuthHub(t, func(p oauthParams) (*oauth.Server, error) {
 		return oauth.New(oauth.Options{
-			Site: p.Site, Brand: Brand, Store: p.Store, Sessions: p.Sessions, Catalog: modules.Catalog(p.Modules),
+			Site: p.Site, Brand: Brand, Store: p.Store, Sessions: p.Sessions, Catalog: modules.Catalog(p.Modules, p.Bundle),
 			Paths: core.MCPPaths, ConsentStepUpOff: !sw.stepUp, TxnBindingOff: !sw.binding,
 			RefuseConnectorCallback: !sw.connector,
 			NativeApps: []oauth.NativeApp{{ID: "notes-app", Name: "Notes", Ports: []int{8742},

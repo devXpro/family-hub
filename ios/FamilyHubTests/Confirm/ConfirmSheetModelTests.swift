@@ -41,17 +41,22 @@ struct ConfirmSheetModelTests {
         private let lock = NSLock()
         private var cancels = false
         private var asked = 0
+        private var during: (@Sendable () async -> Void)?
         var count: Int { lock.withLock { asked } }
         func cancel(_ on: Bool) { lock.withLock { cancels = on } }
+        /// What happens while the prompt is up (the app going to the background, the sheet closing); nil: nothing.
+        func whileAsking(_ hook: (@Sendable () async -> Void)?) { lock.withLock { during = hook } }
 
         func verifyUser(reason: String) async throws(PasskeyError) {
-            let cancelling = lock.withLock { asked += 1; return cancels }
+            let (cancelling, hook) = lock.withLock { asked += 1; return (cancels, during) }
+            await hook?()
             if cancelling { throw .cancelled }
         }
     }
 
     /// Alice's app on a hub with confirmations, pushes allowed and registered; keys turned on unless `keys` is false.
-    static func make(keys: Bool = true, pins: (any ReceiverPinStore)? = nil) async throws -> ConfirmApp {
+    static func make(keys: Bool = true, pins: (any ReceiverPinStore)? = nil, masks: (any FormSealPinStore)? = nil)
+        async throws -> ConfirmApp {
         let clock = PushClock(Date(timeIntervalSince1970: 1_800_000_000))
         let hub = FakeHub(conditions: .init(confirm: true), stepUpFresh: true, origin: TestOrigins.main,
                           now: { clock.now })
@@ -64,6 +69,7 @@ struct ConfirmSheetModelTests {
                                          provider: SoftwareDeviceKeyProvider(verifier: verifier))
         env.push.now = { clock.now }
         if let pins { env.push.pins = pins }
+        if let masks { env.push.formMasks = masks }
         let model = AppModel(env: env)
         model.push.confirms.retry = CallRetry(now: { clock.now }, sleep: { _ in })
         model.push.confirms.showSleep = { _ in }
@@ -130,6 +136,39 @@ struct ConfirmSheetModelTests {
         guard case .pinned = next.status else { Issue.record("pinned: \(next.status)"); return }
         await next.approve()
         #expect(next.phase == .done(.sent("Mac (Paseo)")))
+    }
+
+    // MARK: A mint
+
+    @Test func aMintShowsWhatItSavesThenItsBundleAndValuesGoOutWithOneFaceID() async throws {
+        let app = try await Self.make()
+        let sheet = try await app.ask(.signup)
+        #expect(sheet.phase == .ready && sheet.canApprove)
+        let facts = try #require(sheet.mintFacts)
+        #expect(facts.given.map(\.key) == ["site", "alias", "login"] && facts.given.first?.isWebsite == true)
+        #expect(facts.given.last?.value == "alice@example.com")
+        #expect(facts.made.map(\.key) == ["password"] && facts.made.first?.length == 20)
+        guard case .new = sheet.status else { Issue.record("a new receiver: \(sheet.status)"); return }
+        await sheet.approve()
+        #expect(sheet.phase == .trusting)
+        await sheet.trust()
+        #expect(sheet.phase == .done(.sent("Mac (Paseo)")))
+        #expect(app.verifier.count == 2, "one Face ID for trust, the password and the approval")
+        let result = await app.result(sheet)
+        #expect(result?.state == "approved" && result?.signed == true && result?.bundle != nil)
+        #expect(result?.envelope?.values["login"] == "alice@example.com")
+        #expect(result?.envelope?.values["password"]?.utf8.count == 20)
+        #expect(app.center.pins(app.hub.origin).map(\.receiver) == ["rcv_mac_1"])
+    }
+
+    @Test func aMintThisIPhoneCannotMakeIsRefusedBeforeFaceID() async throws {
+        let app = try await Self.make()
+        let sheet = try await app.ask(.signupRules)
+        #expect(sheet.mintFacts == nil)
+        #expect(await eventually { sheet.phase == .done(.failed(.rules)) })
+        let result = await app.result(sheet)
+        #expect(result?.state == "failed" && result?.reason == "rules" && result?.signed == false)
+        #expect(app.verifier.count == 1, "only the keys' own Face ID")
     }
 
     @Test func notTrustingANewReceiverDeniesItUntrusted() async throws {
@@ -371,6 +410,12 @@ struct ConfirmSheetModelTests {
         #expect(ConfirmSheetModel.sameName("Café", "cafe"))
         #expect(ConfirmSheetModel.sameName("Ｍac", "Mac"), "full-width")
         #expect(!ConfirmSheetModel.sameName("Mac (Paseo)", "Mac (Work)"))
+        // A number a service adds to a name that is taken (SR3 L4).
+        #expect(ConfirmSheetModel.sameName("macbook-pro", "macbook-pro-2"))
+        #expect(ConfirmSheetModel.sameName("MacBook-Pro-3", "macbook-pro-12"))
+        #expect(!ConfirmSheetModel.sameName("macbook-pro", "macbook"))
+        #expect(!ConfirmSheetModel.sameName("mac-mini", "mac"))
+        #expect(!ConfirmSheetModel.sameName("-2", "-3"), "a name that is only a number stays itself")
     }
 
     // MARK: This iPhone failing on its own (SR1 L4)

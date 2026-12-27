@@ -1,7 +1,9 @@
 // Package conformance checks a running module against the module contract (docs/CONTRACT.md): health, the
 // identity refusals, MCP initialize and tools/list against the manifest, status, setup (with its steps and sealing
-// key, when declared), person delete (when declared), the outbox and result endpoints (with notify), the tab (with tab),
-// each form (with forms) and delete, each hub-only endpoint with its own bad identities. It speaks raw
+// key, when declared), person delete (when declared), the outbox and result endpoints (with notify), the request
+// channel (with requests), the tab (with tab), the refusal of an unknown export (with exports), each form (with
+// forms), the worker release (with workers) and delete,
+// each hub-only endpoint with its own bad identities. It speaks raw
 // JSON-RPC over HTTP, so it tests what goes over the wire and not what an SDK hides. hubctl and the deployer's
 // sandbox run it.
 package conformance
@@ -65,6 +67,9 @@ type Check struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail,omitempty"`
+	// Warn marks a passed check with advice in Detail: the module keeps the contract, but the hub's apps would draw it
+	// better otherwise. It never fails the run.
+	Warn bool `json:"warn,omitempty"`
 }
 
 // Report is the outcome of a run, in the order the checks ran.
@@ -85,16 +90,24 @@ func (r Report) OK() bool {
 // String renders the report for a terminal or a job log, one line per check and a summary.
 func (r Report) String() string {
 	var b strings.Builder
-	failed := 0
+	failed, warned := 0, 0
 	for _, c := range r.Checks {
-		if c.OK {
+		switch {
+		case c.OK && c.Warn:
+			warned++
+			fmt.Fprintf(&b, "WARN %s: %s\n", c.Name, c.Detail)
+		case c.OK:
 			fmt.Fprintf(&b, "PASS %s\n", c.Name)
-			continue
+		default:
+			failed++
+			fmt.Fprintf(&b, "FAIL %s: %s\n", c.Name, c.Detail)
 		}
-		failed++
-		fmt.Fprintf(&b, "FAIL %s: %s\n", c.Name, c.Detail)
 	}
-	fmt.Fprintf(&b, "%d passed, %d failed\n", len(r.Checks)-failed, failed)
+	if warned > 0 {
+		fmt.Fprintf(&b, "%d passed, %d failed, %d warnings\n", len(r.Checks)-failed, failed, warned)
+	} else {
+		fmt.Fprintf(&b, "%d passed, %d failed\n", len(r.Checks)-failed, failed)
+	}
 	return b.String()
 }
 
@@ -130,11 +143,20 @@ func Run(ctx context.Context, cfg Config) Report {
 	if len(cfg.Manifest.Notify) > 0 {
 		r.notify(ctx)
 	}
+	if cfg.Manifest.Requests {
+		r.requests(ctx)
+	}
+	if cfg.Manifest.Usage {
+		r.usage(ctx)
+	}
 	if cfg.Manifest.Tab != nil {
 		r.tab(ctx)
 		if len(cfg.Manifest.Forms) > 0 {
 			r.forms(ctx)
 		}
+	}
+	if len(cfg.Manifest.Workers) > 0 {
+		r.workers(ctx)
 	}
 	r.delete(ctx)
 	return r.report
@@ -189,6 +211,11 @@ type runner struct {
 
 func (r *runner) pass(name string) {
 	r.report.Checks = append(r.report.Checks, Check{Name: name, OK: true})
+}
+
+// warn records a passed check with advice (Check.Warn).
+func (r *runner) warn(name, format string, args ...any) {
+	r.report.Checks = append(r.report.Checks, Check{Name: name, OK: true, Warn: true, Detail: fmt.Sprintf(format, args...)})
 }
 
 func (r *runner) fail(name, format string, args ...any) {
@@ -249,8 +276,9 @@ func (r *runner) claims(method, target string, body []byte, scope string) contra
 		IssuedAt: now, ExpiresAt: now + contract.IdentityTTLSeconds, ID: rand.Text(),
 		Method: method, Target: target, BodyHash: contract.BodyHash(body), App: app,
 	}
-	if scope == contract.ScopeOutbox {
-		// An outbox call is about the module as a whole: its identity names nobody.
+	if scope == contract.ScopeOutbox || scope == contract.ScopeRequests || scope == contract.ScopeUsage {
+		// An outbox call, one of the request channel or the usage report is about the module as a whole: its identity
+		// names nobody.
 		c.Subject, c.Account, c.Name, c.Role = "", "", "", ""
 	}
 	return c

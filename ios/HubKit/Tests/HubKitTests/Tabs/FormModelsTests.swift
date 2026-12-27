@@ -56,6 +56,24 @@ struct FormModelsTests {
      "key":{"kid":"k1","alg":"RSA-OAEP-256","spki":"AAAA"},"notice":"Changes reach every device.","future":1}
     """
 
+    @Test func aTextFieldMayScanAndPinAReceiver() throws {
+        let json = """
+        {"id":"pair","title":{"en":"Pair"},"fields":[
+          {"key":"code","label":{"en":"Code from the Mac"},"type":"text","required":true,"scan":"qr","pins":"receiver"},
+          {"key":"note","label":{"en":"Note"},"type":"text","scan":"barcode","pins":"other"},
+          {"key":"secret","label":{"en":"Secret"},"type":"secret","scan":"qr","pins":"receiver"}]}
+        """
+        let form = try HubJSON.decoder().decode(ModuleForm.self, from: Data(json.utf8))
+        #expect(form.isDrawable, "scan and pins never make a form undrawable")
+        #expect(form.fields.map(\.scansQR) == [true, false, false])
+        #expect(form.fields.map(\.pinsReceiver) == [true, false, false])
+        #expect(form.pinsField?.key == "code")
+        #expect(try HubJSON.decoder().decode(ModuleForm.self, from: HubJSON.encoder().encode(form)) == form)
+        let plain = FormField(key: "a", label: LocalizedText(["en": "A"]), type: .text)
+        let text = String(decoding: try HubJSON.encoder().encode(plain), as: UTF8.self)
+        #expect(!text.contains("scan") && !text.contains("pins"))
+    }
+
     @Test func theHubsFormDecodes() throws {
         let form = try HubJSON.decoder().decode(ModuleForm.self, from: Data(Self.formJSON.utf8))
         #expect(form.id == "site_login")

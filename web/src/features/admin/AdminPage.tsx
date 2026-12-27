@@ -13,13 +13,17 @@ import {
   SkeletonRows,
   StatusDot,
   useDelayed,
+  useLang,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { Bell, History, ListChecks, Plus } from 'lucide-react'
+import { Bell, Gauge, History, ListChecks, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
-import { alertsOf } from '@/lib/alerts'
-import { useAdminModules, useAlerts, useAllowlist } from '@/lib/queries'
+import { HubTunnelRow } from '@/features/tunnel/entry'
+import { alertsOf, resourceAlerts } from '@/lib/alerts'
+import { useAdminModules, useAlerts, useAllowlist, useResources } from '@/lib/queries'
+import { fmtBytes, fmtCpu } from '@/lib/resources'
 import { moduleTone } from '@/lib/status'
+import { adminName } from '@/lib/tabs'
 import { KeptModules } from './KeptModules'
 
 // "Admin" (/admin, DESIGN.md §8.7): the superadmin's families (the gatekeeper's FamiliesSection: no data of theirs,
@@ -28,6 +32,7 @@ import { KeptModules } from './KeptModules'
 
 export function AdminPage() {
   const { t } = useTranslation()
+  const lang = useLang()
   const modules = useAdminModules()
   const allowlist = useAllowlist()
   const alerts = useAlerts()
@@ -64,7 +69,7 @@ export function AdminPage() {
                 to={`/admin/modules/${encodeURIComponent(m.id)}`}
                 className="min-h-[68px] [--row-inset:72px]"
                 leading={<ModuleTile id={m.id} size="md" />}
-                title={m.name}
+                title={adminName(m, lang)}
                 subtitle={
                   <span className="inline-flex items-center gap-1.5">
                     <StatusDot tone={alert ? 'danger' : moduleTone(m.state)} />
@@ -110,6 +115,7 @@ export function AdminPage() {
           }
           chevron
         />
+        <ResourcesRow alerts={resourceAlerts(alerts.data).length} />
         <Row
           to="/admin/allowlist"
           iconInset
@@ -118,8 +124,46 @@ export function AdminPage() {
           trailing={<RowValue className="tabular-nums">{allowlist.data?.patterns?.length}</RowValue>}
           chevron
         />
+        <HubTunnelRow />
         <Row to="/admin/audit" iconInset leading={<IconTile icon={History} color="teal" />} title={t('audit.admin.title')} chevron />
       </Section>
     </Page>
+  )
+}
+
+/**
+ * ResourcesRow opens «Ресурсы»: the whole hub's memory and CPU as its value, read once (no polling here), and a red dot
+ * with the count while a resource alert is active. While the deployer cannot tell, the row has no value.
+ */
+function ResourcesRow({ alerts }: { alerts: number }) {
+  const { t } = useTranslation()
+  const lang = useLang()
+  const r = useResources(false).data
+  return (
+    <Row
+      to="/admin/resources"
+      iconInset
+      leading={<IconTile icon={Gauge} color="indigo" />}
+      title={t('res.title')}
+      trailing={
+        alerts > 0 || r ? (
+          <RowValue className="inline-flex items-center gap-1.5 tabular-nums">
+            {alerts > 0 && (
+              <span className="inline-flex items-center gap-1.5" aria-label={t('res.alerts', { count: alerts })}>
+                <StatusDot tone="danger" />
+                <span aria-hidden>{alerts}</span>
+              </span>
+            )}
+            {r && (
+              <span>
+                {alerts > 0 && <span aria-hidden>· </span>}
+                {fmtBytes(r.hub.mem, lang)} · {fmtCpu(r.hub.cpu, lang)}
+              </span>
+            )}
+          </RowValue>
+        ) : undefined
+      }
+      chevron
+    />
   )
 }

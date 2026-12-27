@@ -16,6 +16,16 @@ struct ConfirmQuietTests {
         #expect(ConfirmRequest.moduleLabel("vault", module: "vault") == "vault")
     }
 
+    /// The pairing's compact view, in the sheet of the module's own form, names it by its name alone.
+    @Test func theDisplayNameIsTheNameWithoutTheId() {
+        #expect(ConfirmRequest.moduleDisplayName("Passwords", module: "passwords") == "Passwords")
+        #expect(ConfirmRequest.moduleDisplayName("Passwords · passwords", module: "passwords") == "Passwords")
+        #expect(ConfirmRequest.moduleDisplayName("Vault · vault", module: "evil") == "Vault · vault", "another id stays")
+        #expect(ConfirmRequest.moduleDisplayName(" Vault ", module: "vault") == "Vault")
+        #expect(ConfirmRequest.moduleDisplayName(nil, module: "vault") == "vault")
+        #expect(ConfirmRequest.moduleDisplayName("  ", module: "vault") == "vault")
+    }
+
     @Test func aConfirmSwitchDecodesAndIsOnUntilSet() throws {
         let s = try HubJSON.decoder().decode(NotifySettings.self, from: Data("""
             {"push":true,"modules":[{"id":"vault","name":"Vault · vault","kinds":["confirm"],"confirm":false},

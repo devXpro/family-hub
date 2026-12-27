@@ -40,6 +40,28 @@ type version struct {
 	DeployedAt time.Time         `json:"deployed_at"`
 }
 
+// UnmarshalJSON reads a version as strictly as loadState reads the rest of state.json, but for the manifest fields
+// that the contract retired after the version was recorded (namespace): they are dropped, so the deployer still
+// starts, runs and rolls back such a version, and its next save leaves them out.
+func (v *version) UnmarshalJSON(data []byte) error {
+	type plain version // without this method
+	var in struct {
+		plain
+		Manifest struct {
+			contract.Manifest
+			Namespace json.RawMessage `json:"namespace"` // retired: the bundle names a module's tools by its id
+		} `json:"manifest"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return err
+	}
+	*v = version(in.plain)
+	v.Manifest = in.Manifest.Manifest
+	return nil
+}
+
 // record is the deployer's record of one module in state.json.
 type record struct {
 	ID       string           `json:"id"`

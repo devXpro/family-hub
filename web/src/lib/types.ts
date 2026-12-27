@@ -4,6 +4,7 @@
 // struct sends may be null.
 
 import type { Account } from '@devxpro/mcp-gatekeeper-ui'
+import type { ResourceAlert } from './resources'
 import type { ModuleTab } from './tabs'
 
 // ---------------------------------------------------------------- account
@@ -42,6 +43,11 @@ export interface AccountModule {
   tab?: ModuleTab
   /** who may use the module: sent to the owner only, and only by a hub that knows module access */
   access?: ModuleAccess
+  /**
+   * not sent by the API: the name the pages show, the tab's in the viewer's language (lib/setup.ts serviceCards), while
+   * `name` stays the manifest's, the connector's (the gatekeeper's Resource.title)
+   */
+  title?: string
 }
 
 /**
@@ -55,11 +61,39 @@ export interface LeavingModule {
   hidden: boolean
 }
 
+/** One service on the bundle's card (GET /api/account/bundle): ticked or not, new since the last save, or in need of setup. */
+export interface BundleModule {
+  id: string
+  name: string
+  /** the icon's content hash, as GET /api/account/icons gives it; absent without an icon */
+  icon?: string
+  selected: boolean
+  new?: boolean
+  needs_setup?: boolean
+}
+
+/**
+ * GET /api/account/bundle: the person's card of the one connector that carries the services they tick. `modules` is
+ * what they may put in it (never null); `mcp_url` and `name` are the connector's own.
+ */
+export interface AccountBundle {
+  name: string
+  mcp_url: string
+  saved: boolean
+  modules: BundleModule[]
+}
+
 /** GET /api/account: the gatekeeper's account with the family's modules. */
 export interface FHAccount extends Account {
   modules: AccountModule[] | null
   /** always sent by the hub */
   leaving?: LeavingModule[] | null
+  /**
+   * person id → palette index (0-7) of the family's people, in the order they joined: what a screen outside a tab
+   * document uses for a member's colour. Absent on a hub that predates it. (The web draws people's circles only in
+   * tab documents, pages and forms, where the hub sets `color` itself.)
+   */
+  people_colors?: Record<string, number>
 }
 
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
@@ -81,6 +115,8 @@ export interface SetupField {
   autocomplete?: string
   /** where a sealed value goes: absent or "module" (the module's key); any other value is a newer contract's */
   seal?: string
+  /** one line under the input, per language (the hub sends it as it is) */
+  help?: Label
 }
 
 /** contract.SealKey: the module's public key for sealed fields, RSA 3072 (e = 65537) as base64 of the DER SPKI. */
@@ -141,6 +177,10 @@ export interface AdminModule {
   enabled_in: number | string[] | null
   /** the secret names the deployed version's manifest declares, never the values */
   secrets?: string[]
+  /** the deployed version's manifest declares workers: only then is there a sessions admin to ask for */
+  workers?: boolean
+  /** the manifest's tab title per language, for a module with a tab: its name as the tab shows it (adminName) */
+  title?: Record<string, string>
 }
 
 export interface ManifestTool {
@@ -252,12 +292,16 @@ export interface Allowlist {
 
 // ---------------------------------------------------------------- superadmin: the admin alerts (internal/alerts)
 
-/** GET /api/admin/alerts: a module unhealthy for a family (account) or, without one, not answering at all. */
+/** GET /api/admin/alerts, kind `module`: a module unhealthy for a family (account) or, without one, not answering at all. */
 export interface ModuleAlert {
+  kind: 'module'
   module: string
   account?: string
   since: string
 }
+
+/** GET /api/admin/alerts: a module's alert, or a resource alert (a container near its memory limit, a full disk). */
+export type AdminAlert = ModuleAlert | ResourceAlert
 
 /** GET and PUT /api/admin/alerts/telegram: never the token, only whether one is set; and the watched modules. */
 export interface TelegramSettings {
@@ -265,4 +309,28 @@ export interface TelegramSettings {
   token_set: boolean
   /** the module ids the hub checks for the alerts, sorted; none until the superadmin picks them */
   watched: string[]
+}
+
+/** One worker of GET /api/admin/modules/{id}/workers: the family's and the person's names, never their ids. */
+export interface AdminWorker {
+  id: string
+  worker: string
+  /** "" when the family is gone */
+  family: string
+  /** "" when the person is gone */
+  person: string
+  /** the person's people-palette index in their own family's order; null when gone, absent on an older hub */
+  color?: number | null
+  since: string
+  state: 'starting' | 'running' | 'stopping'
+  /** RFC 3339 while the module holds the worker open into the future, else null (display only) */
+  hold_until?: string | null
+}
+
+/** GET /api/admin/modules/{id}/workers (and the answer of its PUT): the limit and the max of the module's first kind. */
+export interface AdminWorkers {
+  limit: number
+  max: number
+  workers: AdminWorker[] | null
+  kinds: { worker: string; limit: number; max: number; running: number }[] | null
 }

@@ -14,6 +14,10 @@ enum AdminRoute: Hashable {
     case allowlist
     /// A13.
     case audit
+    /// «Туннель хаба» (the tunnel card, hub scope).
+    case tunnel
+    /// «Ресурсы», open on a section.
+    case resources(ResTab)
 }
 
 /// What opens the install page: an update names its module; «Установить снова» names a kept one; a screenshot or a
@@ -71,12 +75,15 @@ private struct AdminTabStack: View {
     @State private var store: AdminStore
     @State private var nav = AdminNav()
     @State private var launched = false
+    /// The hub's tunnel for the «Туннель хаба» row; the page reads its own.
+    @State private var tunnel: TunnelModel
 
     init(hub: ActiveHub) {
         self.hub = hub
         let store = AdminStore()
         store.bind(hub)
         _store = State(initialValue: store)
+        _tunnel = State(initialValue: TunnelModel(scope: .hub, hub: hub, app: nil))
     }
 
     var body: some View {
@@ -84,6 +91,7 @@ private struct AdminTabStack: View {
         NavigationStack(path: $nav.path) {
             AdminHome()
                 .navigationTitle(Text(L.tabAdmin))
+                .toolbar { DemoBadgeItem() }
                 .navigationDestination(for: AdminRoute.self) { route in
                     switch route {
                     case .module(let id): ModuleView(id: id)
@@ -91,6 +99,8 @@ private struct AdminTabStack: View {
                     case .alerts: AlertsView()
                     case .allowlist: AllowlistView()
                     case .audit: AuditView(hub: hub, scope: .hub)
+                    case .tunnel: TunnelPage(scope: .hub, hub: hub, app: app)
+                    case .resources(let tab): ResourcesView(tab: tab)
                     }
                 }
                 .sheet(item: $nav.sheet) { sheet in
@@ -103,12 +113,14 @@ private struct AdminTabStack: View {
         }
         .environment(store)
         .environment(nav)
+        .environment(tunnel)
         .task {
             store.bind(hub)
             #if DEBUG
             await AdminLaunch.seed(hub)
             #endif
             await store.refreshAll()
+            await tunnel.load()
             #if DEBUG
             if !launched {
                 launched = true
@@ -116,7 +128,12 @@ private struct AdminTabStack: View {
             }
             #endif
         }
-        .onHubRefresh { await store.refreshAll() }
+        .onHubRefresh {
+            await store.refreshAll()
+            await tunnel.load()
+        }
+        // Back from «Туннель хаба»: its row shows what the page left.
+        .onChange(of: nav.path) { _, now in if now.isEmpty { Task { await tunnel.load() } } }
         .onChange(of: app.opensInstall, initial: true) { _, wanted in
             // Services' empty list sends the administrator here to install the first module.
             guard wanted else { return }
@@ -140,6 +157,7 @@ struct AdminHome: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
+    @Environment(TunnelModel.self) private var tunnel
 
     @Environment(AppModel.self) private var app
 
@@ -298,6 +316,13 @@ struct AdminHome: View {
                     }
                 }
             }
+            // «Ресурсы», once the hub answered it has the page (an older hub answers 404: no row).
+            if store.resourcesOffered == true {
+                NavigationLink(value: AdminRoute.resources(.overview)) {
+                    ResourcesEntryRow(hub: store.resources, alerts: store.resourceAlerts.count)
+                }
+                .accessibilityIdentifier("admin.resources")
+            }
             NavigationLink(value: AdminRoute.allowlist) {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "checklist", color: Color(tile: .green))
@@ -306,6 +331,12 @@ struct AdminHome: View {
                     if let count = store.allowlist?.patterns.count {
                         Text(verbatim: "\(count)").monospacedDigit().foregroundStyle(Color.secondary)
                     }
+                }
+            }
+            // The hub's tunnel, once the hub answered it (a hub without tunnels answers 404: no row).
+            if !tunnel.unsupported, tunnel.state != nil {
+                NavigationLink(value: AdminRoute.tunnel) {
+                    TunnelEntryRow(scope: .hub, state: tunnel.state)
                 }
             }
             NavigationLink(value: AdminRoute.audit) {
@@ -330,7 +361,7 @@ struct ModuleRow: View {
         AdaptiveHStack(spacing: 12) {
             ModuleTileView(id: module.id, size: .list)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: module.name)
+                Text(verbatim: module.shownName)
                 DotSubtitle(color: alertWords == nil ? module.state.tone : .red, text: subtitle)
                     .font(.subheadline).foregroundStyle(Color.secondary)
             }
@@ -348,5 +379,31 @@ struct ModuleRow: View {
     private var subtitle: String {
         [alertWords ?? String(localized: module.state.words), "v\(module.version)",
          String(localized: L.Admin.moduleEnabledIn(module.enabledIn))].joined(separator: " · ")
+    }
+}
+
+/// «Ресурсы» in «Система»: the gauge on indigo, the hub's memory and CPU at the trailing edge, and a red dot with the
+/// count of resource alerts.
+struct ResourcesEntryRow: View {
+    let hub: HubResources?
+    let alerts: Int
+
+    var body: some View {
+        AdaptiveHStack(spacing: 12) {
+            IconTile(symbol: "gauge.with.needle", color: Color(tile: .indigo))
+            Text(L.Res.title)
+            Spacer()
+            HStack(spacing: 6) {
+                if alerts > 0 {
+                    Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Text(verbatim: "\(alerts)").foregroundStyle(Color.secondary)
+                }
+                if let hub {
+                    if alerts > 0 { Text(verbatim: "·").foregroundStyle(Color.secondary).accessibilityHidden(true) }
+                    Text(verbatim: "\(ResFormat.mem(hub.mem)) · \(ResFormat.cpu(hub.cpu))").foregroundStyle(Color.secondary)
+                }
+            }
+            .monospacedDigit()
+        }
     }
 }

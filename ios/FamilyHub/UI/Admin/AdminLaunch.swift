@@ -3,8 +3,9 @@ import SwiftUI
 // DEBUG launch arguments for screenshots and by-hand checks of the Управление screens (Release builds ignore them).
 //
 //   -adminScreen home | module:<id> | deploy | deploy:<owner/repo>@<ref> | update:<id> | alerts | allowlist | audit |
-//                family:<account id> | create-family | kept:<module id>
-//   -adminOpen    secrets | visibility | remove | stop | job | telegram | entry | recovery | wipe | install
+//                family:<account id> | create-family | kept:<module id> | tunnel |
+//                resources[:overview|modules|disk|families]
+//   -adminOpen    secrets | visibility | remove | stop | job | telegram | entry | recovery | wipe | install | clean
 //                 (opens that sheet or step on the screen above, a little after it shows)
 //   -adminSeed    recovery-live (an owner already has a recovery link)
 
@@ -39,6 +40,8 @@ enum AdminLaunch {
         case "alerts": nav.path = [.alerts]
         case "allowlist": nav.path = [.allowlist]
         case "audit": nav.path = [.audit]
+        case "tunnel": nav.path = [.tunnel]
+        case "resources": nav.path = [.resources(ResTab(rawValue: value) ?? .overview)]
         case "family": nav.sheet = .family(value)
         case "create-family": nav.sheet = .createFamily
         case "kept": nav.sheet = .kept(value)

@@ -22,14 +22,14 @@ func TestRuntimeConfig(t *testing.T) {
 	rc, err = runtimeConfig(cfg.jobs(), map[string]string{
 		"FD_HUB_ISSUER": "https://hub.example", "FD_HUB_CONTAINER": "fh-hub", "FD_SUBNET_POOL": "10.232.0.0/16",
 		"FD_DNS": "192.168.65.7,10.0.0.2", "FD_FIREWALL_IMAGE": "fh-firewall:dev", "FD_SELF": "fh-deployer",
-		"FD_BUILD_NETWORK": "fh-build-two",
+		"FD_BUILD_NETWORK": "fh-build-two", "FD_TUNNEL_IMAGE": "fh-tunnel:dev",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, runtime.Config{
 		StackDir: "/opt/family-hub", Issuer: "https://hub.example", Hub: "fh-hub", Self: "fh-deployer",
 		SubnetPool: netip.MustParsePrefix("10.232.0.0/16"), FirewallImage: "fh-firewall:dev",
 		DNS:          []netip.Addr{netip.MustParseAddr("192.168.65.7"), netip.MustParseAddr("10.0.0.2")},
-		BuildNetwork: "fh-build-two",
+		BuildNetwork: "fh-build-two", Tunnels: runtime.TunnelOptions{Image: "fh-tunnel:dev"},
 	}, rc)
 
 	for _, bad := range []map[string]string{{"FD_SUBNET_POOL": "ten"}, {"FD_DNS": "resolver"}, {"FD_DNS": "fd00::1"}} {

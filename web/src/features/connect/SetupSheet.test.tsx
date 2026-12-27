@@ -234,7 +234,7 @@ describe('a stepped, personal setup', () => {
     const { onClose } = sheet(notes)
     await sendCode(user)
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(dialog).toHaveTextContent('To change the setup of “Notes”, confirm with Face ID or Touch ID.')
+    expect(dialog).toHaveTextContent('To change the setup of “Notes”, confirm with your passkey.')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: "Confirm it's you" })).toBeNull())
     expect(h.puts).toHaveLength(1)
@@ -338,6 +338,18 @@ describe('a stepped, personal setup', () => {
   })
 })
 
+describe('help under a setup field', () => {
+  it('draws the field’s help under its input, as its description', async () => {
+    const state = diaryState(false)
+    state.fields = (state.fields ?? []).map((f) => (f.key === 'login' ? { ...f, help: { en: 'The name you use on the portal.' } } : f))
+    hub('diary', { get: () => json(state) })
+    sheet(diary, 'owner')
+    const login = await screen.findByLabelText('Login')
+    expect(screen.getByText('The name you use on the portal.')).toBeInTheDocument()
+    expect(login).toHaveAccessibleDescription('The name you use on the portal.')
+  })
+})
+
 describe('a setup without steps (every module of before)', () => {
   it('is the form it was: every field, plain secrets, the family’s flag', async () => {
     const user = userEvent.setup()
@@ -427,7 +439,7 @@ describe('"Start over"', () => {
     sheet(notes)
     await user.click(await screen.findByRole('button', { name: 'Start over' }))
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(dialog).toHaveTextContent('To start the setup of “Notes” over, confirm with Face ID or Touch ID.')
+    expect(dialog).toHaveTextContent('To start the setup of “Notes” over, confirm with your passkey.')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: "Confirm it's you" })).toBeNull())
     expect(h.puts).toHaveLength(1)
@@ -485,7 +497,7 @@ describe('the reset: "Sign out" and "Reset setup"', () => {
     await user.click(await screen.findByRole('button', { name: 'Reset setup' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset setup' }))
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(dialog).toHaveTextContent('To reset the setup of “Diary”, confirm with Face ID or Touch ID.')
+    expect(dialog).toHaveTextContent('To reset the setup of “Diary”, confirm with your passkey.')
   })
 })
 

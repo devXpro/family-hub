@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/devXpro/family-hub/pkg/contract"
+	"github.com/devXpro/family-hub/pkg/contract/confirm"
 	"github.com/devXpro/family-hub/pkg/contract/sealed"
 )
 
@@ -89,6 +90,19 @@ func (r *runner) formGet(ctx context.Context, id string) error {
 	st, err := contract.ParseFormState(a.body, form)
 	if err != nil {
 		return fmt.Errorf("the form state breaks a rule: %w", err)
+	}
+	for _, f := range form.Fields {
+		if f.Pins != "" && st.Values[f.Key] != "" {
+			return fmt.Errorf("the form state prefills %q, a field with pins: a module never prefills it (the hub drops "+
+				"the value; the phone keeps only what the person entered)", f.Key)
+		}
+	}
+	if b := st.Bundle; b != nil {
+		if rule := confirm.PrefillProblem(r.cfg.Manifest.Forms, form, st.Values, *b); rule != "" {
+			return fmt.Errorf("the form state offers a bundle the hub drops (rule %s): only with a form that has a field "+
+				"sealed to the device and no pins field, naming such a form of the manifest, a bundle string "+
+				"(confirm.ValidBundle) with room for the text the state prefills (docs/CONTRACT.md, \"Sealed prefill\")", rule)
+		}
 	}
 	needed := slices.ContainsFunc(form.Fields, func(f contract.SetupField) bool {
 		return f.Type == contract.FieldSealed && f.Seal != contract.SealDevice

@@ -908,73 +908,73 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المكالمات متوقفة على iPhone. شغّلها في Family Hub على iPhone."
+            "value" : "المكالمات متوقفة على iPhone. شغّلها في Family Hub على iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anrufe sind auf deinem iPhone deaktiviert. Aktiviere sie in Family Hub auf deinem iPhone."
+            "value" : "Anrufe sind auf deinem iPhone deaktiviert. Aktiviere sie in Family Hub auf deinem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Calls are off on your iPhone. Turn them on in Family Hub on your iPhone."
+            "value" : "Calls are off on your iPhone. Turn them on in Family Hub on your iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llamadas están desactivadas en tu iPhone. Actívalas en Family Hub en tu iPhone."
+            "value" : "Las llamadas están desactivadas en tu iPhone. Actívalas en Family Hub en tu iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les appels sont désactivés sur votre iPhone. Activez-les dans Family Hub sur votre iPhone."
+            "value" : "Les appels sont désactivés sur votre iPhone. Activez-les dans Family Hub sur votre iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le chiamate sono disattivate sul tuo iPhone. Attivale in Family Hub sul tuo iPhone."
+            "value" : "Le chiamate sono disattivate sul tuo iPhone. Attivale in Family Hub sul tuo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oproepen staan uit op je iPhone. Zet ze aan in Family Hub op je iPhone."
+            "value" : "Oproepen staan uit op je iPhone. Zet ze aan in Family Hub op je iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Połączenia są wyłączone na iPhonie. Włącz je w Family Hub na iPhonie."
+            "value" : "Połączenia są wyłączone na iPhonie. Włącz je w Family Hub na iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As chamadas estão desativadas no seu iPhone. Ative-as no Family Hub no seu iPhone."
+            "value" : "As chamadas estão desativadas no seu iPhone. Ative-as no Family Hub no seu iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Звонки выключены на iPhone. Включите их в Family Hub на iPhone."
+            "value" : "Звонки выключены на iPhone. Включите их в Family Hub на iPhone."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aramalar iPhone'unuzda kapalı. iPhone'unuzdaki Family Hub'dan açın."
+            "value" : "Aramalar iPhone'unuzda kapalı. iPhone'unuzdaki Family Hub'dan açın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дзвінки вимкнено на iPhone. Увімкніть їх у Family Hub на iPhone."
+            "value" : "Дзвінки вимкнено на iPhone. Увімкніть їх у Family Hub на iPhone."
           }
         },
         "zh-Hans" : {
@@ -998,61 +998,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "جارٍ الاتصال… افتح Family Hub على iPhone."
+            "value" : "جارٍ الاتصال… افتح Family Hub على iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbindung wird hergestellt … Öffne Family Hub auf deinem iPhone."
+            "value" : "Verbindung wird hergestellt … Öffne Family Hub auf deinem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Connecting… Open Family Hub on your iPhone."
+            "value" : "Connecting… Open Family Hub on your iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectando… Abre Family Hub en tu iPhone."
+            "value" : "Conectando… Abre Family Hub en tu iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connexion… Ouvrez Family Hub sur votre iPhone."
+            "value" : "Connexion… Ouvrez Family Hub sur votre iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connessione… Apri Family Hub sul tuo iPhone."
+            "value" : "Connessione… Apri Family Hub sul tuo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbinden… Open Family Hub op je iPhone."
+            "value" : "Verbinden… Open Family Hub op je iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Łączenie… Otwórz Family Hub na iPhonie."
+            "value" : "Łączenie… Otwórz Family Hub na iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectando… Abra o Family Hub no seu iPhone."
+            "value" : "Conectando… Abra o Family Hub no seu iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключаем… Откройте Family Hub на iPhone."
+            "value" : "Подключаем… Откройте Family Hub на iPhone."
           }
         },
         "tr" : {
@@ -1064,7 +1064,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Підключаємо… Відкрийте Family Hub на iPhone."
+            "value" : "Підключаємо… Відкрийте Family Hub на iPhone."
           }
         },
         "zh-Hans" : {
@@ -1088,61 +1088,61 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المكالمات إلى هذه الساعة متوقفة. شغّلها في Family Hub على iPhone."
+            "value" : "المكالمات إلى هذه الساعة متوقفة. شغّلها في Family Hub على iPhone."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anrufe auf dieser Apple Watch sind deaktiviert. Aktiviere sie in Family Hub auf deinem iPhone."
+            "value" : "Anrufe auf dieser Apple Watch sind deaktiviert. Aktiviere sie in Family Hub auf deinem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Calls to this watch are off. Turn them on in Family Hub on your iPhone."
+            "value" : "Calls to this watch are off. Turn them on in Family Hub on your iPhone."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llamadas a este reloj están desactivadas. Actívalas en Family Hub en tu iPhone."
+            "value" : "Las llamadas a este reloj están desactivadas. Actívalas en Family Hub en tu iPhone."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les appels sur cette montre sont désactivés. Activez-les dans Family Hub sur votre iPhone."
+            "value" : "Les appels sur cette montre sont désactivés. Activez-les dans Family Hub sur votre iPhone."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le chiamate su questo orologio sono disattivate. Attivale in Family Hub sul tuo iPhone."
+            "value" : "Le chiamate su questo orologio sono disattivate. Attivale in Family Hub sul tuo iPhone."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oproepen naar dit horloge staan uit. Zet ze aan in Family Hub op je iPhone."
+            "value" : "Oproepen naar dit horloge staan uit. Zet ze aan in Family Hub op je iPhone."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Połączenia na ten zegarek są wyłączone. Włącz je w Family Hub na iPhonie."
+            "value" : "Połączenia na ten zegarek są wyłączone. Włącz je w Family Hub na iPhonie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As chamadas para este relógio estão desativadas. Ative-as no Family Hub no seu iPhone."
+            "value" : "As chamadas para este relógio estão desativadas. Ative-as no Family Hub no seu iPhone."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Звонки на часы выключены. Включите их в Family Hub на iPhone."
+            "value" : "Звонки на часы выключены. Включите их в Family Hub на iPhone."
           }
         },
         "tr" : {
@@ -1154,7 +1154,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Дзвінки на годинник вимкнено. Увімкніть їх у Family Hub на iPhone."
+            "value" : "Дзвінки на годинник вимкнено. Увімкніть їх у Family Hub на iPhone."
           }
         },
         "zh-Hans" : {

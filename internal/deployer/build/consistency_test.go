@@ -163,15 +163,29 @@ var dockerfileCorpus = []string{
 	"FROM a\nRUN --network=host --security=insecure --device=/dev/fuse --mount=type=secret,id=x true\n" +
 		"FROM scratch\nEXPOSE 8080\nUSER 1\n",
 	"FROM scratch\nRUN echo --network=host\nEXPOSE 8080\nUSER 1\n",
+	// The FROM rule (build.base, the static part of checkBaseImages): internal/deployer/build's TestBaseImages and
+	// pkg/contract's TestValidateDockerfileRefuses and TestValidateDockerfileAccepts.
+	"ARG BASE=alpine\nFROM ${BASE}\nFROM $OTHER AS x\n",
+	"ARG E=a\nFROM alpine AS a\nFROM ${E} AS worker\nFROM scratch\nEXPOSE 8080\nUSER 1\n",
+	"ARG BASE=alpine\nFROM $BASE\nEXPOSE 8080\nUSER 1\n",
+	"FROM alpine AS engine-a\nFROM engine-a AS worker\nFROM worker\nEXPOSE 8080\nUSER 1\n",
+	"FROM --platform=$BUILDPLATFORM golang:1.26 AS build\nFROM scratch\nEXPOSE 8080\nUSER 1\n",
+	"FROM alpine AS $NAME\nFROM scratch\nEXPOSE 8080\nUSER 1\n",
 	// pkg/contract: TestParseDockerfileJoinsContinuations.
 	"# syntax = docker/dockerfile:1\r\nFROM alpine\nRUN --network=\\\n# a comment inside the continuation\n\nhost true\n" +
 		"RUN --mount=type=cache,target=/x \\  \n  echo hi\n",
 }
 
-// deployerSays is what CheckDockerfile refuses, as "<rule> <line> <message>".
+// deployerSays is what CheckDockerfile and the static part of the base image check (a FROM through a variable)
+// refuse, as "<rule> <line> <message>".
 func deployerSays(df []byte) []string {
 	var out []string
-	for _, p := range CheckDockerfile(df) {
+	ps := CheckDockerfile(df)
+	if len(df) <= maxDockerfileBytes {
+		_, base := baseImages(parseDockerfile(df))
+		ps = append(ps, base...)
+	}
+	for _, p := range ps {
 		if !p.Fatal {
 			continue // the cache mount warning is the deployer's alone
 		}
@@ -230,7 +244,7 @@ func TestDockerfileChecksAgree(t *testing.T) {
 			rules[rule] = true
 		}
 	}
-	assert.Equal(t, map[string]bool{"add": true, "run": true, "size": true, "syntax": true}, rules)
+	assert.Equal(t, map[string]bool{"add": true, "base": true, "run": true, "size": true, "syntax": true}, rules)
 }
 
 // FuzzDockerfileChecksAgree runs the corpus as seeds in every test run; `go test -fuzz` looks for a Dockerfile the

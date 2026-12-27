@@ -14,3 +14,13 @@ export function PageTitle({ children }: { children: ReactNode }) {
     </h1>
   )
 }
+
+/**
+ * InlineTitle makes a page's inline title (the nav bar's) show at once, for a page that has no large title: it registers a
+ * zero-size element at the very top as the page's title, so the bar reads it as scrolled away. Use it inside
+ * `<Page largeTitle={false}>`.
+ */
+export function InlineTitle() {
+  const ref = usePageTitleRef()
+  return <div ref={ref as RefObject<HTMLDivElement>} aria-hidden className="pointer-events-none absolute top-0 h-0 w-0" />
+}

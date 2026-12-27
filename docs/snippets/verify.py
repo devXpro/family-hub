@@ -9,7 +9,7 @@ Self-test against the Go-signed test vectors next to this file, in a throwaway v
 In a module: build one Verifier at start with Verifier.from_env() and call verify() on every request except the
 health check and the public sub-path, with the X-Hub-Identity header, the request's method, its raw target (path and
 query exactly as on the request line), its raw body and the scope of the endpoint ("mcp", "status", "setup",
-"delete", "app" or "outbox"). Below <http.api>/public/ call verify_public() with the X-Hub-Public header instead:
+"delete", "app", "outbox", "requests" or "live"). Below <http.api>/public/ call verify_public() with the X-Hub-Public header instead:
 that token names nobody, so authorize such a request by what it carries (e.g. a capability). Answer IdentityError
 with 401 and an empty body. Take the account only from claims["acc"], and the native app of scope "app" from
 claims["app"]. Never authorize on the Mcp-Method, Mcp-Name or Mcp-Param-* headers: the identity covers the body, not
@@ -90,19 +90,20 @@ class Verifier:
 
     def verify(self, token: str, method: str, target: str, body: bytes, scope: str) -> dict:
         """Checks X-Hub-Identity for an endpoint of scope. The claims name the person (sub), the family (acc) and,
-        for scope "app", the native app (app). A token of scope "outbox" is the hub's own and names nobody."""
+        for scope "app", the native app (app). A token of scope "outbox" or "requests" is the hub's own and names
+        nobody."""
         if not scope or scope == "public":
             raise IdentityError("the public scope is only accepted in X-Hub-Public")
 
         def check(c: dict) -> None:
             if c.get("scp") != scope:
                 raise IdentityError("scope does not fit the endpoint")
-            if scope == "outbox":
-                # The outbox is about the module as a whole: the hub's token names nobody.
+            if scope in ("outbox", "requests"):
+                # The outbox and the request channel are about the module as a whole: the hub's token names nobody.
                 if c.get("clt") != "hub":
-                    raise IdentityError("clt does not fit the outbox scope")
+                    raise IdentityError("clt does not fit the scope")
                 if any(c.get(k) for k in ("acc", "sub", "name", "role", "app")):
-                    raise IdentityError("an outbox token names no account, person or app")
+                    raise IdentityError("this token names no account, person or app")
                 return
             if not c.get("acc") or not c.get("sub"):
                 raise IdentityError("no acc or sub")
@@ -215,6 +216,15 @@ def _selftest(path: str) -> None:
                                          box["scope"])
         assert box_claims["clt"] == "hub" and not any(
             box_claims.get(k) for k in ("sub", "acc", "name", "role", "app")), box_claims
+        req = v["requests"]
+        req_claims = at(v["now"]).verify(req["token"], req["method"], req["target"], req["body"].encode(),
+                                         req["scope"])
+        assert req_claims["scp"] == "requests" and not any(
+            req_claims.get(k) for k in ("sub", "acc", "name", "role", "app")), req_claims
+        live = v["live"]
+        live_claims = at(v["now"]).verify(live["token"], live["method"], live["target"], live["body"].encode(),
+                                          live["scope"])
+        assert live_claims["scp"] == "live" and live_claims["acc"] == "acc_1", live_claims
         for case in v["refusals"]:
             fresh = at(v["now"])
             case_args = (case["token"], case["method"], case["target"], case["body"].encode())

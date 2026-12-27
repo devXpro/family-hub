@@ -92,6 +92,9 @@ var (
 func (s *Service) fail(c *gin.Context, err error) {
 	var ae *apiError
 	if !errors.As(err, &ae) {
+		if httpx.ClientGone(c, s.log, err) {
+			return
+		}
 		s.log.Error("notify: request failed", zap.String("method", c.Request.Method), zap.String("route", c.FullPath()),
 			zap.Error(err))
 		httpx.Error(c, http.StatusInternalServerError, codeInternal, "internal error")

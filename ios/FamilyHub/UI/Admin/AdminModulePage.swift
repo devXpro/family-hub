@@ -1,36 +1,23 @@
 import HubKit
-import SafariServices
 import SwiftUI
 
-// A6: one module for the superadmin, with A7 (who can use it), A8 (secrets) and A9 (remove it).
-
-/// A page of the web in the in-app browser (a stand-in for the one package A2 builds; the coordinator swaps it).
-struct SafariSheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
-
-/// A web address as a sheet item.
-struct WebPage: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
+// A6: one module for the superadmin, with A7 (who can use it), A8 (secrets) and A9 (remove it). Its web pages (the
+// repository, "What's new") open in Safari through `SystemURLOpener`, never in an in-app browser.
 
 struct ModuleView: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
+    @Environment(AppModel.self) private var app
     let id: String
+    /// The module's sessions (its workers), when it declares any.
+    @State private var workers: WorkersModel?
 
     @State private var confirming: AdminStore.Action?
     @State private var removing = false
     @State private var editingSecrets = false
     @State private var editingVisibility = false
     @State private var job: JobRun?
-    @State private var web: WebPage?
     @State private var error: (any Error)?
     @State private var checking = false
 
@@ -54,6 +41,11 @@ struct ModuleView: View {
         .navigationBarTitleDisplayMode(.inline)
         .errorAlert($error)
         .task { await store.loadRelease(id) }
+        .task(id: id) {
+            if workers?.moduleID != id { workers = WorkersModel(moduleID: id, hub: hub, app: app) }
+            await workers?.load()
+        }
+        .errorAlert(Binding(get: { workers?.error }, set: { workers?.error = $0 }))
         .debugOpen("secrets") { editingSecrets = true }
         .debugOpen("visibility") { editingVisibility = true }
         .debugOpen("remove") { removing = true }
@@ -62,9 +54,9 @@ struct ModuleView: View {
     }
 
     private func page(_ module: AdminModule) -> some View {
-        let name = quoted(module.name)
+        let name = quoted(module.shownName)
         let alerts = store.alerts(of: module.id)
-        return List {
+        return ScrollViewReader { proxy in List {
             Section { header(module) }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -72,19 +64,43 @@ struct ModuleView: View {
             if !alerts.isEmpty { alertsSection(alerts) }
             sourceSection(module)
             accessSection(module)
+            if let workers { WorkersSection(model: workers) }
+            if store.resourcesOffered == true { ModuleResourcesSection(moduleID: module.id) }
             manageSection(module)
             Section {
                 Button(role: .destructive) { removing = true } label: {
                     AdaptiveHStack(spacing: 12) {
                         IconTile(symbol: "trash.fill", color: .red)
-                        Text(L.Admin.moduleRemove(module.name))
+                        Text(L.Admin.moduleRemove(module.shownName))
                     }
                 }
             } footer: {
                 Text(L.Admin.moduleRemoveFooter)
             }
         }
+        .debugOpen("workers-scroll") { proxy.scrollTo("workers", anchor: .top) }
+        .debugOpen("workers-limit") {
+            Task { @MainActor in
+                for _ in 0..<40 where workers?.workers == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                workers?.editingLimit = true
+            }
+        }
+        .sheet(isPresented: Binding(get: { workers?.editingLimit == true }, set: { workers?.editingLimit = $0 })) {
+            if let workers, let state = workers.workers {
+                WorkersLimitSheet(current: state.limit, max: state.max) { await workers.setLimit($0) }
+            }
+        }
+        .debugOpen("workers-stop") {
+            Task { @MainActor in
+                guard let first = workers?.workers?.workers.first else { return }
+                proxy.scrollTo("workers", anchor: .top)
+                try? await Task.sleep(for: .milliseconds(700))
+                workers?.asking = first.id
+            }
+        }
+        }
         .refreshable {
+            await workers?.load()
             await store.refreshModules()
             await store.refreshAlerts()
             try? await store.refreshRelease(module.id)
@@ -102,9 +118,8 @@ struct ModuleView: View {
         .sheet(isPresented: $editingSecrets) { SecretsSheet(module: module) }
         .sheet(isPresented: $editingVisibility) { VisibilitySheet(module: module) }
         .sheet(item: $job) { run in
-            JobSheet(run: run, moduleName: module.name) { nav.popToRoot() }
+            JobSheet(run: run, moduleName: module.shownName) { nav.popToRoot() }
         }
-        .sheet(item: $web) { page in SafariSheet(url: page.url).ignoresSafeArea() }
     }
 
     // MARK: Parts
@@ -112,7 +127,7 @@ struct ModuleView: View {
     private func header(_ module: AdminModule) -> some View {
         VStack(spacing: 8) {
             ModuleTileView(id: module.id, size: .header)
-            Text(verbatim: module.name).font(.title2.bold()).nameText()
+            Text(verbatim: module.shownName).font(.title2.bold()).nameText()
             AdminStatusCapsule(words: module.state.words, color: module.state.tone, textColor: module.state.toneText)
             Text(verbatim: String(localized: L.Admin.moduleVersion(module.version)) + " · "
                  + String(localized: L.Admin.moduleSince(AppFormat.day(module.deployedAt))))
@@ -164,7 +179,7 @@ struct ModuleView: View {
     private func sourceSection(_ module: AdminModule) -> some View {
         Section {
             if let url = RepoInput.githubURL(module.repo) {
-                Button { web = WebPage(url: url) } label: {
+                Button { Task { await SystemURLOpener().open(url) } } label: {
                     LabeledContent {
                         Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color.secondary)
                     } label: {
@@ -243,7 +258,7 @@ struct ModuleView: View {
         }
     }
 
-    /// The update row: «Обновить: v1.0.0 → v1.1.0» with «Что нового», or that the latest version runs with «Проверить
+    /// The update row: «Обновить: v1.0.0 → v1.1.0» with "What's new", or that the latest version runs with «Проверить
     /// снова», or the plain «Обновить» while the deployer is asked and when it cannot tell.
     @ViewBuilder private func updateRows(_ module: AdminModule) -> some View {
         switch UpdateLook(store.releases[module.id]) {
@@ -255,7 +270,7 @@ struct ModuleView: View {
                 }
             }
             if let url {
-                Button { web = WebPage(url: url) } label: {
+                Button { Task { await SystemURLOpener().open(url) } } label: {
                     HStack(spacing: 12) {
                         Color.clear.frame(width: 30, height: 1)
                         Text(L.Admin.moduleUpdateNews)
@@ -368,10 +383,10 @@ struct RemoveSheet: View {
     @State private var wipe: Bool?
 
     var body: some View {
-        SheetFrame(title: Text(L.Admin.moduleRemove(module.name))) {
+        SheetFrame(title: Text(L.Admin.moduleRemove(module.shownName))) {
             List {
                 Section {
-                    Text(L.Admin.moduleRemoveText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.moduleRemoveText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 Section {
@@ -517,7 +532,7 @@ struct SecretsSheet: View {
         SheetFrame(title: Text(L.Admin.secretsTitle)) {
             List {
                 Section {
-                    Text(L.Admin.secretsText(quoted(module.name))).font(.subheadline)
+                    Text(L.Admin.secretsText(quoted(module.shownName))).font(.subheadline)
                 }
                 .listRowBackground(Color.clear)
                 if !free {

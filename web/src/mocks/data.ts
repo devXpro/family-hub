@@ -4,11 +4,16 @@
 import type { InviteKind, Role } from '@devxpro/mcp-gatekeeper-ui'
 import type { Confirm } from '@/lib/confirms'
 import type { NotifyDevice } from '@/lib/notify'
-import type { Manifest, ModuleAccess, ModuleState } from '@/lib/types'
+import type { AdminAlert, Manifest, ModuleAccess, ModuleState } from '@/lib/types'
+import { applyDemo } from './demo'
+import { GENERIC, seedGeneric, type MGeneric } from './generic'
+import type { MPages } from './pages'
+import { PRODUCTION_MODULES, productionModule } from './resources'
 
 export const SCENARIOS = [
   'default',
   'member',
+  'last-owner',
   'signed-out',
   'not-set-up',
   'fresh',
@@ -25,7 +30,21 @@ export const SCENARIOS = [
   'tabs-unpinned',
   'tabs-old-hub',
   'tabs-forms',
+  'tabs-pages',
+  'tabs-polish',
   'confirms',
+  'bundle',
+  'bundle-member',
+  'bundle-clean',
+  'bundle-empty',
+  'bundle-old-hub',
+  'bundle-recovery',
+  'live',
+  'demo',
+  'generic',
+  'generic-calm',
+  'resources',
+  'resources-alert',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -44,6 +63,17 @@ export interface MPerson {
   joined_at: string
   /** the notice "Access restored", until GET /api/me shows it once and it is acknowledged */
   notice?: { at: string; by: { id: string; name: string } }
+}
+
+/**
+ * MBundleChoice is one person's saved bundle (internal/bundle): the module ids they ticked, and the ones the Services
+ * card had shown them when they last saved (a shown module that is not in `seen` is "new").
+ */
+export interface MBundleChoice {
+  account: string
+  person: string
+  modules: string[]
+  seen: string[]
 }
 
 export interface MInvite {
@@ -162,6 +192,7 @@ export interface MJob {
     | { type: 'rollback' }
     | { type: 'remove'; wipe: boolean }
     | { type: 'wipe' }
+    | { type: 'clean' }
 }
 
 export interface MAudit {
@@ -193,6 +224,8 @@ export interface MChores {
   fail?: number
   /** the scenario "tabs-forms": the module also has forms (see chores.ts); what was added, renamed, and the key trap */
   forms?: MChoreForms
+  /** the scenarios "tabs-pages" and "tabs-polish": the module of the tab redesign (people on rows, row pages, the newer form fields, and with "tabs-polish" leads, previews, taps and help; see pages.ts) */
+  pages?: MPages
 }
 
 /** MConfirm is a confirmation of the mock hub: what the module asked, whose it is, and how it was decided (if it was). */
@@ -232,7 +265,9 @@ export interface MockState {
   audit: MAudit[]
   allowlist: string[]
   /** the active admin alerts (internal/alerts): module, account id, since */
-  alerts: { module: string; account?: string; since: string }[]
+  alerts: AdminAlert[]
+  /** «Ресурсы»: the last clean of the disk (POST /api/admin/resources/disk/clean), when and what it freed */
+  resources?: { cleaned?: { at: number; freed: number } }
   /** the alerts' Telegram settings; the mock keeps the token only to say whether one is set */
   telegram: { chat_id: string; token: string }
   /** the modules the alerts watch (hub_settings "alerts"): none until the superadmin picks them */
@@ -243,6 +278,10 @@ export interface MockState {
   confirms?: MConfirm[]
   /** the chores module's tab: what was done to its rows */
   chores?: MChores
+  /** the scenarios "generic" and "generic-calm": the module of the UI build's generic elements and its workers (generic.ts) */
+  generic?: MGeneric
+  /** the people's saved bundle choices (GET and PUT /api/account/bundle); without it the hub has no bundle (an old hub) and both routes are 404 */
+  bundles?: MBundleChoice[]
   /** the viewer's "Show in tab bar" pins by module id; without it the hub knows no pins and sends none (an old hub) */
   pins?: Record<string, boolean>
   /** how many of the next pin changes fail with 500; a test sets it */
@@ -386,6 +425,23 @@ export const CHORES: Manifest = {
   tab: { title: { en: 'Chores', pl: 'Obowiązki' }, icon: 'checklist' },
 }
 
+/**
+ * BROWSER is a module with live sessions (CONTRACT.md "Live sessions"): its tab opens the screen of a session, the
+ * viewer at /live/browser/<session> (mocks/live.ts plays the module's side of the WebSocket).
+ */
+export const BROWSER: Manifest = {
+  contract: 1,
+  id: 'browser',
+  name: 'Browser',
+  description: 'A browser your assistant drives, with a screen you can take over.',
+  version: '1.0.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [{ name: 'browser_open', title: 'Open a page', access: 'write' }],
+  storage: { volume: false },
+  notify: ['alert'],
+  tab: { title: { en: 'Browser', ru: 'Браузер' }, icon: 'globe' },
+}
+
 /** KNOWN maps a repo to the manifest the mock deployer finds at its root. */
 export const KNOWN: Record<string, Manifest> = {
   'github.com/example/school-module': SCHOOL,
@@ -503,6 +559,8 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { grant_id: 'grt_bob_school', account: fam, person: 'per_bob', module: 'school', assistant: 'claude', client_name: 'Claude', created_at: ago(2 * D), last_used_at: ago(5 * H) },
       { grant_id: 'grt_alice_photos', account: fam, person: 'per_alice', module: 'photos', assistant: 'claude', client_name: 'Claude', created_at: ago(6 * D), last_used_at: ago(26 * H) },
     ],
+    // A hub that has the bundle: nobody has saved a choice, so everyone's card shows what is set up, all ticked.
+    bundles: [],
     passkeys: [
       { id: 'pk_iphone', person: 'per_alice', name: 'iPhone', created_at: ago(40 * D), last_used_at: ago(20 * 60_000), app: 'Family Hub AI' },
       { id: 'pk_mac', person: 'per_alice', name: 'MacBook Pro', created_at: ago(38 * D), last_used_at: ago(2 * D) },
@@ -519,6 +577,8 @@ function base(): Omit<MockState, 'scenario' | 'slow'> {
       { id: 'txn_photos', module: 'photos', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_photos', client_kind: 'cimd', started_from: 'assistant' },
       { id: 'txn_hello', module: 'hello', assistant: 'chatgpt', client_name: 'ChatGPT', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', state: 'st_hello', client_kind: 'cimd', started_from: 'assistant' },
       // Alice has no Claude connection to the school diary yet: a new grant, so Allow asks for Face ID.
+      // The bundle's consent: the services the person ticked, grouped by service (module "all").
+      { id: 'txn_all', module: 'all', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_all', client_kind: 'cimd', started_from: 'assistant' },
       { id: 'txn_school_claude', module: 'school', assistant: 'claude', client_name: 'Claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', state: 'st_school_claude', client_kind: 'cimd', started_from: 'assistant' },
       // Consent phishing: a self-registered client with a per-connector callback, opened from a link someone sent.
       { id: 'txn_phish', module: 'school', assistant: 'chatgpt', client_name: 'Diary Helper', redirect_uri: 'https://chatgpt.com/connector/oauth/c_7f3k2m9q', state: 'st_phish', client_kind: 'dcr', started_from: 'elsewhere' },
@@ -558,8 +618,40 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
   switch (scenario) {
     case 'default':
       break
+    case 'generic':
+    case 'generic-calm': {
+      // The mock-ups' names: the family and its neighbours in Russian, the module on and pinned for the family.
+      const names: Record<string, string> = { acc_family: 'Наша семья', acc_kowalscy: 'Брауны', acc_nowak: 'Грины' }
+      s.accounts = s.accounts.map((a) => ({ ...a, name: names[a.id] ?? a.name }))
+      s.modules.push({ id: 'browser', repo: 'github.com/example/browser-module', path: '', commit: commitOf('browser-0.1.0'), state: 'running', deployed_at: ago(D), visibility: { all: true, accounts: [] }, manifest: GENERIC })
+      s.allowlist.push('github.com/example/browser-module@main')
+      s.switches.push({ account: 'acc_family', module: 'browser', enabled: true, set: {}, healthy: true })
+      s.pins = { browser: true }
+      s.generic = seedGeneric(scenario === 'generic-calm')
+      break
+    }
+    case 'resources':
+    case 'resources-alert': {
+      // «Ресурсы» as on the production server: its modules, the families and the superadmin in Russian.
+      const names: Record<string, string> = { acc_family: 'Наша семья', acc_kowalscy: 'Брауны', acc_nowak: 'Грины' }
+      s.accounts = s.accounts.map((a) => ({ ...a, name: names[a.id] ?? a.name }))
+      s.people = s.people.map((p) => (p.id === 'per_alice' ? { ...p, name: 'Роман' } : p))
+      s.modules = PRODUCTION_MODULES.map((m) => productionModule(m.id, m.name, commitOf(`${m.id}-1.0.0`), ago(13 * H)))
+      s.switches = PRODUCTION_MODULES.map((m) => ({ account: 'acc_family', module: m.id, enabled: true, set: {}, healthy: true }))
+      s.grants = []
+      s.allowlist = PRODUCTION_MODULES.map((m) => `github.com/example/${m.id}@main`)
+      // The browser's session at 94 % of its limit for minutes: the alert is on.
+      if (scenario === 'resources-alert') {
+        s.alerts = [{ kind: 'memory', module: 'browser', role: 'worker', container: 'fh-mod-browser.w-7f3a', percent: 94, since: ago(6 * 60_000) }]
+      }
+      break
+    }
     case 'member':
       s.session = 'per_bob'
+      break
+    case 'last-owner':
+      // Carlos, the only owner of The Browns and not the superadmin: he may delete the family, not leave it.
+      s.session = 'per_marek'
       break
     case 'signed-out':
       s.session = null
@@ -591,7 +683,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       )
       s.modules = s.modules.map((m) => (m.id === 'hello' ? { ...m, state: 'failed' } : m))
       // The school diary has not worked for the Kowalskis for 40 minutes; the Telegram message went out.
-      s.alerts = [{ module: 'school', account: 'acc_kowalscy', since: ago(40 * 60_000) }]
+      s.alerts = [{ kind: 'module', module: 'school', account: 'acc_kowalscy', since: ago(40 * 60_000) }]
       s.telegram = { chat_id: '-1001234567890', token: 'set' }
       s.watched = ['school']
       break
@@ -632,12 +724,63 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       }
       break
     }
+    case 'bundle':
+    case 'bundle-member':
+    case 'bundle-clean':
+    case 'bundle-empty':
+    case 'bundle-old-hub':
+    case 'bundle-recovery': {
+      // The family's card shows three services: the school diary (set up, ticked), the photo album (ticked, but its login
+      // was lost, so it needs setting up) and the notes (running and set up since the last save: new, so unticked).
+      // "bundle-member" is Bob, who has never saved: his card shows what is set up, all ticked. "bundle-old-hub" has no bundle.
+      const fam = 'acc_family'
+      s.modules = s.modules.map((m) => (m.id === 'hello' ? { ...m, state: 'running', visibility: { all: false, accounts: [fam] } } : m))
+      s.switches = s.switches.map((x) => (x.account === fam && x.module === 'photos' ? { ...x, access: { mode: 'all' as const }, set: {} } : x))
+      s.switches.push({ account: fam, module: 'hello', enabled: true, set: {}, healthy: true })
+      if (scenario === 'bundle') s.bundles = [{ account: fam, person: 'per_alice', modules: ['photos', 'school'], seen: ['photos', 'school'] }]
+      // Alice's Claude is connected to the bundle (resource "all"); the connections list shows it as «Family Hub».
+      if (scenario === 'bundle') s.grants.push({ grant_id: 'grt_alice_all', account: fam, person: 'per_alice', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
+      // "bundle-recovery": Bob's recovery link is open (the signed-out page) and his Claude is on the bundle as well as on the school diary.
+      if (scenario === 'bundle-recovery') {
+        s.session = null
+        s.grants.push({ grant_id: 'grt_bob_all', account: fam, person: 'per_bob', module: 'all', assistant: 'claude', client_name: 'Claude', created_at: ago(D), last_used_at: ago(H) })
+      }
+      if (scenario === 'bundle-member') s.session = 'per_bob'
+      // "bundle-clean": the services are not connected on their own (no «also connected separately» callout), the bundle is not either.
+      // "bundle-empty": the same, and Alice ticked nothing.
+      if (scenario === 'bundle-clean' || scenario === 'bundle-empty') {
+        s.grants = s.grants.filter((g) => g.person !== 'per_alice')
+        s.bundles = [{ account: fam, person: 'per_alice', modules: scenario === 'bundle-empty' ? [] : ['photos', 'school'], seen: ['photos', 'school'] }]
+      }
+      if (scenario === 'bundle-old-hub') delete s.bundles
+      break
+    }
+    case 'live': {
+      // A module with a live session for Alice: its tab opens the screen; /live/browser/<session> shows it.
+      s.modules.push({
+        id: 'browser',
+        repo: 'github.com/example/browser-module',
+        path: '',
+        commit: commitOf('browser-1.0.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: ['acc_family'] },
+        manifest: BROWSER,
+      })
+      s.allowlist.push('github.com/example/browser-module@main')
+      s.switches.push({ account: 'acc_family', module: 'browser', enabled: true, set: {}, healthy: true })
+      s.pins = { browser: true }
+      break
+    }
     case 'tabs':
     case 'tabs-member':
     case 'tabs-unpinned':
     case 'tabs-old-hub':
     case 'tabs-forms':
-    case 'confirms': {
+    case 'tabs-pages':
+    case 'tabs-polish':
+    case 'confirms':
+    case 'demo': {
       // A module with a tab and pushes on for the family, a second one that only banners, and the viewer's two devices.
       s.modules.push({
         id: 'chores',
@@ -652,7 +795,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       s.allowlist.push('github.com/example/chores-module@main')
       s.switches.push({ account: 'acc_family', module: 'chores', enabled: true, set: {}, healthy: true })
       s.modules = s.modules.map((m) => (m.id === 'photos' ? { ...m, manifest: { ...PHOTOS, notify: ['alert'] } } : m))
-      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }) }
+      s.chores = { done: [], gone: [], later: [], ...(scenario === 'tabs-forms' && { forms: { added: [], renamed: {}, expired: false, seq: 0 } }), ...((scenario === 'tabs-pages' || scenario === 'tabs-polish' || scenario === 'demo') && { pages: { done: [], gone: [], snoozed: [], edits: {}, added: [], seq: 0, ...(scenario === 'tabs-polish' && { polish: true }) } }) }
       s.notify = {
         push: true,
         devices: [
@@ -674,7 +817,7 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       // The tab is pinned, except in "tabs-unpinned" (a pin never set is off); "tabs-old-hub" has no pins at all.
       if (scenario !== 'tabs-old-hub') s.pins = scenario === 'tabs-unpinned' ? {} : { chores: true }
       if (scenario === 'tabs-member') s.session = 'per_bob'
-      if (scenario === 'confirms') {
+      if (scenario === 'confirms' || scenario === 'demo') {
         // Three questions of the chores module for Alice (the viewer): one the web may approve, one that needs the phone, one
         // that names a receiver; and one of Bob's, which she never sees.
         const open = (id: string, over: Partial<MConfirm>): MConfirm => ({
@@ -708,5 +851,5 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       break
     }
   }
-  return s
+  return scenario === 'demo' ? applyDemo(s) : s
 }

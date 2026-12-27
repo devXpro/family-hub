@@ -13,6 +13,7 @@ import (
 	"github.com/devXpro/mcp-gatekeeper/mcpguard"
 
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/httpx"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -39,6 +40,9 @@ func writeError(c *gin.Context, status int, code, msg string) {
 
 // internal answers 500 and logs why. The errors come from the hub's own services and never hold a credential.
 func (g *Gateway) internal(c *gin.Context, e *logEntry, what string, err error) {
+	if httpx.ClientGone(c, g.log, err) {
+		return
+	}
 	g.log.Error("gateway: "+what, zap.String("request_id", e.requestID), zap.String("module", string(e.module)),
 		zap.Error(err))
 	writeError(c, http.StatusInternalServerError, codeInternal, "internal error")
@@ -58,6 +62,11 @@ type logEntry struct {
 	tool       string
 	clientGone bool
 	streamCut  string // what of the caller's access ended while its answer was open (watchAccess)
+	// a bundle call's (bundleRelay): what of the module's answer was dropped, and why its answer was not the module's
+	// response
+	dropped   relayDrops
+	answerEnd string
+	renamed   int // the mentions of renamed tools rewritten in its response (nameRewrite)
 }
 
 // begin starts a call at door: its log entry, and the security headers of every answer (mcpguard.SecureHeaders:

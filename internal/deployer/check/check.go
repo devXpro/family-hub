@@ -206,6 +206,18 @@ func FetchProblem(err error) deployapi.Problem {
 // contract.Validate) and the Dockerfile (contract.ValidateDockerfile, then the build restrictions). It returns the
 // manifest as far as it could be read.
 func Inspect(root, path string) (contract.Manifest, []deployapi.Problem) {
+	return inspect(root, path, contract.Parse)
+}
+
+// InspectRecorded is Inspect for a version the deployer recorded, whose missing image it rebuilds: the manifest is
+// read with contract.ParseRecorded, so a field the contract retired after that version was deployed does not keep
+// it from starting or from a rollback. A new version is checked with Inspect.
+func InspectRecorded(root, path string) (contract.Manifest, []deployapi.Problem) {
+	return inspect(root, path, contract.ParseRecorded)
+}
+
+func inspect(root, path string, parse func([]byte) (contract.Manifest, error)) (contract.Manifest,
+	[]deployapi.Problem) {
 	var m contract.Manifest
 	dir, err := ModuleDir(root, path)
 	if err != nil {
@@ -216,7 +228,7 @@ func Inspect(root, path string) (contract.Manifest, []deployapi.Problem) {
 	if err != nil {
 		return m, []deployapi.Problem{{Code: "manifest.missing", Message: err.Error(), Fatal: true}}
 	}
-	m, err = contract.Parse(data)
+	m, err = parse(data)
 	if err != nil {
 		return m, []deployapi.Problem{{Code: "manifest.parse", Message: err.Error(), Fatal: true}}
 	}

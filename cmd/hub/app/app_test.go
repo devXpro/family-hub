@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +26,14 @@ import (
 	"github.com/devXpro/family-hub/internal/admin/admintest"
 	"github.com/devXpro/family-hub/internal/config"
 	"github.com/devXpro/family-hub/internal/core"
+	"github.com/devXpro/family-hub/internal/deployapi"
 	"github.com/devXpro/family-hub/internal/httpx"
+	"github.com/devXpro/family-hub/internal/live"
+	"github.com/devXpro/family-hub/internal/modreq"
+	"github.com/devXpro/family-hub/internal/modules"
 	"github.com/devXpro/family-hub/internal/notify"
+	"github.com/devXpro/family-hub/internal/tunnels"
+	"github.com/devXpro/family-hub/internal/workers"
 	"github.com/devXpro/family-hub/pkg/contract"
 )
 
@@ -167,11 +174,39 @@ func (r fakeRegistry) May(context.Context, core.Person, core.ModuleID) (bool, er
 	return false, nil
 }
 
+// scriptedDeployer is the admin tests' fake deployer whose Job answers come from a script, in order (the last one
+// again and again), so a test walks a job through its steps; without a script it answers as the fake does.
+type scriptedDeployer struct {
+	*admintest.Deployer
+	mu     sync.Mutex
+	script []deployapi.Job
+	asked  int
+}
+
+func (d *scriptedDeployer) setScript(jobs ...deployapi.Job) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.script, d.asked = jobs, 0
+}
+
+func (d *scriptedDeployer) Job(ctx context.Context, id string) (deployapi.Job, error) {
+	d.mu.Lock()
+	if len(d.script) == 0 {
+		d.mu.Unlock()
+		return d.Deployer.Job(ctx, id)
+	}
+	j := d.script[min(d.asked, len(d.script)-1)]
+	d.asked++
+	d.mu.Unlock()
+	j.ID = id
+	return j, nil
+}
+
 type harness struct {
 	c    *cmds
 	st   *admintest.Store
 	keys *fakeKeys
-	dep  *admintest.Deployer
+	dep  *scriptedDeployer
 }
 
 func newHarness(t *testing.T, reg fakeRegistry) *harness {
@@ -180,10 +215,13 @@ func newHarness(t *testing.T, reg fakeRegistry) *harness {
 	tunnel, err := cloudflare.New(cloudflare.Options{Runner: cloudflare.ExecRunner{Binary: "no-such-cloudflared"},
 		Dir: cfg.TunnelDir, Service: cfg.TunnelService})
 	require.NoError(t, err)
-	h := &harness{st: admintest.NewStore(), keys: &fakeKeys{}, dep: admintest.NewDeployer()}
-	h.c = &cmds{cfg: cfg, keys: h.keys, st: h.st, dep: h.dep, reg: reg, log: zap.NewNop(),
+	h := &harness{st: admintest.NewStore(), keys: &fakeKeys{}, dep: &scriptedDeployer{Deployer: admintest.NewDeployer()}}
+	// The flows' own watchers and syncs stay out of the way: an hour between their ticks.
+	mods := modules.New(h.st, h.dep, zap.NewNop(), nil, modules.Options{PollEvery: time.Hour, SyncEvery: time.Hour})
+	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
+	h.c = &cmds{cfg: cfg, keys: h.keys, st: h.st, dep: h.dep, reg: reg, mods: mods, log: zap.NewNop(),
 		now:    func() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) },
-		tunnel: tunnel}
+		tunnel: tunnel, pollEvery: time.Millisecond}
 	require.NoError(t, h.st.People().Create(context.Background(),
 		core.Person{ID: "per_alice", AccountID: "acc_fam", Name: "Alice"}))
 	return h
@@ -213,8 +251,8 @@ func TestCommandsRegister(t *testing.T) {
 	for _, c := range h.c.list() {
 		names = append(names, c.Name)
 	}
-	assert.Equal(t, []string{"status", "rotate-identity", "cloudflare connect"}, names,
-		"there are no legacy-key commands")
+	assert.Equal(t, []string{"status", "rotate-identity", "cloudflare connect", "cloudflare disconnect",
+		"module install"}, names, "there are no legacy-key commands")
 }
 
 func TestStatus(t *testing.T) {
@@ -225,9 +263,26 @@ func TestStatus(t *testing.T) {
 	require.NoError(t, err)
 	for _, want := range []string{"https://hub.example.com", "database", "ok", "none yet: run `hub admin setup-link`",
 		"kid-new, kid-old", "ok, 0 modules", "hello running 0123456789ab",
-		"not connected: `hub admin cloudflare connect --hostname hub.example.com`"} {
+		"not connected (Cloudflare Tunnel mode needs `hub admin cloudflare connect --hostname hub.example.com`; " +
+			"Caddy and proxy mode need none)"} {
 		assert.Contains(t, out, want)
 	}
+
+	// The tunnel's row in the words of each edge.
+	for edge, want := range map[string]string{
+		config.EdgeTunnel: "tunnel         not connected: run `hub admin cloudflare connect --hostname hub.example.com`\n",
+		config.EdgeCaddy:  "tunnel         none: Caddy serves the hub (Caddy mode)\n",
+		config.EdgeProxy:  "tunnel         none: your reverse proxy serves the hub (proxy mode)\n",
+	} {
+		h.c.cfg.Edge = edge
+		out, err := h.run(t, "status")
+		require.NoError(t, err)
+		assert.Contains(t, out, want, edge)
+		if edge != config.EdgeProxy {
+			assert.NotContains(t, out, "proxy mode", "%s mode is not proxy mode", edge)
+		}
+	}
+	h.c.cfg.Edge = ""
 
 	// A connected tunnel, a superadmin, a deployer that is down.
 	require.NoError(t, os.MkdirAll(h.c.cfg.TunnelDir, 0o700))
@@ -240,7 +295,14 @@ func TestStatus(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "superadmin     set")
 	assert.Contains(t, out, "unreachable: dial unix")
-	assert.Contains(t, out, "hub.example.com via family-hub-x (6ff42ae2-765d-4adf-8112-31c55c1551ef)")
+	assert.Contains(t, out, "hub.example.com via family-hub-x (6ff42ae2-765d-4adf-8112-31c55c1551ef)\n")
+
+	// A tunnel left from tunnel mode in a stack that runs Caddy now: the row says so, and how to remove it.
+	h.c.cfg.Edge = config.EdgeCaddy
+	out, err = h.run(t, "status")
+	require.NoError(t, err)
+	assert.Contains(t, out, "hub.example.com via family-hub-x (6ff42ae2-765d-4adf-8112-31c55c1551ef), left from "+
+		"tunnel mode: this stack runs in caddy mode (`hub admin cloudflare disconnect` removes the tunnel)\n")
 
 	_, err = h.run(t, "status", "extra")
 	require.ErrorIs(t, err, adminsock.ErrUsage)
@@ -298,7 +360,7 @@ func TestGatekeeperGetsTheStampedStore(t *testing.T) {
 }
 
 // TestNotifyHearsAccessChanges: the graph's core.AccessWatcher, which the admin API calls after a change of module
-// access, is the notification service.
+// access, is the notification service and the live relay.
 func TestNotifyHearsAccessChanges(t *testing.T) {
 	cfg := testConfig(t)
 	uri := filepath.Join(t.TempDir(), "mongo.uri")
@@ -309,11 +371,37 @@ func TestNotifyHearsAccessChanges(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
 	var (
-		w   core.AccessWatcher
-		svc *notify.Service
+		w     core.AccessWatcher
+		svc   *notify.Service
+		relay *live.Service
 	)
-	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc), fx.NopLogger)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&w, &svc, &relay), fx.NopLogger)
 	require.NoError(t, app.Err())
 	require.NotNil(t, svc)
-	assert.Same(t, svc, w)
+	require.NotNil(t, relay)
+	assert.Equal(t, live.WithAccessWatcher(svc, relay), w)
+}
+
+// TestWorkersWiring: the request channel serves the workers' ops besides the live relay's, the tunnels' desired
+// state takes the routes of the workers, and a change of the tunnels reaches the workers.
+func TestWorkersWiring(t *testing.T) {
+	cfg := testConfig(t)
+	uri := filepath.Join(t.TempDir(), "mongo.uri")
+	require.NoError(t, os.WriteFile(uri, []byte("mongodb://127.0.0.1:1/"), 0o600))
+	cfg.Store.URIFile = uri
+	dir, err := os.MkdirTemp("/tmp", "fh-app-") // the admin socket's path must fit in 103 bytes
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	cfg.AdminSocket = filepath.Join(dir, "admin.sock")
+	var (
+		req *modreq.Service
+		ws  *workers.Service
+		ts  *tunnels.Service
+	)
+	app := fx.New(Options(cfg, zap.NewNop()), fx.Populate(&req, &ws, &ts), fx.NopLogger)
+	require.NoError(t, app.Err())
+	assert.Subset(t, req.Ops(), []string{contract.OpWorkersCreate, contract.OpWorkersList, contract.OpWorkersDelete,
+		contract.OpWorkersHold, contract.OpLiveCreate, contract.OpLiveDelete})
+	assert.Same(t, ws, ts.Extra)
+	assert.Same(t, ws, ts.Workers)
 }

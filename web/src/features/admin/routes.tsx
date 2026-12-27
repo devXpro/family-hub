@@ -5,6 +5,7 @@ import { AlertsPage } from './AlertsPage'
 import { AllowlistPage } from './AllowlistPage'
 import { DeployPage } from './DeployPage'
 import { ModulePage } from './ModulePage'
+import { ResourcesPage } from './ResourcesPage'
 
 // The superadmin's pages, loaded lazily (family members never download them) and kept from everyone else.
 
@@ -54,6 +55,14 @@ export function AdminAudit() {
   return (
     <AdminOnly>
       <AuditPage scope="admin" />
+    </AdminOnly>
+  )
+}
+
+export function AdminResources() {
+  return (
+    <AdminOnly>
+      <ResourcesPage />
     </AdminOnly>
   )
 }

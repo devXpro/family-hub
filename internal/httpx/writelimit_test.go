@@ -66,6 +66,7 @@ var remedyRoutes = []string{
 	"DELETE /api/me/device-links/inv_device",
 	"DELETE /api/me/recovery-notice",
 	"DELETE /api/me/passkeys/pk_1",
+	"DELETE /api/me",
 }
 
 // limitedRoutes and freeRoutes are the writes the limits count and the ones they never count.
@@ -111,7 +112,7 @@ func (writeRoutes) RegisterRoutes(r *gin.Engine) {
 		"POST /oauth/register", "POST /api/oauth/txn/:txn/approve", "POST /api/auth/login/finish",
 		"POST /api/auth/stepup/finish", "GET /api/account", "POST /api/me/sessions/revoke",
 		"DELETE /api/me/sessions/:id", "DELETE /api/me/device-links/:id", "DELETE /api/me/recovery-notice",
-		"DELETE /api/me/passkeys/:id",
+		"DELETE /api/me/passkeys/:id", "DELETE /api/me",
 		"POST /api/me/device-links", "POST /api/account/members/:id/recovery", "POST /api/admin/owners/:id/recovery",
 		"POST /api/me/app-connect", "POST /api/auth/app-connect/token",
 	} {
@@ -228,7 +229,7 @@ func TestRefusedWritesTakeNothing(t *testing.T) {
 
 // TestRemediesIgnoreTheAccountBudget: when the members have used up the family's minute budget, the owner's and the
 // superadmin's remedies (removing a member, revoking sessions, device links, recovery links and connections,
-// removing a passkey, acknowledging the recovery notice, stopping or rolling back a module)
+// removing a passkey, acknowledging the recovery notice, stopping or rolling back a module, deleting your own account)
 // still pass; they take from the person's own budget only, and that one still stops them.
 func TestRemediesIgnoreTheAccountBudget(t *testing.T) {
 	e := newWriteEngine()
@@ -301,6 +302,9 @@ func TestLimitedWrite(t *testing.T) {
 		want          bool
 	}{
 		{http.MethodPatch, "/api/me/passkeys/:id", true},
+		{http.MethodDelete, "/api/me", true},
+		{http.MethodGet, "/api/me", false},
+		{http.MethodDelete, "/api/meet", false},
 		{http.MethodPost, "/api/me/sessions/revoke", true},
 		{http.MethodDelete, "/api/account", true},
 		{http.MethodPost, "/api/account/modules/:id/enable", true},

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,10 @@ type deviceJSON struct {
 	CreatedAt  string          `json:"created_at"`
 	LastUsedAt string          `json:"last_used_at"`
 	Keys       *deviceKeysJSON `json:"keys,omitempty"`
+	// ConfirmFeatures are the features of Device.ConfirmFeatures; left out when there are none.
+	ConfirmFeatures []string `json:"confirm_features,omitempty"`
+	// Lang is Device.Lang; left out when the app said none.
+	Lang string `json:"lang,omitempty"`
 }
 
 // deviceKeysJSON is a device's keys as the device API shows them: their fingerprints (confirm.Fingerprint) and when
@@ -66,7 +71,8 @@ type deviceKeysJSON struct {
 
 func deviceOut(d Device) deviceJSON {
 	out := deviceJSON{ID: d.ID, Platform: d.Platform, Name: d.Name, Ring: d.Ring, Alerts: d.alertToken() != "",
-		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt)}
+		CreatedAt: rfc3339(d.CreatedAt), LastUsedAt: rfc3339(d.LastUsedAt), ConfirmFeatures: d.ConfirmFeatures,
+		Lang: d.Lang}
 	if k := d.Keys; k != nil {
 		out.Keys = &deviceKeysJSON{Sign: confirm.Fingerprint(k.Sign), Agree: confirm.Fingerprint(k.Agree),
 			SetAt: rfc3339(k.SetAt)}
@@ -88,7 +94,18 @@ type putDeviceBody struct {
 	// Keys are a phone's device keys, an iPhone's or an Android phone's (docs/PUSH.md, "Device keys"): given, they
 	// replace the stored ones.
 	Keys *confirm.DeviceKeys `json:"keys"`
+	// ConfirmFeatures are the kinds of confirmation beyond the basic ones the app can approve: given, the known ones
+	// replace the stored ones; unknown ones are ignored.
+	ConfirmFeatures *[]string `json:"confirm_features"`
+	// Lang is the BCP 47 tag of the language the app shows the hub in (the one it passes as ?lang=), at most
+	// maxLangLen characters (langPattern); "" clears it.
+	Lang *string `json:"lang"`
 }
+
+// The language of a device (putDeviceBody.Lang): a BCP 47 language with up to three subtags of 1-8 letters or digits.
+var langPattern = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`)
+
+const maxLangLen = 35
 
 // putDevice registers a device of the viewer, or updates one (docs/PUSH.md, PUT /api/me/devices/{device}). Only the
 // app's own session registers: a browser session gets 403. Device keys are set only here, with a session, never by the
@@ -244,6 +261,15 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 	if b.Ring != nil {
 		d.Ring = *b.Ring
 	}
+	if b.ConfirmFeatures != nil {
+		d.ConfirmFeatures = knownConfirmFeatures(*b.ConfirmFeatures)
+	}
+	if l := b.Lang; l != nil {
+		if *l != "" && (len(*l) > maxLangLen || !langPattern.MatchString(*l)) {
+			return invalid("lang must be a BCP 47 language tag such as en, ru or pt-BR, at most 35 characters")
+		}
+		d.Lang = *l
+	}
 	if b.SealKey != nil {
 		key, err := base64.StdEncoding.DecodeString(*b.SealKey)
 		if err != nil || len(key) != SealKeySize {
@@ -273,6 +299,22 @@ func (s *Service) applyDevice(d *Device, b putDeviceBody) error {
 		return invalid("name must be iPhone or Apple Watch")
 	}
 	return nil
+}
+
+// confirmFeatures are the confirmation features this hub knows (docs/PUSH.md, "confirm_features").
+var confirmFeatures = []string{contract.ConfirmFeatureTrust, contract.ConfirmFeatureMint}
+
+// knownConfirmFeatures are the features of list this hub knows, sorted, without repeats; nil when there are none. An
+// app may list features of a newer hub: they are dropped, never refused.
+func knownConfirmFeatures(list []string) []string {
+	var out []string
+	for _, f := range list {
+		if slices.Contains(confirmFeatures, f) && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // androidRules are the rules of an Android device that differ from Apple's: no APNs token but an optional FCM token,

@@ -188,6 +188,8 @@ struct FamilySheet: View {
                                 Text(owner.recovery.link.map { L.Admin.recoveryUntil(AppFormat.relativeLong($0.expiresAt)) } ?? L.Admin.recoveryOwner)
                                     .font(.subheadline).foregroundStyle(Color.secondary)
                             }
+                            // The separator starts at the name (58), not under the circle (P6).
+                            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                             Spacer(minLength: 0)
                         }
                     }

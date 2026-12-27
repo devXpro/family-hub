@@ -1,0 +1,5 @@
+New for hub admins: “Resources” under Admin → System shows the server’s memory, CPU and disk.
+See the whole hub and each module, container by container, and the disk by kind, by module and by family.
+“Free up space” removes old Docker images and build cache the hub no longer needs — never your data or the images kept for rollback.
+Alerts warn you when memory or disk runs low. Needs Family Hub 1.20.0 or later on your server.
+Improvements and fixes.

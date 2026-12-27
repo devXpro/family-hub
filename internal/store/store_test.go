@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +12,50 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/devXpro/family-hub/internal/core"
 )
+
+// TestWaitReady: at start the hub pings Mongo until it answers as the primary, for a bounded time, instead of
+// exiting on the first refusal (after a reboot Docker starts the hub and Mongo together).
+func TestWaitReady(t *testing.T) {
+	obs, logs := observer.New(zapcore.InfoLevel)
+	calls := 0
+	ping := func(context.Context) error {
+		calls++
+		if calls < 4 {
+			return errors.New("server selection error: no primary")
+		}
+		return nil
+	}
+	require.NoError(t, waitReady(t.Context(), time.Minute, time.Millisecond, ping, zap.New(obs)))
+	assert.Equal(t, 4, calls)
+	require.Equal(t, 2, logs.Len(), "the wait is logged once, and its end")
+	assert.Equal(t, "store: waiting for Mongo to answer as the primary", logs.All()[0].Message)
+	assert.Equal(t, "store: Mongo answers", logs.All()[1].Message)
+
+	// Ready at once: nothing logged.
+	obs, logs = observer.New(zapcore.InfoLevel)
+	require.NoError(t, waitReady(t.Context(), time.Minute, time.Millisecond, func(context.Context) error { return nil },
+		zap.New(obs)))
+	assert.Zero(t, logs.Len())
+
+	// Never ready: it gives up after wait, with the last error.
+	start := time.Now()
+	never := func(context.Context) error { return errors.New("no primary") }
+	err := waitReady(t.Context(), 50*time.Millisecond, 5*time.Millisecond, never, zap.NewNop())
+	require.ErrorContains(t, err, "store: Mongo did not answer as the primary within 50ms: no primary")
+	assert.Less(t, time.Since(start), 5*time.Second)
+
+	// The start's own deadline ends it too.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = waitReady(ctx, time.Hour, time.Hour, never, zap.NewNop())
+	require.ErrorContains(t, err, "no primary")
+}
 
 func TestConfigDefaults(t *testing.T) {
 	c := Config{URIFile: "/x"}.withDefaults()
@@ -109,7 +151,7 @@ func TestCollections(t *testing.T) {
 	for col, indexes := range collections() {
 		names[col] = []string{}
 		for _, ix := range indexes {
-			if col != colNotifyItems && col != colNotifyDevices { // their unique and TTL indexes came later, with them
+			if col != colNotifyItems && col != colNotifyDevices && col != colBundleChoices && col != colLiveSessions { // their unique and TTL indexes came later, with them
 				require.Nil(t, ix.Options, "%s: no options", col)
 			}
 			for _, e := range ix.Keys.(bson.D) {
@@ -122,10 +164,16 @@ func TestCollections(t *testing.T) {
 		"module_alerts": {"account_id_1"}, "hub_settings": {},
 		"person_setups":   {"account_id_1", "module_id_1", "person_id_1"},
 		"tab_pins":        {"account_id_1", "person_id_1", "module_id_1"},
+		"bundle_choices":  {"account_id_1", "person_id_1", "person_id_1"},
 		"notify_devices":  {"account_id_1", "person_id_1", "voip_token_1", "alert_token_1", "fcm_token_1", "person_id_1", "slot_1"},
 		"notify_switches": {"account_id_1", "person_id_1", "module_id_1"},
 		"notify_items": {"module_id_1", "item_id_1", "state_1", "next_at_1", "result_pending_1", "result_next_at_1",
 			"module_id_1", "state_1", "next_at_1", "module_id_1", "result_pending_1", "result_next_at_1",
 			"account_id_1", "person_id_1", "caps_until_1", "forget_at_1"},
+		"live_sessions": {"module_id_1", "person_id_1", "expires_at_1", "account_id_1", "person_id_1", "expires_at_1",
+			"module_id_1", "request_id_1"},
+		"tunnels":       {"account_id_1"},
+		"workers":       {"module_id_1", "account_id_1", "person_id_1"},
+		"worker_limits": {"module_id_1"},
 	}, names)
 }

@@ -61,6 +61,16 @@ type cardsFixture struct {
 	mu      sync.Mutex
 	submits []contract.FormRequest
 	claims  []contract.IdentityClaims
+	// bundle and values, once set, are offered with the form for the sealed prefill.
+	bundle *contract.FormBundle
+	values map[string]string
+}
+
+// offer makes the module offer b with the form, prefilled with values, as a module offers a stored bundle.
+func (f *cardsFixture) offer(b *contract.FormBundle, values map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.bundle, f.values = b, values
 }
 
 func runCardsFixture(t *testing.T, jwks, issuer string) (*cardsFixture, string) {
@@ -75,8 +85,12 @@ func runCardsFixture(t *testing.T, jwks, issuer string) (*cardsFixture, string) 
 	mux.Handle("GET "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			pub := key.Public()
+			f.mu.Lock()
+			st := contract.FormState{Key: &pub, Notice: "The password stays on your iPhone.", Values: f.values,
+				Bundle: f.bundle}
+			f.mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(contract.FormState{Key: &pub, Notice: "The password stays on your iPhone."})
+			_ = json.NewEncoder(w).Encode(st)
 		})))
 	mux.Handle("POST "+contract.PathForm, v.Middleware(contract.ScopeForm)(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -325,6 +339,37 @@ func TestEndToEndDeviceForms(t *testing.T) {
 	assert.Equal(t, forged, submits[2].Bundle, "the hub passes it on unchanged")
 	_, err = confirm.OpenBundle(agree, ownKey, submits[2].Bundle, h.url, cardsModule, acc, bob, "add")
 	require.ErrorIs(t, err, confirm.ErrSignature, "the phone refuses a bundle it did not sign")
+
+	// The sealed prefill: the module offers the stored bundle with the form, prefilled with the text it got with it.
+	// His app gets it byte for byte, the phone opens it next to exactly that text, and a browser never gets it.
+	fixture.offer(&contract.FormBundle{Form: "add", Value: bundle}, values)
+	code, raw = phone.do(http.MethodGet, formPath+addQuery, nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	var offered struct {
+		Bundle *contract.FormBundle `json:"bundle"`
+		Fields []struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		} `json:"fields"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &offered))
+	require.NotNil(t, offered.Bundle)
+	assert.Equal(t, contract.FormBundle{Form: "add", Value: bundle}, *offered.Bundle)
+	prefilled := map[string]string{}
+	for _, f := range offered.Fields {
+		prefilled[f.Key] = f.Value
+	}
+	outcome, fill := confirm.Prefill(agree, ownKey, []string{confirm.KID(agreePub)}, cardsManifest(t).Forms["add"],
+		prefilled, *offered.Bundle, h.url, cardsModule, acc, bob)
+	assert.Equal(t, confirm.PrefillFill, outcome)
+	assert.Equal(t, map[string]string{"password": password}, fill)
+	status, _, body = alice.do(http.MethodGet, formPath+addQuery, nil)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	assert.NotContains(t, string(body), `"bundle"`, "a browser never gets one")
+	fixture.offer(&contract.FormBundle{Form: "ghost", Value: bundle}, values) // dropped and logged by rule only
+	code, raw = phone.do(http.MethodGet, formPath+addQuery, nil)
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.NotContains(t, string(raw), `"bundle"`)
 
 	logs := h.allLogs()
 	for _, s := range h.secrets {

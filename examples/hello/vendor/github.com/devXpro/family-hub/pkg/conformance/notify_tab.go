@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,7 +48,7 @@ func (r *runner) notify(ctx context.Context) {
 	if err == nil {
 		var box contract.Outbox
 		if err = decodeJSON(a, &box); err == nil {
-			err = checkOutbox(box, r.cfg.Manifest.Notify, r.cfg.Now())
+			err = checkOutbox(box, r.cfg.Manifest, r.cfg.Now())
 		}
 	}
 	r.result("outbox: get", err)
@@ -93,6 +95,9 @@ func (r *runner) tab(ctx context.Context) {
 		if perr == nil {
 			perr = contract.CheckTabForms(doc, r.cfg.Manifest.Forms)
 		}
+		if perr == nil {
+			perr = contract.CheckTabExports(doc, r.cfg.Manifest.Exports)
+		}
 		if perr != nil {
 			err = fmt.Errorf("the document breaks a rule: %w", perr)
 		} else {
@@ -100,6 +105,126 @@ func (r *runner) tab(ctx context.Context) {
 		}
 	}
 	r.result("tab: get", err)
+	if r.tabDoc != nil {
+		r.actionIcons(*r.tabDoc)
+		r.attentionWords(*r.tabDoc)
+		r.tabPage(ctx, *r.tabDoc)
+	}
+	if len(r.cfg.Manifest.Exports) > 0 {
+		r.tabExport(ctx)
+	}
+}
+
+// exportUnknownAction is an action id the suite asks an export of: a module must refuse it.
+const exportUnknownAction = "conformance-unknown-action"
+
+// tabExport checks POST /hub/v1/tab/export of a module that declares exports (docs/CONTRACT.md, "Exports"): the
+// identity refusals, and a refusal of an export the person was never shown (an action the module does not have): any
+// 4xx but 401 with {"error","message"}, as for a tab action. No bundle is asked for.
+func (r *runner) tabExport(ctx context.Context) {
+	export := slices.Sorted(maps.Keys(r.cfg.Manifest.Exports))[0]
+	body, err := jsonBody(contract.TabExportRequest{Action: exportUnknownAction, Export: export})
+	if err != nil {
+		r.fail("tab: export of an unknown action", "%v", err)
+		return
+	}
+	header := jsonHeader()
+	header.Set("Accept-Language", "en")
+	post := call{method: http.MethodPost, path: contract.PathTabExport, body: body, header: header}
+	r.expectRefused(ctx, "refuse: unsigned tab export", post)
+	r.expectRefused(ctx, "refuse: wrong scope on tab export", withScope(post, contract.ScopeStatus))
+	a, err := r.do(ctx, withScope(post, contract.ScopeTab))
+	if err == nil {
+		var refusal struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if a.status < 400 || a.status > 499 || a.status == http.StatusUnauthorized ||
+			json.Unmarshal(a.body, &refusal) != nil || refusal.Error == "" || strings.TrimSpace(refusal.Message) == "" {
+			err = fmt.Errorf("an export of an action the module does not have answered %d, want a 4xx (not 401) with "+
+				"{\"error\",\"message\"}", a.status)
+		}
+	}
+	r.result("tab: export of an unknown action", err)
+}
+
+// attentionWords warns of an attention card without a subtitle: when its title quotes words that are not the module's
+// own (an assistant's request), the subtitle must say whose they are, or the person reads them as the hub's.
+func (r *runner) attentionWords(doc contract.TabDocument) {
+	if a := doc.Attention; a != nil && strings.TrimSpace(a.Subtitle) == "" {
+		r.warn("tab: attention words", "the attention card has no subtitle; when its title quotes someone else's words "+
+			"(an assistant's request), the subtitle must say whose they are (docs/CONTRACT.md, \"The attention card\")")
+	}
+}
+
+// actionIcons warns of the document actions without an icon: the apps draw a document action with an icon as a round
+// glyph button in the header, and one without as a text button.
+func (r *runner) actionIcons(doc contract.TabDocument) {
+	var ids []string
+	for _, a := range doc.Actions {
+		if a.Icon == "" {
+			ids = append(ids, strconv.Quote(a.ID))
+		}
+	}
+	if len(ids) > 0 {
+		r.warn("tab: document action icons", "the document action(s) %s have no icon; name one of contract.TabIcons "+
+			"(docs/CONTRACT.md, \"Tabs\")", strings.Join(ids, ", "))
+	}
+}
+
+// pageUnknownRow is a row id the suite asks the page of: a module must answer 404 "gone" for a row it does not have.
+const pageUnknownRow = "conformance-unknown-row"
+
+// tabPage checks GET /hub/v1/tab/page of a module whose tab document has a row with page: true (docs/CONTRACT.md, "Row
+// pages"): the identity refusals, the page of that row by contract.ParseTabPage, and the 404 "gone" of a row it does
+// not have. A module whose tab shows no row with a page is not asked.
+func (r *runner) tabPage(ctx context.Context, doc contract.TabDocument) {
+	var section, row string
+	for _, s := range doc.Sections {
+		for _, rw := range s.Rows {
+			if rw.Page && row == "" {
+				section, row = s.ID, rw.ID
+			}
+		}
+	}
+	if row == "" {
+		return
+	}
+	target := func(section, row string) call {
+		return call{method: http.MethodGet, path: contract.PathTabPage + "?section=" + url.QueryEscape(section) +
+			"&row=" + url.QueryEscape(row), header: http.Header{"Accept-Language": {"en"}}}
+	}
+	get := target(section, row)
+	r.expectRefused(ctx, "refuse: unsigned tab page", get)
+	r.expectRefused(ctx, "refuse: wrong scope on tab page", withScope(get, contract.ScopeStatus))
+	a, err := r.do(ctx, withScope(get, contract.ScopeTab))
+	if err == nil {
+		err = decodeJSON(a, &struct{}{})
+	}
+	if err == nil {
+		page, perr := contract.ParseTabPage(a.body)
+		if perr == nil {
+			perr = contract.CheckTabPageForms(page, r.cfg.Manifest.Forms)
+		}
+		if perr == nil {
+			perr = contract.CheckTabPageExports(page, r.cfg.Manifest.Exports)
+		}
+		if perr != nil {
+			err = fmt.Errorf("the page breaks a rule: %w", perr)
+		}
+	}
+	r.result("tab: page", err)
+
+	a, err = r.do(ctx, withScope(target(section, pageUnknownRow), contract.ScopeTab))
+	if err == nil {
+		var gone struct {
+			Error string `json:"error"`
+		}
+		if a.status != http.StatusNotFound || json.Unmarshal(a.body, &gone) != nil || gone.Error != "gone" {
+			err = fmt.Errorf("a row the module does not have answered %d, want 404 {\"error\":\"gone\",\"message\":...}", a.status)
+		}
+	}
+	r.result("tab: page of an unknown row", err)
 }
 
 // expectRefused checks that c, which carries the identity c.scope names (none: no identity), is answered 401.
@@ -126,20 +251,26 @@ func jsonBody(v any) ([]byte, error) { return json.Marshal(v) }
 func jsonHeader() http.Header { return http.Header{"Content-Type": {"application/json"}} }
 
 // checkOutbox checks the answer of GET /hub/v1/outbox against the rules of contract.OutboxItem: at most
-// contract.OutboxMaxItems items, oldest first, each well formed and of a kind the manifest declares. A confirmation
-// also lives within the hub's clock (confirm.CheckClock at now).
-func checkOutbox(box contract.Outbox, kinds []string, now time.Time) error {
+// contract.OutboxMaxItems items, oldest first, each well formed and of a kind the manifest m declares. A confirmation
+// also lives within the hub's clock (confirm.CheckClock at now), and a mint makes a bundle of one of m's forms
+// (confirm.CheckMintForms), as the hub checks when it takes it.
+func checkOutbox(box contract.Outbox, m contract.Manifest, now time.Time) error {
 	if len(box.Items) > contract.OutboxMaxItems {
 		return fmt.Errorf("%d items, at most %d", len(box.Items), contract.OutboxMaxItems)
 	}
 	var last time.Time
 	for i, it := range box.Items {
-		if err := checkItem(it, kinds); err != nil {
+		if err := checkItem(it, m.Notify); err != nil {
 			return fmt.Errorf("items[%d]: %w", i, err)
 		}
 		if it.Kind == contract.NotifyConfirm {
 			if err := confirm.CheckClock(it, now); err != nil {
 				return fmt.Errorf("items[%d]: %w", i, err)
+			}
+			if it.Mint != nil {
+				if err := confirm.CheckMintForms(*it.Mint, m.Forms); err != nil {
+					return fmt.Errorf("items[%d]: %w", i, err)
+				}
 			}
 		}
 		created, _ := time.Parse(time.RFC3339, it.CreatedAt)
@@ -190,6 +321,9 @@ func checkItem(it contract.OutboxItem, kinds []string) error {
 			return fmt.Errorf("expires_at is not RFC 3339")
 		}
 	}
+	if err := checkLive(it); err != nil {
+		return err
+	}
 	switch it.Kind {
 	case contract.NotifyAlert:
 		if it.Speech != "" || it.RingFor != 0 {
@@ -207,6 +341,22 @@ func checkItem(it contract.OutboxItem, kinds []string) error {
 		if it.RingFor != 0 && (it.RingFor < contract.ItemRingMin || it.RingFor > contract.ItemRingMax) {
 			return fmt.Errorf("ring_for must be 0 or %d..%d", contract.ItemRingMin, contract.ItemRingMax)
 		}
+	}
+	return nil
+}
+
+// checkLive reports the rule of OutboxItem.Live that it breaks: live is an alert's, never with a url, and names a
+// session id of the contract's form.
+func checkLive(it contract.OutboxItem) error {
+	switch {
+	case it.Live == nil:
+		return nil
+	case it.Kind != contract.NotifyAlert:
+		return fmt.Errorf("live is for alerts only")
+	case it.URL != "":
+		return fmt.Errorf("an alert has a url or live, not both")
+	case !contract.LiveSessionPattern.MatchString(it.Live.Session):
+		return fmt.Errorf("live.session does not match %s", contract.LiveSessionPattern)
 	}
 	return nil
 }

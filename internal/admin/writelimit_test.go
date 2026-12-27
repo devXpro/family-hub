@@ -68,7 +68,7 @@ func countOf(actions []string, action string) int {
 // TestRemediesPassWhenTheFamilyIsOverBudget: on the hub's engine, members' writes refused as owner-only (403) take
 // nothing, so each member still gets 40 renames after 40 refusals. When the members have used up the family's minute
 // budget, the owner gets 429 on an ordinary write, but still revokes a connection, removes a member and signs out
-// other devices, and the superadmin still stops and rolls back a module.
+// other devices, the superadmin still stops and rolls back a module, and a member still deletes their own account.
 func TestRemediesPassWhenTheFamilyIsOverBudget(t *testing.T) {
 	e := newEnv(t)
 	ar, err := httpx.Mount(e.auth, gatekeeper.AuthRoutes...)
@@ -115,4 +115,11 @@ func TestRemediesPassWhenTheFamilyIsOverBudget(t *testing.T) {
 	}
 	w = e.do(http.MethodPost, "/api/me/sessions/revoke", nil, tok)
 	assert.Equal(t, http.StatusNoContent, w.Code, "sign out other devices: %s", w.Body)
+
+	// A member deletes their own account while the family's budget is still used up.
+	carol := e.session(members[2], true)
+	w = e.do(http.MethodDelete, "/api/me", map[string]string{"confirm": "Carol"}, carol)
+	assert.Equal(t, http.StatusNoContent, w.Code, "delete my account: %s", w.Body)
+	_, err = e.st.People().Get(t.Context(), members[2].ID)
+	assert.ErrorIs(t, err, core.ErrNotFound, "Carol is gone")
 }

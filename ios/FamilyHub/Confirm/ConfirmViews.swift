@@ -11,7 +11,9 @@ struct ConfirmBanner: View {
 
     var body: some View {
         let confirms = model.push.confirms
-        let pending = confirms.pendingOrigin == hub.origin ? confirms.pending : []
+        // A confirmation open in a form's sheet is on screen already: the banner leaves it out.
+        let pending = confirms.pendingOrigin == hub.origin
+            ? confirms.pending.filter { $0.id != confirms.shownInPlace } : []
         Group {
             if let first = pending.first {
                 Button { Task { await open(first) } } label: {

@@ -256,10 +256,12 @@ func publicOf(k ed25519.PrivateKey) ed25519.PublicKey {
 	return k.Public().(ed25519.PublicKey)
 }
 
-// checkClaims refuses claims whose shape a module would reject (§5.4). An X-Hub-Public token and an outbox call
-// (scope outbox, docs/CONTRACT.md "Notifications") are the hub's own and name nobody.
+// checkClaims refuses claims whose shape a module would reject (§5.4). An X-Hub-Public token, an outbox call (scope
+// outbox, docs/CONTRACT.md "Notifications"), a call of the request channel (scope requests, "Module requests") and the
+// usage report (scope usage, "Usage") are the hub's own and name nobody.
 func checkClaims(c contract.IdentityClaims) error {
-	public := c.Scope == contract.ScopePublic || c.Scope == contract.ScopeOutbox
+	public := c.Scope == contract.ScopePublic || c.Scope == contract.ScopeOutbox || c.Scope == contract.ScopeRequests ||
+		c.Scope == contract.ScopeUsage
 	switch {
 	case c.Issuer == "" || c.Audience == "":
 		return errors.New("identity: iss and aud are required")
@@ -267,8 +269,8 @@ func checkClaims(c contract.IdentityClaims) error {
 		return errors.New("identity: sub and acc are required")
 	case public && (c.Subject != "" || c.Account != "" || c.Name != "" || c.Role != "" || c.App != "" ||
 		c.Client != contract.ClientHub):
-		return errors.New("identity: an X-Hub-Public or outbox token is the hub's and names no sub, acc, name, " +
-			"role or app")
+		return errors.New("identity: an X-Hub-Public, outbox, requests or usage token is the hub's and names no sub, acc, " +
+			"name, role or app")
 	case (c.Scope == contract.ScopeApp) != (c.Client == contract.ClientApp) ||
 		(c.Client == contract.ClientApp) != (c.App != ""):
 		return errors.New("identity: scp app, clt app and the app claim come together")

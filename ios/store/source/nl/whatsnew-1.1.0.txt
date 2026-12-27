@@ -1,0 +1,1 @@
+Nieuw: het onderdeel “Alles-in-één” bij Diensten: één connector voor assistenten die er maar één toestaan. Kies de diensten die je wilt; Face ID bevestigt het toevoegen van een dienst. Verbeteringen en fixes.

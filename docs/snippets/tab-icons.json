@@ -1,5 +1,5 @@
 {
-  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws. A test of pkg/contract checks this file against the Go map.",
+  "comment": "contract.TabIcons (pkg/contract/tab.go): the icon names a module's tab, actions and leads may use, with the SF Symbol the iPhone app draws and the lucide icon the web app draws; status: true marks a status symbol, drawn bare as a lead; tint is a symbol's own colour (light and dark appearance), drawn as a lead on the neutral tile whatever the lead's tone. A test of pkg/contract checks this file against the Go map.",
   "icons": {
     "airplane": {
       "sf_symbol": "airplane",
@@ -8,6 +8,11 @@
     "alarm": {
       "sf_symbol": "alarm",
       "lucide": "AlarmClock"
+    },
+    "attention": {
+      "sf_symbol": "exclamationmark.triangle.fill",
+      "lucide": "TriangleAlert",
+      "status": true
     },
     "banknote": {
       "sf_symbol": "banknote",
@@ -45,21 +50,127 @@
       "sf_symbol": "checklist",
       "lucide": "ListChecks"
     },
+    "checkmark": {
+      "sf_symbol": "checkmark",
+      "lucide": "Check"
+    },
     "clock": {
       "sf_symbol": "clock",
       "lucide": "Clock"
+    },
+    "copy": {
+      "sf_symbol": "doc.on.doc",
+      "lucide": "Copy"
     },
     "creditcard": {
       "sf_symbol": "creditcard",
       "lucide": "CreditCard"
     },
+    "disconnect": {
+      "sf_symbol": "xmark.circle",
+      "lucide": "CircleX"
+    },
     "doc": {
       "sf_symbol": "doc.text",
       "lucide": "FileText"
     },
+    "done": {
+      "sf_symbol": "checkmark.circle.fill",
+      "lucide": "CircleCheck",
+      "status": true
+    },
+    "download": {
+      "sf_symbol": "arrow.down.circle",
+      "lucide": "Download"
+    },
     "dumbbell": {
       "sf_symbol": "dumbbell",
       "lucide": "Dumbbell"
+    },
+    "eye": {
+      "sf_symbol": "eye",
+      "lucide": "Eye"
+    },
+    "faceid": {
+      "sf_symbol": "faceid",
+      "lucide": "ScanFace"
+    },
+    "failed": {
+      "sf_symbol": "xmark.circle.fill",
+      "lucide": "CircleX",
+      "status": true
+    },
+    "file": {
+      "sf_symbol": "doc",
+      "lucide": "File",
+      "tint": {
+        "light": "#8E8E93",
+        "dark": "#8E8E93"
+      }
+    },
+    "file-archive": {
+      "sf_symbol": "archivebox",
+      "lucide": "FileArchive",
+      "tint": {
+        "light": "#A2845E",
+        "dark": "#AC8E68"
+      }
+    },
+    "file-audio": {
+      "sf_symbol": "waveform",
+      "lucide": "FileAudio",
+      "tint": {
+        "light": "#FF375F",
+        "dark": "#FF375F"
+      }
+    },
+    "file-doc": {
+      "sf_symbol": "doc.text",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#0A84FF",
+        "dark": "#0A84FF"
+      }
+    },
+    "file-image": {
+      "sf_symbol": "photo",
+      "lucide": "FileImage",
+      "tint": {
+        "light": "#BF5AF2",
+        "dark": "#BF5AF2"
+      }
+    },
+    "file-pdf": {
+      "sf_symbol": "doc.text",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#FF3B30",
+        "dark": "#FF453A"
+      }
+    },
+    "file-sheet": {
+      "sf_symbol": "tablecells",
+      "lucide": "FileSpreadsheet",
+      "tint": {
+        "light": "#30D158",
+        "dark": "#30D158"
+      }
+    },
+    "file-text": {
+      "sf_symbol": "doc.plaintext",
+      "lucide": "FileText",
+      "tint": {
+        "light": "#8E8E93",
+        "dark": "#8E8E93"
+      }
+    },
+    "file-video": {
+      "sf_symbol": "film",
+      "lucide": "FileVideo",
+      "tint": {
+        "light": "#5E5CE6",
+        "dark": "#5E5CE6"
+      }
     },
     "folder": {
       "sf_symbol": "folder",
@@ -73,6 +184,10 @@
       "sf_symbol": "gearshape",
       "lucide": "Settings"
     },
+    "globe": {
+      "sf_symbol": "globe",
+      "lucide": "Globe"
+    },
     "heart": {
       "sf_symbol": "heart",
       "lucide": "Heart"
@@ -81,9 +196,21 @@
       "sf_symbol": "house",
       "lucide": "House"
     },
+    "key": {
+      "sf_symbol": "key",
+      "lucide": "KeyRound"
+    },
+    "laptop": {
+      "sf_symbol": "laptopcomputer",
+      "lucide": "Laptop"
+    },
     "leaf": {
       "sf_symbol": "leaf",
       "lucide": "Leaf"
+    },
+    "link": {
+      "sf_symbol": "link",
+      "lucide": "Link"
     },
     "list": {
       "sf_symbol": "list.bullet",
@@ -101,9 +228,21 @@
       "sf_symbol": "message",
       "lucide": "MessageSquare"
     },
+    "moon": {
+      "sf_symbol": "moon",
+      "lucide": "Moon"
+    },
+    "pause": {
+      "sf_symbol": "pause",
+      "lucide": "Pause"
+    },
     "pawprint": {
       "sf_symbol": "pawprint",
       "lucide": "PawPrint"
+    },
+    "pencil": {
+      "sf_symbol": "pencil",
+      "lucide": "Pencil"
     },
     "people": {
       "sf_symbol": "person.2",
@@ -125,13 +264,63 @@
       "sf_symbol": "pills",
       "lucide": "Pill"
     },
+    "pin": {
+      "sf_symbol": "pin",
+      "lucide": "Pin"
+    },
+    "play": {
+      "sf_symbol": "play",
+      "lucide": "Play"
+    },
+    "plus": {
+      "sf_symbol": "plus",
+      "lucide": "Plus"
+    },
+    "power": {
+      "sf_symbol": "power",
+      "lucide": "Power"
+    },
+    "qrcode": {
+      "sf_symbol": "qrcode.viewfinder",
+      "lucide": "ScanQrCode"
+    },
+    "reset": {
+      "sf_symbol": "arrow.counterclockwise",
+      "lucide": "RotateCcw"
+    },
     "school": {
       "sf_symbol": "graduationcap",
       "lucide": "GraduationCap"
     },
+    "screen": {
+      "sf_symbol": "display",
+      "lucide": "Monitor"
+    },
+    "server": {
+      "sf_symbol": "server.rack",
+      "lucide": "Server"
+    },
+    "share": {
+      "sf_symbol": "square.and.arrow.up",
+      "lucide": "Share"
+    },
+    "skipped": {
+      "sf_symbol": "minus.circle.fill",
+      "lucide": "CircleMinus",
+      "status": true
+    },
     "star": {
       "sf_symbol": "star",
       "lucide": "Star"
+    },
+    "trash": {
+      "sf_symbol": "trash",
+      "lucide": "Trash2"
+    },
+    "waiting": {
+      "sf_symbol": "hourglass.circle.fill",
+      "lucide": "Hourglass",
+      "status": true
     },
     "wallet": {
       "sf_symbol": "wallet.bifold",

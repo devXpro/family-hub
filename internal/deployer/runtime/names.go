@@ -10,7 +10,7 @@ const (
 	LabelStack   = "family-hub.stack"   // the stack's id from runtime.json: what this deployer owns
 	LabelModule  = build.LabelModule    // the module id
 	LabelCommit  = build.LabelCommit    // the module commit the container runs
-	LabelRole    = "family-hub.role"    // RoleMain, RoleProcess, RoleDB or RoleFirewall; RoleNetwork* on networks
+	LabelRole    = "family-hub.role"    // RoleMain, RoleProcess, RoleDB, RoleFirewall or RoleDNSProbe; RoleNetwork* on networks
 	LabelProcess = "family-hub.process" // the process name of a RoleProcess container
 	LabelSandbox = "family-hub.sandbox" // the sandbox run a container or network belongs to
 )
@@ -21,6 +21,7 @@ const (
 	RoleProcess  = "process"
 	RoleDB       = "db"
 	RoleFirewall = "firewall"
+	RoleDNSProbe = "dns-probe" // reads the resolvers of Docker's default bridge for the firewall (bridgedns.go)
 
 	roleNetModule  = "module"  // fh-mod-<id>: egress, the module and the hub
 	roleNetDB      = "db"      // fh-mod-<id>-db: internal, the module and its database

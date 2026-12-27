@@ -61,27 +61,54 @@ type Config struct {
 type Server struct {
 	cfg     Config
 	svc     Service
+	workers Workers // nil: no worker routes (workers.go)
 	log     *zap.Logger
 	auth    *verifier
 	handler http.Handler
 	srv     *http.Server
+	tunnels TunnelService // tunnels.go; nil: the tunnels' endpoints answer 404
+	// resources.go; nil: the resources' endpoints answer 404
+	resources Resources
+	clean     func() (deployapi.Job, error)
 }
 
 // New returns a Server; Start listens.
-func New(cfg Config, svc Service, log *zap.Logger) *Server {
+func New(cfg Config, svc Service, log *zap.Logger, opts ...Option) *Server {
 	s := &Server{cfg: cfg, svc: svc, log: log, auth: newVerifier(cfg.DeployPub, time.Now)}
+	for _, o := range opts {
+		o(s)
+	}
 	s.handler = s.engine()
 	return s
 }
 
-// Module provides *Server and runs it with the app.
+// moduleParams are what Module needs; Workers is optional.
+type moduleParams struct {
+	fx.In
+	Config    Config
+	Runner    *jobs.Runner
+	Log       *zap.Logger
+	Lifecycle fx.Lifecycle
+	Workers   Workers   `optional:"true"`
+	Resources Resources `optional:"true"`
+}
+
+// Module provides *Server and runs it with the app; with a Workers in the graph it serves the worker routes too.
 var Module = fx.Module("api",
-	fx.Provide(func(cfg Config, r *jobs.Runner, log *zap.Logger, lc fx.Lifecycle) *Server {
-		s := New(cfg, r, log.Named("api"))
-		lc.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
+	fx.Provide(func(p moduleParams) *Server {
+		var opts []Option
+		if p.Workers != nil {
+			opts = append(opts, WithWorkers(p.Workers))
+		}
+		if p.Resources != nil {
+			opts = append(opts, WithResources(p.Resources, p.Runner.Clean))
+		}
+		s := New(p.Config, p.Runner, p.Log.Named("api"), opts...)
+		p.Lifecycle.Append(fx.Hook{OnStart: s.Start, OnStop: s.Stop})
 		return s
 	}),
 	fx.Invoke(func(*Server) {}),
+	withTunnels,
 )
 
 // Handler is the API without the socket, for tests.
@@ -166,6 +193,9 @@ func (s *Server) engine() *gin.Engine {
 		patterns, err := s.svc.Allowlist()
 		s.reply(c, http.StatusOK, deployapi.Allowlist{Patterns: patterns}, err)
 	})
+	s.tunnelRoutes(e)
+	s.workerRoutes(e)
+	s.resourceRoutes(e)
 	e.NoRoute(func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, deployapi.Error{Error: "not_found", Message: "no such endpoint"})
 	})
@@ -229,7 +259,10 @@ func (s *Server) reply(c *gin.Context, status int, v any, err error) {
 // else is logged and answered as "internal".
 func (s *Server) fail(c *gin.Context, err error) {
 	status, code := http.StatusInternalServerError, "internal"
+	var unavailable interface{ Unavailable() bool }
 	switch {
+	case errors.As(err, &unavailable) && unavailable.Unavailable():
+		status, code = http.StatusServiceUnavailable, "unavailable"
 	case errors.Is(err, check.ErrInvalid):
 		status, code = http.StatusBadRequest, "invalid"
 	case errors.Is(err, core.ErrNotFound):
