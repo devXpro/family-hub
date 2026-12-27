@@ -60,7 +60,8 @@ const adminCLI = "hub admin"
 // Module provides the gatekeeper's services and routes to the hub: *adminsock.Registry, *auth.Auth and its part of the
 // discovery document (*auth.Discovery), core.Sessions, *oauth.Server and core.TokenValidator, *gkpeople.Service, and
 // their routes (group "routes"). It serves the admin socket while the app runs. It needs core.Site, config.AdminSock, core.Store,
-// core.ModuleRegistry, *admin.Handler, *people.Eraser and a *zap.Logger; a core.Clock and config.AppConnect are optional.
+// core.ModuleRegistry, *admin.Handler, *people.Eraser and a *zap.Logger; a core.Clock, config.AppConnect, core.AndroidApp
+// and an AndroidStatusSource are optional.
 var Module = fx.Module("gatekeeper",
 	fx.Provide(
 		adminsock.NewRegistry,
@@ -98,6 +99,10 @@ type authParams struct {
 	Clock     core.Clock `optional:"true"`
 	// Connect is FH_APP_CONNECT; absent (a graph that does not supply it) is on.
 	Connect config.AppConnect `optional:"true"`
+	// Android is the Android app the hub serves; absent or zero is none.
+	Android core.AndroidApp `optional:"true"`
+	// StatusSource is where the Android app's revocation list comes from; absent is Google's.
+	StatusSource AndroidStatusSource `optional:"true"`
 }
 
 // Apps are the hub's native apps of the account API (MCP Gatekeeper's docs/NATIVE.md): their passkeys are named by
@@ -111,6 +116,11 @@ var Apps = []auth.App{
 // of the hub's. Native apps sign in with the session header and add devices with device links (docs/NATIVE.md). With
 // FH_APP_CONNECT=off there is no app connect, and so no App Attest, which guards its exchange: discovery then says
 // neither, and the iPhone app redeems a device link itself.
+//
+// A hub that serves an Android app (core.AndroidApp) with app connect on also takes the Android app's Android Key
+// Attestation at the exchange, checked against Google's status list, which it then fetches and keeps fresh
+// (androidStatus); discovery says "android_key_attestation": true. Without the app nothing of it exists and nothing
+// is fetched.
 func newAuth(p authParams) (*auth.Auth, error) {
 	cfg, err := parseAuthConfig(nil)
 	if err != nil {
@@ -119,11 +129,23 @@ func newAuth(p authParams) (*auth.Auth, error) {
 	if p.Connect.Off {
 		cfg.appAttest = nil
 	}
+	var android *auth.AndroidAttest
+	if p.Android.On() && !p.Connect.Off {
+		if cfg.appAttest == nil {
+			return nil, errNoAppleWithAndroid
+		}
+		status := newAndroidStatus(p.StatusSource, p.Log.Named("android"), p.Clock)
+		android = &auth.AndroidAttest{
+			Apps:    []auth.AndroidApp{{Package: p.Android.Package, CertDigests: p.Android.CertDigests}},
+			Revoked: status.Revoked,
+		}
+		p.Lifecycle.Append(fx.Hook{OnStart: status.start, OnStop: status.stop})
+	}
 	a, err := auth.New(auth.Options{
 		Site: p.Site, Brand: Brand, Store: p.Store, Logger: slogzap.New(p.Log), Clock: p.Clock,
 		Admin: p.Admin, AdminCLI: adminCLI,
 		NativeSessions: true, DeviceLinks: true, Recovery: true, AppConnect: !p.Connect.Off, Apps: Apps, OperatorLinks: cfg.operatorLinks,
-		AppAttest: cfg.appAttest,
+		AppAttest: cfg.appAttest, AndroidAttest: android,
 	})
 	if err != nil {
 		return nil, err

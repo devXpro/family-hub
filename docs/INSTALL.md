@@ -708,7 +708,8 @@ FH_APP_ATTEST_DEVELOPMENT=off
   `V79UBK43S9.com.devxpro.familyhub`. **You need it only if you build your own copy of the app** under your own Apple
   team: list your ID instead of, or next to, the official one. `none` switches attestation off: the app connect then
   works as before, with no proof of the app, for every app, the iPhone app too, so never use it to let an Android app
-  in. A malformed ID stops the hub at start, naming the variable.
+  in (with `FH_APP_ANDROID_CERT_DIGESTS` the hub refuses `none`; see The Android app). A malformed ID stops the hub at
+  start, naming the variable.
 - `FH_APP_ATTEST_DEVELOPMENT`: `on` or `off` (default). Apps run from Xcode on a device attest in Apple's development
   environment, which the hub refuses unless this is `on`. **You need it only to test such builds** (yours, from Xcode);
   TestFlight and App Store builds are production. The simulator cannot attest at all, so a hub with attestation on
@@ -749,6 +750,59 @@ iCloud Keychain, and a passkey made on the hub's web page in the system sheet is
 
 Leave it `on` on a real hub: with `on` the app signs in through the hub's page, and its attestation proves it is the
 genuine app.
+
+## The Android app
+
+An Android app connects to the hub the way the iPhone app does once you name it with two settings. Nothing is on by
+default: a hub without them serves no Android app, never contacts Google, and its documents and pages are the same
+as without this feature.
+
+```sh
+FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub
+FH_APP_ANDROID_CERT_DIGESTS=9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08
+```
+
+- `android:<applicationId>` in `FH_APP_BUNDLES` ("Pushes and calls" below): the app's applicationId. Alone, it lets
+  the app's phones register for confirmations and device-sealed forms (docs/PUSH.md, "Android"), and nothing else:
+  such an app signs in only with an invite, a device link or a recovery link.
+- `FH_APP_ANDROID_CERT_DIGESTS`: the SHA-256 digests of the certificates the app is signed with, separated by `,`
+  (at most 10): 64 hexadecimal digits, or 32 pairs separated by colons, either case, as `apksigner verify
+  --print-certs` and the Play Console print them. Set without an `android:` entry, or malformed, it stops the hub at
+  start, naming the variable.
+
+With both:
+
+- **App connect takes the Android app.** The exchange then also accepts Android Key Attestation, the Android app's
+  proof that it is the genuine app on a phone with a locked, verified system (docs/SECURITY.md, "App connect");
+  discovery says `"android_key_attestation": true`. The iPhone app's App Attest works as before. The Android app opens
+  the same `/connect-app` page and comes back through the same `FH_APP_SCHEME`, so it must use the hub's scheme
+  (`familyhub` unless you set another).
+- **The hub fetches Google's revocation list**, `https://android.googleapis.com/attestation/status`, at start and
+  then once an hour to once a day, as its `Cache-Control` says: allow the hub's outgoing HTTPS to
+  `android.googleapis.com`. Until the first list loads, Android app connect is refused (the iPhone's is not). Check
+  with `docker compose logs hub | grep "attestation status list"`: `loaded` with the number of entries is good;
+  `did not load` or `stale` says why not. The hub fetches it only while app connect is on (`FH_APP_CONNECT`).
+- **Never set `FH_APP_ATTEST_APP_IDS=none` for Android.** The Android app does not need it, and it would switch App
+  Attest off for the iPhone app: with an Android app the hub refuses to start with `none`. Leave it at its default
+  (or your own iPhone apps).
+- **`https://<host>/.well-known/assetlinks.json`** names the app (Digital Asset Links, Android's counterpart of
+  `FH_APPLE_APP_IDS`'s file), so an Android app with this hub's domain in its manifest opens `/join` links itself. It
+  is harmless for one without, which ignores it. The edge rules of the iPhone's file apply: the exact path answers `200`
+  and `application/json` without a redirect, the Cache Rule above covers `/.well-known/*`, and if bot protection
+  blocks Google's verifier, the WAF skip rule lets it through. Check with
+  `curl -sI https://hub.example.com/.well-known/assetlinks.json`.
+- **The web pages** get `<meta name="fh-app-android" content="on">` next to the scheme, so the sign-in pages offer
+  "Open in the app" on Android phones as on an iPhone, and the passkeys page's QR code for any phone's camera. The
+  web build must carry a gatekeeper UI package that knows the tag; with an older one Android phones see no app button,
+  as before, and connect from the app itself.
+
+**What to ask the app's publisher for:** the applicationId, and the SHA-256 of every certificate the app reaches phones
+signed with. With Google Play App Signing that is the **app signing key** (Play Console, "App integrity"), not the
+upload key; list the upload key too only if phones also run builds you install yourself, and both the old and the new
+key while a signing key rotates. A wrong or missing digest refuses the genuine app (`attestation_invalid`, the hub's
+log names the check `app`); a digest of someone else's app would let that app in, so take them only from the
+publisher. Before you add the Android app, read docs/PUSH.md, "Android": every iPhone on the hub needs Family Hub AI
+1.4.0 or later.
 
 ## Upgrades
 
@@ -812,7 +866,8 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   through FCM (docs/PUSH.md, "Android"). Before you add it, every iPhone on the hub must run Family Hub AI 1.4.0 or
   later (older versions fail to read a device list with an Android phone). Taking the entry out again stops those
   phones' device keys only: the Android app stays signed in, so delete its passkey to cut a phone off. Never set
-  `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone app too.
+  `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone app too. To let the
+  Android app connect the way the iPhone app does, add its signing digests too ("The Android app" above).
 - `FH_PUSH_RELAY_ANDROID`: the relay of the Android app's pushes, when it is not `FH_PUSH_RELAY`'s (empty, the
   default: the same relay). The Android app's publisher runs it with their Firebase project's service account; the
   iPhone app's relay usually has none, so set it to the relay that publisher names. Same rules as `FH_PUSH_RELAY`, and
@@ -906,6 +961,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios`, `watchos` or `android` (its applicationId; none by default), each at most once |
 | `FH_PUSH_RELAY_ANDROID` | empty | the push relay of the Android app's pushes (FCM) when it is not `FH_PUSH_RELAY` (see Pushes and calls) |
+| `FH_APP_ANDROID_CERT_DIGESTS` | empty | the Android app's signing certificate SHA-256 digests, `,`-separated; with `android:` in `FH_APP_BUNDLES` the app connects like the iPhone app, with Android Key Attestation and Google's revocation list, and `/.well-known/assetlinks.json` names it (see The Android app); empty: none |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 | `FH_APP_CONNECT` | `on` | `on` or `off`: `off` leaves app connect out of the discovery document and the routes, so the iPhone app signs in by a pasted device link (see The iPhone app). For a demo server only; empty is `on` |
 

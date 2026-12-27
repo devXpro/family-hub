@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidFCMFromRelay`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidFCMFromRelay`, `TestEndToEndAndroidAppConnect`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -425,6 +425,19 @@ Packages worth knowing:
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
   `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.
+  The Android app's (`android.go`): `/.well-known/assetlinks.json` only with an applicationId and digests, by the
+  AASA's rules, the iPhone's documents byte for byte with and without it (`TestDocumentsWithoutAndroid`), the checks of
+  `FH_APP_ANDROID_CERT_DIGESTS` (`internal/config` too: it needs `android:` in `FH_APP_BUNDLES`) and the page's
+  `fh-app-android` tag, only with a scheme.
+- `internal/gatekeeper` (`androidstatus_test.go`, `native_test.go`): Android Key Attestation is wired only with the
+  Android app and app connect on (discovery says `android_key_attestation`; otherwise the iPhone's part, and nothing
+  fetched), `FH_APP_ATTEST_APP_IDS=none` with it stops the start, and Google's status list against a fake server, never
+  Google: every serial refused until a list loads (logged once a minute), then only the listed ones; a failed or
+  malformed refresh keeps the last list, and so does an empty one (logged as an error), the retry doubles from 30
+  seconds to 15 minutes and follows `Retry-After` up to an hour, a list past 48 hours is logged as an error; `ETag`,
+  `Last-Modified` and `304`; redirects only to https on the same host, at most 3 (`TestAndroidStatusRedirects`); the
+  size cap; `Cache-Control` max-age less `Age` between 1 and 24 hours (`TestFreshness`); `Revoked` under `-race` while
+  the loop swaps lists.
 - `internal/tunnels`: the WireGuard tunnels' hub side over an in-memory store, a fake registry, deployer, notifier and
   Telegram: the profile parser (`profile_test.go`: a router's profile, every refusal with its code and line, the
   warnings, no key in a message or a print, refusals past the 20 listed after a flood of warnings, `Profile.Check`, the
@@ -591,6 +604,14 @@ bearer, that logout ends it, and that no token reaches a log line.
 link token (`POST /api/auth/app-connect/token`: a wrong verifier is `404` and leaves the code alive, a second exchange
 is `404`, a browser's headers are `400`), `POST /api/auth/token` knows the token as a device link, and neither the code
 nor the token reaches a log line.
+
+`TestEndToEndAndroidAppConnect` is a hub with the Android app (`android:` in `FH_APP_BUNDLES` and
+`FH_APP_ANDROID_CERT_DIGESTS`) whose revocation list comes from a fake Google: discovery adds
+`android_key_attestation` to the iPhone's keys, the hub fetches and loads the list at start, serves
+`/.well-known/assetlinks.json` (and still no AASA) and the page's `fh-app-android` tag; at the exchange an Android body
+that proves nothing (no chain, a garbage chain, an unknown format, Apple's fields mixed in) and the iPhone's without a
+real attestation are each `400 attestation_invalid`, and the code reaches no log line. A real chain needs a real phone:
+its verification is the gatekeeper's own tests'.
 
 `TestEndToEndNotify` is a module's call through the real hub: a fixture module with `notify: [alert, call, confirm]`
 served in the test process, a fake push relay that checks the hub's signature, and the app's own session. The app registers its
