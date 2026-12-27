@@ -271,7 +271,7 @@ func TestBundleModuleFailures(t *testing.T) {
 	assert.Equal(t, "Photos did not answer this call properly. It may still have done it: check before you try "+
 		"again.", text(res), "no answer within the door's time: the call reached the module, which may have done it")
 
-	b.notes.srv.Close()
+	b.down(b.notes)
 	res, err = call("notes_list")
 	require.NoError(t, err)
 	assert.Equal(t, "Notes cannot be reached right now; try again in a minute.", text(res), "a module that is down")

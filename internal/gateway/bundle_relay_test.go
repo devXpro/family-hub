@@ -1123,7 +1123,7 @@ func TestBundleAnswersAFailureBeforeTheResponse(t *testing.T) {
 		status   int64
 		end      string
 	}{
-		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.photos.srv.Close() }, false,
+		{"the module is down", Options{}, func(b *bundleHarness, _ <-chan struct{}) { b.down(b.photos) }, false,
 			unreachable, http.StatusBadGateway, ""},
 		{"the module refuses the hub's identity", Options{}, func(b *bundleHarness, _ <-chan struct{}) {
 			b.photosAnswer(func(w http.ResponseWriter, _ json.RawMessage) { w.WriteHeader(http.StatusUnauthorized) })
