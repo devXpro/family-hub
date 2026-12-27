@@ -235,10 +235,15 @@ left out when it does not apply, so an app that predates them reads every push a
 | `collapse` | a hub alert of a group: 32 hex digits, the same in every alert of the group for that person | Posts the notification under this tag, so a later alert of the group takes the place of the earlier one in the shade (a tunnel's "restored" replaces its "down"); without `collapse`, under the alert's `id`, so a push of an alert sent again replaces its first. On an iPhone this is the `apns-collapse-id`, the same value. |
 
 Every other key means on Android what it means on an iPhone: `kind` (`call` rings, `alert` and `confirm` show a
-notification, `test` rings or shows the app's own words), `urgent` (an iPhone's `time-sensitive`: the app's channel of
-high importance), `id` (shown loudly once, a repeat quietly, acted on once), `t0`, `exp` (a call or a confirmation past
-its `exp` is dropped), `cap`, `api`, `live` and `url`, and an alert without `module` is a hub alert from the hub
-itself.
+notification, `test` below), `urgent` (an iPhone's `time-sensitive`: the app's channel of high importance), `id`
+(shown loudly once, a repeat quietly, acted on once), `t0`, `exp` (a call or a confirmation past its `exp` is
+dropped), `cap`, `api`, `live` and `url`, and an alert without `module` is a hub alert from the hub itself.
+
+**A test call or a test alert.** Both are `kind` `test` ([the test route](#post-apimedevicesdevicetest)), and the
+phone never sees the push type (an iPhone tells them apart by VoIP and alert pushes). A test call carries `exp`, `cap`
+and `api`, as every call does: the app rings until `exp`, with its own words, and answers or declines it on the public
+call API as any call. A test alert carries `t0` and none of them: the app shows a notification with its own words.
+So a `test` push with `exp` is a call, one without is an alert.
 
 **FCM's answers** come back as Apple's do, its error code as the reason: 404 `UNREGISTERED` (the app is gone, its
 Keystore keys with it) drops the device while it still holds that token, as Apple's refusal of a VoIP token drops an
@@ -249,7 +254,12 @@ anything else (400 `INVALID_ARGUMENT`) fails that device only. The relay's `refu
 refuses its service account) pauses Android pushes alone for 10 minutes. The Android relay's `Retry-After`, and that
 pause, hold back Android phones only: an item that an iPhone or a watch is still to get is tried again at their own
 backoff (or Apple's relay's `Retry-After`), and its Android phone is tried with it (while paused, it is not sent to);
-only an item left to Android phones alone waits the Android relay's `Retry-After`.
+only an item left to Android phones alone waits the Android relay's `Retry-After`. A slow or hanging Android relay (or
+Google behind it) holds at most half of the hub's delivery workers (4 of 8), each for at most 15 s (an Apple push may
+take 35 s): an Android push that finds that half busy is not sent and waits, pending, for its item's next round. The
+other half keeps delivering everything else at once, iPhones' and watches' calls and alerts included; while a relay
+hangs, the hub delivers 4 items at a time instead of 8. The relay gives up on FCM after 12 s (`fcm.SendWithin`), so a
+push the hub gave up on is not still on its way.
 
 What it is for is the [device keys](#device-keys). The Android app keeps them in the Android Keystore, hardware-backed
 (the TEE, or StrongBox where the phone has one): the signing and the key agreement key need a strong biometric for
@@ -777,7 +787,7 @@ Content-Type: application/json
   100 pushes for an offline install) and `restricted_package_name` the topic. It
   authorizes with an OAuth 2.0 access token for the scope `https://www.googleapis.com/auth/firebase.messaging`, got
   from Google's token endpoint with an RS256 assertion signed by the service account and kept until 5 minutes before
-  it expires; a 401 gets a new token and the push once more; the whole send has 30 s. A relay without FCM answers an
+  it expires; a 401 gets a new token and the push once more; the whole send has 12 s. A relay without FCM answers an
   FCM push 403 `topic` (a relay older than FCM: 400 `bad_request`), one without APNs an Apple push 403 `env`.
 - **200** is Apple's own answer, whatever it was: `{"status": 410, "reason": "Unregistered", "apns_id": "…"}`. For FCM
   it is FCM's status and its error code: `{"status": 404, "reason": "UNREGISTERED"}`.
