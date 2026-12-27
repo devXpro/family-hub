@@ -323,6 +323,26 @@ func TestEndToEndAndroidPush(t *testing.T) {
 	assert.Equal(t, contract.NotifyCall, plain.Kind)
 	assert.Equal(t, marker, plain.Title)
 	h.secret(plain.Cap)
+
+	// The phone's test pushes, as an iPhone's: a call and an alert, through the Android relay.
+	for i, kind := range []string{contract.NotifyCall, contract.NotifyAlert} {
+		code, raw = phone.do(http.MethodPost, "/api/me/devices/"+deviceID+"/test", map[string]any{"kind": kind})
+		require.Equal(t, http.StatusAccepted, code, "%s", raw)
+		require.Eventually(t, func() bool { return len(android.pushes()) >= 2+i }, 30*time.Second,
+			50*time.Millisecond, "the test %s never reached the Android relay", kind)
+		push = android.pushes()[1+i]
+		assert.Equal(t, pushrelay.ServiceFCM, push.Service, kind)
+		assert.Equal(t, []string{pushrelay.PushVoIP, pushrelay.PushAlert}[i], push.PushType, kind)
+		require.NoError(t, json.Unmarshal(push.Payload, &outer))
+		padded, err = notify.Open(sealKey, notify.AAD(androidApp, deviceID), outer.S)
+		require.NoError(t, err)
+		var test notify.Plain
+		require.NoError(t, json.Unmarshal(bytes.TrimRight(padded, "\x00"), &test))
+		assert.Equal(t, notify.KindTest, test.Kind, kind)
+		if test.Cap != "" {
+			h.secret(test.Cap)
+		}
+	}
 	assert.Empty(t, apple.pushes(), "nothing went to FH_PUSH_RELAY's relay")
 
 	logs := h.allLogs()
