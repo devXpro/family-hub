@@ -57,6 +57,17 @@ const (
 	// assertionLife is the life of the signed assertion; Google takes at most an hour.
 	assertionLife = time.Hour
 
+	// assertionBackdate is how far before now an assertion says it was issued, so that a relay whose clock runs a
+	// little ahead of Google's is not read as a refused key; it expires assertionLife after that.
+	assertionBackdate = time.Minute
+
+	// refusedFirst and refusedMax bound how long a refusal of the token endpoint is remembered: each refusal after
+	// the first in a row holds token requests back twice as long as the one before, from refusedFirst up to
+	// refusedMax. Meanwhile every message gets that refusal at once, so a refused key costs Google a request per
+	// refusedMax at most, not one per push.
+	refusedFirst = 30 * time.Second
+	refusedMax   = 5 * time.Minute
+
 	// tokenMargin: an access token is used until this long before it expires, and then a new one is fetched.
 	tokenMargin = 5 * time.Minute
 
@@ -134,7 +145,7 @@ func LoadCredentials(path string) (Credentials, error) {
 }
 
 // assertion is the signed JWT the relay exchanges for an access token: header {alg RS256, typ JWT, kid}, claims {iss
-// the account, scope, aud the token endpoint, iat now, exp an hour on}.
+// the account, scope, aud the token endpoint, iat assertionBackdate before now, exp assertionLife after iat}.
 func assertion(c Credentials, aud string, now time.Time) (string, error) {
 	h := map[string]string{"alg": "RS256", "typ": "JWT"}
 	if c.KeyID != "" {
@@ -145,7 +156,7 @@ func assertion(c Credentials, aud string, now time.Time) (string, error) {
 		return "", err
 	}
 	claims, err := json.Marshal(map[string]any{"iss": c.ClientEmail, "scope": Scope, "aud": aud,
-		"iat": now.Unix(), "exp": now.Add(assertionLife).Unix()})
+		"iat": now.Add(-assertionBackdate).Unix(), "exp": now.Add(assertionLife - assertionBackdate).Unix()})
 	if err != nil {
 		return "", err
 	}
@@ -201,7 +212,7 @@ type Client struct {
 	TokenURL string
 	// HTTP is the client the requests go through; New sets NewHTTPClient's.
 	HTTP *http.Client
-	// Now is the clock assertions are signed by; New sets time.Now.
+	// Now is the clock assertions are signed by, and a refusal is remembered by; New sets time.Now.
 	Now func() time.Time
 	// RetryWithin is how soon a failed connection is tried once more; New sets RetryWithin.
 	RetryWithin time.Duration
@@ -212,6 +223,12 @@ type Client struct {
 	mu     sync.Mutex
 	access string    // the access token in use
 	until  time.Time // when to fetch a new one
+
+	// The token endpoint's last refusal in a row, under sem: refusals counts them (0: none since the last token),
+	// refusal is the Result the messages get until refusedUntil.
+	refusals     int
+	refusal      Result
+	refusedUntil time.Time
 }
 
 // New makes a Client for Google's endpoints. It connects to nobody until the first push.
@@ -347,6 +364,9 @@ func (c *Client) accessToken(ctx context.Context) (string, Result) {
 	if access != "" && now.Before(until) {
 		return access, Result{}
 	}
+	if now.Before(c.refusedUntil) {
+		return "", c.refusal // Google refused the key a moment ago: not asked again yet
+	}
 	jwt, err := assertion(c.creds, c.TokenURL, now)
 	if err != nil {
 		return "", Result{Err: fmt.Errorf("fcm: signing the assertion: %w", err)}
@@ -374,7 +394,7 @@ func (c *Client) accessToken(ctx context.Context) (string, Result) {
 	switch {
 	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized ||
 		resp.StatusCode == http.StatusForbidden:
-		return "", Result{Status: resp.StatusCode, Reason: cleanReason(tok.Error), refused: true}
+		return "", c.refused(Result{Status: resp.StatusCode, Reason: cleanReason(tok.Error), refused: true}, now)
 	case resp.StatusCode != http.StatusOK:
 		return "", Result{Err: fmt.Errorf("fcm: the token endpoint answered %d", resp.StatusCode)}
 	case tok.AccessToken == "" || tok.ExpiresIn <= 0:
@@ -389,7 +409,22 @@ func (c *Client) accessToken(ctx context.Context) (string, Result) {
 	c.mu.Lock()
 	c.access, c.until = tok.AccessToken, now.Add(life)
 	c.mu.Unlock()
+	c.refusals, c.refusal, c.refusedUntil = 0, Result{}, time.Time{}
 	return tok.AccessToken, Result{}
+}
+
+// refused remembers the token endpoint's refusal res at now, under sem, and returns it. A first refusal is not held:
+// the next message asks again, so a refusal that Google takes back at once costs one message. From the second in a
+// row on, the messages get res without asking until refusedFirst, then twice as long each time up to refusedMax, has
+// passed.
+func (c *Client) refused(res Result, now time.Time) Result {
+	c.refusals++
+	c.refusal = res
+	if c.refusals > 1 {
+		hold := refusedFirst << min(c.refusals-2, 10)
+		c.refusedUntil = now.Add(min(hold, refusedMax))
+	}
+	return res
 }
 
 // forget drops the access token old, so that the next message fetches a new one; a newer one stays.

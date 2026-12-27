@@ -58,9 +58,12 @@ type Server struct {
 	msgs     []Message
 	queue    []Reply
 	tokens   int    // access tokens handed out
+	asked    int    // token requests, refused ones included
 	tokenErr int    // the next token requests answered with this status, while tokenN > 0
 	tokenN   int    //
 	lastAud  string // the aud of the last assertion
+	lastIat  int64  // the iat and exp of the last assertion taken
+	lastExp  int64  //
 	revoked  int    // the access tokens up to this one are no longer taken
 }
 
@@ -153,6 +156,20 @@ func (s *Server) Tokens() int {
 	return s.tokens
 }
 
+// TokenRequests counts the token requests the fake got, the refused ones too.
+func (s *Server) TokenRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
+
+// IssuedAt is the iat and exp of the last assertion the fake took, in Unix seconds.
+func (s *Server) IssuedAt() (iat, exp int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastIat, s.lastExp
+}
+
 // Audience is the aud of the last assertion the fake took.
 func (s *Server) Audience() string {
 	s.mu.Lock()
@@ -168,6 +185,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	claims, err := s.verify(r.PostForm.Get("assertion"))
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.asked++
 	if s.tokenN > 0 {
 		s.tokenN--
 		w.WriteHeader(s.tokenErr)
@@ -179,7 +197,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
 		return
 	}
-	s.lastAud = claims.Aud
+	s.lastAud, s.lastIat, s.lastExp = claims.Aud, claims.Iat, claims.Exp
 	s.tokens++
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = fmt.Fprintf(w, `{"access_token":"ya29.fake-%d","expires_in":3599,"token_type":"Bearer"}`, s.tokens)
