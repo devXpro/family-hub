@@ -34,6 +34,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   relay remembers it (after a second refusal in a row: 30 s, doubling up to 5 minutes) instead of asking Google again
   at every push; a token Google hands out ends it. The JWT assertion's `iat` is a minute back (`exp` an hour after
   it), so a relay clock a little ahead is no refused key. An APNs-only relay answers exactly as before.
+- **Gatekeeper v0.13.0** (the Go module and the web UI package). The UI offers the app to an Android phone
+  (`appLinks.android`, which the hub sets from the `fh-app-android` tag of a hub with an Android app) and, where Apple
+  and Google name a passkey differently, uses Google's word in Ukrainian, Dutch, Polish, Brazilian Portuguese and
+  Traditional Chinese. Texts only: the passkeys page's title and the texts the iPhone app points to by name are
+  unchanged, and the Go code is v0.12.1's.
 
 ## [1.22.0] - 2026-12-27
 
