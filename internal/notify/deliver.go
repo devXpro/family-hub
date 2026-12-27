@@ -423,7 +423,7 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		Expiration: expiration.Unix(), ID: apnsID(it.ID, d.ID), Payload: payload}
 	switch {
 	case android:
-		// FCM has no environment, apns-id or collapse id: a second push of an alert is told apart by its id inside.
+		// FCM has no environment, apns-id or collapse id: the sealed payload carries the collapse (Plain.collapse).
 		req.Service, req.Env, req.ID = pushrelay.ServiceFCM, "", ""
 	case it.Call == nil:
 		// A second push of the same alert replaces the first on the device, and so does a later alert of its group.
@@ -563,6 +563,7 @@ func (s *Service) plain(it Item, t Target, moduleName string) Plain {
 		p.Cap, p.API = s.capFor(it.ID, t.Device), s.Site.PublicURL+PublicPrefix
 	} else {
 		p.T0 = it.TakenAt.UnixMilli() // an alert: when the hub took it, the same in every push of it
+		p.collapse = it.Collapse      // sealed for an Android phone only (fcmPlain): its group's
 	}
 	if c := it.Confirm; c != nil {
 		// A confirmation: the code and the end, and the device's capability to fetch the rest; never its lines or its
