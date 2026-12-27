@@ -76,7 +76,7 @@ public enum PasswordGenerator {
         guard basic || extended || r.symbols == GenerateRule.Symbols.none else { throw .rules }
         let alphabet = extended ? lower + upper + digit + symbol : lower + upper + digit
         var c = [UInt8](repeating: 0, count: n)
-        defer { c.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+        defer { _ = c.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
         for _ in 0..<GenerateRule.maxTries {
             for i in 0..<n {
                 if basic, i % 7 == 6, i != n - 1 {
