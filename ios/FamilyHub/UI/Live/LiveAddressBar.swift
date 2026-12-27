@@ -127,13 +127,13 @@ struct LiveAddressEditor: View {
 struct LiveNoticeView: View {
     let line: LiveNoticeLine
 
-    /// The line's words; none for `paste_done`, on which the model stays silent anyway.
+    /// The line's words: «n of m» for a paste, done or partial; none for a `paste_done` without its counts.
     static func text(_ notice: LiveNotice) -> LocalizedStringResource? {
         switch notice {
         case .addressRefused: L.Live.noticeRefused
         case .nothingFocused: L.Live.noticeNothingFocused
         case .pastePartial(let n, let m): L.Live.noticePastePartial(n, of: m)
-        case .pasteDone: nil
+        case .pasteDone(let n, let m): m > 0 ? L.Live.noticePastePartial(n, of: m) : nil
         }
     }
 

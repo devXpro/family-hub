@@ -196,46 +196,69 @@ struct LiveWireTests {
         #expect(LiveInput.text("").json == nil)
     }
 
-    /// LIVE-SPEC: the viewer's `paste`, `navigate` and `reload`, as the contract writes them.
+    /// LIVE-SPEC: the viewer's `paste` (in numbered parts), `navigate` and `reload`, as the contract writes them.
     @Test func pasteNavigateAndReloadAreTheSpecsJSON() {
-        #expect(LiveInput.paste("Привет, 4pda!").json == #"{"t":"paste","text":"Привет, 4pda!"}"#)
+        #expect(LiveInput.paste("Привет, 4pda!", part: 1, parts: 1).json
+            == #"{"part":1,"parts":1,"t":"paste","text":"Привет, 4pda!"}"#)
         #expect(LiveInput.navigate("https://4pda.to/forum/index.php?showtopic=1").json
             == #"{"t":"navigate","url":"https://4pda.to/forum/index.php?showtopic=1"}"#)
         #expect(LiveInput.reload.json == #"{"t":"reload"}"#)
-        #expect(LiveInput.paste("").json == nil)
+        #expect(LiveInput.paste("", part: 1, parts: 1).json == nil)
+        #expect(LiveInput.paste("a", part: 2, parts: 1).json == nil)
+        #expect(LiveInput.paste("a", part: 0, parts: 1).json == nil)
+        #expect(LiveInput.paste(String(repeating: "a", count: LiveWire.pastePartBytes + 1), part: 1, parts: 1).json == nil)
         #expect(LiveInput.navigate("").json == nil)
     }
 
-    /// `LivePasteMax` counts runes (Unicode scalars), and the message must fit the hub's 8 KiB of text.
-    @Test func pasteKeepsToTwentyThousandRunesAndTheHubsTextLimit() {
-        #expect(LiveWire.pasteMax == 20000)
-        #expect(LiveInput.paste(String(repeating: "a", count: LiveWire.pasteMax + 1)).json == nil)
-        // 20000 runes fit the rune cap but not one 8 KiB message: never sent whole.
-        #expect(LiveInput.paste(String(repeating: "a", count: LiveWire.pasteMax)).json == nil)
-        let fits = String(repeating: "a", count: LiveWire.maxText - #"{"t":"paste","text":""}"#.utf8.count)
-        #expect(LiveInput.paste(fits).json?.utf8.count == LiveWire.maxText)
-        #expect(LiveInput.paste(fits + "a").json == nil)
+    /// A short paste is one message, `part:1, parts:1`.
+    @Test func aShortPasteIsOnePart() {
+        let cut = LiveInput.pasteParts("Привет")
+        #expect(cut.parts == [.paste("Привет", part: 1, parts: 1)])
+        #expect(cut.sent == 6 && cut.total == 6)
+        #expect(LiveInput.pasteParts("").parts.isEmpty)
     }
 
-    /// The cut a paste sends: the longest start that fits, whole characters, with the honest total.
-    @Test func pasteCutSaysHowMuchGoes() {
-        let short = LiveInput.pasteCut("Привет")
-        #expect(short.text == "Привет" && short.sent == 6 && short.total == 6)
-        let long = String(repeating: "ж", count: 30000)
-        let cut = LiveInput.pasteCut(long)
-        #expect(cut.total == 30000)
-        #expect(cut.sent < 30000 && cut.sent > 3000, "\(cut.sent)")
-        let json = try? #require(LiveInput.paste(cut.text).json)
-        #expect((json?.utf8.count ?? .max) <= LiveWire.maxText)
-        // One character more would not fit.
-        #expect(LiveInput.paste(cut.text + "ж").json == nil)
-        // Quotes and line breaks grow on the wire: still within the limit.
-        let escaped = LiveInput.pasteCut(String(repeating: "\"\n", count: 5000))
-        #expect((LiveInput.paste(escaped.text).json?.utf8.count ?? .max) <= LiveWire.maxText)
-        // A flag is two scalars: never cut in half.
-        let flags = LiveInput.pasteCut(String(repeating: "🇵🇱", count: 3000))
-        #expect(flags.sent % 2 == 0 && flags.total == 6000)
-        #expect(LiveInput.pasteCut("").sent == 0)
+    /// LIVE-SPEC: a 20000-character Cyrillic paste goes in parts of at most 6000 bytes, each message under the hub's
+    /// 8 KiB, numbered in order, which together are the whole text.
+    @Test func aLongCyrillicPasteSplitsIntoPartsUnderTheHubsLimit() throws {
+        let text = String(repeating: "Съешь же ещё этих мягких французских булок. ", count: 455).prefix(20000)
+        #expect(text.unicodeScalars.count == 20000)
+        let cut = LiveInput.pasteParts(String(text))
+        #expect(cut.sent == 20000 && cut.total == 20000)
+        #expect(cut.parts.count >= 6, "\(cut.parts.count) parts")
+        var joined = ""
+        for (i, input) in cut.parts.enumerated() {
+            guard case .paste(let piece, let part, let parts) = input else {
+                Issue.record("not a paste: \(input)")
+                continue
+            }
+            #expect(part == i + 1 && parts == cut.parts.count)
+            #expect(piece.utf8.count <= LiveWire.pastePartBytes)
+            let json = try #require(input.json)
+            #expect(json.utf8.count < LiveWire.maxText, "part \(part): \(json.utf8.count) bytes")
+            joined += piece
+        }
+        #expect(joined == String(text))
+    }
+
+    /// The 20000-rune cap, rune boundaries (a flag's two scalars may part, the text stays whole when joined), and
+    /// text whose JSON escapes grow (quotes, line breaks, control characters) still within 8 KiB a message.
+    @Test func pastePartsKeepTheCapAndTheLimitWhateverTheText() throws {
+        let long = LiveInput.pasteParts(String(repeating: "ж", count: 30000))
+        #expect(long.sent == LiveWire.pasteMax && long.total == 30000)
+        for text in [String(repeating: "\"\n", count: 6000), String(repeating: "\u{01}", count: 9000),
+                     String(repeating: "🇵🇱", count: 4000)] {
+            let cut = LiveInput.pasteParts(text)
+            var joined = ""
+            for input in cut.parts {
+                let json = try #require(input.json, "a part encodes")
+                #expect(json.utf8.count <= LiveWire.maxText)
+                if case .paste(let piece, _, _) = input { joined += piece }
+            }
+            #expect(joined.unicodeScalars.count == min(text.unicodeScalars.count, LiveWire.pasteMax))
+            #expect(String(text.unicodeScalars.prefix(LiveWire.pasteMax).map(Character.init)).unicodeScalars
+                .elementsEqual(joined.unicodeScalars))
+        }
     }
 
     /// The module's `tap`: the agent's click, its point kept inside the frame; anything else is skipped.
@@ -252,7 +275,9 @@ struct LiveWireTests {
     @Test func noticeDecodes() {
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"address_refused"}"#) == .notice(.addressRefused))
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"nothing_focused"}"#) == .notice(.nothingFocused))
-        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done","n":12,"of":12}"#) == .notice(.pasteDone))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done","n":12,"of":12}"#)
+            == .notice(.pasteDone(n: 12, of: 12)))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done"}"#) == .notice(.pasteDone(n: 0, of: 0)))
         #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_partial","n":150,"of":3000}"#)
             == .notice(.pastePartial(n: 150, of: 3000)))
         for bad in [#"{"t":"notice","code":"surprise"}"#, #"{"t":"notice"}"#,

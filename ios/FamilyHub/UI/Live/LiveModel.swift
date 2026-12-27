@@ -514,9 +514,9 @@ final class LiveViewerModel {
         forgetFocus()
     }
 
-    /// A `notice` as a short line: `paste_done` stays silent (LIVE-SPEC: optional), the others show for `noticeTime`.
+    /// A `notice` as a short line for `noticeTime`; a `paste_done` without its counts stays silent.
     private func show(_ n: LiveNotice) {
-        guard !phase.isOver, n != .pasteDone else { return }
+        guard !phase.isOver, n != .pasteDone(n: 0, of: 0) else { return }
         let line = LiveNoticeLine(id: (notice?.id ?? 0) + 1, notice: n)
         notice = line
         noticeDrop?.cancel()
@@ -666,12 +666,13 @@ final class LiveViewerModel {
         send(.key(.up, key))
     }
 
-    /// «Вставить» (the system paste control): the clipboard's text goes to the page's focused field at once, as one
-    /// `paste`. A text longer than one message carries goes cut, and the line says how much went («n of m»).
+    /// «Вставить» (the system paste control): the clipboard's text goes to the page's focused field at once, in
+    /// `paste` parts sent in order (one message over 8 KiB would close the screen). Past 20 000 characters the rest is
+    /// not sent, and the line says how much went («n of m»); the module's own notice follows the last part.
     func paste(_ text: String) {
         guard acceptsInput, !text.isEmpty else { return }
-        let cut = LiveInput.pasteCut(text)
-        if !cut.text.isEmpty { send(.paste(cut.text)) }
+        let cut = LiveInput.pasteParts(text)
+        for part in cut.parts { send(part) }
         if cut.sent < cut.total { show(.pastePartial(n: cut.sent, of: cut.total)) }
     }
 

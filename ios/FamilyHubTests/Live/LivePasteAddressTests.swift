@@ -4,7 +4,8 @@ import Testing
 import UIKit
 @testable import FamilyHub
 
-/// LIVE-SPEC on the phone: «Вставить» sends the clipboard as one `paste` (cut honestly to what one message carries),
+/// LIVE-SPEC on the phone: «Вставить» sends the clipboard as ordered `paste` parts (at most 20 000 characters, said
+/// honestly when cut),
 /// the address bar's «Перейти» sends `navigate` with a bare host made https, ↻ sends `reload`, all only while the
 /// person drives; the module's `notice` shows as a line that goes by itself, and its `tap` draws the agent's ripple.
 @MainActor
@@ -103,31 +104,34 @@ struct LivePasteAddressTests {
 
     // MARK: Paste
 
-    @Test func pasteSendsTheClipboardAtOnce() async throws {
+    @Test func aShortPasteIsOnePart() async throws {
         let (model, line) = try await control()
-        let post = "Добрый день! " + String(repeating: "Текст поста. ", count: 200)
-        model.paste(post)
-        #expect(await eventually { line.sent == [.paste(post)] })
-        #expect(model.notice == nil, "all of it went: no line")
+        model.paste("Добрый день!")
+        #expect(await eventually { line.sent == [.paste("Добрый день!", part: 1, parts: 1)] })
+        #expect(model.notice == nil, "all of it went: the module's notice will say so")
         model.paste("")
         try await Task.sleep(for: .milliseconds(100))
         #expect(line.sent.count == 1)
     }
 
-    /// Longer than one message carries: the start that fits goes, and the line says «n of m» at once.
-    @Test func aLongPasteGoesCutAndSaysSo() async throws {
+    /// A long post goes in ordered parts, each under the hub's 8 KiB, which together are the whole text.
+    @Test func aLongPasteGoesInOrderedParts() async throws {
         let (model, line) = try await control()
-        let long = String(repeating: "ж", count: 25000)
-        model.paste(long)
-        #expect(await eventually { line.sent.count == 1 })
-        guard case .paste(let sent)? = line.sent.first else {
-            Issue.record("no paste: \(line.sent)")
-            return
-        }
-        #expect(long.hasPrefix(sent))
-        let n = sent.unicodeScalars.count
-        #expect(model.notice?.notice == .pastePartial(n: n, of: 25000))
-        #expect((LiveInput.paste(sent).json?.utf8.count ?? .max) <= LiveWire.maxText)
+        let post = String(repeating: "Текст поста на форуме. ", count: 600)
+        model.paste(post)
+        let parts = LiveInput.pasteParts(post).parts
+        #expect(parts.count > 1)
+        #expect(await eventually { line.sent == parts })
+        #expect(parts.allSatisfy { ($0.json?.utf8.count ?? .max) < LiveWire.maxText })
+        #expect(model.notice == nil)
+    }
+
+    /// Past 20 000 characters the rest is not sent, and the line says «n of m» at once.
+    @Test func aPastePastTheCapSaysHowMuchWent() async throws {
+        let (model, line) = try await control()
+        model.paste(String(repeating: "ж", count: 25000))
+        #expect(await eventually { !line.sent.isEmpty })
+        #expect(model.notice?.notice == .pastePartial(n: 20000, of: 25000))
     }
 
     // MARK: Notices
@@ -145,17 +149,22 @@ struct LivePasteAddressTests {
         #expect(await eventually { model.notice?.notice == .pastePartial(n: 150, of: 3000) })
     }
 
-    /// `paste_done` is optional: the viewer stays silent on it.
-    @Test func pasteDoneStaysSilent() async throws {
+    /// `paste_done` shows what it says («n of m»); one without its counts stays silent.
+    @Test func pasteDoneShowsItsCounts() async throws {
         let (model, line) = try await control()
-        line.emit(.message(.notice(.pasteDone)))
+        line.emit(.message(.notice(.pasteDone(n: 0, of: 0))))
         line.emit(.message(.focus(.blur)))
         try await Task.sleep(for: .milliseconds(100))
         #expect(model.notice == nil)
+        line.emit(.message(.notice(.pasteDone(n: 3000, of: 3000))))
+        #expect(await eventually { model.notice?.notice == .pasteDone(n: 3000, of: 3000) })
     }
 
     @Test func theLinesWords() throws {
-        #expect(LiveNoticeView.text(.pasteDone) == nil)
+        #expect(LiveNoticeView.text(.pasteDone(n: 0, of: 0)) == nil)
+        var done = try #require(LiveNoticeView.text(.pasteDone(n: 12, of: 12)))
+        done.locale = Locale(identifier: "en_US")
+        #expect(String(localized: done) == "Pasted 12 of 12 characters")
         var refused = try #require(LiveNoticeView.text(.addressRefused))
         refused.locale = Locale(identifier: "ru_RU")
         #expect(String(localized: refused) == "Этот адрес закрыт для браузера")

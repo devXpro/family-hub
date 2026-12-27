@@ -200,6 +200,8 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
 
     /// The field focused now, by its index in `fields`.
     private var focused: Int?
+    /// The runes of the paste coming in, so far.
+    private var pasted = 0
 
     /// The module's focus watch: a click into a field focuses it, a click elsewhere blurs it, Tab moves to the next
     /// field; `focus` goes on change only.
@@ -240,9 +242,16 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
                 yield(.message(.meta(m)))
                 yield(.message(.frame(frame)))
             }
-        case .paste:
-            let focusedNow = lock.withLock { focused } != nil
-            yield(.message(.notice(focusedNow ? .pasteDone : .nothingFocused)))
+        case .paste(let text, let part, let parts):
+            // Each part goes in as it comes; the answer follows the last one.
+            let (focusedNow, got) = lock.withLock { () -> (Bool, Int) in
+                if part == 1 { pasted = 0 }
+                pasted += text.unicodeScalars.count
+                return (focused != nil, pasted)
+            }
+            if part == parts {
+                yield(.message(.notice(focusedNow ? .pasteDone(n: got, of: got) : .nothingFocused)))
+            }
         case .reload:
             yield(.message(.frame(frame)))
         default:
