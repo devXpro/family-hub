@@ -40,6 +40,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of
   a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
   is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
+- **Android app connect, opt-in** ([docs/INSTALL.md, "The Android app"](docs/INSTALL.md#the-android-app)):
+  `FH_APP_ANDROID_CERT_DIGESTS`, the SHA-256 digests of the Android app's signing certificates, with
+  `android:<applicationId>` in `FH_APP_BUNDLES`, lets the Android app connect the way the iPhone app does. The app
+  connect exchange then also takes Android Key Attestation (MCP Gatekeeper's `auth.Options.AndroidAttest`: the
+  applicationId, the signing certificates, a key in the TEE or StrongBox, a locked and verified boot), next to the
+  iPhone app's App Attest, and discovery says `"android_key_attestation": true`. Every chain is checked against Google's
+  attestation status list, which the hub fetches only then, at start and by its `Cache-Control` within 1 to 24 hours;
+  until a list loads Android app connect is refused, and a failed or empty refresh keeps the last list
+  (docs/SECURITY.md, "App connect"). `/.well-known/assetlinks.json` names the app (Digital Asset Links, for `/join` app links), and the page
+  carries `<meta name="fh-app-android" content="on">` so that a gatekeeper UI that knows it offers "Open in the app" on
+  Android phones. `FH_APP_ATTEST_APP_IDS=none` together with the digests stops the start. Without the digests nothing
+  changes: the same documents byte for byte, and no call to Google.
 
 ## [1.21.0] - 2026-12-26
 

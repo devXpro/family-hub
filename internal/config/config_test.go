@@ -124,6 +124,43 @@ func TestAppLinks(t *testing.T) {
 	}
 }
 
+// TestAndroidApp: the hub serves an Android app only with its applicationId in FH_APP_BUNDLES and its signing
+// digests in FH_APP_ANDROID_CERT_DIGESTS; the applicationId alone is PR #14's device registration, nothing more.
+func TestAndroidApp(t *testing.T) {
+	const digest = "CA:97:81:12:CA:1B:BD:CA:FA:C2:31:B3:9A:23:DC:4D:A7:86:EF:F8:14:7C:4E:72:B9:80:77:85:AF:EE:48:BB"
+	const bundles = "ios:com.devxpro.familyhub,android:org.example.familyapp"
+
+	c, err := Load(base())
+	require.NoError(t, err)
+	assert.Equal(t, core.AndroidApp{}, c.AndroidApp(), "none by default")
+	c, err = Load(with("FH_APP_BUNDLES", bundles))
+	require.NoError(t, err)
+	assert.Equal(t, core.AndroidApp{}, c.AndroidApp(), "the applicationId alone serves no app")
+	c, err = Load(with("FH_APP_BUNDLES", bundles, "FH_APP_ANDROID_CERT_DIGESTS", " "))
+	require.NoError(t, err)
+	assert.Equal(t, core.AndroidApp{}, c.AndroidApp(), "blank digests are none")
+
+	c, err = Load(with("FH_APP_BUNDLES", bundles,
+		"FH_APP_ANDROID_CERT_DIGESTS", "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"))
+	require.NoError(t, err)
+	assert.Equal(t, core.AndroidApp{Package: "org.example.familyapp", CertDigests: []string{digest}}, c.AndroidApp())
+	assert.True(t, c.AndroidApp().On())
+	assert.Equal(t, core.AppLinks{Scheme: "familyhub", Name: "Family Hub AI", Android: true}, c.AppLinks(),
+		"the web offers the app on Android too")
+	c, err = Load(with("FH_APP_BUNDLES", bundles, "FH_PUSH_RELAY", "off", "FH_APP_ANDROID_CERT_DIGESTS", digest))
+	require.NoError(t, err)
+	assert.True(t, c.AndroidApp().On(), "app connect does not need pushes")
+	c, err = Load(with("FH_APP_BUNDLES", bundles, "FH_APP_CONNECT", "off", "FH_APP_ANDROID_CERT_DIGESTS", digest))
+	require.NoError(t, err)
+	assert.True(t, c.AndroidApp().On(), "the asset links stay with app connect off")
+	assert.Empty(t, c.AppLinks().Scheme, "but no scheme, so the web offers no app")
+
+	_, err = Load(with("FH_APP_ANDROID_CERT_DIGESTS", digest))
+	require.ErrorContains(t, err, "FH_APP_ANDROID_CERT_DIGESTS is set, but FH_APP_BUNDLES names no Android app")
+	_, err = Load(with("FH_APP_BUNDLES", bundles, "FH_APP_ANDROID_CERT_DIGESTS", "ca:97"))
+	require.ErrorContains(t, err, `FH_APP_ANDROID_CERT_DIGESTS has "ca:97", which is not a SHA-256 certificate digest`)
+}
+
 func prefixes(cidrs ...string) []netip.Prefix {
 	var out []netip.Prefix
 	for _, c := range cidrs {

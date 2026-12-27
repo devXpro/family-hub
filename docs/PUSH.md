@@ -200,8 +200,35 @@ The Android app's passkey and session stay: it is still signed in, and a capabil
 open confirmation until it ends. To cut a phone off, delete its passkey, which ends its sessions.
 
 The Android app signs in as the iPhone app does, as its own passkey authenticator, through an invite, a device link or
-a recovery link; app connect checks Apple's App Attest by default, which an Android app cannot pass. Never set
-`FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone app too.
+a recovery link, and through app connect on a hub that also has the app's signing digests (`FH_APP_ANDROID_CERT_DIGESTS`,
+INSTALL.md, "The Android app"). Never set `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest
+off for the iPhone app too, and a hub with the digests refuses to start with it. Where the app meets the hub, it does
+what the iPhone app does:
+
+- **Discovery** (`GET /.well-known/family-hub`): app connect is there when the gatekeeper part says `app_connect`,
+  and open to the Android app only when it also says `"android_key_attestation": true`; without that key (a hub with
+  `app_attest` alone) the app takes the other ways in. The callback scheme is `app.scheme`, the same as the iPhone
+  app's (`familyhub` by default): the Android app registers that scheme.
+- **App connect** (MCP Gatekeeper's docs/NATIVE.md, "App connect" and "Android Key Attestation"): the app opens
+  `<public_url>/connect-app#c=…&s=…` (or `/join#t=…&c=…&s=…` for a scanned link) in a Custom Tab, takes
+  `<scheme>://connect?code=…&state=…&iss=…`, checks `state` and that `iss` is the hub's origin, then makes a key in the
+  Android Keystore whose attestation challenge is `SHA-256("mcp-gatekeeper-app-connect-v1\n" + public_url + "\n" +
+  code + "\n" + verifier)` and sends `POST /api/auth/app-connect/token` with `"attestation_format": "android-key"` and
+  `"certificate_chain"` (base64url DER, the key's certificate first). Any refusal is `400 attestation_invalid`: a
+  phone with an unlocked bootloader or a user-signed system, a chain Google revoked, an app signed with a certificate
+  the hub does not list, and also a hub that has not loaded Google's revocation list yet (right after its start, or
+  while it cannot reach Google; its log says so). The app says the phone cannot prove the app is genuine and offers
+  the other ways in; a refusal does not use the code up, but the same chain is not worth sending again.
+- **Native sessions**: `register/finish` and `login/finish` with `"session_transport": "header"`, then
+  `Authorization: Session <token>`, and the User-Agent `FamilyHub/<version> (<model>; Android <version>)`, so that
+  "Where you are signed in" names the session "Family Hub AI on <model>". The app's own authenticator writes the AAGUID
+  `ea9ba5e2-db21-4c93-aa9f-5bff64a5b17f` (`internal/gatekeeper.Apps`), so its passkeys are named "Family Hub AI" as
+  the iPhone app's are.
+- **App links**: with the hub's domain built into the app, its intent filter claims `https://<host>/join` with
+  `android:autoVerify="true"` and that path only (the iPhone's universal link has the same one path), and the hub's
+  `/.well-known/assetlinks.json` names the app. The web offers the app on Android as `<scheme>://open?hub=…&kind=connect`,
+  never with a token, as on an iPhone.
+- **Devices**: the registration below.
 
 An Android device registers with no `voip_token` and no `alert_token` (either is 400 `invalid`, an empty one is
 none), `env` `production` (never checked against the relay's Apple environments) and `name` `Android phone`, with

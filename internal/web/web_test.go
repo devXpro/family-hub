@@ -279,6 +279,12 @@ func TestAppLinksMetaEach(t *testing.T) {
 			[]string{"fh-app-scheme", "fh-app-store-url", "apple-itunes-app"}},
 		"app ids are not the page's business": {core.AppLinks{AppleAppIDs: []string{"ABCDE12345.com.example.app"}},
 			nil, []string{"<meta", "ABCDE12345"}},
+		"the scheme for Android too": {core.AppLinks{Scheme: "familyhub", Android: true},
+			[]string{`<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-android" content="on" />`},
+			[]string{"fh-app-store-url", "apple-itunes-app"}},
+		"Android without a scheme offers nothing": {core.AppLinks{AppStoreURL: "https://apps.apple.com/app/id42",
+			Android: true}, []string{"apple-itunes-app"}, []string{"fh-app-android", "fh-app-scheme"}},
+		"no Android tag for the iPhone app alone": {appLinks, []string{"fh-app-scheme"}, []string{"fh-app-android"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := do(t, withLinks(t, testFS(), tt.links), http.MethodGet, "/").Body.String()

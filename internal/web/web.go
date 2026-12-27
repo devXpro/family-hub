@@ -9,6 +9,7 @@
 // The iPhone app's links (core.AppLinks) reach the SPA as meta tags in the head of index.html, added when the hub
 // starts: fh-app-scheme (FH_APP_SCHEME), fh-app-store-url (FH_APP_STORE_URL) and fh-app-name (FH_APP_NAME), and with
 // the App Store URL the Smart App Banner, apple-itunes-app. Without the settings index.html is the build's, byte for byte.
+// A hub that also serves the Android app (core.AndroidApp) adds fh-app-android, "on", next to the scheme.
 //
 // Every answer carries a strict CSP (csp.txt: no inline scripts or styles, no eval), HSTS, frame-ancestors 'none' and
 // Referrer-Policy: no-referrer (§5.11). Cross-Origin-Opener-Policy is same-origin everywhere except /consent: that
