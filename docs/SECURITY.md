@@ -2449,6 +2449,45 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
     must also check that the callback comes from the hub it opened). `/join` has no such gate: its fragment never
     reaches the server and ordinary invites are opened from anywhere; there the consent is for the person the link's
     token registers.
+    - **The Android app's Custom Tab** (only on a hub that serves the Android app: `android:<applicationId>` in
+      `FH_APP_BUNDLES` and `FH_APP_ANDROID_CERT_DIGESTS`, the settings without which there is no Android app connect).
+      Chrome marks the first load of a Custom Tab `cross-site`, so the rule above would refuse the app's own sheet.
+      Such a hub also serves the document to a `cross-site` request when all of these hold: exactly one `Referer`, and
+      it is `android-app://<applicationId>/` or `android-app://<applicationId>` (the applicationId compared without
+      case; nothing before or after it: no port, path, query, user, longer or shorter id, and no other scheme);
+      `Sec-Fetch-Mode: navigate`; `Sec-Fetch-Dest: document`. `Sec-Fetch-User` is not looked at. The answer of a
+      hub with the Android app varies by all four headers (`Vary: Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest,
+      Referer`); a hub without one answers exactly as before, `Vary: Sec-Fetch-Site` included, whatever the `Referer`.
+      `same-site` stays refused (Chrome never sends it for a Custom Tab's first load). An interstitial "continue" page
+      for every cross-site request was not taken: it would end the gate for every sheet, the iPhone's included.
+    - **What Chrome sends, and why** (Chromium source, `main` at the end of 2026; `cross-site` and the
+      `android-app://` referrer observed with Chrome 159 on Android 16). `CustomTabActivityNavigationController.navigate()` loads the Custom Tab's URL from an opaque
+      initiator origin ("the sender of an intent can't be trusted", crbug.com/40061291), so
+      `services/network/sec_header_helpers.cc` makes it `Sec-Fetch-Site: cross-site`; it is a navigation
+      (`Sec-Fetch-Mode: navigate`) of the top-level frame (`Sec-Fetch-Dest: document`), with no user activation, so
+      most likely no `Sec-Fetch-User`. The referrer comes from `IntentHandler.addReferrerAndHeaders`: the intent's
+      `Intent.EXTRA_REFERRER` (or `EXTRA_REFERRER_NAME`) when it is an `android-app://` URI with a host, any host, and
+      otherwise the package of the app's `CustomTabsSession`, which `ClientManager` takes from the Binder caller's
+      UID (`IntentHandler.constructValidReferrerForAuthority` builds `android-app://<package>`). With neither there is
+      no `Referer`, and the app's sheet gets the static page. `android-app` is a standard scheme in Chrome for
+      Android (`chrome/common/chrome_content_client.cc`), so the URL is canonicalised (host in lower case, path `/`)
+      and the default `strict-origin-when-cross-origin` keeps its origin: the header is `android-app://<package>/`.
+      The app must not set the Custom Tab's referrer policy to `no-referrer`.
+    - **What it still stops:** every web page. A page's referrer is its own `http(s)` URL (or nothing, with its
+      referrer policy), so a page that navigates, redirects by script or meta refresh, or frames a sheet to
+      `/connect-app` sends no `android-app://` value. An `intent://` link that targets Chrome is loaded as a plain
+      navigation in the same tab, without the link's extras (`ExternalNavigationHandler.isNavigationToSelf`), so a
+      page cannot launch a Custom Tab with a referrer of its choosing either.
+    - **What it does not stop:** an app on the phone can name any package in `Intent.EXTRA_REFERRER` (Chrome does not
+      check it against the sender); such an app can start the flow itself anyway, as an app on an iPhone can open a
+      sheet, so the gate never stood against local apps, and App Attest or Key Attestation does. A program other than
+      a browser sends any header it likes, but it has no person's session to approve with. And Chrome keeps the
+      `Referer` and `cross-site` across an HTTP redirect of the Custom Tab's first load, so a hostile hub that the
+      person added to the app can answer its own `/connect-app` with a redirect to the person's real hub (the
+      fragment, the app's challenge and state, comes along) and pass this gate. What stands then: the consent says to
+      continue only if the person started this in the app; the app checks that the callback's `iss` is the hub it
+      opened, and drops the code; and even an app that did not check would send the code to the hostile hub with a
+      Key Attestation made over the hostile hub's address, which the real hub refuses.
   - **App Attest at the exchange** (`FH_APP_ATTEST_APP_IDS`, on by default for the official app; docs/INSTALL.md, "App
     Attest"). The exchange takes a code only with an attestation, `key_id` and `attestation`, that Apple's App Attest
     made on the phone over a hash of this hub's address, the code and the verifier. The hub checks it offline, before

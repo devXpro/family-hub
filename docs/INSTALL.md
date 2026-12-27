@@ -776,7 +776,9 @@ With both:
   proof that it is the genuine app on a phone with a locked, verified system (docs/SECURITY.md, "App connect");
   discovery says `"android_key_attestation": true`. The iPhone app's App Attest works as before. The Android app opens
   the same `/connect-app` page and comes back through the same `FH_APP_SCHEME`, so it must use the hub's scheme
-  (`familyhub` unless you set another).
+  (`familyhub` unless you set another). Chrome marks the Custom Tab the page opens in as `cross-site`, with the app as
+  its referrer (`android-app://<applicationId>/`): the hub serves `/connect-app` to that request too, and still
+  refuses every other cross-site one (docs/SECURITY.md, "App connect").
 - **The hub fetches Google's revocation list**, `https://android.googleapis.com/attestation/status`, at start and
   then once an hour to once a day, as its `Cache-Control` says: allow the hub's outgoing HTTPS to
   `android.googleapis.com`. Until the first list loads, Android app connect is refused (the iPhone's is not). Check

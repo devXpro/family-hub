@@ -420,3 +420,154 @@ func TestConnectAppIsServedOnlyToItsOwnNavigations(t *testing.T) {
 		assert.Equal(t, http.StatusOK, get(p, "cross-site").Code, "%s is open to a cross-site navigation", p)
 	}
 }
+
+// testAndroid is an Android app the hub serves: an example applicationId and the SHA-256 of "a", no real app's.
+var testAndroid = core.AndroidApp{Package: "org.example.familyapp",
+	CertDigests: []string{"CA:97:81:12:CA:1B:BD:CA:FA:C2:31:B3:9A:23:DC:4D:A7:86:EF:F8:14:7C:4E:72:B9:80:77:85:AF:EE:48:BB"}}
+
+// customTab is the first load of an Android app's Chrome Custom Tab as Chrome sends it: cross-site, the app as the
+// referrer, a top-level document navigation (docs/SECURITY.md, "App connect"). Each change names a header to set
+// ("" deletes it).
+func customTab(path string, change map[string]string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	req.Header.Set("Referer", "android-app://org.example.familyapp/")
+	for k, v := range change {
+		if v == "" {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	return req
+}
+
+func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// TestConnectAppLetsTheAndroidAppsCustomTabThrough: a hub that serves an Android app also serves /connect-app to that
+// app's Custom Tab, which Chrome marks cross-site with the app as the referrer; every other cross-site or same-site
+// request still gets the static page, and the iPhone's requests are as before.
+func TestConnectAppLetsTheAndroidAppsCustomTabThrough(t *testing.T) {
+	h := engine(t, NewFS(testFS()).WithAndroidApp(testAndroid))
+	const vary = "Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Referer"
+
+	for name, change := range map[string]map[string]string{
+		"the origin form":                 nil,
+		"without the slash":               {"Referer": "android-app://org.example.familyapp"},
+		"a user activation":               {"Sec-Fetch-User": "?1"},
+		"the id in another case":          {"Referer": "android-app://Org.Example.FamilyApp/"},
+		"the iPhone's sheet":              {"Sec-Fetch-Site": "none", "Referer": "", "Sec-Fetch-Mode": "", "Sec-Fetch-Dest": ""},
+		"same-origin":                     {"Sec-Fetch-Site": "same-origin", "Referer": ""},
+		"no fetch metadata (old clients)": {"Sec-Fetch-Site": "", "Sec-Fetch-Mode": "", "Sec-Fetch-Dest": "", "Referer": ""},
+	} {
+		rec := serve(h, customTab("/connect-app", change))
+		assert.Equal(t, http.StatusOK, rec.Code, name)
+		assert.Contains(t, rec.Body.String(), `<div id="root">`, name)
+		assert.Equal(t, vary, rec.Header().Get("Vary"), name)
+	}
+
+	for name, change := range map[string]map[string]string{
+		"another app":                 {"Referer": "android-app://org.example.other/"},
+		"the app's id extended":       {"Referer": "android-app://org.example.familyapp.evil/"},
+		"the app's id with a suffix":  {"Referer": "android-app://org.example.familyappx"},
+		"a prefix of the app's id":    {"Referer": "android-app://org.example.family/"},
+		"a path after the app":        {"Referer": "android-app://org.example.familyapp/path"},
+		"two slashes":                 {"Referer": "android-app://org.example.familyapp//"},
+		"a query":                     {"Referer": "android-app://org.example.familyapp/?x"},
+		"no id":                       {"Referer": "android-app://"},
+		"a space before it":           {"Referer": " android-app://org.example.familyapp/"},
+		"a port":                      {"Referer": "android-app://org.example.familyapp:443/"},
+		"user info":                   {"Referer": "android-app://evil@org.example.familyapp/"},
+		"another case":                {"Referer": "ANDROID-APP://org.example.familyapp/"},
+		"a web page named like it":    {"Referer": "https://org.example.familyapp/"},
+		"plain http":                  {"Referer": "http://org.example.familyapp/"},
+		"no Referer":                  {"Referer": ""},
+		"an empty Referer":            {"Referer": " "},
+		"same-site":                   {"Sec-Fetch-Site": "same-site"},
+		"an unknown site":             {"Sec-Fetch-Site": "weird"},
+		"a fetch":                     {"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"},
+		"no-cors":                     {"Sec-Fetch-Mode": "no-cors"},
+		"a frame":                     {"Sec-Fetch-Dest": "iframe"},
+		"no Sec-Fetch-Mode":           {"Sec-Fetch-Mode": ""},
+		"no Sec-Fetch-Dest":           {"Sec-Fetch-Dest": ""},
+		"a nested navigation's mode":  {"Sec-Fetch-Mode": "nested-navigate"},
+		"the referrer only in Origin": {"Referer": "", "Origin": "android-app://org.example.familyapp"},
+	} {
+		rec := serve(h, customTab("/connect-app", change))
+		assert.Equal(t, http.StatusForbidden, rec.Code, name)
+		assert.Contains(t, rec.Body.String(), "Start again in the app", name)
+		assert.NotContains(t, rec.Body.String(), `<div id="root">`, name)
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"), name)
+		assert.Equal(t, vary, rec.Header().Get("Vary"), name)
+	}
+
+	// Chrome writes an applicationId with capitals in lower case.
+	upper := core.AndroidApp{Package: "org.example.FamilyApp", CertDigests: testAndroid.CertDigests}
+	assert.Equal(t, http.StatusOK, serve(engine(t, NewFS(testFS()).WithAndroidApp(upper)), customTab("/connect-app", nil)).Code)
+
+	// Two Referer headers are no single answer.
+	req := customTab("/connect-app", nil)
+	req.Header.Add("Referer", "android-app://org.example.familyapp/")
+	assert.Equal(t, http.StatusForbidden, serve(h, req).Code, "two Referers")
+
+	// A HEAD of the Custom Tab's request passes alike; the other routes are not gated and vary by nothing of it.
+	assert.Equal(t, http.StatusOK, serve(h, func() *http.Request {
+		r := customTab("/connect-app", nil)
+		r.Method = http.MethodHead
+		return r
+	}()).Code, "HEAD")
+	for _, p := range []string{"/join", "/connect", "/"} {
+		rec := serve(h, customTab(p, map[string]string{"Referer": "https://evil.example/"}))
+		assert.Equal(t, http.StatusOK, rec.Code, p)
+		assert.NotContains(t, rec.Header().Values("Vary"), vary, p)
+	}
+}
+
+// TestConnectAppWithoutTheAndroidApp: a hub that serves no Android app, or one that only takes its pushes (an
+// applicationId without signing digests, so no Android app connect), refuses the Custom Tab's request like any
+// cross-site one, with the iPhone's gate unchanged.
+func TestConnectAppWithoutTheAndroidApp(t *testing.T) {
+	for name, rt := range map[string]*Routes{
+		"no Android app":      NewFS(testFS()),
+		"the zero app":        NewFS(testFS()).WithAndroidApp(core.AndroidApp{}),
+		"no signing digests":  NewFS(testFS()).WithAndroidApp(core.AndroidApp{Package: testAndroid.Package}),
+		"digests, no package": NewFS(testFS()).WithAndroidApp(core.AndroidApp{CertDigests: testAndroid.CertDigests}),
+	} {
+		h := engine(t, rt)
+		for _, ref := range []string{"android-app://org.example.familyapp/", "android-app://org.example.familyapp"} {
+			rec := serve(h, customTab("/connect-app", map[string]string{"Referer": ref}))
+			assert.Equal(t, http.StatusForbidden, rec.Code, "%s, %s", name, ref)
+			assert.Contains(t, rec.Body.String(), "Start again in the app", name)
+			assert.Equal(t, []string{"Sec-Fetch-Site"}, rec.Header().Values("Vary"), name)
+		}
+		for _, site := range []string{"", "none", "same-origin"} {
+			rec := serve(h, customTab("/connect-app", map[string]string{"Sec-Fetch-Site": site, "Referer": ""}))
+			assert.Equal(t, http.StatusOK, rec.Code, "%s, site %q", name, site)
+			assert.Equal(t, "Sec-Fetch-Site", rec.Header().Get("Vary"), "%s, site %q", name, site)
+		}
+	}
+}
+
+// TestModuleWithAndroidApp: Module reads core.AndroidApp from the graph, so the Custom Tab passes the gate (the
+// document, or 503 before `make web`; never the static page).
+func TestModuleWithAndroidApp(t *testing.T) {
+	var routes []core.RouteRegistrar
+	app := fxtest.New(t,
+		fx.Supply(zap.NewNop(), testAndroid),
+		Module,
+		fx.Invoke(fx.Annotate(func(rs []core.RouteRegistrar) { routes = rs }, fx.ParamTags(`group:"routes"`))),
+	)
+	app.RequireStart()
+	defer app.RequireStop()
+	require.Len(t, routes, 1)
+	h := engine(t, routes[0])
+	assert.Contains(t, []int{http.StatusOK, http.StatusServiceUnavailable}, serve(h, customTab("/connect-app", nil)).Code)
+	assert.Equal(t, http.StatusForbidden,
+		serve(h, customTab("/connect-app", map[string]string{"Referer": "android-app://org.example.other/"})).Code)
+}

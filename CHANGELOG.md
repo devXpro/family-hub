@@ -18,6 +18,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   carries `<meta name="fh-app-android" content="on">` so that a gatekeeper UI that knows it offers "Open in the app" on
   Android phones. `FH_APP_ATTEST_APP_IDS=none` together with the digests stops the start. Without the digests nothing
   changes: the same documents byte for byte, and no call to Google.
+  - `/connect-app` also serves the Android app's Custom Tab, which Chrome marks `cross-site`: such a request passes the
+    gate only on a hub with the Android app, with exactly one `Referer` that is `android-app://<applicationId>/` (or
+    without the slash), `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`; the answer then varies by those
+    headers too. No web page can send that referrer, so every other cross-site or same-site navigation still gets
+    "Start again in the app"; the iPhone's sheet and a hub without the Android app are unchanged
+    (docs/SECURITY.md, "App connect").
 
 ### Changed
 

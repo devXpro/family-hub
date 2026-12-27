@@ -71,14 +71,22 @@ var publicName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+$`
 type params struct {
 	fx.In
 
-	Log   *zap.Logger
-	Links core.AppLinks `optional:"true"`
+	Log     *zap.Logger
+	Links   core.AppLinks   `optional:"true"`
+	Android core.AndroidApp `optional:"true"`
 }
 
-// Module provides the SPA's routes to the hub (group "routes"). It needs a *zap.Logger; core.AppLinks are optional.
+// Module provides the SPA's routes to the hub (group "routes"). It needs a *zap.Logger; core.AppLinks and
+// core.AndroidApp are optional.
 var Module = fx.Module("web",
 	fx.Provide(fx.Annotate(
-		func(p params) (core.RouteRegistrar, error) { return embedded(slogzap.New(p.Log), p.Links) },
+		func(p params) (core.RouteRegistrar, error) {
+			rt, err := embedded(slogzap.New(p.Log), p.Links)
+			if err != nil {
+				return nil, err
+			}
+			return rt.WithAndroidApp(p.Android), nil
+		},
 		fx.ResultTags(`group:"routes"`),
 	)),
 )
@@ -86,7 +94,17 @@ var Module = fx.Module("web",
 // Routes serves one SPA build on the hub's engine.
 type Routes struct {
 	core.RouteRegistrar
-	public []string // the top-level files besides index.html, e.g. "theme.js"
+	public  []string // the top-level files besides index.html, e.g. "theme.js"
+	android string   // the applicationId of the Android app the hub serves (core.AndroidApp.On), or ""
+}
+
+// WithAndroidApp lets the Android app's Custom Tab through the gate of /connect-app (connectAppGate) when the hub
+// serves that app (core.AndroidApp.On); without it the gate is the iPhone's alone.
+func (rt *Routes) WithAndroidApp(app core.AndroidApp) *Routes {
+	if app.On() {
+		rt.android = app.Package
+	}
+	return rt
 }
 
 // New serves the build embedded in the binary. Before `make web` it answers 503 with a short hint, and says so in the
@@ -192,26 +210,63 @@ func startAgainCSP() string {
 // document, so it cannot bounce a person's sheet to their real hub (docs/SECURITY.md, "App connect"). /join has no
 // such check: its fragment never reaches the server and invites are opened from anywhere. The answer varies by the
 // header, so no cache hands one answer to the other kind of request.
-func connectAppGate(c *gin.Context) {
-	if c.Request.URL.Path != connectAppPath {
-		return
+//
+// android is the applicationId of the Android app the hub serves, or "". Chrome marks the first load of an app's
+// Custom Tab cross-site (it navigates from an opaque origin, since an intent's sender is not trusted) and gives it the
+// app as the referrer, android-app://<applicationId>/. With android set, a cross-site request also passes when it is
+// that app's Custom Tab (androidCustomTab), and the answer varies by Referer, Sec-Fetch-Mode and Sec-Fetch-Dest too.
+// No web page can make Chrome send an android-app:// Referer (a page's referrer is its own URL); an app on the phone
+// can, and an HTTP redirect of the Custom Tab's first load keeps it (docs/SECURITY.md, "App connect", says what that
+// leaves). Without android the gate is the iPhone's alone, byte for byte.
+func connectAppGate(android string) gin.HandlerFunc {
+	vary := "Sec-Fetch-Site"
+	if android != "" {
+		vary = "Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Referer"
 	}
-	c.Header("Vary", "Sec-Fetch-Site")
-	switch c.GetHeader("Sec-Fetch-Site") {
-	case "", "none", "same-origin":
-		return
+	return func(c *gin.Context) {
+		if c.Request.URL.Path != connectAppPath {
+			return
+		}
+		c.Header("Vary", vary)
+		switch c.GetHeader("Sec-Fetch-Site") {
+		case "", "none", "same-origin":
+			return
+		case "cross-site":
+			if android != "" && androidCustomTab(c.Request.Header, android) {
+				return
+			}
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Security-Policy", startAgainCSP())
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Header("X-Frame-Options", "DENY")
+		c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte(startAgain))
+		c.Abort()
 	}
-	c.Header("Cache-Control", "no-store")
-	c.Header("Content-Security-Policy", startAgainCSP())
-	c.Header("Referrer-Policy", "no-referrer")
-	c.Header("X-Frame-Options", "DENY")
-	c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte(startAgain))
-	c.Abort()
+}
+
+// androidAppReferrer is the scheme of the referrer Chrome gives a page that an Android app opened.
+const androidAppReferrer = "android-app://"
+
+// androidCustomTab reports whether h is the top-level document navigation of the Android app pkg's Custom Tab: one
+// Referer, android-app://<pkg>/ (Chrome's form) or android-app://<pkg>, and Sec-Fetch-Mode navigate, Sec-Fetch-Dest
+// document. Chrome writes the applicationId in lower case (android-app is a standard scheme there, so its host is
+// canonicalised), so the id compares without case; anything else around it, a port, a path or a longer id, fails.
+func androidCustomTab(h http.Header, pkg string) bool {
+	refs := h.Values("Referer")
+	if len(refs) != 1 {
+		return false
+	}
+	id, ok := strings.CutPrefix(refs[0], androidAppReferrer)
+	if !ok || !strings.EqualFold(strings.TrimSuffix(id, "/"), pkg) {
+		return false
+	}
+	return h.Get("Sec-Fetch-Mode") == "navigate" && h.Get("Sec-Fetch-Dest") == "document"
 }
 
 // RegisterRoutes puts connectAppGate in front of the routes of the SPA (the engine runs it for the routes added after
 // it; it looks at one path only) and then mounts them.
 func (rt *Routes) RegisterRoutes(r *gin.Engine) {
-	r.Use(connectAppGate)
+	r.Use(connectAppGate(rt.android))
 	rt.RouteRegistrar.RegisterRoutes(r)
 }

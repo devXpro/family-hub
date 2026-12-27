@@ -421,7 +421,12 @@ Packages worth knowing:
   reconcile, the requests-channel adapter, the superadmin routes with step-up), `internal/modules`
   (`TestJobsDrainTheWorkers`) and `internal/gateway` (`TestCallerReleaseWorker`: the release's identity through both
   verifiers).
-- `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent.
+- `internal/web` also checks that `/connect-app` is served only to `Sec-Fetch-Site` none, same-origin or absent, and
+  on a hub with the Android app also to that app's Custom Tab (cross-site, `Referer: android-app://<applicationId>/`
+  or without the slash, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`): another app, a longer or shorter id,
+  a path, a port, an `https` referrer, no referrer, two of them, same-site or a fetch still get the static page, and a
+  hub without the app (or with an applicationId but no digests) answers it exactly as before.
+  `TestEndToEndAndroidAppConnect` sends the Custom Tab's request through the real graph.
 - `internal/wellknown`, `internal/core` (`applinks.go`): the iPhone app's public documents (the apple-app-site-association
   and the discovery document: their bodies, headers, `404` when not configured, no redirect) and the checks of
   `FH_APPLE_APP_IDS`, `FH_APP_SCHEME`, `FH_APP_STORE_URL` and `FH_APP_NAME`; `internal/web` also checks their meta tags in the page.

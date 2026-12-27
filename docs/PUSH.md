@@ -215,7 +215,9 @@ what the iPhone app does:
   `app_attest` alone) the app takes the other ways in. The callback scheme is `app.scheme`, the same as the iPhone
   app's (`familyhub` by default): the Android app registers that scheme.
 - **App connect** (MCP Gatekeeper's docs/NATIVE.md, "App connect" and "Android Key Attestation"): the app opens
-  `<public_url>/connect-app#c=…&s=…` (or `/join#t=…&c=…&s=…` for a scanned link) in a Custom Tab, takes
+  `<public_url>/connect-app#c=…&s=…` (or `/join#t=…&c=…&s=…` for a scanned link) in a Custom Tab whose referrer is
+  the app, `android-app://<applicationId>` (Chrome's default with a `CustomTabsSession`, or `Intent.EXTRA_REFERRER`;
+  never the referrer policy `no-referrer`: without it `/connect-app` answers `403` "Start again in the app"), takes
   `<scheme>://connect?code=…&state=…&iss=…`, checks `state` and that `iss` is the hub's origin, then makes a key in the
   Android Keystore whose attestation challenge is `SHA-256("mcp-gatekeeper-app-connect-v1\n" + public_url + "\n" +
   code + "\n" + verifier)` and sends `POST /api/auth/app-connect/token` with `"attestation_format": "android-key"` and

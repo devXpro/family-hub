@@ -84,6 +84,25 @@ func TestEndToEndAndroidAppConnect(t *testing.T) {
 	assert.Contains(t, string(body), `<meta name="fh-app-scheme" content="familyhub" />`+
 		`<meta name="fh-app-name" content="Family Hub AI" /><meta name="fh-app-android" content="on" /></head>`)
 
+	// The Android app's Custom Tab gets /connect-app although Chrome marks it cross-site; another app's does not.
+	for referrer, want := range map[string]int{
+		"android-app://org.example.familyapp/":   http.StatusOK,
+		"android-app://org.example.otherapp/":    http.StatusForbidden,
+		"https://org.example.familyapp.example/": http.StatusForbidden,
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, h.url+"/connect-app", nil)
+		require.NoError(t, err)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		req.Header.Set("Sec-Fetch-Mode", "navigate")
+		req.Header.Set("Sec-Fetch-Dest", "document")
+		req.Header.Set("Referer", referrer)
+		resp, err := (&http.Client{Transport: h.transport()}).Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, want, resp.StatusCode, referrer)
+		assert.Equal(t, "Sec-Fetch-Site, Sec-Fetch-Mode, Sec-Fetch-Dest, Referer", resp.Header.Get("Vary"), referrer)
+	}
+
 	// Alice approves a connection on the web page.
 	link := h.adminRun("setup-link")
 	i := strings.Index(link, h.url+"/setup#t=")
