@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-27
+
 ### Added
 
 - **Android app connect, opt-in** ([docs/INSTALL.md, "The Android app"](docs/INSTALL.md#the-android-app)):
@@ -1378,7 +1380,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.22.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.23.0...HEAD
+[1.23.0]: https://github.com/devXpro/family-hub/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/devXpro/family-hub/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/devXpro/family-hub/compare/v1.20.1...v1.21.0
 [1.20.1]: https://github.com/devXpro/family-hub/compare/v1.20.0...v1.20.1
