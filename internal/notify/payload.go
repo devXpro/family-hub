@@ -32,8 +32,33 @@ type Plain struct {
 	Exp        int64  `json:"exp,omitempty"`  // calls: when it stops ringing; confirmations: their end
 	Cap        string `json:"cap,omitempty"`  // calls and confirmations: the device's own capability
 	API        string `json:"api,omitempty"`  // calls and confirmations: the public API
-	// quiet is a hub alert without a sound (Item.Quiet): it changes the outer payload only, never the sealed JSON.
-	quiet bool
+	// quiet is a hub alert without a sound (Item.Quiet), and collapse the collapse id of a hub alert of a group
+	// (Item.Collapse). On Apple they change the outer payload and the request only, never the sealed JSON; an Android
+	// phone's push has no place for them but the sealed JSON (fcmPlain).
+	quiet    bool
+	collapse string
+}
+
+// fcmPlain is the sealed JSON of an Android phone's push: Plain, then what an iPhone's push says outside the seal,
+// which an FCM data message holds only in the clear (docs/PUSH.md, "Android"): quiet, as a quiet alert's aps has no
+// sound, and collapse, as its apns-collapse-id. Empty fields are left out.
+type fcmPlain struct {
+	Plain
+	Quiet    bool   `json:"quiet,omitempty"`
+	Collapse string `json:"collapse,omitempty"`
+}
+
+// sealedJSON is the JSON sealed in a push of shape: p, and for shapeFCM its quiet and collapse too.
+func sealedJSON(p Plain, shape string) ([]byte, error) {
+	var v any = p
+	if shape == shapeFCM {
+		v = fcmPlain{Plain: p, Quiet: p.quiet, Collapse: p.collapse}
+	}
+	b, err := marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("notify: encode the payload: %w", err)
+	}
+	return b, nil
 }
 
 // KindTest is the kind of a hub-originated test call or alert in a payload: no module, no title.
@@ -128,9 +153,9 @@ func buildPayload(p Plain, shape string, t sealTarget) ([]byte, error) {
 		pushType = pushrelay.PushVoIP // the same {"r","s"}
 	}
 	fits := func(p Plain) (bool, error) {
-		plain, err := marshal(p)
+		plain, err := sealedJSON(p, shape)
 		if err != nil {
-			return false, fmt.Errorf("notify: encode the payload: %w", err)
+			return false, err
 		}
 		s := strings.Repeat("A", sealedSize(len(plain)))
 		outer, err := outerPayload(pushType, timeSensitive(p), p.quiet, t.device, s)
@@ -143,9 +168,9 @@ func buildPayload(p Plain, shape string, t sealTarget) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := marshal(p)
+	plain, err := sealedJSON(p, shape)
 	if err != nil {
-		return nil, fmt.Errorf("notify: encode the payload: %w", err)
+		return nil, err
 	}
 	s, err := Seal(t.key, t.bundle, t.device, plain)
 	if err != nil {

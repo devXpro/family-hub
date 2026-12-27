@@ -119,12 +119,103 @@ func TestFCMCallAndAlert(t *testing.T) {
 		}
 	}
 
-	for _, kind := range []string{"call", "alert"} {
+	for i, kind := range []string{"call", "alert"} {
 		a := e.do(aliceBrowser, http.MethodPost, "/api/me/devices/"+d.ID+"/test", map[string]any{"kind": kind})
 		require.Equal(t, http.StatusAccepted, a.code, kind)
 		e.deliver(a.body["id"].(string))
+		pushes = e.relay.pushes()
+		require.Len(t, pushes, 3+i, kind)
+		req := pushes[2+i]
+		assert.Equal(t, pushrelay.ServiceFCM, req.Service, kind)
+		assert.Equal(t, []string{pushrelay.PushVoIP, pushrelay.PushAlert}[i], req.PushType, kind)
+		p, _ := e.open(req)
+		assert.Equal(t, KindTest, p.Kind, kind)
 	}
-	assert.Len(t, e.relay.pushes(), 4)
+}
+
+// sealedKeys is the sealed JSON of push req, every key as the app reads it.
+func (e *env) sealedKeys(req pushrelay.SendRequest) map[string]any {
+	e.t.Helper()
+	var outer struct{ R, S string }
+	require.NoError(e.t, json.Unmarshal(req.Payload, &outer))
+	d, err := e.st.GetDevice(ctx, outer.R)
+	require.NoError(e.t, err)
+	padded, err := Open(e.devKeys[outer.R], AAD(d.Bundle, outer.R), outer.S)
+	require.NoError(e.t, err)
+	var m map[string]any
+	require.NoError(e.t, json.Unmarshal(Unpad(padded), &m))
+	return m
+}
+
+// TestFCMQuietAndCollapse: an FCM push has no aps and no collapse id, so what an iPhone's hub alert says there travels
+// sealed to an Android phone: "quiet": true for a quiet one, and "collapse", its group's apns-collapse-id, for one of a
+// group. An alert without a group has no collapse (the app replaces by its id, as Apple does), and an iPhone's sealed
+// JSON never has either.
+func TestFCMQuietAndCollapse(t *testing.T) {
+	e := newAndroidEnv(t)
+	e.fcmPhone("dAlice-Android-00001", nil)
+	e.device("dAlice-iPhone-000001", alice, false)
+	group := "tunnel|f-0123456789abcdef|1766402520000"
+	for _, kind := range []string{"down", "restored"} {
+		require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice},
+			Key: group + "|" + kind, Title: "Home tunnel", Body: kind, Group: group, Quiet: kind == "restored"}))
+		e.deliver(e.hubItem(group+"|"+kind, alice).ID)
+	}
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice}, Key: "lone",
+		Title: "x"}))
+	e.deliver(e.hubItem("lone", alice).ID)
+	var android, iphone []pushrelay.SendRequest
+	for _, req := range e.relay.pushes() {
+		if req.Service == pushrelay.ServiceFCM {
+			android = append(android, req)
+		} else {
+			iphone = append(iphone, req)
+		}
+	}
+	require.Len(t, android, 3)
+	require.Len(t, iphone, 3)
+	collapse := iphone[0].CollapseID
+	require.Len(t, collapse, 32)
+
+	down, back, lone := e.sealedKeys(android[0]), e.sealedKeys(android[1]), e.sealedKeys(android[2])
+	assert.Equal(t, collapse, down["collapse"], "the iPhone's apns-collapse-id")
+	assert.Equal(t, collapse, back["collapse"], "the restored replaces the down")
+	assert.NotContains(t, down, "quiet")
+	assert.Equal(t, true, back["quiet"])
+	assert.Equal(t, "restored", back["body"])
+	assert.NotContains(t, lone, "collapse")
+	assert.NotContains(t, lone, "quiet")
+	for _, req := range android {
+		assert.Empty(t, req.CollapseID)
+		assert.NotContains(t, string(req.Payload), "aps")
+	}
+	for i, req := range iphone {
+		m := e.sealedKeys(req)
+		assert.NotContains(t, m, "quiet", i)
+		assert.NotContains(t, m, "collapse", i)
+	}
+	_, outer := e.open(iphone[1])
+	assert.Equal(t, "passive", outer["aps"].(map[string]any)["interruption-level"])
+}
+
+// TestFCMHubAlertLanguage: an Android phone that takes alerts says the person's language for a hub alert as an iPhone
+// does, when it was used last; one without an FCM token does not.
+func TestFCMHubAlertLanguage(t *testing.T) {
+	e := newAndroidEnv(t)
+	phone := e.device("dAlice-iPhone-000001", alice, false)
+	phone.Lang, phone.LastUsedAt = "de", e.clk.now().Add(-time.Hour)
+	require.NoError(t, e.st.PutDevice(ctx, phone))
+	android := e.fcmPhone("dAlice-Android-00001", nil)
+	android.Lang, android.LastUsedAt = "ru", e.clk.now()
+	require.NoError(t, e.st.PutDevice(ctx, android))
+	mute := e.fcmPhone("dAlice-Android-00002", nil)
+	mute.Lang, mute.LastUsedAt, mute.FCMToken = "uk", e.clk.now().Add(time.Hour), ""
+	require.NoError(t, e.st.PutDevice(ctx, mute))
+	texts := map[string]HubText{"ru": {Title: "Туннель не работает"}, "de": {Title: "Der Tunnel ist aus"},
+		"uk": {Title: "Тунель не працює"}}
+	require.NoError(t, e.svc.SendHubAlert(ctx, HubAlert{Account: accA, People: []core.PersonID{alice}, Key: "k",
+		Title: "The tunnel is down", Texts: texts}))
+	assert.Equal(t, "Туннель не работает", e.hubItem("k", alice).Title)
 }
 
 // TestFCMConfirm: an Android phone with keys and an FCM token gets a confirmation's push, sealed as an iPhone's,
@@ -152,7 +243,7 @@ func TestFCMConfirm(t *testing.T) {
 
 // TestFCMLargestCallFits: every field at the longest the contract and the hub allow, in the characters that cost the
 // most bytes, fits FCM's 4096 bytes of a data message with a device id of 64 characters: body and speech are
-// shortened, nothing else. A confirmation at its longest fits whole.
+// shortened, nothing else. A confirmation at its longest fits whole, and a quiet hub alert of a group keeps its title.
 func TestFCMLargestCallFits(t *testing.T) {
 	const (
 		four = "🙂"
@@ -175,6 +266,8 @@ func TestFCMLargestCallFits(t *testing.T) {
 			ModuleName: strings.Repeat(sep, 40) + " · " + strings.Repeat("m", 31), Title: strings.Repeat(four, 100),
 			Code: strings.Repeat("9", 8), Urgent: true, T0: 1765357200000, Exp: 1765357260000,
 			Cap: strings.Repeat("c", 43), API: hub + PublicPrefix},
+		{V: 1, Hub: hub, Kind: contract.NotifyAlert, ID: "ntf_aaaaaaaaaaaaaaaa", Title: strings.Repeat(four, 100),
+			Body: strings.Repeat(four, 500), T0: 1765357200000, quiet: true, collapse: strings.Repeat("c", 32)},
 	} {
 		b, err := buildPayload(worst, shapeFCM, sealTarget{key: key, bundle: androidApp, device: device})
 		require.NoError(t, err, worst.Kind)
