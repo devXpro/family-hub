@@ -401,6 +401,125 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
     }
 
+    // MARK: LIVE-SPEC: the address bar, «Paste», ripples
+
+    /// The paste control above ⌨: the system `PasteButton` (its own label), by the identifier or the label.
+    private func pasteButton(_ app: XCUIApplication) -> XCUIElement {
+        let byID = element(app, "live.paste")
+        return byID.exists ? byID : app.buttons["Paste"]
+    }
+
+    /// Watch: the domain shows read-only; no ↻, no editing, no «Paste». Control (after «Take control») has them.
+    func testWatchShowsTheDomainWithoutEditReloadOrPaste() throws {
+        let (app, log) = launch("watch")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Take control"].waitForExistence(timeout: 5))
+        let address = element(app, "live.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 5), "the domain shows in watch")
+        XCTAssertEqual(address.value as? String, "shop.example.net")
+        XCTAssertFalse(app.buttons["live.reload"].exists, "no ↻ in watch")
+        XCTAssertFalse(pasteButton(app).exists, "no «Paste» in watch")
+        address.tap()
+        XCTAssertFalse(app.textFields["live.address.field"].waitForExistence(timeout: 1.5), "no editing in watch")
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello"])
+
+        try UITestLaunch.tapButton(app, "Take control")
+        XCTAssertTrue(app.buttons["live.reload"].waitForExistence(timeout: 5), "↻ in control")
+        XCTAssertEqual(app.buttons["live.reload"].label, "Reload page")
+        XCTAssertTrue(until { self.pasteButton(app).exists }, "«Paste» in control")
+        let paste = pasteButton(app), keys = app.buttons["live.keyboard"], stick = element(app, "live.stick")
+        XCTAssertTrue(keys.exists)
+        // Stacked: «Paste» directly above ⌨, both above the stick (its default corner is the bottom right).
+        XCTAssertLessThan(paste.frame.midY, keys.frame.midY)
+        XCTAssertLessThan(keys.frame.midY, stick.frame.midY)
+        XCTAssertEqual(paste.frame.midX, keys.frame.midX, accuracy: 2)
+    }
+
+    /// A tap on the pill edits the full address; Go sends `navigate` with a bare host made https, and the pill shows
+    /// the new domain. A refused address comes back as the notice line.
+    func testEditingTheAddressNavigatesAndARefusalShowsAsALine() throws {
+        let (app, log) = launch("live")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: done)
+        waitForExpectations(timeout: 5)
+        let address = element(app, "live.address")
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertEqual(address.value as? String, "shop.example.net")
+
+        func go(_ text: String) {
+            address.tap()
+            let field = app.textFields["live.address.field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "the pill turns into a field")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "with the keyboard")
+            let current = field.value as? String ?? ""
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 1))
+            field.typeText(text + "\n")
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Go closes the field")
+        }
+
+        go("4pda.to")
+        XCTAssertTrue(until { self.received(log).contains { $0["t"] as? String == "navigate" } })
+        let nav = received(log).filter { $0["t"] as? String == "navigate" }
+        XCTAssertEqual(nav.map { $0["url"] as? String }, ["https://4pda.to"])
+        XCTAssertTrue(until { address.value as? String == "4pda.to" }, "the pill shows the new domain")
+
+        go("refused.example")
+        let notice = element(app, "live.notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the refusal's line")
+        XCTAssertEqual(notice.label, "This address is closed to the browser")
+        XCTAssertEqual(received(log).filter { $0["t"] as? String == "navigate" }.last?["url"] as? String,
+                       "https://refused.example")
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 8), "the line goes by itself")
+    }
+
+    /// «Cancel» closes the field without sending anything; ↻ sends `reload`.
+    func testReloadSendsReloadAndCancelSendsNothing() throws {
+        let (app, log) = launch("live")
+        XCTAssertTrue(app.images["Page screen"].waitForExistence(timeout: 10))
+        let reload = app.buttons["live.reload"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons["Done"])
+        waitForExpectations(timeout: 5)
+        element(app, "live.address").tap()
+        XCTAssertTrue(app.textFields["live.address.field"].waitForExistence(timeout: 5))
+        app.buttons["live.address.cancel"].tap()
+        XCTAssertTrue(app.textFields["live.address.field"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(reload.waitForExistence(timeout: 5))
+        reload.tap()
+        XCTAssertTrue(until { self.received(log).last?["t"] as? String == "reload" })
+        XCTAssertEqual(received(log).compactMap { $0["t"] as? String }, ["hello", "reload"])
+    }
+
+    /// The ripples drawn so far, from the debug probe's value ("person N, agent M").
+    private func ripples(_ app: XCUIApplication) -> (person: Int, agent: Int) {
+        let value = element(app, "live.ripples").value as? String ?? ""
+        let n = value.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        return n.count == 2 ? (n[0], n[1]) : (-1, -1)
+    }
+
+    /// The assistant's clicks (`tap`) draw its ring while the person watches; in control the person's own tap draws
+    /// theirs.
+    func testAnAgentClickDrawsARippleAndThePersonsTapToo() throws {
+        let (app, _) = launch("agent")
+        let page = app.images["Page screen"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "live.ripples").waitForExistence(timeout: 5))
+        XCTAssertTrue(until(8) { self.ripples(app).agent >= 2 }, "agent rings: \(ripples(app))")
+        XCTAssertEqual(ripples(app).person, 0, "watching: the person's taps draw nothing")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        UITestLaunch.pause(0.5)
+        XCTAssertEqual(ripples(app).person, 0)
+
+        try UITestLaunch.tapButton(app, "Take control")
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: app.buttons["Done"])
+        waitForExpectations(timeout: 5)
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.75)).tap()
+        XCTAssertTrue(until { self.ripples(app).person == 1 }, "the person's ring: \(ripples(app))")
+    }
+
     /// The states beyond the mock-ups (D-B4): a title, a text and one action each. `gone` (4004) is the closed card,
     /// never «No access».
     func testIdleNoAccessGoneAndUnavailableHaveOneActionEach() throws {

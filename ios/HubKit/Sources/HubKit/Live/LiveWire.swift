@@ -16,6 +16,12 @@ public enum LiveWire {
     public static let maxText = 8 << 10
     /// The largest text a `text` input may carry, in UTF-8 bytes (`LiveMaxTextInput`).
     public static let maxTextInput = 4 << 10
+    /// The most characters (Unicode scalars, Go's runes) one paste may carry in all its parts (`LivePasteMax`).
+    public static let pasteMax = 20000
+    /// The most bytes of text one `paste` part carries, counted as its JSON encodes it (`LivePastePartBytes`): a long
+    /// paste goes in parts, as one message over `maxText` makes the hub close the viewer (4008), and text that JSON
+    /// escapes (quotes, backslashes, control characters) goes in smaller ones.
+    public static let pastePartBytes = 6000
     /// A frame's size before the module's `meta` says otherwise.
     public static let defaultSize = LiveSize(width: 1280, height: 800)
 
@@ -215,13 +221,17 @@ public enum LiveMessage: Sendable, Equatable {
     case focus(LiveFocus)
     /// One JPEG frame: the bytes after the type byte, not decoded yet.
     case frame(Data)
+    /// Where the assistant clicked, 0…1 over the frame (optional: the viewer draws the agent's ripple there).
+    case tap(x: Double, y: Double)
+    /// A calm result line about the person's own request (optional).
+    case notice(LiveNotice)
 
     /// The hub's `session`.
     public var isSession: Bool {
         if case .session = self { true } else { false }
     }
 
-    /// A text message: `session`, `meta`, `state` or `focus`; nil for anything else (another type, bad JSON, too long), which
+    /// A text message: `session`, `meta`, `state`, `focus`, `tap` or `notice`; nil for anything else (another type, bad JSON, too long), which
     /// the viewer skips as the contract says.
     public static func decode(text: String) -> LiveMessage? {
         decode(textData: Data(text.utf8))
@@ -252,6 +262,14 @@ public enum LiveMessage: Sendable, Equatable {
             return .state(LiveModuleState(state: state, reason: LiveText.clean(obj["reason"] as? String ?? "")))
         case "focus":
             return .focus(LiveFocus.decode(obj))
+        case "tap":
+            // Only the agent's clicks come: the person's own taps are drawn on the phone and never echoed.
+            guard obj["by"] as? String == "agent", let x = obj["x"] as? NSNumber, let y = obj["y"] as? NSNumber,
+                  x.doubleValue.isFinite, y.doubleValue.isFinite
+            else { return nil }
+            return .tap(x: LiveInput.unit(x.doubleValue), y: LiveInput.unit(y.doubleValue))
+        case "notice":
+            return LiveNotice.decode(obj).map { .notice($0) }
         default:
             return nil
         }
@@ -267,6 +285,46 @@ public enum LiveMessage: Sendable, Equatable {
         let start = jpeg.startIndex
         guard jpeg[start] == 0xFF, jpeg[start + 1] == 0xD8, jpeg[start + 2] == 0xFF else { return nil }
         return .frame(Data(jpeg))
+    }
+}
+
+/// The module's `notice`: the result of the person's `paste` or `navigate`, by a code the viewers know. Any other code
+/// is skipped. The app shows its own words for it, never the module's.
+public enum LiveNotice: Sendable, Hashable {
+    /// `address_refused`: the address is closed to the browser (its scheme or host); the page stays.
+    case addressRefused
+    /// `nothing_focused`: a paste came with no editable field focused.
+    case nothingFocused
+    /// `navigate_failed`: the address was allowed but the page did not open.
+    case navigateFailed
+    /// `paste_partial`: `n` of `of` characters went in.
+    case pastePartial(n: Int, of: Int)
+    /// `paste_done`: all of it went in, `n` of `of` characters (both 0 when the module did not count them: the viewer
+    /// stays silent then).
+    case pasteDone(n: Int, of: Int)
+
+    static func decode(_ obj: [String: Any]) -> LiveNotice? {
+        switch obj["code"] as? String {
+        case "address_refused": return .addressRefused
+        case "nothing_focused": return .nothingFocused
+        case "navigate_failed": return .navigateFailed
+        case "paste_done":
+            guard let n = count(obj["n"]), let of = count(obj["of"]), n <= of else { return .pasteDone(n: 0, of: 0) }
+            return .pasteDone(n: n, of: of)
+        case "paste_partial":
+            guard let n = count(obj["n"]), let of = count(obj["of"]), n <= of, of > 0 else { return nil }
+            return .pastePartial(n: n, of: of)
+        default: return nil
+        }
+    }
+
+    /// A whole count of characters, 0…10 000 000; nil for anything else (no Int conversion that could trap on a
+    /// 32-bit watch).
+    private static func count(_ v: Any?) -> Int? {
+        guard let d = (v as? NSNumber)?.doubleValue, d.isFinite, d >= 0, d <= 10_000_000, d == d.rounded() else {
+            return nil
+        }
+        return Int(d)
     }
 }
 
@@ -295,8 +353,16 @@ public enum LiveInput: Sendable, Equatable {
     case take
     /// The viewer's size in points and its pixel scale.
     case hello(width: Int, height: Int, scale: Double)
+    /// Part `part` of `parts` (from 1) of the phone's clipboard text for the page's focused field: each part at most
+    /// `LiveWire.pastePartBytes` as JSON encodes it, cut on rune boundaries, sent in order; the module inserts each as it comes
+    /// (`pasteParts` makes them).
+    case paste(String, part: Int, parts: Int)
+    /// An address for the active tab; the module applies the agent's own rules to it.
+    case navigate(String)
+    /// Reload the active tab.
+    case reload
 
-    /// The message's JSON text; nil for a text over the limit.
+    /// The message's JSON text; nil for a text over its limit, or a message over `LiveWire.maxText` bytes.
     public var json: String? {
         var m = Wire(t: "")
         switch self {
@@ -315,11 +381,66 @@ public enum LiveInput: Sendable, Equatable {
             m = Wire(t: "take")
         case .hello(let w, let h, let scale):
             m = Wire(t: "hello", w: w, h: h, scale: scale.isFinite ? scale : 1)
+        case .paste(let s, let part, let parts):
+            guard !s.isEmpty, (1...max(parts, 1)).contains(part), Self.escapedLength(s) <= LiveWire.pastePartBytes,
+                  parts <= LiveWire.pasteMax
+            else { return nil }
+            m = Wire(t: "paste", text: s, part: part, parts: parts)
+        case .navigate(let url):
+            guard !url.isEmpty else { return nil }
+            m = Wire(t: "navigate", url: url)
+        case .reload:
+            m = Wire(t: "reload")
         }
+        guard let data = Self.encode(m), data.count <= LiveWire.maxText else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func encode(_ m: Wire) -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(m) else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        return try? encoder.encode(m)
+    }
+
+    /// The clipboard's `text` as the `paste` messages that carry it, in order: at most `LiveWire.pasteMax` runes in
+    /// all (the rest is not sent), cut on rune boundaries into parts of at most `LiveWire.pastePartBytes` as JSON
+    /// encodes the text, so each whole message keeps well under `LiveWire.maxText`. `sent` and `total` count runes, so a
+    /// cut is said honestly («n of m»).
+    public static func pasteParts(_ text: String) -> (parts: [LiveInput], sent: Int, total: Int) {
+        let total = text.unicodeScalars.count
+        var texts: [String] = []
+        var piece = String.UnicodeScalarView()
+        var size = 0, sent = 0
+        for u in text.unicodeScalars {
+            if sent == LiveWire.pasteMax { break }
+            let n = escapedLength(u)
+            if size + n > LiveWire.pastePartBytes {
+                texts.append(String(piece))
+                piece = String.UnicodeScalarView()
+                size = 0
+            }
+            piece.append(u)
+            size += n
+            sent += 1
+        }
+        if !piece.isEmpty { texts.append(String(piece)) }
+        let count = texts.count
+        return (texts.enumerated().map { .paste($0.element, part: $0.offset + 1, parts: count) }, sent, total)
+    }
+
+    /// A text's length as a JSON string encodes it (without the quotes around it).
+    static func escapedLength(_ s: String) -> Int {
+        s.unicodeScalars.reduce(0) { $0 + escapedLength($1) }
+    }
+
+    /// A rune's length in a JSON string: the quote and the backslash escaped, a control character as `\n` or
+    /// `\u00XX`, anything else as its UTF-8.
+    private static func escapedLength(_ u: Unicode.Scalar) -> Int {
+        switch u.value {
+        case 0x22, 0x5C, 0x08, 0x09, 0x0A, 0x0C, 0x0D: 2
+        case 0..<0x20: 6
+        default: String(u).utf8.count
+        }
     }
 
     /// The JSON of every input; absent fields are left out.
@@ -334,6 +455,9 @@ public enum LiveInput: Sendable, Equatable {
         var key: String?
         var code: String?
         var text: String?
+        var part: Int?
+        var parts: Int?
+        var url: String?
         var w: Int?
         var h: Int?
         var scale: Double?

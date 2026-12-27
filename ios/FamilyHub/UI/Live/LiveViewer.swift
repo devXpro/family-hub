@@ -2,8 +2,8 @@ import HubKit
 import SwiftUI
 import UIKit
 
-// The native screen viewer (FORKS Part L, LA1; iD2): a full-screen cover with a top bar (✕, the module's tile, the
-// page's title over the state pill, «Готово», the address in mono), the frame in one box in every state, and a bottom
+// The native screen viewer (FORKS Part L, LA1; iD2): a full-screen cover with a top bar (✕, the module's tile and the
+// page's title over the state pill, or once live the address pill with ↻ (LIVE-SPEC), «Готово»), the frame in one box in every state, and a bottom
 // bar with the session's words from the hub (JOY T1: no text field; a tap into the page's own field raises the phone's
 // keyboard, and the scroll stick with ⌨ above it floats in a corner in control). Once over, the pill and the controls
 // go but keep their place, drawn as the page; the frame dims uniformly and its card sits on a solid surface inside the
@@ -112,9 +112,13 @@ struct LiveViewer: View {
                               field: model.keyboard ? model.focus?.rect : nil,
                               fieldCount: model.focusCount,
                               handle: frameHandle,
+                              agentTap: model.agentTap,
                               onTap: { p in model.tap(x: p.x, y: p.y) },
                               onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
-                              onMiss: { model.hideKeyboard() })
+                              onMiss: {
+                                  model.hideKeyboard()
+                                  model.editAddress(false)
+                              })
             }
             LiveFrameBox(model: model, moduleName: moduleName, close: close)
                 .padding(LiveFrameBox.margin)
@@ -124,7 +128,8 @@ struct LiveViewer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) {
             LiveKeyField(active: model.keyboard, focus: model.focus,
-                         onText: { model.type($0) }, onKey: { model.press($0) }, onHide: { model.hideKeyboard() })
+                         onText: { model.type($0) }, onKey: { model.press($0) }, onPaste: { model.paste($0) },
+                         onHide: { model.hideKeyboard() })
                 .frame(width: 1, height: 1)
         }
         .overlay {
@@ -133,7 +138,8 @@ struct LiveViewer: View {
                     GeometryReader { g in
                         LiveScrollStick(area: g.size, anchor: { frameHandle.centre },
                                         scroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
-                                        showKeyboard: { model.showKeyboard() })
+                                        showKeyboard: { model.showKeyboard() },
+                                        paste: { model.paste($0) })
                     }
                     .transition(.opacity)
                 }
@@ -145,11 +151,12 @@ struct LiveViewer: View {
 
 // MARK: The bars
 
-/// ✕, the tile, the title over the pill, «Готово», the «Тёмный экран» moon; the address under them.
+/// ✕, the tile and the title over the state pill (before the screen is live and once over) or the address pill,
+/// «Готово», the «Тёмный экран» moon; a `notice` line under them.
 private struct LiveTopBar: View {
     let model: LiveViewerModel
     let moduleName: String
-    /// Landscape: one row, no address.
+    /// Landscape: one row, the address pill after the title.
     let compact: Bool
     /// «Тёмный экран».
     @Binding var dark: Bool
@@ -159,18 +166,45 @@ private struct LiveTopBar: View {
     /// No «Готово»: the screen is over, or view-only.
     private var noDone: Bool { over || model.watching }
 
+    /// The address pill shows in the title's place: the screen is live and the module said its address.
+    private var showsPill: Bool { model.phase == .live && model.meta != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color(.label))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel(Text(L.Live.close))
+            if model.editingAddress {
+                LiveAddressEditor(url: model.meta?.url ?? "", go: { model.navigate($0) },
+                                  cancel: { model.editAddress(false) })
+            } else {
+                row
+            }
+            if let line = model.notice {
+                LiveNoticeView(line: line)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.notice)
+        .padding(.horizontal, 16)
+        .padding(.top, compact ? 2 : 6)
+        .padding(.bottom, compact ? 4 : 10)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// ✕, the pill (upright: in the tile's and the title's place; on its side after them), «Готово», the moon.
+    private var row: some View {
+        HStack(spacing: 10) {
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color(.label))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel(Text(L.Live.close))
+            if showsPill && !compact {
+                pill
+            } else {
                 ModuleTileView(id: model.target.module, size: .row)
                 VStack(alignment: .leading, spacing: 2) {
                     // Before `meta`, the module's name; then the page's title (its tile carries the module's name).
@@ -181,37 +215,35 @@ private struct LiveTopBar: View {
                     if !over { LivePill(connected: model.phase == .live) }
                 }
                 Spacer(minLength: 8)
-                Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
-                    .buttonStyle(HubFilledButtonStyle())
-                    .disabled(!model.acceptsInput)
-                    // Once over or while watching, the control goes but keeps its place.
-                    .opacity(noDone ? 0 : 1)
-                    .accessibilityHidden(noDone)
-                // «Тёмный экран», last as on the web (a hidden «Готово» leaves no hole after it): a toggle, so
-                // VoiceOver reads its state. Off, a grey circle with an outlined moon; on, a tinted one, the moon filled.
-                Toggle(isOn: $dark) {
-                    Image(systemName: dark ? "moon.fill" : "moon")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(dark ? Color.accentTinted : Color(.label))
-                        .frame(width: 44, height: 44)
-                        .background(dark ? Color.accentTint : Color(.tertiarySystemFill), in: .circle)
-                        .contentShape(.circle)
-                }
-                .toggleStyle(.button)
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(L.Live.darkScreen))
-                .accessibilityIdentifier("live.darkScreen")
+                if showsPill { pill.frame(maxWidth: 280) }
             }
-            if !compact {
-                LiveAddress(url: model.meta?.url ?? "")
-                    .opacity(model.meta == nil ? 0 : 1)
+            Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
+                .buttonStyle(HubFilledButtonStyle())
+                .disabled(!model.acceptsInput)
+                // Once over or while watching, the control goes but keeps its place.
+                .opacity(noDone ? 0 : 1)
+                .accessibilityHidden(noDone)
+            // «Тёмный экран», last as on the web (a hidden «Готово» leaves no hole after it): a toggle, so
+            // VoiceOver reads its state. Off, a grey circle with an outlined moon; on, a tinted one, the moon filled.
+            Toggle(isOn: $dark) {
+                Image(systemName: dark ? "moon.fill" : "moon")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(dark ? Color.accentTinted : Color(.label))
+                    .frame(width: 44, height: 44)
+                    .background(dark ? Color.accentTint : Color(.tertiarySystemFill), in: .circle)
+                    .contentShape(.circle)
             }
+            .toggleStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(L.Live.darkScreen))
+            .accessibilityIdentifier("live.darkScreen")
         }
-        .padding(.horizontal, 16)
-        .padding(.top, compact ? 2 : 6)
-        .padding(.bottom, compact ? 4 : 10)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var pill: some View {
+        LiveAddressPill(url: model.meta?.url ?? "", editable: model.addressEditable, compact: compact,
+                        status: compact ? nil : model.statusDot,
+                        edit: { model.editAddress(true) }, reload: { model.reload() })
     }
 
     private var title: String {
@@ -232,33 +264,6 @@ private struct LivePill: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(connected ? Color.successText : Color.secondary)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The page's address from `meta`: plain text in mono, left to right, never a link; the scheme and host in the label
-/// colour, the rest in the secondary one.
-struct LiveAddress: View {
-    let url: String
-
-    var body: some View {
-        let parts = LiveText.address(url)
-        Text(Self.styled(parts))
-            .font(.footnote.monospaced())
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .environment(\.layoutDirection, .leftToRight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(Text(verbatim: parts.host + parts.rest))
-    }
-
-    /// The address as two runs of plain text (no Markdown, no link), visible ASCII only (`LiveText.address`: the host
-    /// in its `xn--` form, SR3-hub I3): the scheme and host in the label colour, the rest in the secondary one.
-    static func styled(_ parts: LiveAddressParts) -> AttributedString {
-        var host = AttributedString(parts.host)
-        host.foregroundColor = Color.primary
-        var rest = AttributedString(parts.rest)
-        rest.foregroundColor = Color.secondary
-        return host + rest
     }
 }
 

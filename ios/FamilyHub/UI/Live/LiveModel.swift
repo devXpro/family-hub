@@ -156,6 +156,70 @@ enum LiveRules {
     }
 }
 
+/// The assistant's click the module reported (`tap`): the viewer draws the agent's ripple there. `id` counts them, so
+/// two clicks at one point still draw twice.
+struct LiveAgentTap: Equatable {
+    let id: Int
+    let x: Double
+    let y: Double
+}
+
+/// A `notice` line on screen; `id` counts them, so the same notice again shows (and hides) again.
+struct LiveNoticeLine: Equatable {
+    let id: Int
+    let notice: LiveNotice
+}
+
+extension LiveRules {
+    /// The address bar's text as the address `navigate` sends (LIVE-SPEC): trimmed; a bare host like `4pda.to` (or
+    /// `localhost:8080`) gets `https://`; anything with a scheme goes as it is, and the module's own rules decide.
+    /// Nil for nothing or for text with a space or a line break inside.
+    static func address(_ raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, !s.contains(where: { $0.isWhitespace }) else { return nil }
+        if hasScheme(s) { return s }
+        return "https://" + s
+    }
+
+    /// `scheme:` at the start (RFC 3986 letters), not a host's `:port`.
+    private static func hasScheme(_ s: String) -> Bool {
+        guard let colon = s.firstIndex(of: ":") else { return false }
+        let scheme = s[..<colon].unicodeScalars
+        func letter(_ u: Unicode.Scalar) -> Bool { ("a"..."z").contains(u) || ("A"..."Z").contains(u) }
+        guard let first = scheme.first, letter(first),
+              scheme.allSatisfy({ letter($0) || ("0"..."9").contains($0) || "+-.".unicodeScalars.contains($0) })
+        else { return false }
+        if s[colon...].hasPrefix("://") { return true }
+        // `host:8080/path` is a port, not a scheme.
+        return !(s[s.index(after: colon)...].first?.isNumber ?? true)
+    }
+
+    /// Whether the person's tap or the agent's click draws as a moving ring or, with Reduce Motion, a still one.
+    static func ripple(reduceMotion: Bool) -> LiveRipple.Style {
+        reduceMotion ? LiveRipple.still : LiveRipple.moving
+    }
+}
+
+/// The tap feedback (LIVE-SPEC «Ripples»): a 2 pt ring at the point, 44 pt across at full size, growing from 0.3× to
+/// 1.6× and fading out over 350 ms; with Reduce Motion a still ring fading over 200 ms. The person's taps are accent
+/// blue, the agent's clicks orange.
+enum LiveRipple {
+    struct Style: Equatable {
+        let fromScale: Double
+        let toScale: Double
+        let duration: Double
+    }
+
+    static let size: CGFloat = 44
+    static let stroke: CGFloat = 2
+    static let moving = Style(fromScale: 0.3, toScale: 1.6, duration: 0.35)
+    static let still = Style(fromScale: 1, toScale: 1, duration: 0.2)
+    /// #0A84FF, the person's.
+    static let personRGB: UInt32 = 0x0A84FF
+    /// #FF9F0A, the agent's.
+    static let agentRGB: UInt32 = 0xFF9F0A
+}
+
 /// Opens a viewer's connection: the app's is the active hub's (`ActiveHubLiveOpener`); tests may script one.
 @MainActor
 protocol LiveOpener {
@@ -227,6 +291,12 @@ final class LiveViewerModel {
     /// and the screen goes on: the hub's line says why until the module's next `state` without it, the person's
     /// «Взять управление» or «Готово», or the end. A reconnect or the background keeps it.
     private(set) var restart: LiveRestartReason?
+    /// The assistant's last click (`tap`), for its ripple.
+    private(set) var agentTap: LiveAgentTap?
+    /// The `notice` line showing now; it goes by itself after `noticeTime`.
+    private(set) var notice: LiveNoticeLine?
+    /// The person edits the address bar: the stick and ⌨ step aside.
+    private(set) var editingAddress = false
 
     @ObservationIgnored private let opener: any LiveOpener
     @ObservationIgnored private var run: Task<Void, Never>?
@@ -251,6 +321,14 @@ final class LiveViewerModel {
     /// field does not flicker).
     @ObservationIgnored var keyboardGrace: Duration = .milliseconds(400)
     @ObservationIgnored private var keyboardDrop: Task<Void, Never>?
+    /// How long a `notice` line stays.
+    @ObservationIgnored var noticeTime: Duration = .seconds(4)
+    @ObservationIgnored private var noticeDrop: Task<Void, Never>?
+    /// The notices shown so far: each line's id.
+    @ObservationIgnored private var noticeCount = 0
+    /// The clipboard's length when the last paste went cut (past 20 000 characters): the module's answer counts only
+    /// what it got, so its «n of m» is said of this.
+    @ObservationIgnored private var pasteTotal: Int?
 
     init(target: LiveTarget, opener: any LiveOpener) {
         self.target = target
@@ -284,7 +362,17 @@ final class LiveViewerModel {
     var canTake: Bool { phase == .live && mode == .watching && !taking }
 
     /// The scroll stick and the keyboard button show: the person drives a live picture and the keyboard is down.
-    var showsStick: Bool { acceptsInput && frame != nil && !keyboard }
+    var showsStick: Bool { acceptsInput && frame != nil && !keyboard && !editingAddress }
+
+    /// The pill's dot on an upright phone: orange after a hand-off, grey while «Взять управление» or «Готово» waits
+    /// for the module, green otherwise.
+    var statusDot: LiveStatusDot {
+        if taking || handingBack { return .waiting }
+        return controlLine == .handoff ? .handoff : .live
+    }
+
+    /// The address bar edits and ↻ reloads: the person drives (control or a hand-off), never in watch.
+    var addressEditable: Bool { acceptsInput }
 
     // MARK: The line
 
@@ -388,6 +476,17 @@ final class LiveViewerModel {
         case .message(.frame(let jpeg)):
             let queue = frames!
             Task { await queue.submit(jpeg) }
+        case .message(.tap(let x, let y)):
+            guard !phase.isOver else { return }
+            agentTap = LiveAgentTap(id: (agentTap?.id ?? 0) + 1, x: x, y: y)
+        case .message(.notice(let n)):
+            switch n {
+            case .pasteDone(let got, _) where pasteTotal != nil, .pastePartial(let got, _) where pasteTotal != nil:
+                show(.pastePartial(n: got, of: pasteTotal ?? got))
+                pasteTotal = nil
+            default:
+                show(n)
+            }
         case .closed(let close):
             if let end = LiveRules.end(for: close, doneSent: doneSent, wasLive: wasLive) { finish(end) }
         }
@@ -408,6 +507,7 @@ final class LiveViewerModel {
         taking = false
         handingBack = false
         if mode == .watching {
+            editingAddress = false
             watchScreen = true
             doneSent = false
             self.handoff = false
@@ -427,7 +527,29 @@ final class LiveViewerModel {
         guard !phase.isOver else { return }
         phase = .over(end)
         restart = nil
+        editingAddress = false
+        dropNotice()
         forgetFocus()
+    }
+
+    /// A `notice` as a short line for `noticeTime`; a `paste_done` without its counts stays silent.
+    private func show(_ n: LiveNotice) {
+        guard !phase.isOver, n != .pasteDone(n: 0, of: 0) else { return }
+        noticeCount += 1
+        let line = LiveNoticeLine(id: noticeCount, notice: n)
+        notice = line
+        noticeDrop?.cancel()
+        let time = noticeTime
+        noticeDrop = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            guard !Task.isCancelled, self?.notice == line else { return }
+            self?.notice = nil
+        }
+    }
+
+    private func dropNotice() {
+        noticeDrop?.cancel()
+        notice = nil
     }
 
     private func attach(_ line: any LiveConnection) {
@@ -479,11 +601,16 @@ final class LiveViewerModel {
         outbox?.yield(input)
     }
 
-    /// A tap at x and y (0…1 over the frame): a click, down and up. With the keyboard up, a tap outside the field lowers
+    /// A tap at x and y (0…1 over the frame): a click, down and up (while the address bar edits, it cancels that). With the keyboard up, a tap outside the field lowers
     /// it unless the module reports another field within `keyboardGrace`; with it down, a tap on the focused field (after
     /// «Скрыть») raises it again.
     func tap(x: Double, y: Double) {
         guard acceptsInput else { return }
+        // A tap on the picture while the address edits only cancels the edit.
+        if editingAddress {
+            editingAddress = false
+            return
+        }
         send(.pointer(.down, x: x, y: y))
         send(.pointer(.up, x: x, y: y))
         let onField = focus?.rect?.contains(CGPoint(x: x, y: y)) == true
@@ -556,6 +683,42 @@ final class LiveViewerModel {
         guard acceptsInput else { return }
         send(.key(.down, key))
         send(.key(.up, key))
+    }
+
+    /// «Вставить» (the system paste control): the clipboard's text goes to the page's focused field at once, in
+    /// `paste` parts sent in order (one message over 8 KiB would close the screen). Past 20 000 characters the rest is
+    /// not sent, and the line says how much went («n of m»); the module's own notice follows the last part.
+    func paste(_ text: String) {
+        guard acceptsInput, !text.isEmpty else { return }
+        let cut = LiveInput.pasteParts(text)
+        for part in cut.parts { send(part) }
+        // A cut is never silent: «n of m» now, and the module's answer to the last part is said of the whole text.
+        pasteTotal = cut.sent < cut.total ? cut.total : nil
+        if let pasteTotal { show(.pastePartial(n: cut.sent, of: pasteTotal)) }
+    }
+
+    /// The address bar's «Перейти»: the address goes as `navigate` (the module's rules decide; a refusal comes back as
+    /// a notice). Nothing goes for an empty or unusable text.
+    func navigate(_ raw: String) {
+        editingAddress = false
+        guard acceptsInput, let url = LiveRules.address(raw) else { return }
+        send(.navigate(url))
+    }
+
+    /// ↻: the active tab reloads.
+    func reload() {
+        guard acceptsInput else { return }
+        send(.reload)
+    }
+
+    /// The address bar opens for editing (the page's keyboard goes down), or closes without going anywhere.
+    func editAddress(_ on: Bool) {
+        guard !on || addressEditable else {
+            editingAddress = false
+            return
+        }
+        if on { hideKeyboard() }
+        editingAddress = on
     }
 
     /// «Взять управление»: the module is asked for control; the screen switches when its `live` comes.

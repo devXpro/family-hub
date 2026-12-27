@@ -27,6 +27,9 @@ public enum FakeLiveScript: Sendable, Hashable {
     /// `handoffAfter`, the assistant asks for the person once that long after the first frame: `state` live with the
     /// reason `handoff`.
     case watch(handoffAfter: Duration?)
+    /// A watch screen whose assistant clicks the page with every frame: a `tap` by the agent, at points that move
+    /// over the page.
+    case agent
 }
 
 /// The fake hub's live state.
@@ -122,6 +125,9 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
     private let record: @Sendable (LiveInput) async -> Void
     /// A watch screen: «take» and «done» switch the mode and keep the line.
     private let watches: Bool
+    /// The page's `meta` now: a `navigate` changes its address.
+    private var meta: LiveMeta
+    private let frame: Data
     private let lock = NSLock()
     private var finished = false
     private var player: Task<Void, Never>?
@@ -130,7 +136,12 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
          record: @escaping @Sendable (LiveInput) async -> Void) {
         (events, continuation) = AsyncStream.makeStream(of: LiveEvent.self, bufferingPolicy: .unbounded)
         self.record = record
-        if case .watch = script { watches = true } else { watches = false }
+        self.meta = meta
+        self.frame = frame
+        switch script {
+        case .watch, .agent: watches = true
+        default: watches = false
+        }
         player = Task { [weak self] in await self?.play(script, title: title, meta: meta, frame: frame) }
     }
 
@@ -148,6 +159,7 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         var handoffSent = false
+        var taps = 0
         while !Task.isCancelled, !isFinished {
             try? await Task.sleep(for: FakeHub.liveFrameEvery)
             if Task.isCancelled || isFinished { return }
@@ -162,6 +174,10 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
             case .watch(let after?) where !handoffSent && clock.now - start >= after:
                 handoffSent = true
                 yield(.message(.state(LiveModuleState(state: "live", reason: "handoff"))))
+                yield(.message(.frame(frame)))
+            case .agent:
+                taps += 1
+                yield(.message(.tap(x: 0.2 + Double(taps % 7) * 0.1, y: 0.3 + Double(taps % 4) * 0.1)))
                 yield(.message(.frame(frame)))
             default:
                 yield(.message(.frame(frame)))
@@ -184,6 +200,8 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
 
     /// The field focused now, by its index in `fields`.
     private var focused: Int?
+    /// The runes of the paste coming in, so far.
+    private var pasted = 0
 
     /// The module's focus watch: a click into a field focuses it, a click elsewhere blurs it, Tab moves to the next
     /// field; `focus` goes on change only.
@@ -211,6 +229,36 @@ final class FakeLiveConnection: LiveConnection, @unchecked Sendable {
         guard !isFinished else { throw HubError.unreachable("the live view is closed") }
         await record(input)
         follow(input)
+        switch input {
+        case .navigate(let url):
+            if URL(string: url)?.host() == "refused.example" {
+                yield(.message(.notice(.addressRefused)))
+            } else if URL(string: url)?.host() == "failed.example" {
+                yield(.message(.notice(.navigateFailed)))
+            } else {
+                let m = lock.withLock { () -> LiveMeta in
+                    meta.url = url
+                    meta.title = URL(string: url)?.host() ?? url
+                    return meta
+                }
+                yield(.message(.meta(m)))
+                yield(.message(.frame(frame)))
+            }
+        case .paste(let text, let part, let parts):
+            // Each part goes in as it comes; the answer follows the last one.
+            let (focusedNow, got) = lock.withLock { () -> (Bool, Int) in
+                if part == 1 { pasted = 0 }
+                pasted += text.unicodeScalars.count
+                return (focused != nil, pasted)
+            }
+            if part == parts {
+                yield(.message(.notice(focusedNow ? .pasteDone(n: got, of: got) : .nothingFocused)))
+            }
+        case .reload:
+            yield(.message(.frame(frame)))
+        default:
+            break
+        }
         if watches {
             // The module pauses its own work for the person on «take», and takes the page back on «done».
             switch input {

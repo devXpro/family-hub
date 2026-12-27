@@ -196,6 +196,105 @@ struct LiveWireTests {
         #expect(LiveInput.text("").json == nil)
     }
 
+    /// LIVE-SPEC: the viewer's `paste` (in numbered parts), `navigate` and `reload`, as the contract writes them.
+    @Test func pasteNavigateAndReloadAreTheSpecsJSON() {
+        #expect(LiveInput.paste("Привет, 4pda!", part: 1, parts: 1).json
+            == #"{"part":1,"parts":1,"t":"paste","text":"Привет, 4pda!"}"#)
+        #expect(LiveInput.navigate("https://4pda.to/forum/index.php?showtopic=1").json
+            == #"{"t":"navigate","url":"https://4pda.to/forum/index.php?showtopic=1"}"#)
+        #expect(LiveInput.reload.json == #"{"t":"reload"}"#)
+        #expect(LiveInput.paste("", part: 1, parts: 1).json == nil)
+        #expect(LiveInput.paste("a", part: 2, parts: 1).json == nil)
+        #expect(LiveInput.paste("a", part: 0, parts: 1).json == nil)
+        #expect(LiveInput.paste(String(repeating: "a", count: LiveWire.pastePartBytes + 1), part: 1, parts: 1).json == nil)
+        #expect(LiveInput.paste(String(repeating: "\"", count: LiveWire.pastePartBytes / 2 + 1), part: 1, parts: 1)
+            .json == nil, "sized as JSON encodes it")
+        #expect(LiveInput.navigate("").json == nil)
+    }
+
+    /// A short paste is one message, `part:1, parts:1`.
+    @Test func aShortPasteIsOnePart() {
+        let cut = LiveInput.pasteParts("Привет")
+        #expect(cut.parts == [.paste("Привет", part: 1, parts: 1)])
+        #expect(cut.sent == 6 && cut.total == 6)
+        #expect(LiveInput.pasteParts("").parts.isEmpty)
+    }
+
+    /// LIVE-SPEC: a 20000-character Cyrillic paste goes in parts of at most 6000 bytes, each message under the hub's
+    /// 8 KiB, numbered in order, which together are the whole text.
+    @Test func aLongCyrillicPasteSplitsIntoPartsUnderTheHubsLimit() throws {
+        let text = String(repeating: "Съешь же ещё этих мягких французских булок. ", count: 455).prefix(20000)
+        #expect(text.unicodeScalars.count == 20000)
+        let cut = LiveInput.pasteParts(String(text))
+        #expect(cut.sent == 20000 && cut.total == 20000)
+        #expect(cut.parts.count >= 6, "\(cut.parts.count) parts")
+        var joined = ""
+        for (i, input) in cut.parts.enumerated() {
+            guard case .paste(let piece, let part, let parts) = input else {
+                Issue.record("not a paste: \(input)")
+                continue
+            }
+            #expect(part == i + 1 && parts == cut.parts.count)
+            #expect(piece.utf8.count <= LiveWire.pastePartBytes)
+            let json = try #require(input.json)
+            #expect(json.utf8.count <= LiveWire.pastePartBytes + #"{"part":10,"parts":10,"t":"paste","text":""}"#.utf8.count)
+            #expect(json.utf8.count < LiveWire.maxText, "part \(part): \(json.utf8.count) bytes")
+            joined += piece
+        }
+        #expect(joined == String(text))
+    }
+
+    /// The 20000-rune cap, rune boundaries (a flag's two scalars may part, the text stays whole when joined), and
+    /// text whose JSON escapes grow (quotes, line breaks, control characters) still within 8 KiB a message.
+    @Test func pastePartsKeepTheCapAndTheLimitWhateverTheText() throws {
+        let long = LiveInput.pasteParts(String(repeating: "ж", count: 30000))
+        #expect(long.sent == LiveWire.pasteMax && long.total == 30000)
+        for text in [String(repeating: "\"\n", count: 6000), String(repeating: "\u{01}", count: 9000),
+                     String(repeating: "🇵🇱", count: 4000)] {
+            let cut = LiveInput.pasteParts(text)
+            var joined = ""
+            for input in cut.parts {
+                let json = try #require(input.json, "a part encodes")
+                // Sized as encoded: escaping text goes in smaller parts, every message about 6000 bytes at most.
+                #expect(json.utf8.count <= LiveWire.pastePartBytes + 64)
+                if case .paste(let piece, _, _) = input { joined += piece }
+            }
+            #expect(joined.unicodeScalars.count == min(text.unicodeScalars.count, LiveWire.pasteMax))
+            #expect(String(text.unicodeScalars.prefix(LiveWire.pasteMax).map(Character.init)).unicodeScalars
+                .elementsEqual(joined.unicodeScalars))
+        }
+    }
+
+    /// The module's `tap`: the agent's click, its point kept inside the frame; anything else is skipped.
+    @Test func agentTapDecodes() {
+        #expect(LiveMessage.decode(text: #"{"t":"tap","x":0.42,"y":0.31,"by":"agent"}"#) == .tap(x: 0.42, y: 0.31))
+        #expect(LiveMessage.decode(text: #"{"t":"tap","x":1.7,"y":-1,"by":"agent"}"#) == .tap(x: 1, y: 0))
+        for bad in [#"{"t":"tap","x":0.42,"y":0.31,"by":"person"}"#, #"{"t":"tap","x":0.42,"y":0.31}"#,
+                    #"{"t":"tap","x":"0.4","y":0.31,"by":"agent"}"#, #"{"t":"tap","y":0.31,"by":"agent"}"#] {
+            #expect(LiveMessage.decode(text: bad) == nil, "\(bad)")
+        }
+    }
+
+    /// The module's `notice`: the codes the viewers know; unknown codes and bad counts are skipped.
+    @Test func noticeDecodes() {
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"address_refused"}"#) == .notice(.addressRefused))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"nothing_focused"}"#) == .notice(.nothingFocused))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"navigate_failed"}"#) == .notice(.navigateFailed))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done","n":12,"of":12}"#)
+            == .notice(.pasteDone(n: 12, of: 12)))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_done"}"#) == .notice(.pasteDone(n: 0, of: 0)))
+        #expect(LiveMessage.decode(text: #"{"t":"notice","code":"paste_partial","n":150,"of":3000}"#)
+            == .notice(.pastePartial(n: 150, of: 3000)))
+        for bad in [#"{"t":"notice","code":"surprise"}"#, #"{"t":"notice"}"#,
+                    #"{"t":"notice","code":"paste_partial","n":5}"#,
+                    #"{"t":"notice","code":"paste_partial","n":5,"of":3}"#,
+                    #"{"t":"notice","code":"paste_partial","n":1.5,"of":3}"#,
+                    #"{"t":"notice","code":"paste_partial","n":1,"of":1e30}"#,
+                    #"{"t":"notice","code":"paste_partial","n":-1,"of":3}"#] {
+            #expect(LiveMessage.decode(text: bad) == nil, "\(bad)")
+        }
+    }
+
     @Test func discoverySaysLiveOnlyWhenItDoes() throws {
         #expect(try DiscoveryTests.doc().live == false)
         let on = DiscoveryTests.native.replacingOccurrences(of: #""name": "Family Hub","#,
