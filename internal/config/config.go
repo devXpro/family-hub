@@ -95,6 +95,8 @@ type Config struct {
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
 	PushRelay  string `env:"PUSH_RELAY" envDefault:"https://push.devxpro.net"`
 	AppBundles string `env:"APP_BUNDLES" envDefault:"ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"`
+	// PushRelayAndroid is the relay of an Android app's pushes (FCM) when it is not PushRelay's; empty: PushRelay's.
+	PushRelayAndroid string `env:"PUSH_RELAY_ANDROID"`
 	// AndroidCertDigests are the SHA-256 digests of the certificates the Android app is signed with, separated by ","
 	// (core.ParseCertDigests). With the app's applicationId in AppBundles (android:<applicationId>) the hub serves
 	// the Android app as it serves the iPhone app (core.AndroidApp); empty, the default, serves none.
@@ -223,7 +225,10 @@ func (c *Config) check() error {
 	default:
 		return fmt.Errorf("%sAPP_CONNECT must be on or off, got %q", Prefix, c.AppConnectMode)
 	}
-	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
+	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err == nil {
+		c.push, err = c.push.WithAndroidRelay(c.PushRelayAndroid)
+	}
+	if err != nil {
 		return err
 	}
 	if c.android.CertDigests, err = core.ParseCertDigests(c.AndroidCertDigests); err != nil {
@@ -346,7 +351,7 @@ func (c Config) AppConnect() AppConnect { return AppConnect{Off: c.appConnectOff
 // none (the zero value) unless both are set.
 func (c Config) AndroidApp() core.AndroidApp { return c.android }
 
-// Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
+// Notify is the push setting of the notification service: FH_PUSH_RELAY, FH_APP_BUNDLES and FH_PUSH_RELAY_ANDROID.
 func (c Config) Notify() notify.Config { return c.push }
 
 // Identity is identity.Config: the keys live in <DataDir>/keys.

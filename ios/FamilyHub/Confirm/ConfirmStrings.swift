@@ -316,9 +316,9 @@ extension L {
         }
 
         static var otherDevice: LocalizedStringResource {
-            .init("confirm.otherdevice", defaultValue: "Only the iPhone this request was sent to can approve it.",
+            .init("confirm.otherdevice", defaultValue: "Only the device this request was sent to can approve it.",
                   table: "Confirm",
-                  comment: "Opened from the banner on an iPhone the request was not sent to: it can only deny.")
+                  comment: "Opened from the banner on an iPhone the request was not sent to (it went to another of the person's devices, an iPhone or an Android phone): it can only deny.")
         }
 
         static var loadFailed: LocalizedStringResource {

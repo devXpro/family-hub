@@ -73,15 +73,15 @@ export const showNotifications = (n: NotifyState | undefined): boolean => !!n &&
 
 /**
  * testKinds are the tests a device can take: every Apple device rings, and only one with an alert token gets a banner.
- * An Android phone has no push token (it registers for confirmations only), so it takes neither.
+ * An Android phone takes both through its one FCM token (then `alerts` is true), and neither without one.
  */
 export const testKinds = (d: NotifyDevice): NotifyKind[] => {
-  if (d.platform === 'android') return []
+  if (d.platform === 'android') return d.alerts ? ['call', 'alert'] : []
   return d.alerts ? ['call', 'alert'] : ['call']
 }
 
-/** rings: the device can ring, so "Ring this device" means something; an Android phone never rings. */
-export const rings = (d: NotifyDevice): boolean => d.platform !== 'android'
+/** rings: the device can ring, so "Ring this device" means something; an Android phone only with its FCM token. */
+export const rings = (d: NotifyDevice): boolean => d.platform !== 'android' || d.alerts
 
 /** setSwitch is the state with one switch changed (the optimistic update; the module and kind must exist). */
 export function setSwitch(n: NotifyState, module: string, kind: NotifyKind, on: boolean): NotifyState {

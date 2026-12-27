@@ -52,9 +52,11 @@ describe('the devices', () => {
     expect(testKinds({ ...watch, alerts: true })).toEqual(['call', 'alert'])
   })
 
-  it('an Android phone, which has no push token, takes no test and does not ring', () => {
+  it('an Android phone takes no test and does not ring without its FCM token, and both with it', () => {
     expect(testKinds(android)).toEqual([])
     expect(rings(android)).toBe(false)
+    expect(testKinds({ ...android, alerts: true })).toEqual(['call', 'alert'])
+    expect(rings({ ...android, alerts: true })).toBe(true)
     expect(rings(phone)).toBe(true)
     expect(rings(watch)).toBe(true)
   })

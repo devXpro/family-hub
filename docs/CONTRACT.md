@@ -823,7 +823,7 @@ without a bundle (approve or deny, nothing opened) leaves `bundle` out.
   a confirmation is always something the person or their assistant just asked for, and the module's action waits for
   it.
 - **The devices.** The hub sends a confirmation to the person's phones that registered device keys (iPhones, and
-  Android phones on a hub that serves the Android app, which take no push and confirm from the app's list); with a
+  Android phones on a hub that serves the Android app, pushed through FCM or confirming from the app's list); with a
   bundle, only to the one whose key agreement key the bundle is sealed to (`confirm.BundleKID`); with `trust`, only to
   those whose registration lists the feature `trust` (PUSH.md, `confirm_features`): an older app would not pin
   anything; with `mint`, only to those whose registration lists `mint`: an older app would make nothing.

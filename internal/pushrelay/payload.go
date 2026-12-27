@@ -80,6 +80,18 @@ func canonicalPayload(pushType string, raw []byte) ([]byte, bool) {
 	return out, err == nil
 }
 
+// fcmData checks that raw is the payload of an FCM push, {"r","s"} exactly as a VoIP push's, and returns it as FCM's
+// data and its size as FCM counts it (FCMDataSize).
+func fcmData(raw []byte) (data map[string]string, size int, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var p voipShape
+	if dec.Decode(&p) != nil || dec.More() || !sealedShape(p.R, p.S) {
+		return nil, 0, false
+	}
+	return map[string]string{"r": p.R, "s": p.S}, FCMDataSize(p.R, p.S), true
+}
+
 // sealedShape: r is a device id; s is standard, padded base64 of at most MaxSealed characters.
 func sealedShape(r, s string) bool {
 	if !devicePattern.MatchString(r) || s == "" || len(s) > MaxSealed {

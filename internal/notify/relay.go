@@ -93,7 +93,8 @@ func (s *Service) pause(env string, now time.Time) {
 	}
 	if until := now.Add(relayPause); until.After(s.relay.paused[env]) {
 		s.relay.paused[env] = until
-		s.log.Error("notify: the push relay refuses the hub's pushes (Apple refuses its key); sending stops for a while",
+		s.log.Error("notify: the push relay refuses the hub's pushes (Apple, or Google for fcm, refuses its key); "+
+			"sending stops for a while",
 			zap.String("env", env), zap.Time("until", until))
 	}
 }

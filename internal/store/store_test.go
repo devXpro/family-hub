@@ -165,7 +165,7 @@ func TestCollections(t *testing.T) {
 		"person_setups":   {"account_id_1", "module_id_1", "person_id_1"},
 		"tab_pins":        {"account_id_1", "person_id_1", "module_id_1"},
 		"bundle_choices":  {"account_id_1", "person_id_1", "person_id_1"},
-		"notify_devices":  {"account_id_1", "person_id_1", "voip_token_1", "alert_token_1", "person_id_1", "slot_1"},
+		"notify_devices":  {"account_id_1", "person_id_1", "voip_token_1", "alert_token_1", "fcm_token_1", "person_id_1", "slot_1"},
 		"notify_switches": {"account_id_1", "person_id_1", "module_id_1"},
 		"notify_items": {"module_id_1", "item_id_1", "state_1", "next_at_1", "result_pending_1", "result_next_at_1",
 			"module_id_1", "state_1", "next_at_1", "module_id_1", "result_pending_1", "result_next_at_1",

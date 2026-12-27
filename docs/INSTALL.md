@@ -862,12 +862,16 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`). To let an
   Android app's phones in, add `android:<applicationId>` to the whole list, which replaces the default (e.g.
   `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub`); no default
-  names one. An Android phone then registers for confirmations and forms sealed to the device (docs/PUSH.md,
-  "Android"). Before you add it, every iPhone on the hub must run Family Hub AI 1.4.0 or later (older versions fail to
-  read a device list with an Android phone). Taking the entry out again stops those phones' device keys only: the
-  Android app stays signed in, so delete its passkey to cut a phone off. Never set `FH_APP_ATTEST_APP_IDS=none` to
-  let an Android app in: it switches App Attest off for the iPhone app too. To let the Android app connect the way the
-  iPhone app does, add its signing digests too ("The Android app" above).
+  names one. An Android phone then registers for confirmations and forms sealed to the device, and for pushes
+  through FCM (docs/PUSH.md, "Android"). Before you add it, every iPhone on the hub must run Family Hub AI 1.4.0 or
+  later (older versions fail to read a device list with an Android phone). Taking the entry out again stops those
+  phones' device keys only: the Android app stays signed in, so delete its passkey to cut a phone off. Never set
+  `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone app too. To let the
+  Android app connect the way the iPhone app does, add its signing digests too ("The Android app" above).
+- `FH_PUSH_RELAY_ANDROID`: the relay of the Android app's pushes, when it is not `FH_PUSH_RELAY`'s (empty, the
+  default: the same relay). The Android app's publisher runs it with their Firebase project's service account; the
+  iPhone app's relay usually has none, so set it to the relay that publisher names. Same rules as `FH_PUSH_RELAY`, and
+  only with pushes on.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
@@ -954,6 +958,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
 | `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios`, `watchos` or `android` (its applicationId; none by default), each at most once |
+| `FH_PUSH_RELAY_ANDROID` | empty | the push relay of the Android app's pushes (FCM) when it is not `FH_PUSH_RELAY` (see Pushes and calls) |
 | `FH_APP_ANDROID_CERT_DIGESTS` | empty | the Android app's signing certificate SHA-256 digests, `,`-separated; with `android:` in `FH_APP_BUNDLES` the app connects like the iPhone app, with Android Key Attestation and Google's revocation list, and `/.well-known/assetlinks.json` names it (see The Android app); empty: none |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 | `FH_APP_CONNECT` | `on` | `on` or `off`: `off` leaves app connect out of the discovery document and the routes, so the iPhone app signs in by a pasted device link (see The iPhone app). For a demo server only; empty is `on` |

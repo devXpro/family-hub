@@ -23,6 +23,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/devXpro/family-hub/internal/pushrelay"
+	"github.com/devXpro/family-hub/internal/pushrelay/fcm/fcmtest"
 )
 
 func writeKey(t *testing.T, mode os.FileMode) string {
@@ -72,18 +73,62 @@ func TestLoadConfig(t *testing.T) {
 	require.Equal(t, "127.0.0.1:9000", s.listen)
 
 	for name, environ := range map[string]map[string]string{
-		"no key file":     with("PUSHRELAY_APNS_KEY_FILE", ""),
-		"a bad key id":    with("PUSHRELAY_APNS_KEY_ID", "abc"),
-		"no team id":      with("PUSHRELAY_APNS_TEAM_ID", ""),
-		"a bad CIDR":      with("PUSHRELAY_TRUSTED_PROXIES", "10.0.0.1"),
-		"a bad env":       with("PUSHRELAY_ENVS", "production,staging"),
-		"nothing at all":  {},
-		"a bad team id":   with("PUSHRELAY_APNS_TEAM_ID", "team123456"),
-		"a short team id": with("PUSHRELAY_APNS_TEAM_ID", "TEAM"),
+		"no key file":      with("PUSHRELAY_APNS_KEY_FILE", ""),
+		"a bad key id":     with("PUSHRELAY_APNS_KEY_ID", "abc"),
+		"no team id":       with("PUSHRELAY_APNS_TEAM_ID", ""),
+		"a bad CIDR":       with("PUSHRELAY_TRUSTED_PROXIES", "10.0.0.1"),
+		"a bad env":        with("PUSHRELAY_ENVS", "production,staging"),
+		"nothing at all":   {},
+		"a bad team id":    with("PUSHRELAY_APNS_TEAM_ID", "team123456"),
+		"a short team id":  with("PUSHRELAY_APNS_TEAM_ID", "TEAM"),
+		"FCM without apps": {"PUSHRELAY_FCM_CREDENTIALS_FILE": "/secrets/fcm.json"}, //nolint:gosec // G101: a path
+		"apps without FCM": with("PUSHRELAY_FCM_APPS", "com.example.app"),
 	} {
 		_, err := loadConfig(environ)
 		require.Error(t, err, name)
 	}
+
+	// FCM alone, or both.
+	s, err = loadConfig(map[string]string{"PUSHRELAY_FCM_CREDENTIALS_FILE": "/secrets/fcm.json", //nolint:gosec // G101: a path
+		"PUSHRELAY_FCM_APPS": " com.example.family_hub ,"})
+	require.NoError(t, err)
+	require.Empty(t, s.keyFile)
+	require.Equal(t, []string{"com.example.family_hub"}, s.fcmApps)
+	both := with("PUSHRELAY_FCM_CREDENTIALS_FILE", "/secrets/fcm.json")
+	both["PUSHRELAY_FCM_APPS"] = "com.example.family_hub"
+	s, err = loadConfig(both)
+	require.NoError(t, err)
+	require.Equal(t, pushrelay.DefaultTopics, s.topics)
+	require.Equal(t, "/secrets/fcm.json", s.fcmFile)
+}
+
+// TestServeFCMOnly: a relay with a service account and no APNs key serves FCM alone, and says so in /v1/info; a
+// service account file open to others stops it.
+func TestServeFCMOnly(t *testing.T) {
+	f := fcmtest.New(t)
+	s := settings{fcmFile: f.KeyFile(t, t.TempDir()), fcmApps: []string{"com.example.family_hub"}}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	var logs bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, s, ln, zap.New(zapCore(&logs))) }()
+	resp, err := http.Get("http://" + ln.Addr().String() + pushrelay.InfoPath)
+	require.NoError(t, err)
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	var info pushrelay.Info
+	require.NoError(t, json.Unmarshal(raw, &info))
+	require.Equal(t, pushrelay.Info{Version: "dev", FCM: []string{"com.example.family_hub"}}, info)
+	cancel()
+	require.NoError(t, <-done)
+	require.Contains(t, logs.String(), fcmtest.Project)
+	require.NotContains(t, logs.String(), "PRIVATE KEY")
+
+	require.NoError(t, os.Chmod(s.fcmFile, 0o644)) //nolint:gosec // G302: opened up on purpose
+	ln, err = net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.ErrorContains(t, serve(context.Background(), s, ln, zap.NewNop()), "chmod 400")
 }
 
 // TestServe: the relay serves its paths, logs nothing of its key, and stops when told to.

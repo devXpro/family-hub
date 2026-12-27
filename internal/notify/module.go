@@ -12,7 +12,8 @@ import (
 )
 
 // Params is what the fx module needs. Relay and Credential are optional: the relay is pushrelay.Client at
-// FH_PUSH_RELAY signed with the relay key, the credential the session's (tests give their own).
+// FH_PUSH_RELAY signed with the relay key (and the Android relay one at FH_PUSH_RELAY_ANDROID when it is set), the
+// credential the session's (tests give their own).
 type Params struct {
 	fx.In
 
@@ -63,9 +64,13 @@ func newFx(p Params) (Results, error) {
 	if relay == nil && p.Config.On() {
 		relay = pushrelay.NewClient(p.Config.Relay, p.Key.Private, nil)
 	}
+	var android Relay
+	if p.Config.AndroidRelay != "" {
+		android = pushrelay.NewClient(p.Config.AndroidRelay, p.Key.Private, nil)
+	}
 	s := New(Deps{Config: p.Config, Site: p.Site, Store: p.Store, Hub: p.Hub, Registry: p.Registry, Modules: mc,
-		Relay: relay, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential, Log: p.Log.Named("notify")},
-		Options{})
+		Relay: relay, AndroidRelay: android, Key: p.Key, Sessions: p.Sessions, Credential: p.Credential,
+		Log: p.Log.Named("notify")}, Options{})
 	p.Lifecycle.Append(fx.Hook{OnStart: s.OnStart, OnStop: s.OnStop})
 	return Results{Service: s, Routes: s, Eraser: s, Watcher: s}, nil
 }

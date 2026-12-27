@@ -104,6 +104,11 @@ type Discovery struct {
 	// app opens a push's live, a tab action's live and an answer's live only on a hub that says so, else the module's
 	// tab; a hub without the key reads as false.
 	Live bool `json:"live"`
+	// FCM says the hub takes an Android device's fcm_token and sends it calls, alerts and confirmations through FCM
+	// (docs/PUSH.md, "Android"): only with Push and an Android app in FH_APP_BUNDLES, and left out otherwise, so the
+	// document of a hub that serves no Android app is as before. A hub without it ignores an fcm_token without a word,
+	// so the Android app sends one only to a hub that says so.
+	FCM bool `json:"fcm,omitempty"`
 }
 
 // Gatekeeper is the gatekeeper's part of the discovery document: (*auth.Auth).Discovery (internal/gatekeeper provides
@@ -130,6 +135,8 @@ type Options struct {
 	Gatekeeper *Gatekeeper
 	// Push is the discovery document's push.
 	Push bool
+	// FCM is the discovery document's fcm.
+	FCM bool
 }
 
 // Routes serves the documents; it is a core.RouteRegistrar.
@@ -169,7 +176,7 @@ func New(o Options) (*Routes, error) {
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
 			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
-			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push, Live: true})
+			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push, Live: true, FCM: o.Push && o.FCM})
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
@@ -234,7 +241,7 @@ var Module = fx.Module("wellknown",
 	fx.Provide(fx.Annotate(
 		func(p params) (core.RouteRegistrar, error) {
 			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Android: p.Android,
-				Gatekeeper: p.Gatekeeper, Push: p.Push.On()})
+				Gatekeeper: p.Gatekeeper, Push: p.Push.On(), FCM: p.Push.Bundles[notify.PlatformAndroid] != ""})
 		},
 		fx.ResultTags(`group:"routes"`),
 	)),

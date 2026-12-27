@@ -1082,91 +1082,91 @@
       }
     },
     "ios.forms.prefill.other" : {
-      "comment" : "Under the card of saved fields when the data was saved on another of the person's iPhones: only that iPhone can open it; empty fields keep the saved values.",
+      "comment" : "Under the card of saved fields when the data was saved on another of the person's devices (an iPhone or an Android phone): only that device can open it; empty fields keep the saved values.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هذه البيانات محفوظة على iPhone آخر. تبقى الحقول الفارغة دون تغيير."
+            "value" : "هذه البيانات محفوظة على جهاز آخر. تبقى الحقول الفارغة دون تغيير."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Daten sind auf einem anderen iPhone gespeichert. Leere Felder bleiben unverändert."
+            "value" : "Diese Daten sind auf einem anderen Gerät gespeichert. Leere Felder bleiben unverändert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This data is saved on another iPhone. Empty fields stay unchanged."
+            "value" : "This data is saved on another device. Empty fields stay unchanged."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estos datos están guardados en otro iPhone. Los campos vacíos no cambian."
+            "value" : "Estos datos están guardados en otro dispositivo. Los campos vacíos no cambian."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces données sont enregistrées sur un autre iPhone. Les champs vides restent inchangés."
+            "value" : "Ces données sont enregistrées sur un autre appareil. Les champs vides restent inchangés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questi dati sono salvati su un altro iPhone. I campi vuoti restano invariati."
+            "value" : "Questi dati sono salvati su un altro dispositivo. I campi vuoti restano invariati."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze gegevens zijn bewaard op een andere iPhone. Lege velden blijven ongewijzigd."
+            "value" : "Deze gegevens zijn bewaard op een ander apparaat. Lege velden blijven ongewijzigd."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te dane są zapisane na innym iPhonie. Puste pola pozostaną bez zmian."
+            "value" : "Te dane są zapisane na innym urządzeniu. Puste pola pozostaną bez zmian."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estes dados estão salvos em outro iPhone. Os campos vazios ficam sem alterações."
+            "value" : "Estes dados estão salvos em outro dispositivo. Os campos vazios ficam sem alterações."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эти данные сохранены на другом iPhone. Пустые поля останутся без изменений."
+            "value" : "Эти данные сохранены на другом устройстве. Пустые поля останутся без изменений."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu veriler başka bir iPhone'da kayıtlı. Boş alanlar değişmeden kalır."
+            "value" : "Bu veriler başka bir aygıtta kayıtlı. Boş alanlar değişmeden kalır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ці дані збережено на іншому iPhone. Порожні поля залишаться без змін."
+            "value" : "Ці дані збережено на іншому пристрої. Порожні поля залишаться без змін."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这些数据保存在另一部 iPhone 上。空白栏位将保持不变。"
+            "value" : "这些数据保存在另一台设备上。空白栏位将保持不变。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些資料儲存在另一部 iPhone 上。空白欄位將保持不變。"
+            "value" : "這些資料儲存在另一部裝置上。空白欄位將保持不變。"
           }
         }
       }

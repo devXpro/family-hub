@@ -151,23 +151,24 @@ struct NotifySettingsView: View {
         ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
             Section {
                 deviceRow(device)
-                Toggle(isOn: Binding(get: { model.devices.first { $0.id == device.id }?.ring ?? device.ring },
-                                     set: { on in Task { await model.setRing(device, on) } })) {
-                    Text(L.Push.ring)
+                if model.showsRing(device) {
+                    Toggle(isOn: Binding(get: { model.devices.first { $0.id == device.id }?.ring ?? device.ring },
+                                         set: { on in Task { await model.setRing(device, on) } })) {
+                        Text(L.Push.ring)
+                    }
                 }
-                if model.offersTestCall(device) {
+                let tests = model.testKinds(device)
+                if tests.contains(.call) {
                     Button { Task { await test(.call, on: device) } } label: {
                         Label { Text(L.Push.testCall) } icon: { Image(systemName: "phone.arrow.down.left") }
                     }
                     .disabled(model.busy)
                 }
-                if model.isThisDevice(device) {
-                    if device.alerts {
-                        Button { Task { await test(.alert) } } label: {
-                            Label { Text(L.Push.testAlert) } icon: { Image(systemName: "bell") }
-                        }
-                        .disabled(model.busy)
+                if tests.contains(.alert) {
+                    Button { Task { await test(.alert, on: device) } } label: {
+                        Label { Text(L.Push.testAlert) } icon: { Image(systemName: "bell") }
                     }
+                    .disabled(model.busy)
                 }
                 Button(role: .destructive) { removing = device } label: {
                     Text(L.Push.remove).foregroundStyle(Color.dangerText)
@@ -194,7 +195,7 @@ struct NotifySettingsView: View {
 
     private func deviceRow(_ device: PushDevice) -> some View {
         AdaptiveHStack(spacing: 12) {
-            IconTile(symbol: device.platform == .watchos ? "applewatch" : "iphone", color: Color(tile: .blue))
+            IconTile(symbol: NotifySettingsModel.symbol(device.platform), color: Color(tile: .blue))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: device.name)
                 subtitle(device)

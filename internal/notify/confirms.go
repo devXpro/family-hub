@@ -216,7 +216,7 @@ func (s *Service) confirmTargets(ctx context.Context, it Item) ([]Target, error)
 			continue
 		}
 		status := TargetPending
-		if d.AlertToken == "" || muted {
+		if d.alertToken() == "" || muted {
 			status = TargetQuiet
 		}
 		out = append(out, Target{Device: d.ID, Name: d.Name, Status: status})

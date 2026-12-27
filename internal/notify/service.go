@@ -79,8 +79,10 @@ type Deps struct {
 	Registry core.ModuleRegistry
 	Modules  ModuleClient
 	Relay    Relay // nil with pushes on: every send fails as unreachable, and that is logged
-	Key      RelayKey
-	Sessions core.Sessions
+	// AndroidRelay is the relay of an Android device's pushes (Config.AndroidRelay); nil: Relay.
+	AndroidRelay Relay
+	Key          RelayKey
+	Sessions     core.Sessions
 	// Credential gives the passkey of the viewer's session; nil is core.Session.CredentialID.
 	Credential CredentialOf
 	Log        *zap.Logger
@@ -106,6 +108,7 @@ type Service struct {
 	flightMu sync.Mutex
 	inFlight map[string]bool
 	workers  chan struct{} // a slot per delivery in flight
+	fcmSends chan struct{} // a slot per FCM push in flight: half the workers (push)
 
 	loopMu sync.Mutex
 	loops  map[core.ModuleID]*outboxLoop
@@ -130,6 +133,7 @@ func New(d Deps, o Options) *Service {
 	s := &Service{Deps: d, opts: o.withDefaults(), log: d.Log, limits: newWindows(limitWindow), tests: newWindows(limitWindow), urgent: newWindows(urgentWindow),
 		public: newPublicLimits(), wake: make(chan struct{}, 1), intake: map[core.ModuleID]*rate.Limiter{},
 		inFlight: map[string]bool{}, workers: make(chan struct{}, o.withDefaults().Workers), loops: map[core.ModuleID]*outboxLoop{}, ctx: ctx, cancel: cancel}
+	s.fcmSends = make(chan struct{}, max(1, s.opts.Workers/2))
 	s.capKey = d.Key.Cap
 	if len(s.capKey) == 0 {
 		// No key loaded (a test): the capabilities last as long as this process. newFx refuses this.

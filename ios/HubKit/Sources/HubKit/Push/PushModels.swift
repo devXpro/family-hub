@@ -3,10 +3,45 @@ import Foundation
 // The session side of pushes and calls (docs/PUSH.md, "Devices" and "Switches"): the device API's bodies and answers,
 // the person's switches, and the public call API's state.
 
-/// The platform of a device: the iPhone app or its watch app.
-public enum PushPlatform: String, Sendable, Hashable, Codable, CaseIterable {
+/// The platform of a device: the iPhone app or its watch app, which this app registers, or another app's device the
+/// hub lists with them. A platform this app does not know never fails a device list: it is `other`.
+public enum PushPlatform: Sendable, Hashable, Codable, RawRepresentable {
     case ios
     case watchos
+    /// The Android app's phone (docs/PUSH.md, "Android"): listed, never registered by this app.
+    case android
+    /// A platform this app does not know, as the hub wrote it.
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "ios": self = .ios
+        case "watchos": self = .watchos
+        case "android": self = .android
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .ios: "ios"
+        case .watchos: "watchos"
+        case .android: "android"
+        case .other(let s): s
+        }
+    }
+
+    /// The iPhone app or its watch app: a device this app knows how it rings and what it tests.
+    public var isApple: Bool { self == .ios || self == .watchos }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
 }
 
 /// Which APNs environment a device's tokens belong to.
@@ -30,7 +65,7 @@ public enum NotifyKind: String, Sendable, Hashable, Codable, CaseIterable {
 public struct PushDevice: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var platform: PushPlatform
-    /// `iPhone` or `Apple Watch`: the kind of device.
+    /// `iPhone`, `Apple Watch` or another app's kind (`Android phone`): the kind of device.
     public var name: String
     /// «Звонить на это устройство».
     public var ring: Bool
@@ -157,11 +192,13 @@ public struct DeviceRegistration: Sendable, Hashable, Encodable {
 }
 
 extension PushPlatform {
-    /// The `name` a device of this platform registers with.
+    /// The `name` a device of this platform registers with (the hub's name of the kind for another app's device).
     public var deviceName: String {
         switch self {
         case .ios: "iPhone"
         case .watchos: "Apple Watch"
+        case .android: "Android phone"
+        case .other(let s): s
         }
     }
 }

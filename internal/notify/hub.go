@@ -137,7 +137,7 @@ func (s *Service) personLang(ctx context.Context, p core.PersonID) string {
 	var lang string
 	var last time.Time
 	for _, d := range devices {
-		if d.AlertToken != "" && d.Lang != "" && (lang == "" || d.LastUsedAt.After(last)) {
+		if d.alertToken() != "" && d.Lang != "" && (lang == "" || d.LastUsedAt.After(last)) {
 			lang, last = d.Lang, d.LastUsedAt
 		}
 	}
