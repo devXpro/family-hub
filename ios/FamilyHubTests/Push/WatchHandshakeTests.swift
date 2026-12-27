@@ -121,6 +121,7 @@ struct WatchHandshakeTests {
         let device = try #require(page.devices.first { $0.platform == .watchos })
         #expect(page.isMyWatch(device))
         #expect(page.offersTestCall(device))
+        #expect(page.testKinds(device) == [.call] && page.showsRing(device))
         try await page.remove(device)
         #expect(await eventually { h.watchEntry == nil })
         #expect(h.watch.hubs.first?.state == .watchOff)

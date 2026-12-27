@@ -1448,85 +1448,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التأكيدات غير مفعّلة على هذا الـ iPhone. لا يفتح بيانات الدخول إلا الـ iPhone الذي حفظها."
+            "value" : "التأكيدات غير مفعّلة على هذا الـ iPhone. لا يفتح بيانات الدخول إلا الجهاز الذي حفظها."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bestätigungen sind auf diesem iPhone nicht aktiviert. Nur das iPhone, das ein Login gespeichert hat, kann es öffnen."
+            "value" : "Bestätigungen sind auf diesem iPhone nicht aktiviert. Nur das Gerät, das ein Login gespeichert hat, kann es öffnen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirmations aren't turned on on this iPhone. Only the iPhone that saved a login can open it."
+            "value" : "Confirmations aren't turned on on this iPhone. Only the device that saved a login can open it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las confirmaciones no están activadas en este iPhone. Solo el iPhone que guardó un inicio de sesión puede abrirlo."
+            "value" : "Las confirmaciones no están activadas en este iPhone. Solo el dispositivo que guardó un inicio de sesión puede abrirlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les confirmations ne sont pas activées sur cet iPhone. Seul l’iPhone qui a enregistré un identifiant peut l’ouvrir."
+            "value" : "Les confirmations ne sont pas activées sur cet iPhone. Seul l’appareil qui a enregistré un identifiant peut l’ouvrir."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le conferme non sono attive su questo iPhone. Solo l’iPhone che ha salvato un login può aprirlo."
+            "value" : "Le conferme non sono attive su questo iPhone. Solo il dispositivo che ha salvato un login può aprirlo."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bevestigingen staan niet aan op deze iPhone. Alleen de iPhone die een login heeft bewaard, kan die openen."
+            "value" : "Bevestigingen staan niet aan op deze iPhone. Alleen het apparaat dat een login heeft bewaard, kan die openen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potwierdzenia nie są włączone na tym iPhonie. Login może otworzyć tylko iPhone, który go zapisał."
+            "value" : "Potwierdzenia nie są włączone na tym iPhonie. Login może otworzyć tylko urządzenie, które go zapisało."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As confirmações não estão ativadas neste iPhone. Só o iPhone que salvou um login pode abri-lo."
+            "value" : "As confirmações não estão ativadas neste iPhone. Só o dispositivo que salvou um login pode abri-lo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подтверждения не включены на этом iPhone. Открыть логин может только iPhone, который его сохранил."
+            "value" : "Подтверждения не включены на этом iPhone. Открыть логин может только устройство, которое его сохранило."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu iPhone’da onaylar açık değil. Bir girişi yalnızca onu kaydeden iPhone açabilir."
+            "value" : "Bu iPhone’da onaylar açık değil. Bir girişi yalnızca onu kaydeden aygıt açabilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Підтвердження не ввімкнено на цьому iPhone. Відкрити логін може лише iPhone, який його зберіг."
+            "value" : "Підтвердження не ввімкнено на цьому iPhone. Відкрити логін може лише пристрій, який його зберіг."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这部 iPhone 未开启确认。只有保存登录信息的那部 iPhone 才能打开它。"
+            "value" : "这部 iPhone 未开启确认。只有保存登录信息的那台设备才能打开它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這部 iPhone 未開啟確認。只有儲存登入資訊的那部 iPhone 才能打開它。"
+            "value" : "這部 iPhone 未開啟確認。只有儲存登入資訊的那部裝置才能打開它。"
           }
         }
       }
@@ -2427,6 +2427,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "並非由這部 iPhone 建立"
+          }
+        }
+      }
+    },
+    "ios.export.skip.other_device" : {
+      "comment" : "Why a login was not moved: it was saved on another of the person's devices that is not an iPhone (an Android phone). Short.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "على جهاز آخر"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf einem anderen Gerät"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On another device"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En otro dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur un autre appareil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su un altro dispositivo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op een ander apparaat"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na innym urządzeniu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Em outro dispositivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На другом устройстве"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir aygıtta"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На іншому пристрої"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在另一台设备上"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在另一部裝置上"
           }
         }
       }

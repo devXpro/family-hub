@@ -584,6 +584,10 @@ The hub's alerts and calls (docs/PUSH.md) reach the app for every hub it is conn
   Every put of the iPhone's own entry carries `lang`, the language the app shows the hub in (the tag of `?lang=`): the
   hub writes its own alerts (the tunnel's) in it. iOS starts the app again when its language changes, so the next put
   carries the new one.
+- **Other apps' devices.** The page lists every device the hub lists, an Android phone's (`android`) and a platform
+  this app does not know too, by the hub's name for it with a plain phone icon, and removes it like any other. Ring and
+  tests follow the web: such a device has «Звонить на это устройство» and both tests only with its push token
+  (`alerts`). The iPhones' and watches' cards are as before (the tests on this iPhone and its watch only).
 - **Calls** (`CallCoordinator`, ported from VoxBridge's hub branch): every VoIP push is reported to CallKit at once
   (one that cannot be opened rings as «Family Hub» and ends at once); the screen shows the call's `title` as the
   caller, where a contact's name would be (a reminder's text, as in VoxBridge), and the module's name as the handle; the ring follows the hub's call state every 3 s;
