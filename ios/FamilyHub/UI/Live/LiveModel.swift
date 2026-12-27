@@ -324,6 +324,8 @@ final class LiveViewerModel {
     /// How long a `notice` line stays.
     @ObservationIgnored var noticeTime: Duration = .seconds(4)
     @ObservationIgnored private var noticeDrop: Task<Void, Never>?
+    /// The notices shown so far: each line's id.
+    @ObservationIgnored private var noticeCount = 0
     /// The clipboard's length when the last paste went cut (past 20 000 characters): the module's answer counts only
     /// what it got, so its «n of m» is said of this.
     @ObservationIgnored private var pasteTotal: Int?
@@ -526,7 +528,8 @@ final class LiveViewerModel {
     /// A `notice` as a short line for `noticeTime`; a `paste_done` without its counts stays silent.
     private func show(_ n: LiveNotice) {
         guard !phase.isOver, n != .pasteDone(n: 0, of: 0) else { return }
-        let line = LiveNoticeLine(id: (notice?.id ?? 0) + 1, notice: n)
+        noticeCount += 1
+        let line = LiveNoticeLine(id: noticeCount, notice: n)
         notice = line
         noticeDrop?.cancel()
         let time = noticeTime
