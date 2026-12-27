@@ -13,6 +13,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +52,16 @@ type Deps struct {
 	// Apps are the native apps whose tokens open the app API (FH_NATIVE_APPS); with none, the app API refuses every
 	// token.
 	Apps core.NativeApps
+	// Bundle says which modules are in each person's bundle (package bundle's Selection), which /mcp/all serves
+	// (bundle.go); nil leaves the bundle out: /mcp/all is 404 and the catalog knows no resource "all".
+	Bundle modules.BundleSelector
+	// Audit hears what the bundle leaves out, for the admin (ActionBundleLeftOut); nil audits nothing.
+	Audit Auditor
+}
+
+// Auditor appends audit entries; core.AuditStore implements it.
+type Auditor interface {
+	Append(ctx context.Context, e core.AuditEntry) error
 }
 
 // People finds the person behind a token; core.PersonStore implements it.
@@ -66,7 +78,19 @@ type Options struct {
 	HeaderTimeout time.Duration
 	// AccessRecheck is how often the access of an open answer is checked again; 0 means a minute.
 	AccessRecheck time.Duration
+	// Version is the hub's version, the bundle's serverInfo.version; empty is "dev".
+	Version string
+	// BundleCallTimeout caps a tool call of the bundle as a whole; 0 means 5 minutes. BundleIdleTimeout ends one
+	// whose module sends no byte for that long; 0 means 2 minutes (bundle_relay.go).
+	BundleCallTimeout, BundleIdleTimeout time.Duration
+	// BundleStreamAfter is how long a tool call of the bundle waits for the module to start its answer before the
+	// bundle opens its own event stream to a client that takes one, to keep the call alive; 0 means 10 s
+	// (bundleRelay.await).
+	BundleStreamAfter time.Duration
 }
+
+// defaultPingInterval is mcpguard's, which the bundle's own event streams keep too.
+const defaultPingInterval = 25 * time.Second
 
 const defaultHeaderTimeout = 90 * time.Second
 
@@ -98,6 +122,20 @@ type Gateway struct {
 	sessions sessionBinder
 	public   *publicLimits
 	recheck  time.Duration
+
+	// the bundle (bundle.go)
+	defs               *defsCache
+	views              *viewCache
+	leftOutLogged      sync.Map // what warnLeftOut logged
+	leftOutAudited     sync.Map // what auditLeftOut audited
+	warnedMu           sync.Mutex
+	warned             map[string]moduleWarning // warnModule
+	bundleWriteTimeout time.Duration
+	bundleCallTimeout  time.Duration
+	bundleIdleTimeout  time.Duration
+	bundleStreamAfter  time.Duration
+	ping               time.Duration
+	version            string
 }
 
 var _ core.RouteRegistrar = (*Gateway)(nil)
@@ -122,7 +160,7 @@ func New(d Deps, o Options) *Gateway {
 	if d.People != nil {
 		people = d.People
 	}
-	catalog := modules.Catalog(d.Modules) // mcpguard asks it about the switch and the person: pass it itself
+	catalog := modules.Catalog(d.Modules, d.Bundle) // mcpguard asks it about the switch and the person: pass it itself
 	guard, err := mcpguard.New(mcpguard.Options{
 		Site: d.Site, Paths: core.MCPPaths, Tokens: d.Tokens, People: people, Resources: catalog,
 		PingInterval: o.PingInterval, Log: slogzap.New(d.Log), Clock: d.Now,
@@ -130,7 +168,7 @@ func New(d Deps, o Options) *Gateway {
 	if err != nil {
 		panic(fmt.Sprintf("gateway: %v", err))
 	}
-	return &Gateway{
+	g := &Gateway{
 		deps:     d,
 		log:      d.Log,
 		mint:     newMinter(d),
@@ -139,7 +177,19 @@ func New(d Deps, o Options) *Gateway {
 		sessions: sessionBinder{key: d.SessionKey},
 		public:   newPublicLimits(),
 		recheck:  o.AccessRecheck,
+
+		defs:               newDefsCache(time.Now, defsMaxEntries),
+		views:              newViewCache(viewsMaxEntries),
+		warned:             map[string]moduleWarning{},
+		bundleWriteTimeout: defaultBundleWriteTimeout,
+		bundleCallTimeout:  cmp.Or(o.BundleCallTimeout, defaultBundleCallTimeout),
+		bundleIdleTimeout:  cmp.Or(o.BundleIdleTimeout, defaultBundleIdleTimeout),
+		bundleStreamAfter:  cmp.Or(o.BundleStreamAfter, defaultBundleStreamAfter),
+		ping:               cmp.Or(o.PingInterval, defaultPingInterval),
+		version:            cmp.Or(o.Version, "dev"),
 	}
+	g.defs.warn = g.warnRefresh
+	return g
 }
 
 func (d Deps) withDefaults() Deps {
@@ -169,6 +219,10 @@ func (g *Gateway) Close() { g.proxied.close() }
 // (401, 403), and the call goes on with the caller in the request context. A native app's token is 403 here: apps
 // use /api/<id>.
 func (g *Gateway) serveMCP(c *gin.Context) {
+	if c.Param("id") == contract.BundleID {
+		g.serveBundle(c)
+		return
+	}
 	e := begin(c, doorMCP)
 	defer g.logCall(c, e)
 

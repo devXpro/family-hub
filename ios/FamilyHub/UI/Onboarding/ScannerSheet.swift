@@ -122,14 +122,16 @@ enum CameraAccess: Equatable {
     }
 }
 
-/// VisionKit's scanner, QR codes only.
-private struct QRScannerView: UIViewControllerRepresentable {
+/// VisionKit's scanner, QR codes only (also a form field's, `FieldScanSheet`).
+struct QRScannerView: UIViewControllerRepresentable {
+    /// VisionKit's own outline around a code it sees (off where the screen draws its own guide).
+    var highlights = true
     let onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
                                                 qualityLevel: .balanced, recognizesMultipleItems: false,
-                                                isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
+                                                isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: highlights)
         scanner.delegate = context.coordinator
         try? scanner.startScanning()
         return scanner

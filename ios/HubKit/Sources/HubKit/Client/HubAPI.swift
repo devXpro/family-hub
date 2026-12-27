@@ -81,6 +81,9 @@ public protocol HubAPI: Sendable {
     func account() async throws -> Account
     /// `DELETE /api/account` (owner, step-up): deletes everything; `confirm` is the account's name.
     func deleteAccount(confirm: String) async throws
+    /// `DELETE /api/me` (step-up): the person deletes their own account; `confirm` is their own name. The family and its
+    /// data stay. `409 last_owner` and `409 superadmin` are the refusals (before any step-up).
+    func deleteMe(confirm: String) async throws
     /// `POST /api/account/invites` (owner, step-up).
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink
     /// `DELETE /api/account/invites/{id}` (owner).
@@ -116,6 +119,16 @@ public protocol HubAPI: Sendable {
     func moduleIcons() async throws -> [String: String]
     /// `GET /api/account/icons/{id}?v=<hash>`: the PNG's bytes, unchecked (see `ModuleIcons`).
     func moduleIcon(id: String, hash: String) async throws -> Data
+
+    // MARK: The bundle (hubs that offer «all in one»)
+
+    /// `GET /api/account/bundle`: the person's «all in one» connector and the services on its card. A hub without it
+    /// answers 404 (`HubError.code == .notFound`).
+    func bundle() async throws -> BundleCard
+    /// `PUT /api/account/bundle` with the complete list of ticked ids: answers the card after the save. Adding a
+    /// service needs a fresh step-up (`403 step_up_required`); removing one does not. A service that is not on the
+    /// card is `400 invalid`.
+    func setBundle(modules: [String]) async throws -> BundleCard
 
     // MARK: Devices and switches (docs/PUSH.md)
 
@@ -164,6 +177,16 @@ public protocol HubAPI: Sendable {
     /// document, the toast, a refusal) in `language`. A refusal of the module is `actionRefused` (422), with its
     /// sentence for the person in `HubError.refusal`.
     func tabAction(moduleID: String, language: String, _ request: TabActionRequest) async throws -> TabActionResult
+    /// `GET /api/account/modules/{id}/tab/page?lang=&section=&row=`: a row's own page (rows with `page`; hubs whose
+    /// discovery says `tab_pages`). A row that is gone for the person is 404 (`HubError.isGone`).
+    func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage
+    /// `POST /api/account/modules/{id}/tab/export?lang=<language>` without `ids`: the logins an export action may move
+    /// (the app's session only: any other is `device_required`). A module's refusal is `actionRefused` (422), as a tab
+    /// action's.
+    func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws -> TabExportList
+    /// The same call with `ids`: their bundles, as the hub checked them (items it dropped are counted, never sent).
+    func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles
 
     // MARK: Forms (docs/CONTRACT.md, "Forms"; DESIGN.md §8.9)
 
@@ -176,6 +199,13 @@ public protocol HubAPI: Sendable {
     /// `refusalCode` (`key_expired`).
     func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult
+
+    // MARK: Live sessions (docs/CONTRACT.md, "Live sessions"; hubs whose discovery says `live`)
+
+    /// `GET /api/account/modules/{id}/live/{session}` with a WebSocket upgrade: the viewer of one of the person's live
+    /// sessions, open once the upgrade is done. Before it: `noSession` (401), `forbidden` (403), `rateLimited` (429),
+    /// `offline` or `unreachable`; after it, a refusal comes as the connection's close code (`LiveClose`).
+    func openLive(moduleID: String, session: String) async throws -> any LiveConnection
 
     // MARK: Superadmin: families (gatekeeper `people`)
 
@@ -221,7 +251,7 @@ public protocol HubAPI: Sendable {
     func job(id: String) async throws -> Job
     /// `GET /api/admin/allowlist`.
     func allowlist() async throws -> Allowlist
-    /// `GET /api/admin/alerts`.
+    /// `GET /api/admin/alerts?kinds=all`: the module alerts and the resource alerts (`memory`, `disk`).
     func alerts() async throws -> [ModuleAlert]
     /// `GET /api/admin/alerts/telegram`.
     func telegramSettings() async throws -> TelegramSettings
@@ -229,12 +259,84 @@ public protocol HubAPI: Sendable {
     func updateTelegramSettings(_ update: TelegramUpdate) async throws -> TelegramSettings
     /// `POST /api/admin/alerts/telegram/test`.
     func testTelegram() async throws
+
+    // MARK: Superadmin: a module's workers (the hub's `internal/workers`)
+
+    /// `GET /api/admin/modules/{id}/workers`; 404 for a module that declares none.
+    func adminWorkers(moduleID: String) async throws -> AdminWorkers
+    /// `PUT /api/admin/modules/{id}/workers` (step-up): how many run at once, 1...max.
+    func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers
+    /// `POST /api/admin/modules/{id}/workers/{wid}/stop` (step-up): the worker stops within the grace (202).
+    func stopWorker(moduleID: String, id: String) async throws
+
+    // MARK: Superadmin: «Ресурсы» (DESIGN.md §8.7; a hub without them answers 404)
+
+    /// `GET /api/admin/resources[?history=1]`: the server and the hub's containers now; `503 deployer_unavailable`
+    /// while the deployer is down.
+    func resources(history: Bool) async throws -> ServerResources
+    /// `GET /api/admin/resources/disk`.
+    func resourcesDisk() async throws -> DiskUsage
+    /// `POST /api/admin/resources/disk/clean` (step-up): the clean job's id, followed with `job(id:)`; `409 busy` while
+    /// a clean or a deploy runs.
+    func cleanDisk() async throws -> String
+    /// `GET /api/admin/modules/{id}/resources`: one module's share; 404 for an unknown module.
+    func moduleResources(moduleID: String) async throws -> ModuleResources
+
+    // MARK: Tunnels (DESIGN.md §8.12): the family owner's (`.family`) and the superadmin's hub tunnel (`.hub`)
+
+    /// `GET …/tunnel`.
+    func tunnel(_ scope: TunnelScope) async throws -> TunnelState
+    /// `PUT …/tunnel/profile` (step-up) with the .conf text (from a file or a QR code); `400 invalid_profile` carries
+    /// the problems (`TunnelProblem.of`).
+    func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState
+    /// `DELETE …/tunnel` (step-up).
+    func removeTunnel(_ scope: TunnelScope) async throws
+    /// `PUT …/tunnel/settings`: the general kill switch (the only general setting).
+    func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState
+    /// `PUT …/tunnel/modules/{id}`: the row, whole; `403 step_up_required` when it opens the home network.
+    func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState
+    /// `POST …/tunnel/check`: the exit check, kept as the state's `check`.
+    func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck
+    /// `DELETE /api/admin/tunnel/families/{account}` (superadmin, step-up): a family's broken tunnel, unread.
+    func removeBrokenTunnel(account: String) async throws
 }
 
 extension HubAPI {
     // The calls of pushes and tabs answer `notFound` unless an implementation has them, as a hub without them does.
     // `HubClient` and `FakeHub` implement every one; a wrapper that forwards calls (a test's) should forward these too.
 
+    public func bundle() async throws -> BundleCard { throw HubError.notImplemented("bundle") }
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        throw HubError.notImplemented("adminWorkers")
+    }
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        throw HubError.notImplemented("setWorkerLimit")
+    }
+    public func stopWorker(moduleID: String, id: String) async throws { throw HubError.notImplemented("stopWorker") }
+    public func resources(history: Bool) async throws -> ServerResources { throw HubError.notImplemented("resources") }
+    public func resourcesDisk() async throws -> DiskUsage { throw HubError.notImplemented("resourcesDisk") }
+    public func cleanDisk() async throws -> String { throw HubError.notImplemented("cleanDisk") }
+    public func moduleResources(moduleID: String) async throws -> ModuleResources {
+        throw HubError.notImplemented("moduleResources")
+    }
+    public func tunnel(_ scope: TunnelScope) async throws -> TunnelState { throw HubError.notImplemented("tunnel") }
+    public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
+        throw HubError.notImplemented("uploadTunnelProfile")
+    }
+    public func removeTunnel(_ scope: TunnelScope) async throws { throw HubError.notImplemented("removeTunnel") }
+    public func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState {
+        throw HubError.notImplemented("setTunnelKillSwitch")
+    }
+    public func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState {
+        throw HubError.notImplemented("setTunnelModule")
+    }
+    public func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck {
+        throw HubError.notImplemented("checkTunnel")
+    }
+    public func removeBrokenTunnel(account: String) async throws { throw HubError.notImplemented("removeBrokenTunnel") }
+    public func setBundle(modules: [String]) async throws -> BundleCard { throw HubError.notImplemented("setBundle") }
     public func registerDevice(id: String, _ registration: DeviceRegistration) async throws -> DeviceRegistered {
         throw HubError.notImplemented("registerDevice")
     }
@@ -270,6 +372,17 @@ extension HubAPI {
         -> TabActionResult {
         throw HubError.notImplemented("tabAction")
     }
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        throw HubError.notImplemented("tabPage")
+    }
+    public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportList {
+        throw HubError.notImplemented("tabExportList")
+    }
+    public func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles {
+        throw HubError.notImplemented("tabExportBundles")
+    }
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
         -> ModuleForm {
         throw HubError.notImplemented("form")
@@ -277,6 +390,9 @@ extension HubAPI {
     public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult {
         throw HubError.notImplemented("submitForm")
+    }
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        throw HubError.notImplemented("openLive")
     }
 
     /// The exchange of a hub without App Attest.

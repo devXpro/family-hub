@@ -16,6 +16,44 @@ struct FakeHubFormsTests {
         #expect(doc.actions.count <= TabDocument.maxActions)
     }
 
+    @Test func pairingAMacTakesItsCodeTypedAnyWayAndRefusesAnother() async throws {
+        let hub = FakeHub(stepUpFresh: true)
+        await hub.offerPairing()
+        let opener = TabActionRequest.document("pair")
+        let doc = try await hub.tab(moduleID: "school", language: "en")
+        #expect(doc.actions.map(\.id) == ["add_note", "pair"])
+        let form = try await hub.form(moduleID: "school", formID: "pair", language: "en", opener: opener)
+        #expect(form.pinsField?.key == "code" && form.pinsField?.scansQR == true)
+
+        let wrong = FormRequest(values: ["code": "AAAA BBBB CCCC DDDD"], opener: opener)
+        await #expect(throws: HubError.self) {
+            try await hub.submitForm(moduleID: "school", formID: "pair", language: "en", wrong)
+        }
+        let typed = ReceiverCode.grouped(FakeHub.pairingCode).lowercased().replacingOccurrences(of: " ", with: "-")
+        let done = try await hub.submitForm(moduleID: "school", formID: "pair", language: "en",
+                                            FormRequest(values: ["code": typed], opener: opener))
+        #expect(done.toast == "Confirm on your iPhone.")
+        #expect(FakeHub.pairingCode.count == 16)
+    }
+
+    @Test func aLyingHubServesThePairingCodePrefilledOrWithoutPinsAndTakesAnyCode() async throws {
+        let hub = FakeHub(stepUpFresh: true)
+        await hub.offerPairing()
+        let opener = TabActionRequest.document("pair")
+        await hub.servePairingCode(value: FakeHub.strangerCode, pins: true)
+        var form = try await hub.form(moduleID: "school", formID: "pair", language: "en", opener: opener)
+        #expect(form.fields.count == 1 && form.pinsField?.value == FakeHub.strangerCode)
+        await hub.servePairingCode(value: FakeHub.strangerCode, pins: false)
+        form = try await hub.form(moduleID: "school", formID: "pair", language: "en", opener: opener)
+        #expect(form.fields.count == 1 && form.pinsField == nil && form.fields.first?.scansQR == true)
+        #expect(FakeHub.strangerCode.count == 16 && FakeHub.strangerCode != FakeHub.pairingCode)
+
+        await hub.pairAnyCode()
+        let done = try await hub.submitForm(moduleID: "school", formID: "pair", language: "en",
+                                            FormRequest(values: ["code": "AAAA BBBB CCCC DDDD"], opener: opener))
+        #expect(done.toast == "Confirm on your iPhone.")
+    }
+
     @Test func aNoteIsAddedThenEditedWithItsPrefill() async throws {
         let now = try #require(FormDatetime.parse("2026-12-11T20:00:00+01:00"))
         let hub = FakeHub(stepUpFresh: true, now: { now })

@@ -54,6 +54,10 @@ struct PushParts {
     var pins: any ReceiverPinStore = InMemoryReceiverPinStore()
     /// The form fields seen sealed to the device, per hub, module and form (a weakened form is refused).
     var formSeals: any FormSealPinStore = InMemoryFormSealPinStore()
+    /// The forms seen with a `pins: receiver` field, per hub, module and form (a form that drops it is refused).
+    var formPins: any FormSealPinStore = InMemoryFormSealPinStore()
+    /// The fields sealed to the device ever drawn masked or seen, per hub and module (the sealed prefill's masking).
+    var formMasks: any FormSealPinStore = InMemoryFormSealPinStore()
     var callTiming = CallCoordinator.Timing()
     var retryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
     /// The line to the paired watch's app (`WatchSessionChannel`); nil where there is none (fakes, most tests).
@@ -239,6 +243,9 @@ final class PushCenter {
         }
         parts.pins.deleteAll(origin: origin)
         parts.formSeals.deleteAll(origin: origin)
+        parts.formPins.deleteAll(origin: origin)
+        parts.formMasks.deleteAll(origin: origin)
+        confirms.kept.deleteAll(origin: origin)
         await registrar.unregister(origin: origin, api: api)
         watch?.sync()
     }
@@ -270,8 +277,8 @@ final class PushCenter {
 
     /// A tap on an alert. Its sealed payload (`r`, `s`) is opened again with the device entry, and only what it says
     /// is used: no other key of `userInfo` is trusted, so a push that does not open, a test alert, or one already acted
-    /// on (`PushSeen`, the list `taps`) just opens the app. Then its link opens (at once on its own hub, else after the
-    /// person saw the host); else the module's service on its hub (switching hubs when it is another saved one).
+    /// on (`PushSeen`, the list `taps`) just opens the app. Then its link opens (at once under the module's own public
+    /// path on its hub, else after the person saw the host); else the module's service on its hub (switching hubs when it is another saved one).
     func openNotification(_ userInfo: [AnyHashable: Any]) async {
         guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
               opened.payload.kind != .test
@@ -284,9 +291,19 @@ final class PushCenter {
             confirms.open(confirm)
             return
         }
+        // A live session of the module («Браузер ждёт вас»): its viewer, on its hub (docs/PUSH.md: `live`, else
+        // `url`, else the module's tab). On a hub without the viewer the module's tab opens.
+        if let live = opened.payload.live, let module = opened.payload.module, opened.payload.kind == .alert,
+           let model, let saved = model.hubs.first(where: { $0.origin == opened.origin }) {
+            if model.active?.origin != opened.origin { await model.activate(saved) }
+            await model.openLive(module: module, session: live, moduleName: opened.payload.moduleName)
+            return
+        }
         if let url = opened.payload.url.flatMap(URL.init(string:)), url.scheme?.lowercased() == "https",
            let host = LinkHost.ascii(url) {
-            if LinkHost.isOrigin(url, opened.origin) {
+            // Only the module's own public sub-path on its hub opens at once (R9); any other link, the hub's own
+            // other paths included, shows its host first.
+            if let module = opened.payload.module, TabLinks.opensAtOnce(url, origin: opened.origin, module: module) {
                 parts.openURL(url)
             } else {
                 linking = PendingLink(host: host, url: url)
@@ -298,6 +315,16 @@ final class PushCenter {
         else { return }
         if model.active?.origin != opened.origin { await model.activate(saved) }
         model.openModule(module)
+    }
+
+    /// A notification arrived while the app is in front: true when it shows no banner, because it is a confirmation
+    /// already on screen (a form's sheet or the confirmation sheet), or one a form's sheet waits for and opens itself
+    /// (`ConfirmCenter.arrivedInFront`). Only its sealed payload is trusted, as for a tap.
+    func hidesBanner(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let opened = try? PushOpener(store: parts.store, bundle: PushConfig.appBundle).open(userInfo),
+              let ref = opened.confirm
+        else { return false }
+        return confirms.arrivedInFront(ref)
     }
 
     /// «Открыть» of the question: the link opens.

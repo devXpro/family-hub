@@ -360,6 +360,11 @@ public actor HubClient: HubAPI {
         forgetSession()
     }
 
+    public func deleteMe(confirm: String) async throws {
+        try await perform("DELETE", "/api/me", body: ["confirm": confirm])
+        forgetSession()
+    }
+
     public func createInvite(_ request: InviteRequest) async throws -> CreatedLink {
         try await call(CreatedLink.self, "POST", "/api/account/invites", body: request)
     }
@@ -500,6 +505,16 @@ public actor HubClient: HubAPI {
         try await perform("POST", "/api/me/confirms/\(Self.seg(id))", body: ["decision": "denied"])
     }
 
+    // MARK: The bundle
+
+    public func bundle() async throws -> BundleCard {
+        try await call(BundleCard.self, "GET", "/api/account/bundle")
+    }
+
+    public func setBundle(modules: [String]) async throws -> BundleCard {
+        try await call(BundleCard.self, "PUT", "/api/account/bundle", body: ["modules": modules])
+    }
+
     // MARK: Tabs
 
     public func tabPins() async throws -> [TabPin] {
@@ -522,6 +537,27 @@ public actor HubClient: HubAPI {
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
     }
 
+    public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
+        try await call(TabPage.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab/page",
+                       query: [URLQueryItem(name: "lang", value: language),
+                               URLQueryItem(name: "section", value: section),
+                               URLQueryItem(name: "row", value: row)])
+    }
+
+    public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportList {
+        var request = request
+        request.ids = nil
+        return try await call(TabExportList.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                              query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
+    public func tabExportBundles(moduleID: String, language: String, _ request: TabExportRequest) async throws
+        -> TabExportBundles {
+        try await call(TabExportBundles.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/export",
+                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
     // MARK: Forms
 
     public func form(moduleID: String, formID: String, language: String, opener: TabActionRequest) async throws
@@ -538,6 +574,36 @@ public actor HubClient: HubAPI {
         try await call(TabActionResult.self, "POST",
                        "/api/account/modules/\(Self.seg(moduleID))/forms/\(Self.seg(formID))",
                        query: [URLQueryItem(name: "lang", value: language)], body: request)
+    }
+
+    // MARK: Live sessions
+
+    public func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        let request = try liveRequest(moduleID: moduleID, session: session)
+        let used = stored?.token
+        let connection = URLSessionLiveConnection(request: request, configuration: sessionConfiguration)
+        do {
+            try await connection.open()
+        } catch let error as HubError {
+            // As every request: a `no_session` to the token in use drops it, and the caller signs in again.
+            if error.code == .noSession, let used, stored?.token == used { forgetSession() }
+            throw error
+        }
+        return connection
+    }
+
+    /// The viewer's upgrade request: `wss://` to the hub's origin, the session and the User-Agent, no `Origin`. Throws
+    /// `invalid` for a module or session id the hub does not make. Internal for tests.
+    func liveRequest(moduleID: String, session: String) throws -> URLRequest {
+        guard let path = LiveWire.viewerPath(module: moduleID, session: session) else {
+            throw HubError(code: .invalid, message: "not a live session of a module")
+        }
+        var r = request("GET", path)
+        var c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!
+        c.scheme = "wss"
+        r.url = c.url
+        r.setValue(nil, forHTTPHeaderField: "Accept")
+        return r
     }
 
     // MARK: Superadmin: families
@@ -575,6 +641,69 @@ public actor HubClient: HubAPI {
 
     public func keptModules() async throws -> [KeptModule] {
         try await list(KeptModule.self, "/api/admin/modules/kept")
+    }
+
+    public func adminWorkers(moduleID: String) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/workers")
+    }
+
+    public func setWorkerLimit(moduleID: String, limit: Int) async throws -> AdminWorkers {
+        try await call(AdminWorkers.self, "PUT", "/api/admin/modules/\(Self.seg(moduleID))/workers",
+                       body: ["limit": limit])
+    }
+
+    public func stopWorker(moduleID: String, id: String) async throws {
+        try await perform("POST", "/api/admin/modules/\(Self.seg(moduleID))/workers/\(Self.seg(id))/stop")
+    }
+
+    // MARK: Superadmin: «Ресурсы»
+
+    public func resources(history: Bool) async throws -> ServerResources {
+        try await call(ServerResources.self, "GET", "/api/admin/resources",
+                       query: history ? [URLQueryItem(name: "history", value: "1")] : [])
+    }
+
+    public func resourcesDisk() async throws -> DiskUsage {
+        try await call(DiskUsage.self, "GET", "/api/admin/resources/disk")
+    }
+
+    public func cleanDisk() async throws -> String {
+        try await call(CleanStarted.self, "POST", "/api/admin/resources/disk/clean").job
+    }
+
+    public func moduleResources(moduleID: String) async throws -> ModuleResources {
+        try await call(ModuleResources.self, "GET", "/api/admin/modules/\(Self.seg(moduleID))/resources")
+    }
+
+    // MARK: Tunnels
+
+    public func tunnel(_ scope: TunnelScope) async throws -> TunnelState {
+        try await call(TunnelState.self, "GET", scope.path)
+    }
+
+    public func uploadTunnelProfile(_ scope: TunnelScope, conf: String) async throws -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/profile", body: ["conf": conf])
+    }
+
+    public func removeTunnel(_ scope: TunnelScope) async throws {
+        try await perform("DELETE", scope.path)
+    }
+
+    public func setTunnelKillSwitch(_ scope: TunnelScope, on: Bool) async throws -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/settings", body: ["kill_switch": on])
+    }
+
+    public func setTunnelModule(_ scope: TunnelScope, moduleID: String, _ update: TunnelModuleUpdate) async throws
+        -> TunnelState {
+        try await call(TunnelState.self, "PUT", scope.path + "/modules/\(Self.seg(moduleID))", body: update)
+    }
+
+    public func checkTunnel(_ scope: TunnelScope) async throws -> TunnelCheck {
+        try await call(TunnelCheck.self, "POST", scope.path + "/check")
+    }
+
+    public func removeBrokenTunnel(account: String) async throws {
+        try await perform("DELETE", "/api/admin/tunnel/families/\(Self.seg(account))")
     }
 
     public func release(moduleID: String, refresh: Bool) async throws -> ModuleRelease {
@@ -628,7 +757,8 @@ public actor HubClient: HubAPI {
     }
 
     public func alerts() async throws -> [ModuleAlert] {
-        try await list(ModuleAlert.self, "/api/admin/alerts")
+        // `kinds=all`: the resource alerts too (a plain read answers module alerts only, for released apps).
+        try await list(ModuleAlert.self, "/api/admin/alerts", query: [URLQueryItem(name: "kinds", value: "all")])
     }
 
     public func telegramSettings() async throws -> TelegramSettings {

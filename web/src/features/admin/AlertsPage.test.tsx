@@ -80,7 +80,7 @@ describe('WatchedSection', () => {
     section(['diary'])
     await user.click(screen.getByRole('switch', { name: 'Diary' }))
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(dialog).toHaveTextContent('To stop the alerts for “Diary”, confirm with Face ID or Touch ID.')
+    expect(dialog).toHaveTextContent('To stop the alerts for “Diary”, confirm with your passkey.')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(fetch).toHaveBeenCalledOnce()
     expect(await screen.findByRole('switch', { name: 'Diary' })).toBeChecked()

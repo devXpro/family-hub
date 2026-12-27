@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
@@ -74,6 +75,9 @@ func newFakeRegistry() *fakeRegistry {
 func (f *fakeRegistry) put(m core.Module, man contract.Manifest) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(m.Manifest) == 0 { // the record keeps its manifest, as the registry's List returns it
+		m.Manifest, _ = json.Marshal(man)
+	}
 	f.modules[m.ID] = m
 	f.manifests[m.ID] = man
 }

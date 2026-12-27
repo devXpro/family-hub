@@ -2,8 +2,9 @@
 # Builds Family Hub for the App Store, checks the .ipa, uploads it to App Store Connect, waits for the processing,
 # checks that the internal TestFlight group has the build, then adds it to the external group with the public link,
 # which submits it for Beta App Review (the owner's order, 2026-12-11; --internal-only skips that). The app, its Notification Service Extension
-# (FamilyHubNotifications), its watch app (FamilyHubWatch) and the watch's Notification Service Extension
-# (FamilyHubWatchNotifications), each with its own App Store profile; push (APNs, time-sensitive alerts on the iPhone and
+# (FamilyHubNotifications), its credential provider extension (FamilyHubCredentials, which Credential Exchange needs),
+# its watch app (FamilyHubWatch) and the watch's Notification Service Extension (FamilyHubWatchNotifications), each with
+# its own App Store profile; the AutoFill Credential Provider entitlement on the app and on FamilyHubCredentials; push (APNs, time-sensitive alerts on the iPhone and
 # on the watch) and the Keychain group the app shares with the extension (the watch and its extension: the same group's
 # name, the watch's own Keychain); no Associated Domains, no App Groups; and no git (the build number is written
 # into project.yml, nothing is committed).
@@ -27,7 +28,9 @@
 #     iPhone only, the icon, the languages and the Info.plist keys; the watch app inside it (Watch/FamilyHubWatch.app):
 #     its signature, push in production, time-sensitive alerts, the shared group only, standalone, the VoIP background
 #     mode, the app's version; and the watch's extension inside the watch app (PlugIns/FamilyHubWatchNotifications.appex):
-#     its signature, bundle id, application-identifier, the shared group only, the app's version;
+#     its signature, bundle id, application-identifier, the shared group only, the app's version; and the credential
+#     provider extension (PlugIns/FamilyHubCredentials.appex): its signature, bundle id, application-identifier, the
+#     AutoFill entitlement, the exchange's version, no app groups, no Keychain group, the app's version;
 #  7. upload with the notes, wait for VALID, check export compliance, check that the internal group has the build;
 #  8. add to the external group and submit for Beta App Review. The first build of a version waits for Apple's review
 #     (hours to a day or two); later builds of the same version usually pass at once. The review notes, the contacts
@@ -67,11 +70,16 @@ WATCH_PROFILE_NAME="FamilyHubWatch AppStore"
 WNSE_TARGET=FamilyHubWatchNotifications
 WNSE_BUNDLE=com.devxpro.familyhub.watchkitapp.notify
 WNSE_PROFILE_NAME="FamilyHubWatchNotifications AppStore"
+# The credential provider extension (Credential Exchange): its bundle and profile.
+CRED_TARGET=FamilyHubCredentials
+CRED_BUNDLE=com.devxpro.familyhub.credentials
+CRED_PROFILE_NAME="FamilyHubCredentials AppStore"
+AUTOFILL_KEY="com\.apple\.developer\.authentication-services\.autofill-credential-provider"
 # The Keychain group the app shares with the extension (the push device entries).
 SHARED_GROUP="$TEAM.com.devxpro.familyhub.shared"
 # Every target that is signed: target, bundle id, profile name.
 TARGETS=("$TARGET|$BUNDLE|$PROFILE_NAME" "$NSE_TARGET|$NSE_BUNDLE|$NSE_PROFILE_NAME" "$WATCH_TARGET|$WATCH_BUNDLE|$WATCH_PROFILE_NAME"
-         "$WNSE_TARGET|$WNSE_BUNDLE|$WNSE_PROFILE_NAME")
+         "$WNSE_TARGET|$WNSE_BUNDLE|$WNSE_PROFILE_NAME" "$CRED_TARGET|$CRED_BUNDLE|$CRED_PROFILE_NAME")
 LANGUAGES="en ru uk de pl es fr it pt-BR nl tr ar zh-Hans zh-Hant"
 
 IOS_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -190,6 +198,11 @@ profile_problem() { # file bundle
     [ "$(plutil -extract "Entitlements.com\.apple\.developer\.usernotifications\.time-sensitive" raw -o - "$plist" 2>/dev/null)" = true ] \
       || { echo "without time-sensitive notifications"; return; }
   fi
+  # Exporting logins (Credential Exchange): the AutoFill Credential Provider capability on the app and its extension.
+  if [ "$2" = "$BUNDLE" ] || [ "$2" = "$CRED_BUNDLE" ]; then
+    [ "$(plutil -extract "Entitlements.$AUTOFILL_KEY" raw -o - "$plist" 2>/dev/null)" = true ] \
+      || { echo "without AutoFill Credential Provider"; return; }
+  fi
   if [ "$2" = "$WATCH_BUNDLE" ]; then
     [ "$(plutil -extract Entitlements.aps-environment raw -o - "$plist" 2>/dev/null)" = production ] \
       || { echo "without push (aps-environment production)"; return; }
@@ -273,6 +286,8 @@ APS=$(printf '%s' "$ENT" | plutil -extract aps-environment raw -o - - 2>/dev/nul
 [ "$APS" = production ] || die "aps-environment is \"$APS\", expected production (pushes and calls)"
 [ "$(printf '%s' "$ENT" | plutil -extract "com\.apple\.developer\.usernotifications\.time-sensitive" raw -o - - 2>/dev/null)" = true ] \
   || die "no time-sensitive notifications entitlement"
+[ "$(printf '%s' "$ENT" | plutil -extract "$AUTOFILL_KEY" raw -o - - 2>/dev/null)" = true ] \
+  || die "no AutoFill Credential Provider entitlement (exporting logins)"
 # A debuggable build would let a debugger read the synced keys and the session tokens: get-task-allow is absent or false.
 GTA=$(printf '%s' "$ENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
 { [ -z "$GTA" ] || [ "$GTA" = false ]; } || die "get-task-allow is $GTA, expected absent or false (a debuggable build)"
@@ -304,6 +319,31 @@ for key in CFBundleShortVersionString CFBundleVersion; do
   [ "$(plutil -extract $key raw -o - "$APPEX/Info.plist")" = "$(plutil -extract $key raw -o - "$INFO")" ] || die "the extension's $key differs from the app's"
 done
 echo "$NSE_BUNDLE: Apple Distribution ($TEAM), no app groups, keychain-access-groups $XKAG, the app's version"
+
+# The credential provider extension: signed for the App Store, an AutoFill extension that declares Credential Exchange
+# 1.0, the AutoFill entitlement, no app groups and no Keychain group (it holds nothing), the app's version.
+CAPPEX="$APP/PlugIns/$CRED_TARGET.appex"
+[ -d "$CAPPEX" ] || die "no $CRED_TARGET.appex in the app"
+[ "$(plutil -extract CFBundleIdentifier raw -o - "$CAPPEX/Info.plist")" = "$CRED_BUNDLE" ] || die "the credentials extension's bundle id is not $CRED_BUNDLE"
+[ "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw -o - "$CAPPEX/Info.plist")" = com.apple.authentication-services-credential-provider-ui ] \
+  || die "the credentials extension is not a credential provider extension"
+[ "$(plutil -extract NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities.SupportsCredentialExchange raw -o - "$CAPPEX/Info.plist")" = true ] \
+  || die "the credentials extension does not declare SupportsCredentialExchange"
+[ "$(plutil -extract NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities.SupportedCredentialExchangeVersions json -o - "$CAPPEX/Info.plist")" = '["1.0"]' ] \
+  || die "the credentials extension's SupportedCredentialExchangeVersions is not [1.0]"
+codesign --verify --strict "$CAPPEX" || die "the credentials extension's signature does not verify"
+grep -q "^Authority=Apple Distribution: .*($TEAM)" <<<"$(codesign -dvv "$CAPPEX" 2>&1)" || die "the credentials extension is not signed with Apple Distribution ($TEAM)"
+CENT=$(codesign -d --entitlements - --xml "$CAPPEX" 2>/dev/null)
+[ "$(printf '%s' "$CENT" | plutil -extract application-identifier raw -o - -)" = "$TEAM.$CRED_BUNDLE" ] || die "the credentials extension's application-identifier is not $TEAM.$CRED_BUNDLE"
+[ "$(printf '%s' "$CENT" | plutil -extract "$AUTOFILL_KEY" raw -o - - 2>/dev/null)" = true ] || die "the credentials extension has no AutoFill Credential Provider entitlement"
+if printf '%s' "$CENT" | plutil -extract "com\.apple\.security\.application-groups" json -o - - >/dev/null 2>&1; then die "the credentials extension has app groups"; fi
+if printf '%s' "$CENT" | plutil -extract keychain-access-groups json -o - - >/dev/null 2>&1; then die "the credentials extension has a Keychain group"; fi
+CGTA=$(printf '%s' "$CENT" | plutil -extract get-task-allow raw -o - - 2>/dev/null || true)
+{ [ -z "$CGTA" ] || [ "$CGTA" = false ]; } || die "the credentials extension's get-task-allow is $CGTA"
+for key in CFBundleShortVersionString CFBundleVersion; do
+  [ "$(plutil -extract $key raw -o - "$CAPPEX/Info.plist")" = "$(plutil -extract $key raw -o - "$INFO")" ] || die "the credentials extension's $key differs from the app's"
+done
+echo "$CRED_BUNDLE: Apple Distribution ($TEAM), AutoFill, Credential Exchange 1.0, no app groups, no Keychain group, the app's version"
 
 # The watch app: inside the app, signed for the App Store, push in production on its own tokens, time-sensitive alerts,
 # the shared group's name only (its own Keychain), standalone, PushKit's background mode, the app's version, its icon and

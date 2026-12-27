@@ -46,7 +46,7 @@ func (j *job) setStep(name, st, detail string) {
 // launch starts a job of kind on module unless the module is busy or the deployer is stopping. While the
 // firewall is down only stop and remove start: the others would build or start a module.
 func (r *Runner) launch(kind, module string, steps []string, work func(ctx context.Context, x *jobRun) error) (deployapi.Job, error) {
-	if kind != deployapi.JobStop && kind != deployapi.JobRemove {
+	if kind != deployapi.JobStop && kind != deployapi.JobRemove && kind != JobClean {
 		if err := r.firewallDown(); err != nil {
 			return deployapi.Job{}, fmt.Errorf("%w: %w", core.ErrConflict, err)
 		}
@@ -62,6 +62,10 @@ func (r *Runner) launch(kind, module string, steps []string, work func(ctx conte
 	if r.closed {
 		r.mu.Unlock()
 		return deployapi.Job{}, fmt.Errorf("%w: the deployer is stopping", core.ErrConflict)
+	}
+	if err := r.busyFor(kind); err != nil {
+		r.mu.Unlock()
+		return deployapi.Job{}, err
 	}
 	if holder, busy := r.active[module]; busy {
 		r.mu.Unlock()

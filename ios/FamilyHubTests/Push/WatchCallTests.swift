@@ -86,8 +86,8 @@ struct WatchCallTests {
         let h = try await Harness.make()
         let push = try await h.ring()
         let uuid = try #require(await h.receive(push.watch.dictionary))
-        #expect(h.system.reported.map(\.caller) == [push.watch.payload.moduleName])
-        #expect(h.system.reported.map(\.handle) == ["Pick up Bella"])
+        #expect(h.system.reported.map(\.caller) == ["Pick up Bella"])
+        #expect(h.system.reported.map(\.handle) == [push.watch.payload.moduleName])
         #expect(h.coordinator.answer(uuid))
         h.coordinator.audioActivated()
         #expect(await eventually { h.system.ended[uuid] == .remoteEnded })
@@ -134,7 +134,7 @@ struct WatchCallTests {
         await h.coordinator.end(uuid)
         #expect(await h.hub.callPhase(id: push.watch.payload.id)?.state == .declined)
         #expect(h.outcomes.all.map(\.outcome) == [.declined])
-        #expect(h.outcomes.all.map(\.caller) == [push.watch.payload.moduleName ?? ""])
+        #expect(h.outcomes.all.map(\.caller) == ["Pick up Bella"])
     }
 
     /// A replayed push of a call the watch declined is reported and ended once its push is `earliestEnd` old; the last
@@ -146,7 +146,7 @@ struct WatchCallTests {
         await h.coordinator.end(first)
         let again = try #require(await h.receive(push.watch.dictionary))
         #expect(again != first)
-        #expect(h.system.reported.map(\.caller) == [push.watch.payload.moduleName ?? "", "Family Hub"])
+        #expect(h.system.reported.map(\.caller) == ["Pick up Bella", "Family Hub"])
         #expect(await eventually { h.system.ended[again] == .remoteEnded })
         #expect(h.outcomes.all.map(\.outcome) == [.declined])
         #expect(!h.coordinator.hasCall)

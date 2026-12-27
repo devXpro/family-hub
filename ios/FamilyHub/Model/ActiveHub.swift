@@ -63,6 +63,12 @@ final class ActiveHub: Identifiable {
     /// Every module that has a tab, pinned or not: what a service's page opens ("Open") and a notification falls back
     /// to. Nil until the account was read.
     private(set) var moduleScreens: [ModuleTabItem]?
+    /// Module `id`'s name as its tab shows it (`moduleScreens`), else `fallback`: a list that names modules from
+    /// elsewhere (the notification settings) names them as the tabs and Services do.
+    func moduleName(_ id: String, fallback: String) -> String {
+        moduleScreens?.first { $0.id == id }?.label ?? fallback
+    }
+
     /// The hub keeps per-person pins of module tabs (discovery's `tab_pins`).
     var hasTabPins: Bool { document?.tabPins == true }
     /// Whether the hub can be reached (G2, G3), and the retries when it cannot.
@@ -332,6 +338,11 @@ final class ActiveHub: Identifiable {
     /// Signs out (F1 «Выйти»): this iPhone's devices deleted there, `POST /api/auth/logout`, the session forgotten
     /// whatever the hub says, then O7.
     func signOut() async {
+        // The demo has no session of its own to end: signing out leaves it.
+        if let model, model.isDemo {
+            model.leavesDemo?()
+            return
+        }
         await model?.push.forget(origin, api: api)
         try? await api?.logout()
         await endSession(expired: false)

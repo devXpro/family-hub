@@ -15,6 +15,7 @@ import {
   Spinner,
   SwitchRow,
   toast,
+  useAccount,
   useDelayed,
   useLang,
   useNow,
@@ -40,6 +41,8 @@ import {
 } from '@/lib/notify'
 import { PageTitle } from '@/components/ui/page-title'
 import { qk, useNotify } from '@/lib/queries'
+import { tabLabel } from '@/lib/tabs'
+import type { FHAccount } from '@/lib/types'
 
 // "Notifications and calls" (/account/notifications, docs/PUSH.md "Switches" and "Devices"): per service, a switch for
 // each kind it declared (optimistic, like the services' own switch), and the person's own devices with their own
@@ -103,6 +106,10 @@ function useNotifyCache() {
 
 function ModuleSwitches({ module: m }: { module: NotifyModule }) {
   const { t } = useTranslation()
+  const lang = useLang()
+  // Named as its tab (and its Services card) is, in the person's language; a module without a tab by its name.
+  const tab = useAccount<FHAccount>().data?.modules?.find((x) => x.id === m.id)?.tab
+  const name = (tab && tabLabel(tab, lang)) || m.name
   const cache = useNotifyCache()
   const toggle = async (kind: NotifyKind, on: boolean) => {
     const before = await cache.change((s) => setSwitch(s, m.id, kind, on))
@@ -114,7 +121,7 @@ function ModuleSwitches({ module: m }: { module: NotifyModule }) {
     }
   }
   return (
-    <Section header={m.name} id={`notify-${m.id}`}>
+    <Section header={name} id={`notify-${m.id}`}>
       {declaredKinds(m).map((kind) => (
         <SwitchRow key={kind} title={t(`notify.kind.${kind}`)} subtitle={t(`notify.kind.${kind}.hint`)} checked={isOn(m, kind)} onChange={(on) => void toggle(kind, on)} />
       ))}

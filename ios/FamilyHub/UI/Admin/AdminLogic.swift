@@ -15,7 +15,7 @@ struct ModuleAlerts: Equatable {
     var isEmpty: Bool { whole == nil && accounts.isEmpty }
 
     static func of(_ alerts: [ModuleAlert], module: String) -> ModuleAlerts {
-        let mine = alerts.filter { $0.module == module }
+        let mine = alerts.filter { $0.kind == .module && $0.module == module }
         let accounts = mine.filter { $0.account != nil }.sorted { ($0.account ?? "") < ($1.account ?? "") }
         return ModuleAlerts(whole: mine.first { $0.account == nil }, accounts: accounts)
     }
@@ -170,9 +170,13 @@ func humanStepName(_ name: String) -> String {
     case "remove": L.Admin.step_remove
     case "wipe": L.Admin.step_wipe
     case "rollback": L.Admin.step_rollback
+    case "clean": L.Res.stepClean
     default: nil
     }
     if let known { return String(localized: known) }
+    // The clean job's steps are named by the disk items they remove.
+    let item = ResourceItem(wire: name)
+    if item != .other(name) { return item.label }
     let spaced = name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
     return spaced.prefix(1).uppercased() + spaced.dropFirst()
 }
@@ -180,6 +184,8 @@ func humanStepName(_ name: String) -> String {
 /// What a job is for, as the web's `job.title.<kind>` / `job.done.<kind>` know it.
 enum JobKind: String, Equatable {
     case deploy, remove, rollback, start, stop, wipe
+    /// The disk's clean-up («Ресурсы»): no module.
+    case clean
 
     init(_ wire: String) { self = JobKind(rawValue: wire) ?? .deploy }
 
@@ -191,6 +197,7 @@ enum JobKind: String, Equatable {
         case .start: L.Admin.title_start(module)
         case .stop: L.Admin.title_stop(module)
         case .wipe: L.Admin.title_wipe(module)
+        case .clean: L.Res.jobTitle
         }
     }
 
@@ -202,8 +209,17 @@ enum JobKind: String, Equatable {
         case .start: L.Admin.done_start(module)
         case .stop: L.Admin.done_stop(module)
         case .wipe: L.Admin.done_wipe(module)
+        case .clean: L.Res.cleanDone
         }
     }
+}
+
+// MARK: Module name
+
+extension AdminModule {
+    /// The name the admin pages show: the module's tab title in the app's language, as the tab shows it, else the
+    /// manifest's name.
+    var shownName: String { displayName(AppLanguage.tag) }
 }
 
 // MARK: Module state
@@ -270,11 +286,15 @@ struct AllowEntry: Equatable, Identifiable {
 /// A name in the language's own quotes, as the web's `quote(name, lang)` does.
 func quoted(_ name: String, locale: Locale = .current) -> String {
     let language = locale.language.languageCode?.identifier ?? "en"
+    let region = locale.region?.identifier ?? ""
     switch language {
-    case "ru", "uk", "es", "it", "pt", "tr": return "«\(name)»"
+    case "ru", "uk", "es", "it", "ar": return "«\(name)»"
+    case "pt" where region != "BR": return "«\(name)»"  // Brazil writes “…”, Portugal «…»
     case "fr": return "«\u{202F}\(name)\u{202F}»"
     case "de": return "„\(name)“"
     case "pl", "nl": return "„\(name)”"
+    case "zh" where locale.language.script?.identifier == "Hant" || ["TW", "HK", "MO"].contains(region):
+        return "「\(name)」"
     default: return "“\(name)”"
     }
 }

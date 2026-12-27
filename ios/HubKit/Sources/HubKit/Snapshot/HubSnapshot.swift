@@ -94,12 +94,19 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     }
 
     /// Keeps a module's tab document in a language, without its rows' links (a module may put a capability in one: a
-    /// row's link comes back with the fresh document); nil forgets it.
+    /// row's link comes back with the fresh document), without the attention card and without the actions the app
+    /// handles itself (`copy`, `url`, `live`: a link, a live session); nil forgets it.
     public mutating func setTab(_ moduleID: String, language: String, _ document: TabDocument?) {
         var kept = document
         if var doc = kept {
+            func local(_ a: TabAction) -> Bool { a.copy != nil || a.url != nil || a.live != nil }
+            doc.attention = nil
+            doc.actions.removeAll(where: local)
             for s in doc.sections.indices {
-                for r in doc.sections[s].rows.indices { doc.sections[s].rows[r].url = nil }
+                for r in doc.sections[s].rows.indices {
+                    doc.sections[s].rows[r].url = nil
+                    doc.sections[s].rows[r].actions.removeAll(where: local)
+                }
             }
             kept = doc
         }

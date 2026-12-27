@@ -66,6 +66,28 @@
       },
       "plaintext": "eyJ2IjoxLCJodWIiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbSIsImtpbmQiOiJ0ZXN0IiwiaWQiOiJudGZfdDB0MXQydDN0NHQ1dDZ0NyIsInQwIjoxNzY1MzU3MzAwMDAwLCJleHAiOjE3NjUzNTczNDUwMDAsImNhcCI6Ilp4OVl3OFZ1N1RzNlJxNVBvNE5tM0xrMkppMUhnMEZlX0RjLUJhOVp5OFgiLCJhcGkiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbS9hcGkvbm90aWZ5L3B1YmxpYy92MSJ9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
       "s": "wMHCw8TFxsfIycrL8Ie8zb6r7zmkJBmXsM8/74y+H1K3hoXzDgHJKrkoGsc+nFXTDASBDvblvg2XM4hpt6LSGxx0yQMVxGrk4KuzJD83mz4rIo2cAW1e3GwCy0xAd8wlS8AE2CMX+GeGiJ6VGCnrkwsoB38xHGhhc0UEijN4qiqNvHlKaNPAtF2rpYNunn7PN17F9CYcweyXJqr3w4CBIl5m8uVTHaVFbmtpO0nR0UZYQu62BSlbANzy89uSP932Z6bguUMqA44w/vmN+msBuRTVTRhk00I0h+brHtF1RhMoVC8eHFP9BBEAf15wMlYX7aKfTCBL2H56WdynS2yQc/9KKN87k/9O5XvqGVoXTa/IQrDef0aeRQ/M4I0="
+    },
+    {
+      "name": "alert with a live session",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "nonce": "0NHS09TV1tfY2drb",
+      "bundle": "com.devxpro.familyhub",
+      "device": "dAlice-iPhone-000001",
+      "aad": "fhpush1|com.devxpro.familyhub|dAlice-iPhone-000001",
+      "plain": {
+        "v": 1,
+        "hub": "https://hub.example.com",
+        "kind": "alert",
+        "id": "ntf_l1v2s3e4s5s6i7o8",
+        "module": "browser",
+        "module_name": "Browser",
+        "title": "Браузер ждёт вас",
+        "body": "Ваш ассистент говорит: «Решите капчу на shop.example.net и нажмите „Готово“»",
+        "live": "l-0123456789abcdef",
+        "t0": 1765357400000
+      },
+      "plaintext": "eyJ2IjoxLCJodWIiOiJodHRwczovL2h1Yi5leGFtcGxlLmNvbSIsImtpbmQiOiJhbGVydCIsImlkIjoibnRmX2wxdjJzM2U0czVzNmk3bzgiLCJtb2R1bGUiOiJicm93c2VyIiwibW9kdWxlX25hbWUiOiJCcm93c2VyIiwidGl0bGUiOiLQkdGA0LDRg9C30LXRgCDQttC00ZHRgiDQstCw0YEiLCJib2R5Ijoi0JLQsNGIINCw0YHRgdC40YHRgtC10L3RgiDQs9C+0LLQvtGA0LjRgjogwqvQoNC10YjQuNGC0LUg0LrQsNC/0YfRgyDQvdCwIHNob3AuZXhhbXBsZS5uZXQg0Lgg0L3QsNC20LzQuNGC0LUg4oCe0JPQvtGC0L7QstC+4oCcwrsiLCJsaXZlIjoibC0wMTIzNDU2Nzg5YWJjZGVmIiwidDAiOjE3NjUzNTc0MDAwMDB9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "s": "0NHS09TV1tfY2drbj2dCw5Jo8qRjiJ977PMwN2PwUJVBLNk2bgcCr+eqSsqrT9K7ahKaGKUxOdMJUKzsnkf3lQ93HTQnT14uAzOFOeHSSBDUXv82JntbHkuxOf0ZPFZVU6RbToOfVY3t020AJ1/4wFZwyCS95yonenkKnQ15czdxq7tioutTCr1+Rptj1ir+vNYJ5l9c3cIQcGGpQp5h8P+PYYgakXZkO2iqf4jMSXDA41iKeLem2iJsYmHM2NIcMsca2vVlZ0vb8h3M8jJX6P9nNZqqSIAg7q1LJ16f1yqY54lZaQOPohuuMihbu0Rmsck9KDPpM7W7wFgWk9O1bWuBT+uQuAGPZ0n573L3fjZKYbkwUdubZypwV3Q2Q/xn+mnbkypkGCj99vzclR4zUCdOWLwobR2sroja18O2eYbZavLHP8zQvuNZ7AnKEoApa9bDVYRv6W3qo0W6HgANnBEITCVlrDlXYBGC92f4zQq0H3Ff5SzqB73r5P+EWGjkwXnsMFRTUwX9X4DDR/pEj8iEE76rAL8rxXEUyfaA/LVw1oLcHKuc+8E84v79N6hE3Br3N4Llfdt035DAx/C0wxg6NB+vpWOV8xsNrHo8MFxfQjxprilI9m0vRG03NVjuZ7dyPgabwbL8Dk5uTIKiyjNkCuR1HlkD8pU+yd1buHgy28iZ9bdjVRQSsdYZwcjmYT00dB7UX9GHWaRW"
     }
   ],
   "comment": "Vectors of the sealed push payload (docs/PUSH.md, \"The sealed payload\"): ChaCha20-Poly1305 (RFC 8439), associated data fhpush1|\u003cbundle\u003e|\u003cdevice\u003e, the JSON plaintext padded with zero bytes to a multiple of 256, s = standard base64 of nonce || ciphertext || tag. key, nonce and plaintext are standard base64. plain is the JSON the plaintext holds (informative: the bytes of plaintext are the vector). Every case must open to its plaintext; every refusal must fail to open.",

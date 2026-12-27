@@ -51,6 +51,9 @@ type fakeCaller struct {
 
 	doc    contract.TabDocument
 	tabErr error
+	pages  []pageCall
+	page   contract.TabPage
+	pgErr  error
 	result contract.TabActionResult
 	actErr error
 
@@ -59,6 +62,26 @@ type fakeCaller struct {
 	state     contract.FormState
 	formErr   error
 	submitErr error
+
+	exports       []exportCall
+	exportList    contract.TabExportList
+	exportBundles contract.TabExportBundles
+	exportErr     error
+}
+
+type exportCall struct {
+	module core.ModuleID
+	viewer core.Viewer
+	lang   string
+	req    contract.TabExportRequest
+}
+
+func (f *fakeCaller) TabExport(_ context.Context, m core.ModuleID, v core.Viewer, lang string,
+	req contract.TabExportRequest) (contract.TabExportList, contract.TabExportBundles, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exports = append(f.exports, exportCall{m, v, lang, req})
+	return f.exportList, f.exportBundles, f.exportErr
 }
 
 type formCall struct {
@@ -77,6 +100,14 @@ type tabCall struct {
 	lang   string
 }
 
+type pageCall struct {
+	module  core.ModuleID
+	viewer  core.Viewer
+	lang    string
+	section string
+	row     string
+}
+
 type actionCall struct {
 	module core.ModuleID
 	viewer core.Viewer
@@ -89,6 +120,14 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 	defer f.mu.Unlock()
 	f.tabs = append(f.tabs, tabCall{m, v, lang})
 	return f.doc, f.tabErr
+}
+
+func (f *fakeCaller) TabPage(_ context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
+	contract.TabPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pages = append(f.pages, pageCall{m, v, lang, section, row})
+	return f.page, f.pgErr
 }
 
 func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, lang string,
@@ -122,6 +161,7 @@ type env struct {
 	mods   *modules.Service
 	caller *fakeCaller
 	keys   *fakeKeys
+	finder *fakeFinder
 	engine *gin.Engine
 	logs   *observer.ObservedLogs
 	acc    core.Account
@@ -144,8 +184,9 @@ func newEnv(t *testing.T) *env {
 	mods := modules.New(st, dep, log, nil, modules.Options{})
 	t.Cleanup(func() { _ = mods.OnStop(context.Background()) })
 	caller := &fakeCaller{}
-	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, logs: logs}
-	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys, Log: log,
+	e := &env{t: t, st: st, dep: dep, mods: mods, caller: caller, keys: &fakeKeys{}, finder: &fakeFinder{}, logs: logs}
+	h := tabs.New(tabs.Deps{Sessions: a, Modules: mods, Caller: caller, Pins: st.TabPins(), Keys: e.keys,
+		People: st.People(), Confirms: e.finder, Log: log,
 		Now: func() time.Time {
 			if !e.frozen.IsZero() {
 				return e.frozen
@@ -431,6 +472,38 @@ func TestTabAction(t *testing.T) {
 	w = e.do(http.MethodPost, "/api/account/modules/notes/tab/action", body, tok)
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code)
 	assert.Equal(t, errBody{Error: "action_refused", Message: "That note is gone."}, errOf(t, w))
+}
+
+// TestTabElementsReachTheApps: the elements of the UI build (the attention card, a section's search and phone variant,
+// the kinds the apps run, an answer's live session) reach the apps as the module sent them.
+func TestTabElementsReachTheApps(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", core.Visibility{All: true}, notesTab)
+	e.enable("notes")
+	tok := e.session(e.member)
+	doc := sampleDoc()
+	doc.Attention = &contract.TabAttention{Title: "Solve the captcha", Subtitle: "Your assistant's request",
+		Tone: contract.ToneWarning, Action: contract.TabAction{ID: "screen", Title: "Open", Live: "l-0123456789abcdef"}}
+	doc.Sections[0].Search = contract.TabSearch{On: true, Placeholder: "Find"}
+	doc.Sections[0].Phone = &contract.TabSectionPhone{Footer: "On a phone"}
+	doc.Sections[0].Rows[0].Actions = []contract.TabAction{{ID: "copy", Title: "Copy", Copy: "K7QX"}}
+	e.caller.doc = doc
+
+	w := e.do(http.MethodGet, "/api/account/modules/notes/tab", nil, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+	assert.Equal(t, map[string]any{"title": "Solve the captcha", "subtitle": "Your assistant's request", "tone": "warning",
+		"action": map[string]any{"id": "screen", "title": "Open", "live": "l-0123456789abcdef"}}, raw["attention"])
+	section := raw["sections"].([]any)[0].(map[string]any)
+	assert.Equal(t, "Find", section["search"])
+	assert.Equal(t, map[string]any{"footer": "On a phone"}, section["phone"])
+
+	e.caller.result = contract.TabActionResult{Toast: "Update the app", Live: "l-0123456789abcdef"}
+	w = e.do(http.MethodPost, "/api/account/modules/notes/tab/action",
+		map[string]string{"section": "mine", "row": "n1", "action": "open"}, tok)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `{"toast":"Update the app","live":"l-0123456789abcdef"}`, w.Body.String())
 }
 
 func TestTabActionBody(t *testing.T) {

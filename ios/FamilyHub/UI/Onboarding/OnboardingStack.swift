@@ -91,6 +91,15 @@ struct WelcomeView: View {
                 Button { onboarding.enterAddress() } label: { Text(L.welcomeSignIn) }
                     .buttonStyle(.glass)
             }
+            // The real ways in come first; the demo is for anyone who has no hub (and App Review).
+            if !onboarding.isOverTabs {
+                Button { Task { await model.enterDemo() } } label: {
+                    Label { Text(L.Demo.start) } icon: { Image(systemName: "play.circle") }
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+            }
             Text(L.welcomeFootnote)
                 .font(.footnote)
                 .foregroundStyle(.secondary)

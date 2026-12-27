@@ -24,3 +24,10 @@ xcuserdata/
 *.provisionprofile
 *.key
 *.pem
+
+# The App Store metadata rebuilt from store/source/ (store/README.md).
+/store/metadata/
+/store/__pycache__/
+
+# Python bytecode of the scripts (it holds local paths)
+__pycache__/

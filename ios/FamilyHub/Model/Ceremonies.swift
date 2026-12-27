@@ -72,7 +72,6 @@ final class AppKeyCeremony: PasskeyCeremony {
     }
 }
 
-#if DEBUG
 /// A ceremony that answers at once with an empty credential (FakeHub takes any), or fails as told: the `-fakeHub`
 /// launch, previews and tests.
 @MainActor
@@ -113,4 +112,3 @@ final class FakeCeremony: PasskeyCeremony {
         return CeremonyResult(credential: Data("{}".utf8), appKey: nil)
     }
 }
-#endif

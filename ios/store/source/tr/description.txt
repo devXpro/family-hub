@@ -1,0 +1,32 @@
+Family Hub AI, Family Hub’ın iPhone ve Apple Watch uygulamasıdır. Family Hub, sizin ya da ailenizden birinin kendi sunucusunda çalıştırdığı açık kaynaklı bir hub’dır. Hub, ailenizin hizmetlerini tek yerde toplar, herkesin oturumunu geçiş anahtarıyla açar ve her hizmeti ChatGPT veya Claude’a bağlar. Uygulama bu hizmetleri cebinize getirir: her biri için bir sekme, bildirimler ve arama gibi çalan hatırlatıcılar.
+
+NELER GEREKİR
+Family Hub AI’ın kendi hesapları ya da kendi sunucusu yoktur. Bir hub’a ihtiyacınız var: kendiniz çalıştırdığınız bir hub (ücretsizdir ve Docker ile çalışır) ya da ailenizden birinin sizin için çalıştırdığı bir hub. Hesaplar yalnızca bir aile sahibinin daveti üzerine oluşturulur; davet bir bağlantı ya da QR koddur. Önce göz atmak için Demoyu dene’ye dokunun.
+
+DEMOYU DENEYİN
+Hub ve oturum açma olmadan, örnek bir aileyle her ekranı keşfetmek için ilk ekranda Demoyu dene’ye dokunun. Hiçbir şey iPhone’unuzdan çıkmaz. Demodan istediğiniz zaman Demo rozetinden çıkabilirsiniz.
+
+NELER YAPAR
+• Ailenizin açtığı her hizmet için bir sekme, örneğin hatırlatıcılar veya okul günlüğü: iOS gibi görünen listeler, sayfalar ve formlar
+• Aramaları açarsanız, iPhone’unuzu ve Apple Watch’ınızı gelen arama gibi çaldıran hatırlatıcılar. Yanıtlayın, hatırlatıcı sesli okunur. Bunlar insanlar arasındaki aramalar değildir
+• Hub’da mühürlenen bildirimler; yalnızca aygıtınız okuyabilir
+• Hassas işlemleri doğrudan iPhone’unuzda Face ID ile onaylayın
+• Her hizmeti, hizmetin sayfasından ChatGPT veya Claude’a bağlayın
+• Aile sahipleri için: kişileri davet edin, her hizmeti kimin kullanacağını seçin ve ailenin kaydını görün
+• Geçiş anahtarıyla oturum açın. Yazılacak, çalınacak ya da unutulacak parola yok
+• Her biri Face ID arkasında korunan oturum açma anahtarıyla, istediğiniz sayıda hub için tek uygulama
+• Açık ve koyu görünüm ile büyük yazı boyutları
+
+ARAMALAR SİZİN SEÇİMİNİZ
+Aramalar ve bildirimler, bir hub’a bağlandıktan sonra bir kez sorulur. Bunları bu iPhone, Apple Watch’ınız ya da her hizmet için istediğiniz zaman Aile > Bildirimler ve Aramalar bölümünden kapatabilirsiniz.
+
+TASARIMI GEREĞİ GİZLİ
+Reklam yok, analiz yok, izleme yok. Uygulamada yaptıklarınız, seçtiğiniz hub’da saklanır; o hub geliştiriciye değil, işletenine aittir. Bildirimler, okuyamadığı mühürlü baytları ileten, diske hiçbir şey yazmayan ve yalnızca kısa özetleri kaydeden bir push aktarıcısından geçer. Kendi hesabınızı uygulamada silebilirsiniz.
+
+AÇIK KAYNAK
+Family Hub ücretsizdir ve MIT Lisansı ile yayımlanır. Kod, kurulum kılavuzu ve gizlilik politikası herkese açıktır: github.com/devXpro/family-hub ve familyhub.devxpro.net.
+
+14 DİL
+İngilizce, Arapça, Çince (Basitleştirilmiş ve Geleneksel), Felemenkçe, Fransızca, Almanca, İtalyanca, Lehçe, Portekizce, Rusça, İspanyolca, Türkçe ve Ukraynaca.
+
+ChatGPT, OpenAI’ın ticari markasıdır. Claude, Anthropic’in ticari markasıdır. Apple Watch, Apple Inc.’in ticari markasıdır. Family Hub AI bağımsız bir uygulamadır; bunlarla bağlantılı değildir ve onlar tarafından onaylanmamıştır.

@@ -61,15 +61,24 @@ struct CallCoordinatorTests {
         }
     }
 
-    @Test func aCallRingsWithTheModuleAndTheTitle() async throws {
+    /// The title is the caller (a reminder's text where the contact's name would be, as in VoxBridge); the module's
+    /// name is the handle.
+    @Test func aCallRingsWithTheTitleAsTheCaller() async throws {
         let h = try await Harness.make()
         let push = try await h.ring()
         let uuid = try #require(await h.receive(push.dictionary))
         #expect(h.system.reported.count == 1)
-        #expect(h.system.reported[0].caller == push.payload.moduleName)
-        #expect(h.system.reported[0].handle == "Pick up Bella")
+        #expect(h.system.reported[0].caller == "Pick up Bella")
+        #expect(h.system.reported[0].handle == push.payload.moduleName)
         #expect(h.system.ended[uuid] == nil)
         #expect(h.coordinator.hasCall)
+    }
+
+    @Test func withoutATitleTheModuleIsTheCaller() {
+        let payload = PushPayload(hub: "https://hub.example", kind: .call, id: "c1", module: "school", moduleName: "School")
+        let names = CallCoordinator.names(of: payload, words: Self.words)
+        #expect(names.caller == "School")
+        #expect(names.handle == "School")
     }
 
     @Test func answeringTellsTheHubReadsTheTextAndEnds() async throws {

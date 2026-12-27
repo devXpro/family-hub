@@ -92,91 +92,91 @@
       }
     },
     "NSCameraUsageDescription" : {
-      "comment" : "iOS asks for camera access with this text when the person scans a hub's QR code (an invite or a device link). One sentence.",
+      "comment" : "iOS asks for camera access with this text when the person scans a QR code: a hub's (an invite or a device link), or a code a module's form asks for, such as the code a computer shows to pair with this iPhone. One sentence.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يستخدم Family Hub الكاميرا لمسح رمز QR الخاص بالمركز."
+            "value" : "يستخدم Family Hub الكاميرا لمسح رموز QR، مثل رمز المركز أو رمز الإقران."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub verwendet die Kamera, um den QR-Code eines Hubs zu scannen."
+            "value" : "Family Hub verwendet die Kamera, um QR-Codes zu scannen, etwa den Code eines Hubs oder einen Kopplungscode."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub uses the camera to scan a hub's QR code."
+            "value" : "Family Hub uses the camera to scan QR codes, such as a hub's code or a pairing code."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub usa la cámara para escanear el código QR de un hub."
+            "value" : "Family Hub usa la cámara para escanear códigos QR, como el código de un hub o un código de enlace."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub utilise l’appareil photo pour scanner le code QR d’un hub."
+            "value" : "Family Hub utilise l’appareil photo pour scanner des codes QR, comme celui d’un hub ou un code de jumelage."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub usa la fotocamera per scansionare il codice QR di un hub."
+            "value" : "Family Hub usa la fotocamera per scansionare codici QR, come quello di un hub o un codice di abbinamento."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub gebruikt de camera om de QR-code van een hub te scannen."
+            "value" : "Family Hub gebruikt de camera om QR-codes te scannen, zoals de code van een hub of een koppelcode."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub używa aparatu do skanowania kodu QR huba."
+            "value" : "Family Hub używa aparatu do skanowania kodów QR, na przykład kodu huba lub kodu parowania."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Family Hub usa a câmera para escanear o código QR de um hub."
+            "value" : "O Family Hub usa a câmera para escanear códigos QR, como o código de um hub ou um código de pareamento."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub использует камеру, чтобы сканировать QR-код хаба."
+            "value" : "Family Hub использует камеру, чтобы сканировать QR-коды, например код хаба или код для создания пары."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub, bir hub’ın QR kodunu taramak için kamerayı kullanır."
+            "value" : "Family Hub, bir hub’ın kodu veya eşleştirme kodu gibi QR kodlarını taramak için kamerayı kullanır."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub використовує камеру, щоб сканувати QR-код хаба."
+            "value" : "Family Hub використовує камеру, щоб сканувати QR-коди, наприклад код хаба або код для створення пари."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub 使用相机扫描中枢的二维码。"
+            "value" : "Family Hub 使用相机扫描二维码，例如中枢的二维码或配对码。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Family Hub 使用相機掃描中樞的 QR 碼。"
+            "value" : "Family Hub 使用相機掃描 QR 碼，例如中樞的 QR 碼或配對碼。"
           }
         }
       }

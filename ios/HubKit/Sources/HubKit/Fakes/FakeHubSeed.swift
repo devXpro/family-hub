@@ -40,6 +40,17 @@ extension FakeHub {
         /// Alice with live recovery links: one for Bob in her family, one for Marek (an owner, as the superadmin sees
         /// him).
         case recoveryLive = "recovery-live"
+        /// The English family of the app's "Try the demo" (FakeHubDemo.swift): Alice, the owner and superadmin of Our
+        /// Family, with reminders, a school diary, a photo album and a notebook.
+        case demo
+        /// "Delete my account" on the demo's English data, seen by Bella, a member: it is `allowed`.
+        case leaveMember = "leave-member"
+        /// As `leaveMember`, seen by Bob, an owner while Alice, another owner, remains: `allowed`.
+        case leaveOwner = "leave-owner"
+        /// As `leaveMember`, seen by Morgan, the only owner of the Hilltop Family: `last_owner`.
+        case leaveLastOwner = "leave-last-owner"
+        /// As `leaveMember`, seen by Alice, the hub's superadmin: `superadmin`.
+        case leaveSuperadmin = "leave-superadmin"
         /// The allowlist also holds a repo whose plan comes back with fatal findings
         /// (`github.com/example/fatal-module`) and one whose plan fails with `502 upstream`
         /// (`github.com/example/unplannable-module`).
@@ -101,6 +112,13 @@ extension FakeHub {
         var access = ModuleAccess.all
     }
 
+    /// A person's «all in one» card as they saved it: the ids ticked in, and the ids the card held then (a service
+    /// that is on the card now and not in `seen` is new).
+    struct MBundleChoice: Sendable {
+        var ticked: [String]
+        var seen: [String]
+    }
+
     struct MPersonal: Sendable {
         var account: String
         var person: String
@@ -148,6 +166,8 @@ extension FakeHub {
         case rollback
         case remove(wipe: Bool)
         case wipe
+        /// The disk's clean job (FakeHubResources.swift).
+        case clean
     }
 
     struct MJob: Sendable {
@@ -203,6 +223,20 @@ extension FakeHub {
         var push = PushState()
         /// Every access change that reached the hub, `module:mode:person,person` each (the owner's id is dropped).
         var accessChanges: [String] = []
+        /// Each person's saved «all in one» card, by person id; a person who never saved has none.
+        var bundleChoices: [String: MBundleChoice] = [:]
+        /// Every write of the «all in one» card that was saved, the ticked ids joined by "," each.
+        var bundleWrites: [String] = []
+        /// Live sessions' viewers (FakeHubLive.swift).
+        var live = LiveState()
+        /// The tunnel card's tunnels, by scope (FakeHubTunnel.swift); a scope without one answers 404, as an older hub.
+        var tunnels: [TunnelScope: FakeTunnel] = [:]
+        /// The tunnel writes that reached the hub, oldest first.
+        var tunnelWrites: [String] = []
+        #if !os(watchOS)
+        /// The «Ресурсы» page's sample (FakeHubResources.swift); nil: an older hub, every route answers 404.
+        var resources: FakeResources?
+        #endif
     }
 }
 
@@ -347,6 +381,8 @@ enum FakeData {
             "CVyHkWAVCg6jAFRR9FGjtEE+7znmzZnyGsAkfJ80wOT+AJGONLCXAvatAgMBAAE=")
 
     static func seed(_ scenario: FakeHub.Scenario, now: Date) -> FakeHub.State {
+        if scenario == .demo { return demoSeed(now: now) }
+        if let viewer = scenario.leaveViewer { return leaveSeed(scenario, viewer: viewer, now: now) }
         let H: TimeInterval = 3600
         let D: TimeInterval = 24 * H
         func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
@@ -455,7 +491,7 @@ enum FakeData {
             watched: [])
 
         switch scenario {
-        case .default, .deleteFails, .deleteKept:
+        case .default, .demo, .deleteFails, .deleteKept, .leaveMember, .leaveOwner, .leaveLastOwner, .leaveSuperadmin:
             if scenario == .deleteFails { s.failDeleteOnce = "school" }
             if scenario == .deleteKept {
                 s.switches.append(.init(account: fam, module: "weather", enabled: true, set: [:], healthy: false))

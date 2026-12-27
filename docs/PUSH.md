@@ -19,9 +19,9 @@ through Firebase Cloud Messaging (FCM), with the service account of the Firebase
 relay of whoever ships it ([Android](#android)): the same sealed payload, as a data message.
 
 Contents: [configuration](#configuration) · [devices](#devices) · [device keys](#device-keys) ·
-[Android](#android) · [switches](#switches) · [delivery](#delivery) · [the sealed payload](#the-sealed-payload) ·
-[calls](#calls) · [confirmations](#confirmations) · [the relay](#the-relay) · [lifecycle](#lifecycle) ·
-[threats](#threats).
+[Android](#android) · [switches](#switches) · [delivery](#delivery) · [hub alerts](#hub-alerts) ·
+[the sealed payload](#the-sealed-payload) · [calls](#calls) · [confirmations](#confirmations) · [the relay](#the-relay) ·
+[lifecycle](#lifecycle) · [threats](#threats).
 
 ## Configuration
 
@@ -48,12 +48,14 @@ hub takes an `alert_token` from a `watchos` device and sends alerts to it too. A
 that says so. It says `"confirm": true` when the hub takes [device keys](#device-keys) and delivers
 [confirmations](#confirmations) (whenever `push` is true); a hub without the key (read it as false) ignores a device's
 `keys` without a word, so the app sends them, and offers confirmations, only to a hub that says so. It says
-`"fcm": true` when it takes an Android device's `fcm_token` and pushes to it ([Android](#android)): when `push` is
-true and `FH_APP_BUNDLES` names an Android app. Otherwise the key is left out (read it as false): a hub without it
-ignores an `fcm_token` without a word, so the Android app sends one only to a hub that says so. It says what the hub
-takes, not that its relay serves the app: an operator who names an Android app also sets `FH_PUSH_RELAY_ANDROID` to a
-relay that holds its Firebase project's account (one that does not refuses every push, 403 `topic`, or 400
-`bad_request` from a relay older than FCM, and the hub fails those pushes).
+`"live": true` (since v1.18.0, with or without pushes) when it serves modules' [live sessions](CONTRACT.md#live-sessions):
+the app opens an alert's `live` in its viewer only then, and the module's tab otherwise. It says `"fcm": true` when it
+takes an Android device's `fcm_token` and pushes to it ([Android](#android)): when `push` is true and `FH_APP_BUNDLES`
+names an Android app. Otherwise the key is left out (read it as false): a hub without it ignores an `fcm_token` without
+a word, so the Android app sends one only to a hub that says so. It says what the hub takes, not that its relay serves
+the app: an operator who names an Android app also sets `FH_PUSH_RELAY_ANDROID` to a relay that holds its Firebase
+project's account (one that does not refuses every push, 403 `topic`, or 400 `bad_request` from a relay older than
+FCM, and the hub fails those pushes).
 
 ## Devices
 
@@ -75,7 +77,9 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
   "seal_key": "<base64 of 32 bytes>",
   "name": "iPhone",
   "ring": true,
-  "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"}
+  "keys": {"sign": "<base64url of 65 bytes>", "agree": "<base64url of 65 bytes>", "proof": "<base64url of 64 bytes>"},
+  "confirm_features": ["mint", "trust"],
+  "lang": "ru"
 }
 ```
 
@@ -91,6 +95,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
 | `name` | `iPhone` or `Apple Watch`, `Android phone` on `android`: the kind of device, never the person's own name for it |
 | `ring` | optional, default `true` on creation: "Ring this device" |
 | `keys` | optional, `ios` or `android` and only on a hub whose discovery says `confirm`: the public parts of the phone's two hardware keys and their proof, see [device keys](#device-keys). Given, it replaces the stored keys |
+| `confirm_features` | optional, a list of strings: the kinds of [confirmation](#confirmations) beyond the basic ones that this app can approve. The hub keeps those it knows, `trust` (`contract.ConfirmFeatureTrust`: a confirmation that pairs a receiver, CONTRACT.md "Pairing a receiver") and, from hub 1.21.0, `mint` (`contract.ConfirmFeatureMint`: a confirmation that makes a bundle, CONTRACT.md "Minting a bundle"; list it only in a build that does the whole of it), and ignores the rest, so an app may list features of a newer hub. Given, it replaces the stored list (`[]` clears it); left out, the stored list stays. The app sends it with every registration that sends `keys`, listing what its version can do. Only a session sets it, never the device's own updates. A hub that predates the field ignores it, as any unknown field |
+| `lang` | optional (since v1.18.0): the BCP 47 tag of the language the app shows the hub in, the one it passes as `?lang=` (`ru`, `pt-BR`; `^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$`, at most 35 characters, else 400 `invalid`). Given, it replaces the stored one (`""` clears it); left out, it stays. The app sends it with every registration and whenever its language changes. The hub's own alerts ([hub alerts](#hub-alerts)) are written in the language of the person's device that takes alerts and was used last. Only a session sets it. A hub that predates the field ignores it |
 
 - **201** `{"device": Device, "secret": "<43 characters>"}` for a new device. `secret` (32 random bytes, base64url
   without padding) is the device's own credential for [its token updates](#the-devices-own-updates); the hub keeps only
@@ -122,7 +128,8 @@ An app session only (`Authorization: Session`, docs of the gatekeeper's NATIVE.m
  "created_at": "2026-12-10T09:00:00.000Z", "last_used_at": "2026-12-10T09:30:00.000Z"}
 ```
 
-`alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it. A device
+`alerts` says whether it has an alert token; `last_used_at` is the last push sent to it or update from it; a device
+that registered `confirm_features` the hub knows has them, sorted (`"confirm_features": ["mint", "trust"]`), and one that sent a `lang` has it. A device
 with [device keys](#device-keys) also has `"keys": {"sign": "B3DF 6SAX B3X2 OPHT", "agree": "H3CZ ZIXI XBQF BK27",
 "set_at": "2026-12-10T09:00:00.000Z"}`: the keys' fingerprints and when they were set; a device without them has no
 `keys` and cannot confirm.
@@ -220,8 +227,11 @@ the private keys live (see SECURITY.md, "Confirmations, device keys and re-seali
   `fcm_token` (the push carries its capability), quiet otherwise; from the list the app finds an open confirmation in
   `GET /api/me/confirms` and takes its own capability from `GET /api/me/confirms/{id}?device=<device>` with its own
   session. It answers on the public route; the module's result names it `"device": "Android phone"`;
+- pairs a receiver (a `trust` confirmation) only when its registration lists `trust` in `confirm_features`, as an
+  iPhone's does;
 - fills [forms sealed to the device](#confirmations): its `agree` key's id is among the form's `device.agree`, and the
-  hub takes a bundle sealed to it.
+  hub takes a bundle sealed to it. A form's stored bundle comes back to its app session for the sealed prefill
+  (CONTRACT.md, "Sealed prefill"), under the phone's rules given there.
 
 ### `GET /api/me/devices` · `PATCH /api/me/devices/{device}` · `DELETE /api/me/devices/{device}`
 
@@ -290,7 +300,7 @@ is never `off`: it is taken whatever its switch, and a switch off only silences 
 |---|---|---|
 | `call` | a VoIP push to every device of the person with `ring` on and a `voip_token` (an Android phone: its `fcm_token`, [Android](#android)) | `no_devices` |
 | `alert` | an alert push to every device of the person with an `alert_token` (an Android phone: its `fcm_token`), `ios` and `watchos` alike: the watch gets its own push, to its own topic, besides the iPhone's | `no_devices` |
-| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every phone (`ios` or `android`) of the person with [device keys](#device-keys) and an `alert_token` (an Android phone: its `fcm_token`); with a bundle only to the one whose `agree` key the bundle is sealed to. A phone with keys but no such token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
+| `confirm` | an alert push (time-sensitive for the first 3 of an hour per person and module) to every phone (`ios` or `android`) of the person with [device keys](#device-keys) and an `alert_token` (an Android phone: its `fcm_token`); with a bundle only to the one whose `agree` key the bundle is sealed to; with `trust` only to those that list `trust` in `confirm_features`, with `mint` only to those that list `mint`. A phone with keys but no such token, or any phone while the person's `confirm` switch of the module is off, gets no push and confirms from the app's list. Never to a watch | `no_devices` with `no_keys`, or `key_gone` for a bundle (`requires: device`); open for the web app (`requires: any`) |
 
 Every push carries an `apns-id` made of the notification id and the device (a UUID: the same for a push sent again,
 another for each device).
@@ -338,7 +348,7 @@ It writes nothing into `userInfo`. When it cannot open the payload, the app's ow
 stay ("Family Hub", "New notification").
 
 A tap opens the payload again and acts only on what it opened, never on another key of the notification. It opens
-`url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
+`live` (the session's viewer), else `url`, else the module's tab, else the app. A link outside the hub's own address opens only after the person has seen
 its host, in ASCII, and confirmed. Delivery is at least once, so the app shows each notification `id` loudly once (a
 repeat comes quietly) and acts on a tap of it once.
 
@@ -391,6 +401,41 @@ it does not acknowledge: it stays in the module's outbox), and does not ask a mo
 the hub until they are fewer. Each module's results go back through a loop of its own, and the modules take turns in
 the queue of due items: one module's flood or slowness does not hold back another's calls.
 
+## Hub alerts
+
+Alerts of the hub's own to a family, not a module's: the first is the [tunnel](SECURITY.md#tunnels) alert, when a
+family's tunnel is down while traffic should go through it (and, quietly, when it is back). Internally
+`notify.Service.SendHubAlert` queues them; the sources pick the people (the tunnels: the family's active owners).
+
+- One item per person, delivered as a module's `alert` is: to every device of the person with an `alert_token`, the
+  watch's own included, with the retries and the deadline of an alert; the relay and Apple see nothing new.
+- The payload is `kind` `alert` with a `title` and a `body` and **no `module`**: the app shows the title, "Family Hub"
+  as the sender and the body, and a tap opens the app. No `url`, `subtitle` or `urgent`.
+- A quiet one (a "restored") has no `sound` in `aps` and asks for `interruption-level` `passive`; the sealed payload is
+  the same as a loud one's. The app's extension sets the level again when it opens the payload, so the banner shows,
+  without a sound.
+- No switch, no module checks, no result: a round that sends checks only that the person is still an active member of
+  the family, and still an owner of it for an alert to owners only (the tunnels' are), else the item ends
+  `refused`/`person`; nobody hears what became of it.
+- Each source names its alert with a key; a key is queued once per person (the item, its id `hub|<key>|<person>`, stays
+  for a week), so a source that sends it again after a restart sends nothing twice. With pushes off
+  (`FH_PUSH_RELAY=off`) nothing is queued.
+- The texts are the hub's, with times and no names, ids or addresses, in the person's language: the `lang` of their
+  device that takes alerts and was used last, matched to the hub's languages (the same tag, a shorter one, then the same
+  language: `pt` reads `pt-BR`), else English. They are chosen when the alert is queued. The tunnels' are in the web
+  app's 14 languages, their times on the Europe/Warsaw clock joined to their word by a no-break space: "The tunnel is
+  down" / "Your router hasn't answered since 12:12. Services wait for the tunnel to come back.", "The tunnel works
+  again" / "Traffic goes through your router again since 12:31."; «Туннель не работает» / «Роутер не отвечает
+  с 12:12. Сервисы ждут, пока туннель вернётся.». Like every item's they are forgotten when it ends.
+- **Replaced in place.** The alerts of one group share their pushes' `apns-collapse-id` (32 hex digits of a hash of the
+  group and the person: Apple reads nothing of the group and cannot link two people), so a later one takes the place
+  of the earlier on the device. A tunnel's incident is a group: its quiet "restored" replaces its "down" on the lock
+  screen and in Notification Center, so no stale "down" stays there. An alert without a group keeps the collapse id of
+  its own (its id).
+- How often is the source's business. The tunnels send one alert per incident, a "restored" only once the tunnel has
+  been back for 10 minutes, and at most 6 a day (Europe/Warsaw) per tunnel, the 6th saying that the rest of the day is
+  muted ([SECURITY.md](SECURITY.md#tunnels)).
+
 ## The sealed payload
 
 - AEAD: ChaCha20-Poly1305 (RFC 8439) with the device's `seal_key`, a random 12-byte nonce, and the associated data
@@ -410,7 +455,7 @@ the queue of due items: one module's flood or slowness does not hold back anothe
   "id": "ntf_k3v7…",
   "module": "notes",
   "module_name": "Hello notes",
-  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…",
+  "title": "…", "subtitle": "…", "body": "…", "speech": "…", "url": "https://…", "live": "l-…",
   "urgent": false,
   "t0": 1765357200000,
   "exp": 1765357245000,
@@ -420,13 +465,18 @@ the queue of due items: one module's flood or slowness does not hold back anothe
 ```
 
 - `kind` is `call`, `alert`, `confirm` or `test` (a [test](#post-apimedevicesdevicetest) call or alert: no module, no
-  title; the app shows and says its own words). Empty fields are left out.
+  title; the app shows and says its own words). An `alert` without `module` is a [hub alert](#hub-alerts). Empty
+  fields are left out.
 - `hub` is the hub's public URL; the app checks that it is the hub of the device `r`, and that `api` is `hub` +
   `/api/notify/public/v1`.
 - Calls carry `t0` (when the hub sent the push, Unix milliseconds), `exp` (when it stops ringing, `t0` + `ring_for`),
   the device's own capability `cap` and `api`. The app does not ring a call whose `exp` has passed.
 - Alerts carry `t0` too: when the hub took the item, the same in every push of it. An alert has no `exp`, `cap` or
   `api`, so `t0` alone does not make a payload a call (the app tells them apart by `kind` and `exp`).
+- An alert may carry `live`, the id of a [live session](CONTRACT.md#live-sessions) of `module` for the same person
+  (never with `url`): a tap opens its viewer at `/live/<module>/<live>`, which checks the session when it connects.
+  The id is no secret on its own (only the person's own sign-in opens the session), but it travels sealed like
+  everything else.
 - A [confirmation](#confirmations) (`kind` `confirm`) carries `id`, `module`, `module_name`, `title`, `code`, `t0`,
   `exp` (its `expires_at`, Unix milliseconds), the device's own `cap` and `api`; never its lines, its bundle
   or anything sealed. The app fetches the rest with `cap`.
@@ -465,10 +515,12 @@ A module's confirmation (CONTRACT.md, "Confirmations") is `open` until a device 
 `expires_at`. What the module sends and gets back is in CONTRACT.md; here is the phone's and the web app's side.
 
 **Its devices.** When the hub takes it, it picks the person's phones with [device keys](#device-keys) (with a bundle,
-only the one whose `agree` key it is sealed to) and gives each a capability: these, and only these, may answer it. It
-looks at them again every minute, and at once when a device of the person is deleted or replaces its keys: one that is
-gone, or that no longer holds the bundle's key, is dropped, and a `requires: device` confirmation left without any
-ends `no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
+only the one whose `agree` key it is sealed to; with `trust` or `mint`, only those whose current registration lists
+that feature in `confirm_features`) and gives each a capability: these, and only these, may answer it. When none
+qualifies, a `requires: device` confirmation ends `no_devices` at once. It looks at them again every minute, and at
+once when a device of the person is deleted or replaces its keys: one that is gone, no longer holds the bundle's key or
+no longer lists the feature a trust or mint confirmation needs, is dropped, and a `requires: device` confirmation left without any ends
+`no_devices` (`key_gone` for a bundle, `no_keys` otherwise). It ends `expired` 15 s after `expires_at`.
 
 **The push.** An alert push like any other (sealed, topic `<bundle>`, collapse id the notification id, expiration the
 confirmation's `expires_at`), sent once per device and never again, and to no device at all while the person's
@@ -512,10 +564,12 @@ hour.
   ```
 
   `decision` is `approved`, `denied` or `failed` (with `reason`, CONTRACT.md's: none on an approval, `untrusted` or
-  none on a denial, one of the failures' on a failure). An approval is always signed (`device_key`, `sig` over
-  `confirm.Decision.Statement`); a denial or a failure may be (the app signs one when Face ID was done anyway, and
-  sends a plain denial without asking for Face ID): a plain one carries no `device_key`, `sig` or `envelope`, and the
-  module gets only `via` and `decided_at`. An unsigned answer is the phone's word and a hint to the module, never
+  none on a denial, one of the failures' on a failure, `rules` among them for a mint). An approval is always signed
+  (`device_key`, `sig` over `confirm.Decision.Statement`, the v2 statement for every decision of a mint); a denial or
+  a failure may be (the app signs one when Face ID was done anyway, and sends a plain denial without asking for Face
+  ID): a plain one carries no `device_key`, `sig`, `envelope` or `bundle`, and the module gets only `via` and
+  `decided_at`. The approval of a mint carries `"bundle": "dsealed.v2.…"`, the bundle the phone made: required there,
+  sealed to that device's own `agree` key and with room for the mint's `bound` texts, and refused on any other answer. An unsigned answer is the phone's word and a hint to the module, never
   evidence: its `cap` is the only thing that proves who sent it, and only the phone's own push and the phone's own app
   session are given it. `device` is required: one of the confirmation's devices, with its own `cap`,
   that can still confirm it, holding the signing key `device_key` names; the envelope is there exactly when an
@@ -525,15 +579,16 @@ hour.
   decided first, or the confirmation ended otherwise (`no_devices`, `refused`). **410** `expired`: past `expires_at`
   plus 15 s, decided after `expires_at`, or ended `expired`. **400** `invalid`: the shape, no `device`, a decision or
   reason not of the contract, a signature that does not verify over the request the hub handed out, a key that is not
-  that device's (replaced since), a device that can no longer confirm it, an envelope where none belongs or none where
-  one does. **404** `not_found`: an unknown confirmation or a wrong `cap` (of that `device`).
+  that device's (replaced since), a device that can no longer confirm it, an envelope or a bundle where none belongs or
+  none where one does, a minted bundle sealed to another key. **404** `not_found`: an unknown confirmation or a wrong `cap` (of that `device`).
 
 **Session routes** (any session of the person; CSRF header on the write):
 
 - `GET /api/me/confirms` → `{"confirms": [{"id", "module", "module_name", "title", "lines", "code", "requires",
   "created_at", "expires_at", "web": true, "receiver": {"name": "Mac (Paseo)", "fingerprint": "YWKM KTLR HZN7 PWC2"}}]}`:
   the viewer's open confirmations, but those of modules the owner left them out of, newest first. `web` says whether
-  the web app may approve it (`requires: any` and no bundle); `receiver` only with a bundle for a receiver. The app
+  the web app may approve it (`requires: any` and no bundle); `receiver` only with a bundle or a mint for a receiver,
+  or for a trust confirmation the receiver it pairs (never `web`). The app
   shows a banner from it, the web app a list.
 - `GET /api/me/confirms/{id}?device=<device>` → the public route's document, plus `"cap"` when `device` is one of the
   confirmation's devices **and the session is that device's own app**: an app session (never a browser's) that signed
@@ -575,10 +630,28 @@ module switched off for the family changes nothing here: its open confirmations 
      behind a privacy screen (hidden in the app switcher), then forget them.
 
    Sign the decision, send it, and overwrite every plaintext.
+
+   With a mint (CONTRACT.md "Minting a bundle"), before Face ID: the item passes the app's copy of `confirm.CheckItem`'s
+   mint rules and every generate rule has a length (`failed`/`rules`, unsigned, nothing made); a receiver's key and pin
+   as above. The sheet leads, above the module's title, with the facts "To save, sealed to this iPhone": the bound
+   site first, then the `bound` and `values` entries in full (joiners written out), named by the form's kept labels
+   or plainly ("Website"), and each generated field as "N characters, made on this iPhone". After one Face ID: make
+   the values (`confirm.Generate`'s algorithm over `SecRandomCopyBytes`; vectors in
+   `docs/snippets/generate-vector.json`), seal the bundle of `mint.form` to this phone's own `agree` key and sign it with its bundle key (`failed`/`too_large` past
+   2 KiB), for a receiver seal the same values in the envelope, sign the v2 decision over both and send the bundle with
+   it. A new receiver is pinned only then. Never show a generated value; keep nothing; a retry sends the same body.
 4. Pins live in the Keychain of this device only, per hub, module and receiver id: the identity key, the name, when.
    The app lists them per module with "Forget"; a forgotten receiver is asked about again.
 5. Retry an answer on 408, 429, 5xx and network errors as a call's (1 s, doubling, `Retry-After` up to 60 s) until
    `expires_at` plus 15 s; show a 409's state. Deliveries come at least once: act on each `id` once.
+6. **A confirmation named by an answer.** A tab action's or form's answer may carry `confirm`, the hub's id of a
+   confirmation (CONTRACT.md "A confirmation in place"); the hub passes it to the app's session only, for an item of
+   that module and person it took after the request started. The app fetches it as from its banner and opens it only
+   under R1–R9 there: the answering module's, the session's person, with this device's `cap`, fresh against what was
+   pending before the tap; in the form's own sheet only a pairing that matches the code this sheet sent; Face ID by
+   itself only under R8; no banner suppressed but the one shown. The compact look inside a form's sheet names the
+   module by its name alone, without « · id» (R1 and R5 guarantee that the item belongs to the module whose own tab
+   opened the sheet); the standard sheet, opened from a push or over another tab, keeps the full label.
 
 **Forms sealed to the device.** The app alone fills a module form with fields that have `seal: device`. For one
 submission it seals every such field that has a value, and every text field of the submission, as one bundle
@@ -591,6 +664,25 @@ one whose `kid` is not the `agree` key of one of the person's devices, and one w
 binds (`confirm.BundleHolds`); it cannot verify the signature. The form the app reads names those key ids
 (`"device": {"agree": […]}`, DESIGN.md §8.9): when its own `agree` key's id is not there (no keys put yet, or put
 on a hub with push off), the app asks the person to set the phone up before anything is typed.
+
+**The sealed prefill** (CONTRACT.md "Sealed prefill"). A form's read may carry, for the app's session only,
+`"bundle": {"form", "value"}`: a bundle the module stores for the row being edited. The app opens it only on the first
+read of a sheet the person opened, for a form whose field keys are unique and of the key form (`^[a-z][a-z0-9_]{0,31}$`;
+a form that breaks this is not drawn at all), with a `type: sealed`, `seal: device` field and no `pins` field; before
+Face ID it
+checks that the key id is its own agree key (another of the person's iPhones, or a gone key, falls back without Face
+ID) and that the signature verifies with its own bundle key over the binding, with `bundle.form` as the form; then one
+Face ID unlocks the agree key alone for this one opening (no signing key; the context is invalidated after), with the
+app's reason naming the hub's label of the module. It fills the device-sealed fields only when every sealed value is
+for a `type: sealed`, `seal: device` field of the form opened, every bound key is one of its text fields, and every
+text field's prefill equals the bound text byte for byte (`confirm.Prefill`, `docs/snippets/prefill-vector.json`). It
+decides masking itself (a field ever drawn masked stays masked, trust on first use), covers the values at once when
+inactive, in the background or captured (a capture already running included), holds the cover after the background
+until a biometrics-only check passes, and wipes them on a device lock it sees, after 60 s in the background while it
+runs, on the return after 60 s or after an unlock the system told it about (`protectedDataDidBecomeAvailable`; a quick
+lock and unlock it is not told about falls to the biometric gate), and on every dismissal of the sheet (CONTRACT.md,
+"Lifetime"); a failed
+or cancelled Face ID never deletes the device keys. A save in the prefilled mode seals a fresh bundle, as above.
 
 ## The relay
 

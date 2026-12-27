@@ -2,6 +2,7 @@ import { api, Button, errorText, quote, seg, Sheet, SheetFooter, TextField, toas
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { adminName } from '@/lib/tabs'
 import type { AdminModule } from '@/lib/types'
 
 // A module's secrets (docs/SECURITY.md §4: PUT /api/admin/modules/{id}/secrets, step-up). The names are the ones the
@@ -47,7 +48,7 @@ function SecretsForm({ module: m, onDone }: { module: AdminModule; onDone: () =>
       const done = await withStepUp(async () => {
         await api.put(`/admin/modules/${seg(m.id)}/secrets`, { values: all })
         return true
-      }, t('stepup.action.secrets', { module: quote(m.name, lang) }))
+      }, t('stepup.action.secrets', { module: quote(adminName(m, lang), lang) }))
       if (!done) return
       toast(t('secrets.saved'))
       onDone()
@@ -67,7 +68,7 @@ function SecretsForm({ module: m, onDone }: { module: AdminModule; onDone: () =>
         void save()
       }}
     >
-      <p className="mb-5 px-1 type-subheadline text-label-2">{t('secrets.text', { module: quote(m.name, lang) })}</p>
+      <p className="mb-5 px-1 type-subheadline text-label-2">{t('secrets.text', { module: quote(adminName(m, lang), lang) })}</p>
       <div className="flex flex-col gap-5">
         {declared.map((n) => (
           <TextField

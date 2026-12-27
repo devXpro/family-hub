@@ -234,4 +234,28 @@ func firewallBox(name, image, stack string, args []string) client.ContainerCreat
 	}
 }
 
+// dnsProbeBox is the one-shot probe on Docker's default bridge that prints the resolv.conf Docker gives the containers
+// there (bridgedns.go). It reads one file: no capabilities, nobody's user, a read-only root, no restart.
+func dnsProbeBox(name, image, stack string) client.ContainerCreateOptions {
+	return client.ContainerCreateOptions{
+		Name: name,
+		Config: &container.Config{
+			Image:      image,
+			User:       "65534:65534",
+			Entrypoint: []string{"cat"},
+			Cmd:        []string{"/etc/resolv.conf"},
+			Labels:     map[string]string{LabelStack: stack, LabelRole: RoleDNSProbe},
+		},
+		HostConfig: &container.HostConfig{
+			NetworkMode:    network.NetworkBridge,
+			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyDisabled},
+			ReadonlyRootfs: true,
+			CapDrop:        []string{"ALL"},
+			SecurityOpt:    []string{"no-new-privileges:true"},
+			Resources:      container.Resources{Memory: 32 << 20, PidsLimit: ptr(int64(8))},
+			LogConfig:      container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "1m", "max-file": "1"}},
+		},
+	}
+}
+
 func ptr[T any](v T) *T { return &v }

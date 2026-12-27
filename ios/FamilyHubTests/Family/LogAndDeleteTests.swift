@@ -148,9 +148,11 @@ struct DeleteModelTests {
         #expect(delete.isRetry)
         var expected = L.Family.deleteUpstream("Школьный дневник")
         expected.locale = Locale(identifier: "ru")
-        // the failure names the service as the family's list knows it
+        // the failure names the service as its tab does
         let failure = try #require(delete.failure)
-        #expect(String(localized: failure).contains(delete.modules.first { $0.id == "school" }?.name ?? "?"))
+        let school = try #require(delete.modules.first { $0.id == "school" })
+        #expect(school.tab != nil)
+        #expect(String(localized: failure).contains(school.displayName(AppLanguage.tag)))
         await delete.delete()
         #expect(told == 1)
         #expect(!delete.isRetry)

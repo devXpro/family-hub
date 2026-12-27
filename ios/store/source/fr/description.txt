@@ -1,0 +1,32 @@
+Family Hub AI est l’app iPhone et Apple Watch de Family Hub, un hub open source que vous, ou quelqu’un de votre famille, faites tourner sur votre propre serveur. Le hub réunit les services de votre famille au même endroit, connecte chacun avec une clé d’accès et relie chaque service à ChatGPT ou Claude. L’app vous met ces services en poche : un onglet pour chacun, des notifications et des rappels qui sonnent comme un appel.
+
+CE QU’IL VOUS FAUT
+Family Hub AI n’a ni comptes ni serveur à lui. Il vous faut un hub : un que vous faites tourner vous-même (il est gratuit et fonctionne avec Docker), ou un que quelqu’un de votre famille fait tourner pour vous. Les comptes ne sont créés que sur invitation d’un propriétaire de la famille, et l’invitation est un lien ou un code QR. Pour jeter un œil d’abord, touchez Essayer la démo.
+
+ESSAYEZ LA DÉMO
+Touchez Essayer la démo sur le premier écran pour explorer tous les écrans avec une famille d’exemple, sans hub et sans connexion. Rien ne quitte votre iPhone. Quittez la démo à tout moment depuis le badge Démo.
+
+CE QU’ELLE FAIT
+• Un onglet pour chaque service que votre famille active, comme les rappels ou un journal scolaire : des listes, des pages et des formulaires à l’apparence iOS
+• Des rappels qui font sonner votre iPhone et votre Apple Watch comme un appel entrant, si vous activez les appels. Répondez, et le rappel est lu à voix haute. Ce ne sont pas des appels entre personnes
+• Des notifications scellées sur le hub, pour que seul votre appareil puisse les lire
+• Approuvez les actions sensibles avec Face ID, directement sur votre iPhone
+• Reliez chaque service à ChatGPT ou Claude depuis la page du service
+• Pour les propriétaires de la famille : invitez des personnes, choisissez qui peut utiliser chaque service et consultez le journal de la famille
+• Connectez-vous avec une clé d’accès. Aucun mot de passe à saisir, à voler ou à oublier
+• Une seule app pour autant de hubs que vous voulez, la clé de connexion de chaque hub étant protégée par Face ID
+• Apparence claire et sombre, et grandes tailles de texte
+
+LES APPELS, C’EST VOUS QUI CHOISISSEZ
+Les appels et les notifications ne sont demandés qu’une fois, après la connexion d’un hub. Vous pouvez les désactiver pour cet iPhone, pour votre Apple Watch ou pour chaque service, à tout moment, dans Famille > Notifications et appels.
+
+CONFIDENTIEL PAR CONCEPTION
+Pas de publicité, pas d’analyse, pas de suivi. Ce que vous faites dans l’app est conservé sur le hub que vous avez choisi, qui appartient à son exploitant, pas au développeur. Les notifications passent par un relais push qui transmet des octets scellés qu’il ne peut pas lire, n’écrit rien sur disque et ne journalise que de courts hachages. Vous pouvez supprimer votre propre compte dans l’app.
+
+OPEN SOURCE
+Family Hub est gratuit et publié sous licence MIT. Le code, le guide d’installation et la politique de confidentialité sont publics : github.com/devXpro/family-hub et familyhub.devxpro.net.
+
+14 LANGUES
+Allemand, anglais, arabe, chinois (simplifié et traditionnel), espagnol, français, italien, néerlandais, polonais, portugais, russe, turc et ukrainien.
+
+ChatGPT est une marque d’OpenAI. Claude est une marque d’Anthropic. Apple Watch est une marque d’Apple Inc. Family Hub AI est une app indépendante, qui n’est ni affiliée à ces sociétés ni approuvée par elles.

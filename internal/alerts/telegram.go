@@ -37,6 +37,8 @@ func NewTelegram(base string) *Telegram {
 type sendMessage struct {
 	ChatID string `json:"chat_id"`
 	Text   string `json:"text"`
+	// DisableNotification delivers the message without a sound (a "restored" of a tunnel).
+	DisableNotification bool `json:"disable_notification,omitempty"`
 }
 
 type botAnswer struct {
@@ -47,14 +49,19 @@ type botAnswer struct {
 // Send sends text to chatID with the bot of token. A refusal names the Bot API's status and description; no error
 // holds the token.
 func (t *Telegram) Send(ctx context.Context, token, chatID, text string) error {
-	if err := t.send(ctx, token, chatID, text); err != nil {
+	return t.SendQuietly(ctx, token, chatID, text, false)
+}
+
+// SendQuietly is Send, without a sound when quiet.
+func (t *Telegram) SendQuietly(ctx context.Context, token, chatID, text string, quiet bool) error {
+	if err := t.send(ctx, token, chatID, text, quiet); err != nil {
 		return errors.New(scrub(err.Error(), token))
 	}
 	return nil
 }
 
-func (t *Telegram) send(ctx context.Context, token, chatID, text string) error {
-	body, err := json.Marshal(sendMessage{ChatID: chatID, Text: text})
+func (t *Telegram) send(ctx context.Context, token, chatID, text string, quiet bool) error {
+	body, err := json.Marshal(sendMessage{ChatID: chatID, Text: text, DisableNotification: quiet})
 	if err != nil {
 		return fmt.Errorf("telegram: encode the message: %w", err)
 	}

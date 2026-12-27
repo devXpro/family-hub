@@ -53,7 +53,7 @@ func (s *store) tabDocument(acc string, t texts) contract.TabDocument {
 	// "Add" is an action of the whole document; it opens the form (forms.go) instead of being posted.
 	doc := contract.TabDocument{Version: contract.TabDocumentVersion, Title: t.title,
 		Empty:    &contract.TabEmpty{Title: t.emptyTitle, Text: t.emptyText},
-		Actions:  []contract.TabAction{{ID: actionAdd, Title: tabFormTexts.add, Form: formNote}},
+		Actions:  []contract.TabAction{{ID: actionAdd, Title: tabFormTexts.add, Form: formNote, Icon: "plus"}},
 		Sections: []contract.TabSection{}}
 	if len(notes) == 0 {
 		return doc

@@ -16,6 +16,8 @@ struct FamilyHubApp: App {
         _model = State(initialValue: model)
         // A tap on an alert (also the one that launched the app) goes to the model's pushes.
         NotificationRouter.onTap = { info in Task { await model.push.openNotification(info) } }
+        // A confirmation already on screen (or one a form's sheet waits for) shows no banner in front.
+        NotificationRouter.hidesBanner = { info in model.push.hidesBanner(info) }
     }
 
     /// As the host of the unit tests the app stays idle: the tests build their own models.
@@ -23,7 +25,7 @@ struct FamilyHubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            AppRoot()
                 .environment(model)
                 .preferredColorScheme(DebugLaunch.appearance ?? AppearanceSetting(rawValue: appearance)?.scheme)
                 .task {
@@ -31,6 +33,10 @@ struct FamilyHubApp: App {
                     #if DEBUG
                     if DebugLaunch.isFake {
                         await DebugLaunch.stage(model)
+                        return
+                    }
+                    if DebugLaunch.opensDemo {
+                        await DebugLaunch.stageDemo(model)
                         return
                     }
                     #endif

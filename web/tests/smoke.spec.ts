@@ -6,7 +6,7 @@ import { assistantAnswers, blockToggle, cardToggle, expireStepUp, guardCSP, open
 // run, an invite, consent with and without a session, /connect, step-up, a personal setup in steps with a sealed field
 // and signing out of one that is switched off or hidden, where you are signed in, device links, recovery links (the notice with the person's connections, the pending-recovery
 // banner) and the join pages for both, the iPhone app's links (the hub's meta tags: "Open in the app" never copies), the 14 languages on offer and right to left,
-// "Delete everything" and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
+// "Delete everything", "Delete my account" and the admin's deploy wizard and module actions. Passkeys go through Chrome's virtual authenticator (real WebAuthn ceremonies), and every test
 // fails on a CSP violation or a page error.
 
 test('the walk: setup → connect → consent → connect → an admin deploy', async ({ page }) => {
@@ -86,7 +86,7 @@ test('the walk: setup → connect → consent → connect → an admin deploy', 
   await expect(page.getByText("What's inside")).toBeVisible()
   await page.getByRole('button', { name: 'Install “Notes”' }).click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To install “Notes”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To install “Notes”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Building the image')).toBeVisible()
   await expect(page.getByText('“Notes” is installed')).toBeVisible({ timeout: 20_000 })
@@ -141,7 +141,7 @@ test('consent, a new connection: Face ID first; cancel keeps the request, confir
   await expect(page.getByText('Allow only if you just pressed Connect in ChatGPT or Claude yourself.', { exact: false })).toBeVisible()
   const allow = page.getByRole('button', { name: 'Allow' })
   await allow.click()
-  await expect(stepUpDialog(page).getByText('To connect Claude to “School diary”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To connect Claude to “School diary”, confirm with your passkey.')).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Cancel' }).click()
   await expect(stepUpDialog(page)).toBeHidden()
   // Nothing was answered: the request is still here and both buttons work.
@@ -236,7 +236,7 @@ test('sessions and passkeys: sign out other devices, and removing a passkey says
   const confirm = page.getByRole('alertdialog', { name: 'Sign out of all other devices?' })
   await expect(confirm.getByText('This device stays signed in.', { exact: false })).toBeVisible()
   await confirm.getByRole('button', { name: 'Sign out' }).click()
-  await expect(stepUpDialog(page).getByText('To sign out your other devices, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To sign out your other devices, confirm with your passkey.')).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Confirm' }).click()
   expect((await revoked).headers()['x-family-hub']).toBe('1')
   await expect(toast(page, 'Other devices are signed out')).toHaveCount(1)
@@ -278,7 +278,7 @@ test('device links: step-up, the one-time link with its QR code, a pending one w
   await expect(pending).toHaveCount(1)
 
   await page.getByRole('button', { name: 'Connect a device' }).click()
-  await expect(stepUpDialog(page).getByText('To connect a device, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To connect a device, confirm with your passkey.')).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Confirm' }).click()
   const sheet = page.getByRole('dialog', { name: 'Connect a device' })
   await expect(sheet.getByRole('img', { name: 'Device link QR code' })).toBeVisible()
@@ -550,7 +550,7 @@ test('invite someone: step-up, then the link and its QR code', async ({ page }) 
   await sheet.getByRole('textbox', { name: 'Their name' }).fill('Grandpa')
   await sheet.getByRole('button', { name: 'Create invite' }).click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To invite someone, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To invite someone, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Confirm' }).click()
   await expect(sheet.locator('code')).toContainText('/join#t=')
   await expect(sheet.getByRole('img', { name: 'Invite QR code' })).toBeVisible()
@@ -580,7 +580,7 @@ test('recovery: the owner withdraws a live link, makes a new one after a step-up
   await expect(sheet.getByText('A link is waiting already: it expires', { exact: false })).toBeVisible()
   await expect(sheet.getByText('Bob: every old passkey and session is removed, on every device.')).toBeVisible()
   await sheet.getByRole('button', { name: 'Create a new link' }).click()
-  await expect(stepUpDialog(page).getByText('To restore access (Bob), confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To restore access (Bob), confirm with your passkey.')).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Confirm' }).click()
   await expect(sheet.getByRole('img', { name: 'Recovery link QR code' })).toBeVisible()
   await expect(sheet.locator('code')).toContainText('/join#t=')
@@ -802,6 +802,41 @@ test('app links: a desktop is offered no app on the join page, and the passkeys 
   await fresh.close()
 })
 
+test('connect on a phone: "Connect in ChatGPT" opens the three steps with the address and goes nowhere', async ({ browser }) => {
+  const context = await onIPhone(browser)
+  const page = await context.newPage()
+  const csp = await guardCSP(page)
+  const navigations = await appNavigations(page)
+  const popups: Page[] = []
+  context.on('page', (p) => popups.push(p))
+  await open(page, '/connect')
+  const school = await openCard(page, 'School diary')
+  await openBlock(school)
+  const address = (await school.locator('code').textContent()) ?? ''
+  expect(address).toMatch(/\/mcp\/school$/)
+  await expect(school.getByRole('link', { name: 'Connect in ChatGPT' })).toHaveCount(0)
+  await expect(school.getByText(/ChatGPT adds connectors only on its website: the button shows you how/)).toBeVisible()
+  // Claude stays its install link on a phone.
+  await expect(school.getByRole('link', { name: 'Connect in Claude' })).toHaveAttribute('href', /connectorUrl=/)
+  const before = page.url()
+
+  await school.getByRole('button', { name: 'Connect in ChatGPT' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Connect in ChatGPT' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByRole('listitem')).toHaveCount(3)
+  await expect(sheet.getByText('On a computer, open chatgpt.com in a browser and sign in.')).toBeVisible()
+  await expect(sheet.getByLabel('Connection address')).toHaveText(address)
+  await expect(sheet.getByRole('link')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toBeHidden()
+
+  expect(page.url()).toBe(before)
+  expect(popups).toHaveLength(0)
+  expect(navigations.filter((u) => u.includes('chatgpt.com'))).toEqual([])
+  await csp.expectClean()
+  await context.close()
+})
+
 test('app links: the passkeys page of an iPhone opens the app, and the device-link sheet has no app buttons', async ({ browser }) => {
   const context = await onIPhone(browser)
   const page = await context.newPage()
@@ -897,7 +932,7 @@ test('the owner sets a service up: a refused password, then a good one', async (
   await sheet.getByRole('button', { name: 'Save' }).click()
   // A setup write needs a fresh passkey; the window it opens covers the second try.
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To change the setup of “School diary”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To change the setup of “School diary”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Confirm' }).click()
   // The module refused it: the password field is emptied for a new try, the login is kept as saved.
   await expect(sheet.getByLabel('Diary password')).toHaveValue('')
@@ -926,7 +961,7 @@ test('a personal setup: everyone signs in to their own in steps, the password se
   await sheet.getByRole('textbox', { name: 'Email' }).fill('alice@example.org')
   await sheet.getByRole('button', { name: 'Next' }).click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To change the setup of “Notebook”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To change the setup of “Notebook”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(sheet.getByText('Step 2 of 2')).toBeVisible()
@@ -1003,7 +1038,8 @@ test('a personal setup: a member has a row of their own and nothing of the famil
   await expect(notes.getByText('Working')).toBeVisible()
   await expect(notes.getByRole('button', { name: /My Notebook/ })).toContainText('Done')
   await expect(page.getByRole('button', { name: /^Setup/ })).toHaveCount(0)
-  await expect(page.getByRole('switch')).toHaveCount(0)
+  // The owner's switches are not here (the ticks of the card «Family Hub» are the member's own).
+  await expect(page.getByRole('switch', { name: 'On for the family' })).toHaveCount(0)
   await notes.getByRole('button', { name: /My Notebook/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Setup: Notebook' })
   await expect(sheet.getByText("You're signed in. To change anything, sign out and set it up again.")).toBeVisible()
@@ -1023,7 +1059,7 @@ async function signOut(page: Page, card: Locator) {
   const ask = page.getByRole('alertdialog', { name: 'Sign out of “Notebook”?' })
   await expect(ask.getByText(LEAVE_TEXT)).toBeVisible()
   await ask.getByRole('button', { name: 'Sign out' }).click()
-  await expect(stepUpDialog(page).getByText('To sign out of “Notebook”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUpDialog(page).getByText('To sign out of “Notebook”, confirm with your passkey.')).toBeVisible()
   await stepUpDialog(page).getByRole('button', { name: 'Confirm' }).click()
   await expect(toast(page, 'Signed out of “Notebook”')).toBeAttached()
 }
@@ -1102,7 +1138,7 @@ test('the owner resets a family setup: a confirmation, step-up, and the service 
   await expect(ask.getByText("The service forgets these settings and stops working for the family until it's set up again.")).toBeVisible()
   await ask.getByRole('button', { name: 'Reset setup' }).click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To reset the setup of “School diary”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To reset the setup of “School diary”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Confirm' }).click()
   await expect(sheet).toBeHidden()
   await expect(page.getByRole('status').filter({ hasText: '“School diary” setup reset' })).toBeAttached()
@@ -1118,7 +1154,7 @@ test('the owner switches a service off: step-up first, and a cancel puts the swi
   await expect(toggle).toBeChecked()
   await toggle.click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To switch off “School diary”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To switch off “School diary”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Cancel' }).click()
   await expect(stepUp).toBeHidden()
   await expect(toggle).toBeChecked()
@@ -1170,6 +1206,43 @@ test('"Delete everything": a module that is not installed blocks the owner, and 
   // The last kept module is gone, so the section and its sheet leave with the toast.
   await expect(page.getByText('The data of “weather” is erased').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('Not installed, data kept')).toHaveCount(0)
+  await csp.expectClean()
+})
+
+/** mockPeople is the ids of the people the mock hub holds (its state is in sessionStorage). */
+const mockPeople = async (page: Page) =>
+  (await page.evaluate(() => JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as { people: { id: string }[] })).people.map((p) => p.id)
+
+test('"Delete my account": a member types their name, confirms with the passkey and is gone; the family stays', async ({ page }) => {
+  const csp = await guardCSP(page)
+  const auth = await useRealWebAuthn(page)
+  await auth.addPasskey()
+  await open(page, '/account', 'member')
+  await expect(page.getByText('Removes you from the “Our family” family. The family and its data stay.')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Delete my account' })
+  await expect(sheet.getByText("You'll leave the “Our family” family")).toBeVisible()
+  const remove = sheet.getByRole('button', { name: 'Delete my account' })
+  await expect(remove).toBeDisabled()
+  await sheet.getByRole('textbox', { name: 'Type your name: Bob' }).fill('Bob')
+  await remove.click()
+  await page.getByRole('dialog', { name: "Confirm it's you" }).getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('heading', { name: 'Your account is deleted' })).toBeVisible()
+  await expect.poll(() => mockPeople(page)).not.toContain('per_bob')
+  expect(await mockPeople(page)).toContain('per_alice')
+  await csp.expectClean()
+})
+
+test('"Delete my account": the last owner is told why not and pointed to "Delete everything"; nothing is deleted', async ({ page }) => {
+  const csp = await guardCSP(page)
+  await open(page, '/account', 'last-owner')
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Delete my account' })
+  await expect(sheet.getByText(/You're the last owner of the “The Browns” family/)).toBeVisible()
+  await expect(sheet.getByRole('textbox')).toHaveCount(0)
+  await sheet.getByRole('link', { name: 'Delete everything' }).click()
+  await expect(page).toHaveURL(/\/account\/delete/)
+  expect(await mockPeople(page)).toContain('per_marek')
   await csp.expectClean()
 })
 
@@ -1273,7 +1346,7 @@ test('admin: nothing is watched until the superadmin picks a module, with step-u
   await expect(watched.getByRole('switch', { name: 'Photo album' })).not.toBeChecked()
   await school.click()
   const stepUp = page.getByRole('dialog', { name: "Confirm it's you" })
-  await expect(stepUp.getByText('To start the alerts for “School diary”, confirm with Face ID or Touch ID.')).toBeVisible()
+  await expect(stepUp.getByText('To start the alerts for “School diary”, confirm with your passkey.')).toBeVisible()
   await stepUp.getByRole('button', { name: 'Cancel' }).click()
   await expect(stepUp).toBeHidden()
   await expect(school).not.toBeChecked()

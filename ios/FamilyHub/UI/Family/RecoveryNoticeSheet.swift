@@ -23,7 +23,9 @@ struct NoticeConnection: Identifiable, Hashable, Sendable {
 
     /// From a connection of the account and the family's services (for the service's name).
     init(_ connection: Connection, modules: [AccountModule]) {
-        let service = modules.first { $0.id == connection.resource.id }?.name ?? connection.resource.name ?? ""
+        let service = connection.resource.isBundle
+            ? BundleCard.fallbackName
+            : modules.first { $0.id == connection.resource.id }?.name ?? connection.resource.name ?? ""
         let name: String
         switch connection.assistant {
         case "chatgpt": name = "ChatGPT"

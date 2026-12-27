@@ -20,11 +20,16 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
     /// For a form with fields sealed to the device, read through the app's session: the key ids the hub takes a
     /// bundle for. Nil from a hub that predates such forms (it refuses every bundle).
     public var device: FormDevice?
+    /// The bundle the module stores for the row being edited (docs/CONTRACT.md "Sealed prefill"): this iPhone may open
+    /// it to fill the fields sealed to the device (`SealedPrefill`). Read only, never sent anywhere.
+    public var bundle: FormBundle?
 
-    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice, device }
+    enum CodingKeys: String, CodingKey { case id, title, description, submit, fields, key, notice, device, bundle }
 
     public init(id: String, title: LocalizedText, description: LocalizedText? = nil, submit: LocalizedText? = nil,
-                fields: [FormField], key: SealKey? = nil, notice: String? = nil, device: FormDevice? = nil) {
+                fields: [FormField], key: SealKey? = nil, notice: String? = nil, device: FormDevice? = nil,
+                bundle: FormBundle? = nil) {
+        self.bundle = bundle
         self.id = id
         self.title = title
         self.description = description
@@ -45,29 +50,60 @@ public struct ModuleForm: Sendable, Hashable, Codable, Identifiable {
         key = try c.decodeIfPresent(SealKey.self, forKey: .key)
         notice = try c.decodeIfPresent(String.self, forKey: .notice).flatMap { $0.isEmpty ? nil : $0 }
         device = try c.decodeIfPresent(FormDevice.self, forKey: .device)
+        // A bundle that does not decode is no bundle: the form is drawn as without one.
+        bundle = try? c.decodeIfPresent(FormBundle.self, forKey: .bundle)
     }
 
-    /// Every field is one this app draws (`FieldRule`): otherwise the form says "Update the app" and sends nothing.
-    public var isDrawable: Bool { fields.allSatisfy { FieldRule.isDrawableInForm(type: $0.type, seal: $0.seal) } }
+    /// Every field is one this app draws (`FieldRule`), and the field keys are unique and of the key form
+    /// (`hasValidKeys`): otherwise the form says "Update the app" and sends nothing.
+    public var isDrawable: Bool {
+        hasValidKeys && fields.allSatisfy { FieldRule.isDrawableInForm(type: $0.type, seal: $0.seal) }
+    }
+
+    /// Every field key is of the key form and no two fields share one (`FieldRule.validKeys`). With a key two fields
+    /// share, a value typed or opened into one would be sent under the other: a secret sealed to the device in the
+    /// clear (SR2 H-1).
+    public var hasValidKeys: Bool { FieldRule.validKeys(fields.map(\.key)) }
+
+    /// The options a `choice` or `people` field offers for this opening: the hub sends them with the field, plain
+    /// strings in the language asked for (the module's per-opening ones replace the manifest's).
+    public func options(for field: FormField) -> [FormOption] { field.options }
 
     /// The form has a field sealed to the device: only this iPhone's own key may take its values.
     public var sealsToDevice: Bool { fields.contains(where: \.sealsToDevice) }
 
+    /// The keys of the fields sealed to the device: a value under one of them never goes in `values`, nor is it bound
+    /// as text, whatever other field shares the key.
+    public var deviceSealedKeys: Set<String> { Set(fields.filter(\.sealsToDevice).map(\.key)) }
+
     /// The parts of a bundle (docs/CONTRACT.md, "Sealed to the device") from what is in the fields: the values of the
     /// fields sealed to the device that have one, and every text field that has one (bound in). Neither ever goes in
-    /// the request's `values`.
+    /// the request's `values`. A key that any field sealed to the device uses is never bound as text.
     public func bundleParts(_ values: [String: String]) -> (values: [String: String], bound: [String: String]) {
         var sealed: [String: String] = [:]
         var bound: [String: String] = [:]
+        let device = deviceSealedKeys
         for f in fields {
             guard let value = values[f.key], !value.isEmpty else { continue }
             if f.sealsToDevice {
                 sealed[f.key] = value
-            } else if f.type == .text {
+            } else if f.type == .text && !device.contains(f.key) {
                 bound[f.key] = value
             }
         }
         return (sealed, bound)
+    }
+}
+
+/// `bundle` of a form read through the app's session (Go's `contract.FormBundle`): a stored bundle and the form whose
+/// submission it is.
+public struct FormBundle: Sendable, Hashable, Codable {
+    public var form: String
+    public var value: String
+
+    public init(form: String, value: String) {
+        self.form = form
+        self.value = value
     }
 }
 
@@ -98,13 +134,28 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
     public var value: String?
     /// See `SetupField.seal`.
     public var seal: String?
+    /// `qr` (`FormFieldScan.qr`) on a `text` field: the app offers its camera next to the field and puts a scanned QR
+    /// code's text into it unchanged. Any other value is ignored (a plain field).
+    public var scan: String?
+    /// `receiver` (`FormFieldPins.receiver`) on a `text` field: the value is the fingerprint of a receiver the person
+    /// is pairing; after the form is sent the phone keeps it (`KeptReceiverCodes`) and checks the module's next trust
+    /// confirmation against it. Any other value is ignored.
+    public var pins: String?
+    /// The options of a `choice` or `people` field for this opening, labels already in the language asked for.
+    public var options: [FormOption]
+    /// One line of plain text under the input, per language (`help`, docs/CONTRACT.md "Forms"); also the field's
+    /// VoiceOver hint. Nil: none (and from a hub that predates it).
+    public var help: LocalizedText?
 
     public var id: String { key }
 
-    enum CodingKeys: String, CodingKey { case key, label, type, required, autocomplete, value, seal }
+    enum CodingKeys: String, CodingKey {
+        case key, label, type, required, autocomplete, value, seal, scan, pins, options, help
+    }
 
     public init(key: String, label: LocalizedText, type: SetupFieldType, required: Bool = false,
-                autocomplete: String? = nil, value: String? = nil, seal: String? = nil) {
+                autocomplete: String? = nil, value: String? = nil, seal: String? = nil, scan: String? = nil,
+                pins: String? = nil, options: [FormOption] = [], help: LocalizedText? = nil) {
         self.key = key
         self.label = label
         self.type = type
@@ -112,6 +163,10 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         self.autocomplete = autocomplete
         self.value = value
         self.seal = seal
+        self.scan = scan
+        self.pins = pins
+        self.options = options
+        self.help = help
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,11 +178,86 @@ public struct FormField: Sendable, Hashable, Codable, Identifiable {
         autocomplete = try c.decodeIfPresent(String.self, forKey: .autocomplete).flatMap { $0.isEmpty ? nil : $0 }
         value = try c.decodeIfPresent(String.self, forKey: .value)
         seal = try c.decodeIfPresent(String.self, forKey: .seal)
+        scan = try c.decodeIfPresent(String.self, forKey: .scan).flatMap { $0.isEmpty ? nil : $0 }
+        pins = try c.decodeIfPresent(String.self, forKey: .pins).flatMap { $0.isEmpty ? nil : $0 }
+        options = try c.decodeList([FormOption].self, forKey: .options)
+        help = try? c.decodeIfPresent(LocalizedText.self, forKey: .help)
     }
+
+    /// A `text` field with `scan: qr`: the app offers its camera next to it.
+    public var scansQR: Bool { type == .text && scan == FormFieldScan.qr }
+
+    /// A `text` field with `pins: receiver`: its value, once sent, is kept to check the next trust confirmation.
+    public var pinsReceiver: Bool { type == .text && pins == FormFieldPins.receiver }
 
     /// A `sealed` field with `seal: device`: its value goes only into the submission's bundle, sealed to this
     /// iPhone's own key (docs/CONTRACT.md, "Sealed to the device").
     public var sealsToDevice: Bool { type == .sealed && seal == FieldRule.deviceSeal }
+}
+
+/// An option of a `choice` or `people` field, already in the request's language. For a `people` field it is a person:
+/// `initial` and `me` as on `TabPerson`.
+public struct FormOption: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var label: String
+    public var emoji: String?
+    public var initial: String?
+    public var me: Bool
+    /// A person's place in the family's colours (a `PeoplePalette` index, set by the hub); nil: the colour of the
+    /// person's id, as before.
+    public var color: Int?
+
+    public init(id: String, label: String, emoji: String? = nil, initial: String? = nil, me: Bool = false,
+                color: Int? = nil) {
+        self.id = id
+        self.label = label
+        self.emoji = emoji
+        self.initial = initial
+        self.me = me
+        self.color = color
+    }
+
+    enum CodingKeys: String, CodingKey { case id, label, emoji, initial, me, color }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji).flatMap { $0.isEmpty ? nil : $0 }
+        initial = try c.decodeIfPresent(String.self, forKey: .initial).flatMap { $0.isEmpty ? nil : $0 }
+        me = try c.decodeIfPresent(Bool.self, forKey: .me) ?? false
+        // An index outside the palette is no colour: the id's colour is used instead.
+        color = (try? c.decodeIfPresent(Int.self, forKey: .color)).flatMap {
+            PeoplePalette.entries.indices.contains($0) ? $0 : nil
+        }
+    }
+
+    /// The letter in a person's circle.
+    public var displayInitial: String { PeoplePalette.initial(initial: initial, name: label) }
+}
+
+/// The values of `FormField.scan` (Go's `contract.ScanQR`).
+public enum FormFieldScan {
+    public static let qr = "qr"
+}
+
+/// The values of `FormField.pins` (Go's `contract.PinsReceiver`, `contract.PinsKeepSeconds`).
+public enum FormFieldPins {
+    public static let receiver = "receiver"
+    /// How long the phone keeps a sent value: ten minutes.
+    public static let keepSeconds: TimeInterval = 600
+}
+
+extension ModuleForm {
+    /// The form's field with `pins: receiver` (at most one is allowed; the first is taken).
+    public var pinsField: FormField? { fields.first(where: \.pinsReceiver) }
+
+    /// The scan layout (DESIGN.md §8.9, a generic rule with no flag): a form whose only field is a required `text`
+    /// field with `scan: qr` opens on the camera, and a recognised code submits by itself. Nil for any other form.
+    public var scanLayoutField: FormField? {
+        guard fields.count == 1, let field = fields.first, field.required, field.scansQR else { return nil }
+        return field
+    }
 }
 
 /// The body of `POST /api/account/modules/{id}/forms/{form}`: the values (sealed ones only sealed), the action that
@@ -165,20 +295,33 @@ public enum FieldRule {
     public static let deviceSeal = "device"
 
     public static func isDrawable(type: SetupFieldType, seal: String?) -> Bool {
+        // The types of the tab redesign are for a module's forms only, never a setup step.
+        switch type {
+        case .textarea, .emoji, .choice, .people, .other: return false
+        default:
+            guard let seal else { return true }
+            return knownSeals.contains(seal)
+        }
+    }
+
+    /// A field of a module's form: as a setup field, and also a `sealed` one with `seal: device` (forms only), a
+    /// `textarea`, an `emoji`, a `choice` and a `people` field.
+    public static func isDrawableInForm(type: SetupFieldType, seal: String?) -> Bool {
         if case .other = type { return false }
+        if type == .sealed && seal == deviceSeal { return true }
         guard let seal else { return true }
         return knownSeals.contains(seal)
     }
 
-    /// A field of a module's form: as a setup field, and also a `sealed` one with `seal: device` (forms only).
-    public static func isDrawableInForm(type: SetupFieldType, seal: String?) -> Bool {
-        if type == .sealed && seal == deviceSeal { return true }
-        return isDrawable(type: type, seal: seal)
+    /// Every field of a setup step is one this app draws, and their keys are unique and of the key form.
+    public static func isDrawable(_ fields: [SetupField]) -> Bool {
+        validKeys(fields.map(\.key)) && fields.allSatisfy { isDrawable(type: $0.type, seal: $0.seal) }
     }
 
-    /// Every field of a setup step is one this app draws.
-    public static func isDrawable(_ fields: [SetupField]) -> Bool {
-        fields.allSatisfy { isDrawable(type: $0.type, seal: $0.seal) }
+    /// Every key is of the key form `^[a-z][a-z0-9_]{0,31}$` (the manifest's) and no two are the same. The form is
+    /// ASCII only, so Swift's `String` equality (canonical equivalence) and byte equality agree on these keys.
+    public static func validKeys(_ keys: [String]) -> Bool {
+        keys.allSatisfy(DeviceBundle.isKey) && Set(keys).count == keys.count
     }
 }
 

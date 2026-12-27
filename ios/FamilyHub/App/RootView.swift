@@ -47,6 +47,22 @@ struct RootView: View {
                 .environment(model)
                 .overlay { ToastOverlay().environment(model) }
         }
+        // The screen viewer of a module's live session (UI/Live, `openLive`): on its own hub only.
+        .fullScreenCover(item: $model.live) { target in
+            if let hub = model.active, hub.origin == target.origin {
+                LiveViewer(target: target, hub: hub)
+                    .environment(model)
+                    // A confirmation tapped while the screen shows opens over it (the root cannot present now).
+                    .sheet(item: Binding(get: { model.push.confirms.sheet },
+                                         set: { if $0 == nil { model.push.confirms.close() } })) { sheet in
+                        ConfirmSheet(model: sheet) { model.push.confirms.close() }
+                    }
+            }
+        }
+        .onChange(of: model.active?.origin) { _, origin in
+            if let live = model.live, live.origin != origin { model.live = nil }
+        }
+        .onChange(of: model.linkEpoch) { model.live = nil }
     }
 
     /// The onboarding over the tabs: O1 («Добавить хаб») as a sheet, a link's flow full screen.

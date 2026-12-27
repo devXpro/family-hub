@@ -84,7 +84,7 @@ func TestTabShowsTheFamilysNotes(t *testing.T) {
 	assert.Equal(t, "buy milk", rows[2].Title)
 	assert.Equal(t, []contract.TabAction{{ID: "edit", Title: "Edit", Form: "note"}, {ID: "delete", Title: "Delete",
 		Style: contract.ActionDestructive, Confirm: "Delete this note?"}}, rows[2].Actions)
-	assert.Equal(t, []contract.TabAction{{ID: "add", Title: "Add", Form: "note"}}, doc.Actions,
+	assert.Equal(t, []contract.TabAction{{ID: "add", Title: "Add", Form: "note", Icon: "plus"}}, doc.Actions,
 		"Add is an action of the whole document")
 
 	other := getTab(t, ts, signer, "acc_b", "en")

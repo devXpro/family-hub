@@ -13,9 +13,11 @@ declare global {
 }
 
 export async function startMocks() {
+  // The demo build lives under /demo/: its worker is served from there and controls only that path.
+  const base = import.meta.env.BASE_URL
   configureFromUrl()
   const worker = setupWorker(...handlers)
-  await worker.start({ onUnhandledFrame: 'bypass', quiet: true, serviceWorker: { url: '/mockServiceWorker.js' } })
+  await worker.start({ onUnhandledFrame: 'bypass', quiet: true, serviceWorker: { url: `${base}mockServiceWorker.js`, options: { scope: base } } })
   window.__fhMock = {
     setOffline: (v) => {
       if (v) worker.use(offlineHandler)

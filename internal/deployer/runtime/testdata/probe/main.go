@@ -2,7 +2,8 @@
 // Linux by the tests:
 //
 //	probe serve ADDR [--version V] [--health CODE] [--exit-after DURATION]
-//	    an HTTP server: GET /healthz answers CODE (200), GET / the version, GET /db checks HUB_DB_URL's database
+//	    an HTTP server: GET /healthz answers CODE (200), GET / the version, GET /db checks HUB_DB_URL's database;
+//	    GET /ip the address it sees, GET /big?n=N N bytes, GET /cdn-cgi/trace a trace like Cloudflare's
 //	probe proxy ADDR
 //	    an HTTP CONNECT proxy: the container that stands in for the deployer
 //	probe dial HOST:PORT [TIMEOUT]
@@ -12,12 +13,18 @@
 //	probe selfcheck
 //	    prints what the process may do: its ids, capabilities, no_new_privs, seccomp, a writable root, an
 //	    executable /tmp
-//	probe get URL
-//	    prints the body of a GET; exits 0 on a 200
-//	probe udp ADDR
-//	    prints every UDP datagram that arrives at ADDR
+//	probe get URL [TIMEOUT]
+//	    prints the body of a GET within TIMEOUT (30s); exits 0 on a 200
+//	probe size URL [TIMEOUT]
+//	    downloads URL within TIMEOUT (30s), prints the bytes it got; exits 0 when that is the whole body
+//	probe udp ADDR [SEND_TO WAIT]
+//	    prints every UDP datagram that arrives at ADDR; with SEND_TO it first sends "hello" there from that socket
+//	    and exits after WAIT
 //	probe spoof SRC DST:PORT PAYLOAD
 //	    sends one UDP datagram to DST:PORT with the forged IPv4 source SRC, through a raw socket (NET_RAW)
+//	probe sniff DST DURATION
+//	    a capture of what leaves, as tcpdump's: prints "listening", then every UDP packet to DST (IPv4 or IPv6) an interface
+//	    of its network namespace sends during DURATION (a packet socket, NET_RAW), then "sent N"
 //	probe hold URL DURATION
 //	    GETs URL every 200 ms over one kept-alive connection, never dialing again, and prints "ok" or "fail" for each
 package main
@@ -67,8 +74,12 @@ func main() {
 		udp(args)
 	case "spoof":
 		spoof(args)
+	case "sniff":
+		sniff(args)
 	case "hold":
 		hold(args)
+	case "size":
+		size(args)
 	default:
 		fail("unknown command " + os.Args[1])
 	}
@@ -118,6 +129,28 @@ func serve(args []string) {
 			return
 		}
 		_, _ = io.WriteString(w, "db ok")
+	})
+	// What the tunnels' tests ask a target: the address it sees, a large body, and an answer like Cloudflare's trace.
+	mux.HandleFunc("GET /ip", func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		_, _ = io.WriteString(w, host)
+	})
+	mux.HandleFunc("GET /big", func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		n = min(max(n, 0), 64<<20)
+		w.Header().Set("Content-Length", strconv.Itoa(n))
+		chunk := make([]byte, 32<<10)
+		for n > 0 {
+			k := min(n, len(chunk))
+			if _, err := w.Write(chunk[:k]); err != nil {
+				return
+			}
+			n -= k
+		}
+	})
+	mux.HandleFunc("GET /cdn-cgi/trace", func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		_, _ = fmt.Fprintf(w, "fl=1\nh=probe\nip=%s\nts=0\nvisit_scheme=http\nloc=PL\ncolo=WAW\n", host)
 	})
 	// The address may appear late, e.g. in a namespace the test sets up after start.
 	var ln net.Listener
@@ -254,10 +287,18 @@ func dial(args []string) {
 
 // get prints the body of a GET and exits 0 on a 200, 1 otherwise.
 func get(args []string) {
-	if len(args) != 1 {
-		fail("get URL")
+	if len(args) != 1 && len(args) != 2 {
+		fail("get URL [TIMEOUT]")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	timeout := 30 * time.Second
+	if len(args) == 2 {
+		d, err := time.ParseDuration(args[1])
+		if err != nil {
+			fail("TIMEOUT")
+		}
+		timeout = d
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, args[0], nil)
 	if err != nil {
@@ -276,10 +317,42 @@ func get(args []string) {
 	}
 }
 
+// size downloads URL whole within TIMEOUT (30s), prints how many bytes came, and exits 0 when that is all of them.
+func size(args []string) {
+	if len(args) != 1 && len(args) != 2 {
+		fail("size URL [TIMEOUT]")
+	}
+	timeout := 30 * time.Second
+	if len(args) == 2 {
+		d, err := time.ParseDuration(args[1])
+		if err != nil {
+			fail("TIMEOUT")
+		}
+		timeout = d
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, args[0], nil)
+	if err != nil {
+		fail(err.Error())
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	n, err := io.Copy(io.Discard, resp.Body)
+	fmt.Println(n)
+	if err != nil || resp.StatusCode != http.StatusOK || n != resp.ContentLength {
+		os.Exit(1)
+	}
+}
+
 // udp prints every datagram that arrives at ADDR, which may appear late (a namespace set up after the start).
 func udp(args []string) {
-	if len(args) != 1 {
-		fail("udp ADDR")
+	if len(args) != 1 && len(args) != 3 {
+		fail("udp ADDR [SEND_TO WAIT]")
 	}
 	var pc net.PacketConn
 	for {
@@ -289,9 +362,28 @@ func udp(args []string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	if len(args) == 3 {
+		// A connection of its own first, from the socket that then waits: what comes back to it is a reply.
+		to, err := net.ResolveUDPAddr("udp4", args[1])
+		if err != nil {
+			fail("udp ADDR SEND_TO WAIT: " + err.Error())
+		}
+		wait, err := time.ParseDuration(args[2])
+		if err != nil {
+			fail("udp ADDR SEND_TO WAIT: " + err.Error())
+		}
+		if _, err := pc.WriteTo([]byte("hello"), to); err != nil {
+			fail("send: " + err.Error())
+		}
+		fmt.Println("sent")
+		_ = pc.SetReadDeadline(time.Now().Add(wait))
+	}
 	buf := make([]byte, 2048)
 	for {
 		n, from, err := pc.ReadFrom(buf)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return
+		}
 		if err != nil {
 			fail(err.Error())
 		}
@@ -334,6 +426,64 @@ func spoof(args []string) {
 		fail("send: " + err.Error())
 	}
 	fmt.Println("sent")
+}
+
+// sniff counts what its network namespace sends to DST over UDP, IPv4 or IPv6: a packet socket of every interface and
+// protocol (ETH_P_ALL: only those get the packets a host sends, as tcpdump does; SOCK_DGRAM: without the link
+// header), with only the packets of DST's family the kernel marks as outgoing.
+func sniff(args []string) {
+	if len(args) != 2 {
+		fail("sniff DST DURATION")
+	}
+	dst := net.ParseIP(args[0])
+	d, err := time.ParseDuration(args[1])
+	if dst == nil || err != nil {
+		fail("sniff DST DURATION: an IP address and a duration")
+	}
+	htons := func(v uint16) uint16 { return v<<8 | v>>8 }
+	v4 := dst.To4() != nil
+	proto := uint16(syscall.ETH_P_IPV6)
+	if v4 {
+		dst, proto = dst.To4(), syscall.ETH_P_IP
+	}
+	fd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM, int(htons(syscall.ETH_P_ALL)))
+	if err != nil {
+		fail("packet socket: " + err.Error())
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	tv := syscall.NsecToTimeval((200 * time.Millisecond).Nanoseconds())
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv); err != nil {
+		fail("receive timeout: " + err.Error())
+	}
+	fmt.Println("listening")
+	n := 0
+	buf := make([]byte, 1<<16)
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		m, from, err := syscall.Recvfrom(fd, buf, 0)
+		ll, ok := from.(*syscall.SockaddrLinklayer)
+		if err != nil || !ok || ll.Pkttype != syscall.PACKET_OUTGOING || ll.Protocol != htons(proto) {
+			continue
+		}
+		p := buf[:m]
+		var src, to net.IP
+		var udp []byte
+		switch {
+		case v4 && m >= 28 && p[0]>>4 == 4 && p[9] == syscall.IPPROTO_UDP && m >= int(p[0]&0x0f)*4+4:
+			src, to, udp = net.IP(p[12:16]), net.IP(p[16:20]), p[int(p[0]&0x0f)*4:]
+		case !v4 && m >= 48 && p[0]>>4 == 6 && p[6] == syscall.IPPROTO_UDP: // a UDP header right after the fixed one
+			src, to, udp = net.IP(p[8:24]), net.IP(p[24:40]), p[40:]
+		default:
+			continue
+		}
+		if !to.Equal(dst) {
+			continue
+		}
+		n++
+		fmt.Printf("to %s from %s on interface %d\n",
+			net.JoinHostPort(to.String(), strconv.Itoa(int(binary.BigEndian.Uint16(udp[2:])))),
+			net.JoinHostPort(src.String(), strconv.Itoa(int(binary.BigEndian.Uint16(udp)))), ll.Ifindex)
+	}
+	fmt.Printf("sent %d\n", n)
 }
 
 // hold keeps one connection to URL's server and uses it every 200 ms for DURATION: a connection opened before a

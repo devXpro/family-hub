@@ -220,6 +220,7 @@ actor ScriptedHub: HubAPI {
     func tab(moduleID: String, language: String) async throws -> TabDocument {
         intercept("tab")
         tabLanguages.append(language)
+        await gate("tab")
         try check("tab")
         return try await base.tab(moduleID: moduleID, language: language)
     }
@@ -260,6 +261,12 @@ actor ScriptedHub: HubAPI {
         intercept("deleteAccount")
         try check("deleteAccount")
         return try await base.deleteAccount(confirm: confirm)
+    }
+
+    func deleteMe(confirm: String) async throws {
+        intercept("deleteMe")
+        try check("deleteMe")
+        return try await base.deleteMe(confirm: confirm)
     }
 
     func createInvite(_ request: InviteRequest) async throws -> CreatedLink {
@@ -320,6 +327,19 @@ actor ScriptedHub: HubAPI {
         intercept("setModuleAccess")
         try check("setModuleAccess")
         return try await base.setModuleAccess(id: id, access: access)
+    }
+
+    func bundle() async throws -> BundleCard {
+        intercept("bundle")
+        try check("bundle")
+        return try await base.bundle()
+    }
+
+    func setBundle(modules: [String]) async throws -> BundleCard {
+        intercept("setBundle")
+        try check("setBundle")
+        await gate("setBundle")
+        return try await base.setBundle(modules: modules)
     }
 
     func setup(moduleID: String) async throws -> SetupState {
@@ -488,5 +508,32 @@ actor ScriptedHub: HubAPI {
         intercept("testTelegram")
         try check("testTelegram")
         return try await base.testTelegram()
+    }
+
+    // MARK: «Ресурсы»
+
+    func resources(history: Bool) async throws -> ServerResources {
+        intercept("resources")
+        try check("resources")
+        return try await base.resources(history: history)
+    }
+
+    func resourcesDisk() async throws -> DiskUsage {
+        intercept("resourcesDisk")
+        try check("resourcesDisk")
+        return try await base.resourcesDisk()
+    }
+
+    func cleanDisk() async throws -> String {
+        intercept("cleanDisk")
+        await gate("cleanDisk")
+        try check("cleanDisk")
+        return try await base.cleanDisk()
+    }
+
+    func moduleResources(moduleID: String) async throws -> ModuleResources {
+        intercept("moduleResources")
+        try check("moduleResources")
+        return try await base.moduleResources(moduleID: moduleID)
     }
 }

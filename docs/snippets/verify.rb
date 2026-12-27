@@ -10,9 +10,9 @@
 # In a module: build one Verifier at start with Verifier.from_env and call verify on every request except the
 # health check and the public sub-path, with the X-Hub-Identity header, the request's method, its raw target (path
 # and query exactly as on the request line, e.g. Rack's REQUEST_URI), its raw body and the scope of the endpoint
-# ("mcp", "status", "setup", "delete", "app" or "outbox"). Below <http.api>/public/ call verify_public with the
-# X-Hub-Public header instead: that token names nobody, so authorize such a request by what it carries (e.g. a
-# capability).
+# ("mcp", "status", "setup", "delete", "app", "outbox", "requests" or "live"). Below <http.api>/public/ call
+# verify_public with the X-Hub-Public header instead: that token names nobody, so authorize such a request by what
+# it carries (e.g. a capability).
 # Answer IdentityError with 401 and an empty body. Take the account only from claims["acc"], and the native app of
 # scope "app" from claims["app"]. Never authorize on the Mcp-Method, Mcp-Name or Mcp-Param-* headers: the identity
 # covers the body, not them.
@@ -58,7 +58,7 @@ module FamilyHub
     end
 
     # Checks X-Hub-Identity for an endpoint of scope. The claims name the person (sub), the family (acc) and, for
-    # scope "app", the native app (app). A token of scope "outbox" is the hub's own and names nobody.
+    # scope "app", the native app (app). A token of scope "outbox" or "requests" is the hub's own and names nobody.
     def verify(token, method, target, body, scope)
       raise IdentityError, "the public scope is only accepted in X-Hub-Public" if scope.to_s.empty? || scope == "public"
 
@@ -116,10 +116,10 @@ module FamilyHub
     def check_identity(c, scope)
       raise IdentityError, "scope does not fit the endpoint" if c["scp"] != scope
 
-      if scope == "outbox"
-        # The outbox is about the module as a whole: the hub's token names nobody.
-        raise IdentityError, "clt does not fit the outbox scope" unless c["clt"] == "hub"
-        raise IdentityError, "an outbox token names no account, person or app" unless %w[acc sub name role app].all? { |k| c[k].to_s.empty? }
+      if %w[outbox requests].include?(scope)
+        # The outbox and the request channel are about the module as a whole: the hub's token names nobody.
+        raise IdentityError, "clt does not fit the scope" unless c["clt"] == "hub"
+        raise IdentityError, "this token names no account, person or app" unless %w[acc sub name role app].all? { |k| c[k].to_s.empty? }
 
         return
       end
@@ -214,6 +214,14 @@ module FamilyHub
       box = v["outbox"]
       box_claims = at.call(v["now"]).verify(box["token"], box["method"], box["target"], box["body"], box["scope"])
       raise "an outbox token names someone" unless box_claims["clt"] == "hub" && %w[sub acc name role app].all? { |k| box_claims[k].to_s.empty? }
+
+      req = v["requests"]
+      req_claims = at.call(v["now"]).verify(req["token"], req["method"], req["target"], req["body"], req["scope"])
+      raise "a requests token names someone" unless req_claims["scp"] == "requests" && %w[sub acc name role app].all? { |k| req_claims[k].to_s.empty? }
+
+      live = v["live"]
+      live_claims = at.call(v["now"]).verify(live["token"], live["method"], live["target"], live["body"], live["scope"])
+      raise "a live token without its person" unless live_claims["scp"] == "live" && live_claims["acc"] == "acc_1"
 
       v["refusals"].each do |c|
         case_args = [c["token"], c["method"], c["target"], c["body"]]

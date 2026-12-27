@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import type { NotifyState } from '@/lib/notify'
+import type { AccountModule, FHAccount } from '@/lib/types'
 import { qk } from '@/lib/queries'
 import { NotifyPage } from './NotifyPage'
 import { NotifySection } from './NotifySection'
@@ -36,11 +37,20 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 }
 
-/** render puts `Ui` under a client that already holds the state the hub answered; every other request goes to `answer`. */
-function show(Ui: ComponentType, initial: NotifyState | undefined, answer: (url: string, init?: RequestInit) => Response = () => new Response(null, { status: 204 })) {
+/**
+ * render puts `Ui` under a client that already holds the state the hub answered and the account (its modules name the
+ * services: `modules`); every other request goes to `answer`.
+ */
+function show(
+  Ui: ComponentType,
+  initial: NotifyState | undefined,
+  answer: (url: string, init?: RequestInit) => Response = () => new Response(null, { status: 204 }),
+  modules: AccountModule[] = [],
+) {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => answer(String(input), init))
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   if (initial) qc.setQueryData(qk.notify, initial)
+  qc.setQueryData<FHAccount>(qk.account, { id: 'acc_1', name: 'Example family', members: [], invites: [], modules })
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -63,6 +73,15 @@ describe('the switches', () => {
     const photos = screen.getByRole('region', { name: 'Photos' })
     expect(within(photos).getByRole('switch', { name: /Notifications/ })).toBeInTheDocument()
     expect(within(photos).queryByRole('switch', { name: /Calls/ })).not.toBeInTheDocument()
+  })
+
+  it('name a module with a tab as its tab does, in the person’s language, and one without by its name', () => {
+    const chores: AccountModule = { id: 'chores', name: 'Home chores', description: '', enabled: true, configured: true, healthy: true, mcp_url: '', tab: { title: { en: 'Chores', ru: 'Дела' }, icon: 'list' } }
+    const [first, second] = state().modules ?? []
+    show(NotifyPage, state({ modules: [{ ...first, name: 'Home chores' }, second] }), undefined, [chores])
+    expect(screen.getByRole('region', { name: 'Chores' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Home chores' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Photos' })).toBeInTheDocument()
   })
 
   it('flip at once and tell the hub only the kind that changed', async () => {

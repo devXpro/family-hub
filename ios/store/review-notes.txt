@@ -1,0 +1,36 @@
+Family Hub AI is the iPhone and Apple Watch app of Family Hub, an open-source, self-hosted hub for families (MIT, https://github.com/devXpro/family-hub). No accounts or server of its own: each family runs its own hub; people join by an owner's invitation. No passwords. Two ways to review:
+
+1. DEMO MODE (no hub, no sign-in)
+- Launch the app. On the first screen tap "Try the demo".
+- A built-in sample family ("Our Family") runs on the iPhone; nothing leaves it.
+- Visit the tabs (Reminders, Diary, Services, Family, Admin); in Reminders open a row or tap "+" to add one.
+- The demo cannot connect Claude or send test alerts or calls (it says so): use the demo hub.
+- To leave: tap the "Demo" badge at the top left, then "Leave the demo".
+
+2. DEMO HUB (the real sign-in, notifications and calls)
+A real hub (version 1.20.0) with made-up people and data for App Review. Sign-in: a one-time link pasted in the app.
+- Hub address: {{DEMO_HUB_URL}}
+- Sign-in links (each works once; copy one; the last is the family owner): {{REVIEW_LINKS}}
+- In the app, tap "Paste" on the first screen (or "I already have an account", paste, "Continue").
+- Tap "Get started", "Create passkey" (the app's own key, no system passkey sheet), confirm with Face ID or the passcode, then "Open services".
+- When asked, tap "Allow" on "Notifications and calls".
+- Then Family > Notifications and calls: "Test notification" arrives in seconds; "Test call" rings the iPhone, and answering reads a sentence aloud.
+
+3. CALLS (guideline 2.5.4)
+Family Hub AI is not a calling app. There is no voice or video between people and no microphone use. The app uses PushKit (VoIP push) and CallKit for one thing: a service on the family's hub, such as reminders, can ring the person about something they asked to be called about, so it is not missed on a locked iPhone. Answering reads the reminder aloud in the iPhone's own voice. The call stays out of Recents.
+- Every VoIP push is reported to CallKit as an incoming call at once, including one the app cannot open.
+- It is opt-in. Nothing rings until the person taps "Allow" after connecting a hub; "Not Now" registers nothing.
+- It can be switched off: Family > Notifications and calls has a switch for this iPhone, one for the Apple Watch, and a "Calls" switch for each service.
+
+4. DELETE MY ACCOUNT
+Family > "Delete my account" (the person's own account on the hub; Face ID). Members can delete themselves; an owner can while another owner remains.
+
+5. PERMISSIONS
+Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face ID: only to unlock the app's own key on the iPhone. Notifications: alerts and calls from the person's own hub, asked once.
+
+6. PRIVACY AND LINKS
+No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
+
+7. NEW IN 1.3.0
+"Resources" is admin-only and needs hub server 1.20.0 or later; the demo hub runs 1.20.0 (not in Demo mode). On the demo hub, sign in with the last link (the superadmin), then Admin > System > Resources: the server's memory, CPU and disk, per module and family, with alerts. "Free up space" asks to confirm again (step-up) and removes only build leftovers the hub no longer needs.
+Still from 1.2.0: the live screen and the tunnel cards need a family's own hub with the Browser module and a WireGuard router; on the demo hub (owner link) the tunnel cards say "Unavailable".

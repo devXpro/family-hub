@@ -114,6 +114,11 @@ describe('accessValue', () => {
     expect(accessValue(t, access, members)).toBe(words)
   })
 
+  it('draws a stored name with nothing visible as "Unnamed"', () => {
+    const blank = [...members, person('p_blank', '​⁠', 'member')]
+    expect(accessValue(t, { mode: 'selected', people: ['p_blank', 'p_bob'] }, blank)).toBe('You, Bob, Unnamed')
+  })
+
   it('says the count in the language of the person, with the number in it', async () => {
     await i18n.changeLanguage('ru')
     try {
@@ -276,7 +281,7 @@ describe('the access sheet', () => {
     await user.click(await within(dialog).findByRole('checkbox', { name: 'Bob' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     const confirm = await screen.findByRole('dialog', { name: "Confirm it's you" })
-    expect(confirm).toHaveTextContent('To change who can use “Diary”, confirm with Face ID or Touch ID.')
+    expect(confirm).toHaveTextContent('To change who can use “Diary”, confirm with your passkey.')
     expect(puts).toHaveLength(1)
     expect(stored(qc)).toEqual({ mode: 'all' })
   })

@@ -5,6 +5,7 @@
 import type { FormDef, FormOpener } from '@/lib/forms'
 import type { TabAction, TabActionResult, TabDocument, TabRow, TabSection } from '@/lib/tabs'
 import type { MChores } from './data'
+import { pagesAction, pagesDocument, pagesForm, pagesFormSend } from './pages'
 
 interface Words {
   pl: string
@@ -93,6 +94,7 @@ function rows(c: MChores, lang: string): { today: TabRow[]; ideas: TabRow[] } {
 
 /** choresDocument is the module's document for a person who reads `lang`. */
 export function choresDocument(c: MChores, lang: string): TabDocument {
+  if (c.pages) return pagesDocument(c.pages, lang)
   const { today, ideas } = rows(c, lang)
   const sections: TabSection[] = [
     { id: 'today', title: w(lang, { pl: 'Dzisiaj', en: 'Today' }), footer: w(lang, { pl: 'Lista odświeża się co minutę.', en: 'The list updates every minute.' }), rows: today },
@@ -120,6 +122,7 @@ export function choresDocument(c: MChores, lang: string): TabDocument {
  * toast only (the hub loads the tab again), `handover` is refused with a sentence of the module's own.
  */
 export function choresAction(c: MChores, lang: string, section: string, row: string, action: string): { result?: TabActionResult; refused?: string } {
+  if (c.pages) return pagesAction(c.pages, lang, section, row, action)
   // A document action: no section, no row.
   if (section === '' && row === '' && c.forms && action === 'clear') {
     c.gone.push(...c.done.filter((id) => !c.gone.includes(id)))
@@ -188,6 +191,7 @@ function formDefs(lang: string, c: MChores, opener: FormOpener): Record<string, 
 
 /** choresForm is the form `id` for the opener's row, or undefined when the module has no such form. */
 export function choresForm(c: MChores, lang: string, id: string, opener: FormOpener): FormDef | undefined {
+  if (c.pages) return pagesForm(c.pages, lang, id, opener)
   if (!c.forms) return undefined
   return formDefs(lang, c, opener)[id]
 }
@@ -211,6 +215,7 @@ export function choresFormSend(
   values: Record<string, string>,
   codeReceived: boolean,
 ): { result?: TabActionResult; refused?: FormRefusal } {
+  if (c.pages) return pagesFormSend(c.pages, lang, form, opener, values)
   const forms = c.forms
   if (!forms) return { refused: { message: 'No such form.' } }
   const title = values.title?.trim() ?? ''

@@ -30,6 +30,15 @@ type AppLinks struct {
 	Name string
 }
 
+// The official app's settings, which FH_APP_SCHEME and FH_APP_NAME take when they are unset or blank, and the value
+// that sets none (docs/INSTALL.md, "The iPhone app").
+const (
+	OfficialAppScheme = "familyhub"
+	OfficialAppName   = "Family Hub AI"
+	// AppLinkOff in FH_APP_SCHEME, FH_APP_STORE_URL or FH_APP_NAME sets none: FH_APP_SCHEME=off turns the app off.
+	AppLinkOff = "off"
+)
+
 // AppStoreID is the numeric App Store id at the end of AppStoreURL, e.g. "1234567890"; "" without a URL.
 func (l AppLinks) AppStoreID() string {
 	id, _ := appStoreID(l.AppStoreURL)

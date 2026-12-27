@@ -32,6 +32,7 @@ import { shortCommit } from '@/lib/format'
 import { normalizeRepo } from '@/lib/links'
 import { qk, useAdminModules, usePlan, useRelease } from '@/lib/queries'
 import { abbrevCommit, isInstalled, updateRef } from '@/lib/release'
+import { adminName } from '@/lib/tabs'
 import type { Job, Manifest, PlanResponse } from '@/lib/types'
 import { JobView } from './JobView'
 
@@ -61,7 +62,7 @@ export function DeployPage() {
   const [taken, setStep] = useState<Step>()
   const waiting = !taken && !!updating && (modules.isPending || (!!current && release.isPending))
   const step: Step = taken ?? (current && latest ? { kind: 'plan', source: { repo: current.repo, ref: latest } } : { kind: 'source' })
-  const title = current ? t('deploy.update.title', { module: quote(current.name, lang) }) : t('deploy.title')
+  const title = current ? t('deploy.update.title', { module: quote(adminName(current, lang), lang) }) : t('deploy.title')
   // Each step starts at its top, with the large title in view: the page may still be scrolled from the step before,
   // or by iOS around its keyboard.
   const go = (next: Step) => {
@@ -70,7 +71,7 @@ export function DeployPage() {
   }
 
   return (
-    <Page title={title} back={current ? { to: `/admin/modules/${encodeURIComponent(current.id)}`, label: current.name } : { to: '/admin', label: t('tab.admin') }}>
+    <Page title={title} back={current ? { to: `/admin/modules/${encodeURIComponent(current.id)}`, label: adminName(current, lang) } : { to: '/admin', label: t('tab.admin') }}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={waiting ? 'waiting' : step.kind} initial={{ opacity: 0, x: 16 * inlineSign() }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={spring.smooth}>
           {waiting && <Skeleton className="h-48 w-full rounded-lg" />}

@@ -287,7 +287,7 @@ func TestIntegrationSupervisor(t *testing.T) {
 
 	// Docker's start event of the recreated hub joins it at once, without a supervisor round.
 	old := e.inspect(e.hub).Container.ID
-	e.cli("rm", "-f", e.hub)
+	e.cli("rm", "-f", "-v", e.hub)
 	e.startHub()
 	require.NotEqual(t, old, e.inspect(e.hub).Container.ID)
 	require.Eventually(t, func() bool { return hubOn(steady.ID) && hubOn(crashy.ID) }, 15*time.Second, 200*time.Millisecond,

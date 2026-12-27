@@ -242,6 +242,33 @@ struct ModelDecodingTests {
         #expect(list[2].actorID == "per_bob" && list[2].actorName == "Боб" && list[2].detail["assistant"] == "claude")
     }
 
+    @Test func anAdminModuleIsNamedAsItsTab() throws {
+        let mods = try decode([AdminModule].self, """
+        [{"id":"browser","name":"Browser","version":"0.1.0","repo":"github.com/example/browser","path":"",
+          "commit":"0123456789abcdef0123456789abcdef01234567","state":"running","deployed_at":"2026-12-05T16:40:00.000Z",
+          "visibility":{"all":true,"accounts":[]},"enabled_in":1,"secrets":[],"title":{"en":"Browser","ru":"Браузер"}},
+         {"id":"hello","name":"Hello","version":"0.1.0","repo":"github.com/example/hello","path":"",
+          "commit":"0123456789abcdef0123456789abcdef01234567","state":"running","deployed_at":"2026-12-05T16:40:00.000Z",
+          "visibility":{"all":true,"accounts":[]},"enabled_in":0}]
+        """)
+        #expect(mods[0].displayName("ru") == "Браузер")
+        #expect(mods[0].displayName("ru-PL") == "Браузер")
+        #expect(mods[0].displayName("pl") == "Browser")
+        #expect(mods[1].title.isEmpty && mods[1].displayName("ru") == "Hello")
+    }
+
+    @Test func anAccountModuleIsNamedAsItsTab() {
+        let tab = ModuleTab(title: ["en": "Browser", "ru": "Браузер"], icon: "globe")
+        let browser = AccountModule(id: "browser", name: "Browser", description: "", enabled: true, configured: true,
+                                    healthy: true, mcpURL: "", tab: tab)
+        #expect(browser.displayName("ru") == "Браузер")
+        #expect(browser.displayName("pl") == "Browser")
+        var bare = browser
+        bare.tab = nil
+        bare.name = "Plain"
+        #expect(bare.displayName("ru") == "Plain")
+    }
+
     @Test func theDeployersAnswers() throws {
         let mods = try decode([AdminModule].self, """
         [{"id":"school","name":"Школьный дневник","version":"1.4.0","repo":"github.com/example/school-module","path":"app",

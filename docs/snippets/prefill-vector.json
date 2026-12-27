@@ -1,0 +1,2406 @@
+{
+  "comment": "Test vectors of the sealed prefill (docs/CONTRACT.md \"Sealed prefill\"): throwaway keys from fixed seeds (those of confirm-vector.json), not secrets. Each case gives the form opened, the state's values, the offered bundle and device.agree, whether the phone asks for Face ID (false: decided before it), the outcome and, for fill, the values of the fields sealed to the device. Text is compared as bytes. pkg/contract/confirm's TestPrefillVector makes this file and checks it.",
+  "hub": "https://hub.example.com",
+  "module": "vault",
+  "account": "acc_abcdefgh234567ab",
+  "person": "per_bcdefgh234567abc",
+  "phone": {
+    "agree": {
+      "private": "ZgNILbda_T2hq2J9XZjNO9lZ8jBdTFIt4y-RfKEZN_M",
+      "public": "BNqoarM7ztIxq0qPWHqdUaGzqbTyh89Df-lP76DdQboHZeC9yw-gXbnIeM3LXW_SyKQL1Qh5B0S16lK452mVcr0",
+      "kid": "PsWcoui4YFCrX_mcxl4OMw",
+      "fingerprint": "H3CZ ZIXI XBQF BK27"
+    },
+    "bundle_public": "BFgBoDDaob1nj3vR9qNjCfsK5f8EeKIdFjpYsip047GGSgBWIVQD4pGzHCdJ-inx0epfdKp-5pzSuS9tPPrf08k",
+    "bundle_kid": "IoAqksOT8il9rbgDjeMplw",
+    "other_device_agree_kid": "foXeH3bG0fFhblbpw1e0Lw"
+  },
+  "cases": [
+    {
+      "name": "an add bundle opened in edit, with equal text",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fill",
+      "fill": {
+        "login": "alice@example.com",
+        "password": "pässwörd Ω 🔑 correct horse"
+      }
+    },
+    {
+      "name": "drift: the alias was renamed and the bundle kept",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example-2",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "the site, bound in, is not prefilled",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "the state prefills a text the bundle does not bind",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BKKCswhBpf6eJU1sM8ax3UAM9HWY_ngNTpchidNLI14AjkWeRgqRDEONIOndtD8rFY_pWhnuGogU4OEj0CA6d05cn_ouMm1PTmM4fJB9pJLZOS6iZkbRVXHer4KFTAG1dJdJShSXecDxEKCGLP5F594ADjUm3k-Ulp0vdDoVn5urC4pLksAtB0f9vvBS7u5pJYs_9ffD8ViyWhmfBVoYDCoXbJDznne1D5Y-mL-O2I2sY1ai6BUGApi_hNYthzUFOFzZTC-ryJcycpt_gHT0ramIc9RsrdKBctCYoP0f-aQaRAsBgPm4lh9Vb18lIgiiIRyYxadRJwhaH05Z34xnIEX4ZbVwUybWSAKZcgNshbCE6G3RcqNgYouGVun1ZyYQ8IASyCsp69wCR-yuhn2M3brsfmOCucUj8ORSLCq3eXO2QxvoW9-ymoQlbCMqqlRokg.CjJRzaT9sh8osbM-UAc4Jaf0mPbqSAExB_Ov2kHLYGNXliT9Y5mCPgyqNtgguWEIvuecSAY5jGcWX1zuZ_VsFA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "a bound key that is no field of the form opened",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "a sealed value of a field sealed to the module in the form opened",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "module",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fail"
+    },
+    {
+      "name": "NFC against NFD of the same alias",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "café",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BBLHoK--duRNXyLRcyUFzDi3V-jmXNEATxa5dXyaiKqk45E7scQwXFD50J0K0peV8BkdUI73zFwrdZW9hOsg2j2SWHjyBSlrI8dqa4MsOkVQJKWUsrk7VOa_XRPa7MyH1_i3yVU3Op19qseEiEP4V-jpIWYWm8cQsG2q6uu4J19Ztn4qjs6vVSDz6st06gXwED2rHXzWkIHRn_zuSooErxRdr_cBtjtEnVDPPVV7LNvb2Paq87St-IxZ8kTp6HYyIKVCn_n_L2kYrCyo5wf8bJDnQUUQiJKWaZj8XGtJtxgFxZx-wIS59RIDFqJtsTkH8qRn6fZrgRkIlRxGGLDCBWCY1Cu93ajZaEs7BUH8SAJxwEv24-GJkDk_avjF8svywJa-6y5lxZRiNdw-fJ-9P1n9DXRYJdAHZ72NsL-McePYt42qgaEYvOAtHo0wTMi84Q.DmjbB2SQhi7f7MU05SS5bUPz77q2yBW-Fw837bw2-PB45YyKokbhjSO_keWBUOh55zuBpWyPOFOAY-E0gFysXg"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "bundle.form says edit, but it was sealed for add",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "edit",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "sealed for another account",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BMl8h-gCrNh6DxKo3DS4KR__KkDwbv9R3PxT9D7rpvHvcfEdKzoeuVomDKRy48fSBR5cskIgMpQx80kXf0w03U3iWo1VAYWLImhG9oX4ge759TDzybdC7g4K5Bym5gYOQSSuFMugj3oAPFLBod6waeEjHqaQSq4ffaYCC-PTzz2mLhXcVsCe9bNk-NlBdt46QQQ6HEzqySLRzeFOU0PRR60M3u7yzRWBDzkGIWcE0E4LKY9QceFXg3J3jquIDlnJGvWkP4j-WyLk2fG3slzE2OH6Yz3dJHqIs1eddJTlWSHSyqTST-NSdZwxaVMsOIIXKCCFyy4lWjXgjXkYxmIvKD4LZitVIv5dsirhx75q0mi0_XsK7JnvHTyoVP8aEfjGr2oGXEyYOp4M3yHox6OuD_WBQ2IXA9oaHVOOVMCa0XHK7BeALOwyjzRwgIg6CP0XcQ.LyMBuhJOw0gZO3GixD4r32_ljVu-IM1OcpldOhG9ye5ss25vyK_NE6cdI_Hh-VCQRxCrHydi431FNrWbKhi6aA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "sealed for another person",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BDuh3VJTb-UflkA2fLYvwlcdezLO1DVwtOYwlKevPBnYFH155bX8NLPwi9kqLUAhLOwAfvQ56JrJw5Laz40lPCRpsswl2UWEkpQTkM3nKmsvdIpaQGtQ8OMVbnO4O-Um6mviZ7id0p75Qmz8zv8Wa_UBhhztUDV5JDCFH2bIx96pk1FGeQ8eb3mjcdvQ_ZAsUUFWtWrhG2uOXTry1Lmc1LRLrxuuggQo7PKYPTTugNmJAsysgslmpe-u59gVGlg3uUqBDW23mUqGtkapw9sUM-DOhipJlhLKrTJOYSMLP54yJu7ybYODSGeDdDZB0bN3Vpp0qH2Gx3_DM_UtJDImqD2sdzNvHHCPqL5w7LEkT1hfokr0zvsQVEf4o0YC2htbQxVhLMBbhtHaR_G5bkuTF3Bgvq1tSg58kWOARZZMMfnNzppeGCE9gpnQrDhjeAepXA._Vs8sIh2oO7EZIME0f6shP1Mr2Z8NepDW0Ocbhl36CXx37mo2EYAmo1nEUDED4TrqGj-IYppWAek7Tv9stvKOA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "sealed for another module",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BFBEaZCZWgz1STCywl5l7krao2eM6mQzfiDjUVYYhvIe7y1jXZ0H-YpwlaYNxWS15GG8FKCNmpSHVH0YiFQsPpvFxbMG3xjks7J9RiCCMArRLojox_aK7NIKK8rHChetXe_nkkBP3INejaeDaI-sY3zgM2E83a6l85VALTH0FftDFRuhuhZJTM67Jen4Ent1KvX3JpMzlKqtLJrzMePqWQE3KC-EBeKI3M7pO6VSiCUmpJjIR6DEImtEBbstG9xOnBUn0e7cXKljjLVHZ5oh4j9q32bJ3AgJujVX7jCpfrvYbEyCO5lPPO3Zi_8PjdSG3kkrGUK8Aa0u9JpR9o1Ix8p05IRMI71ib4dUUU_mQwJPrghodbex52tmwNmPrxbQFW-UDEYUBYbAOZxihfRFBke46Uo-DfD0lrijTrAPS-df_HCyPD3jDDHzTs9AJVv_Dg.uM9Lu9IZvGe4874jfYZT12x6mySaNTSpFYmauB7Tgz1NgSFBVBOb8NWMfX369PhM6fQ2_9HZjnzMxuVVXau3aQ"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "sealed for another hub",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BB-xcdmoaG3llQqR1wXqQcW0xFEO_SxuCaF_P0mjFjW03ccQ_CRo_UKtnmUgL-bEGvKk0aa9h5DAp6FBWfc9o_mLtuuJIVCT7wI7VhUQ9nVf6tF3Z2cnuZnx_AGSPQhZA8lxsq0X3w_rF9tQmX0wxnjvEJtzkF4tLkhHLjkzYwOVyw1VfSQ8rl5NJfj64tsHSzMc1DFB06BWmjTXvSWzrRFlieX-HZEDyU70u8susYWPyXndOhHZ8lA3kncFl3A7ZZwJZh1FO68LOrotKLEks3PKpBQzdW_zr9YTV9Xjo1pvkgruCtBaU4D8qqUiPNQgXIaFFA8bgckBZYza1F9YezOl40tQNGFlZVPmUOLi3XNzKvhde-M1H_RTKH2_Lh31gzIblmYDEginFX_rJDkEbkQFG_nZhM2kpoDjuPQS1i91KiXcQLBd6A6o-tUtHSjBYA.KyRG54oNv-59DAjE-kbVmHqU_eUNU8u6ZnPFl5gZoue2X8gv65PKX1JZ40xV1ijZL3ou0Z7vuc2DXNO55_ymYg"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "forged: unsigned",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BILZhdigX72mPfmujLNUPlWw-rPt9SA-WYCi4LPCFviu9pqj8Kf9Mo97wsSyScF4RqDAuj5JP4syOMBW6G4F7znPzDD3hK0iKI9-8SGNQDyGxo9jrEVROgjt7DV-Ecu0-xLTQghD25Op0jWZcaZS-fF_PzGW6ePo0Yu3w60DqwPUlbjBrDw4RoJV1zWpnwxEnVgftO-Dvw2sGJBvlwj_JMm_7DgFa2XiK8k2SQWJ_Q5pJ21yuLBlSbIwRDMp59IKN-YL1SBQZiVldnV-f9kQKdKhTvposka05L6800Gfgw3PQ3Q0gWhYGX8V2xTRQZJnAbajbF75-HlBrddac4QlequlBV6kOYwW9kMbvAUGl7rmBbywv7ZJLa3a3uAADm7jrJfuZCpQGmwwGwZ-jOO4IDC9ZfncXfCXI7otc7r1aR6QzlJ7yU6rQM3J8SGnq_GRGA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "forged: signed by the device signing key",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BILZhdigX72mPfmujLNUPlWw-rPt9SA-WYCi4LPCFviu9pqj8Kf9Mo97wsSyScF4RqDAuj5JP4syOMBW6G4F7znPzDD3hK0iKI9-8SGNQDyGxo9jrEVROgjt7DV-Ecu0-xLTQghD25Op0jWZcaZS-fF_PzGW6ePo0Yu3w60DqwPUlbjBrDw4RoJV1zWpnwxEnVgftO-Dvw2sGJBvlwj_JMm_7DgFa2XiK8k2SQWJ_Q5pJ21yuLBlSbIwRDMp59IKN-YL1SBQZiVldnV-f9kQKdKhTvposka05L6800Gfgw3PQ3Q0gWhYGX8V2xTRQZJnAbajbF75-HlBrddac4QlequlBV6kOYwW9kMbvAUGl7rmBbywv7ZJLa3a3uAADm7jrJfuZCpQGmwwGwZ-jOO4IDC9ZfncXfCXI7otc7r1aR6QzlJ7yU6rQM3J8SGnq_GRGA.CUH4foBKYAMw8TgYslrsouOVaxAfLFu9DswH0e8HYSzXPUI07nekjn8wZ9Io_yGd0OaJkevYCNwm6UfWE-4TtQ"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "forged: signed by another key",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BILZhdigX72mPfmujLNUPlWw-rPt9SA-WYCi4LPCFviu9pqj8Kf9Mo97wsSyScF4RqDAuj5JP4syOMBW6G4F7znPzDD3hK0iKI9-8SGNQDyGxo9jrEVROgjt7DV-Ecu0-xLTQghD25Op0jWZcaZS-fF_PzGW6ePo0Yu3w60DqwPUlbjBrDw4RoJV1zWpnwxEnVgftO-Dvw2sGJBvlwj_JMm_7DgFa2XiK8k2SQWJ_Q5pJ21yuLBlSbIwRDMp59IKN-YL1SBQZiVldnV-f9kQKdKhTvposka05L6800Gfgw3PQ3Q0gWhYGX8V2xTRQZJnAbajbF75-HlBrddac4QlequlBV6kOYwW9kMbvAUGl7rmBbywv7ZJLa3a3uAADm7jrJfuZCpQGmwwGwZ-jOO4IDC9ZfncXfCXI7otc7r1aR6QzlJ7yU6rQM3J8SGnq_GRGA.TQLzWSmxmS__KPVbBalHQg-sc4zTYVbcjfsM0A0WOXr2xStonJeDN-ykNUtNz_DkW9Zywwar9MPvW7KoRZ1KxQ"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "sealed on another of the person's iPhones",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.foXeH3bG0fFhblbpw1e0Lw.BCwiImpFnwA4wMlKZgR_gfqAnM-blfO3ja6g3XQ6rXqPt07c4XQB11GHckLyuFM65YS3zBOJ3VAdIXrEE0pHEaGbsvYKL0hUGYE4SoScPVy3dZ3lde2murHtN-3805Xr9vEjJfmX7hec7g4A2jYmVsjhiEB0uzf5Z8clAbSMigdmZyWmYjstMdTyP9MmV5r9-wVG8BdDiw039tAtIke019tG6ji0CNT_bGQOoHbVH3DSaSY12v-1fj8T0PdQW-BlyIvl1NE6UWl0ShO57cPlooqj5wIAwpt3I0T-zbeZguD0GVtrIQVdwt4aSced-ggW2wTeEZQW_FWfcFb6ZZcgEb0PL5L4cq1R8YpEK57vRH4b2tL7_cz8Dj39au2GDGQ11hVYE9tt4RmTcETvUVWsNgZfPH7rJPmBOT1_T7AlaQLBT7xgZT61g4IOfzO4DF7R5w.EIBd8LmR2ZmUcfDT_Ofl5dwId4sd4VW-TIcxrSH6LEoBGJtkmnCIK8I5ZEJPxl6hUUvsJFGQwUtvLwE5f9u9rA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "other"
+    },
+    {
+      "name": "sealed to a key no device holds now",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.6KiNtcV8OTUlHUK_D6UJ9w.BCL1q-am23cGWHeoJDW5eT2oPLDOUCNZGrWvxjNQqNjiDERf4FnikFcHtRNtU5n0WcN44j4XNwvOLMWKnLXUkbVBn3ZB-SCdo3kuxoTt-q-BAQSsCl3McEZNCnkTHvhEOMw7o0_Kqdqiv7jPtKTH4ocDw8UyBFp3NVOn35tjtfTL15obZHnMJlqwOMtUzYD6iitUhoGA4lcchWb-MIJGRcCmoReLzoVZKogYGphgrg7fId5RU5P6pFNTRZSb2-E00HS4AJABPAP7RadjgC_wbw6vjx5NR-VL1uATmaUaHJpvfdMSZJgC5tLHXwBeGVIoS_bFhLvifSogpshET8WtVvDsW2fLfGN27nqBcozK5ZDufYKLNQk_7252mTMya-Zm1BP5-BXfw3napF85W27KeApPCKLG4BXH-n6HVsEL9ysdHCWiaHpsbe9geu71RwjlGw.BrGMbAI05R5h5NczT7hPCqk6aj0ODnPGQldq2Svf5MDPY6vPBURCRQFMD3cEFXM9GLFLB9OPsCVi45TPnNIz9Q"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "gone"
+    },
+    {
+      "name": "a sealed value for a text field of the form opened",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BC6h_9oDkW2Z52ayd1qfaAhVtf-XNkAFKUNtnMTWGpZQNrkvY4HSfm8ZwpWbTMxL0koHjr1Dyt2qdj08rUhJ0EqW67saKVCtB_S9JL_ebhOp7ofd09qfhp3OwbQv1muIfOGkgF8r2W3cuahOiTYMtVFGThnxKZjcqviCBY7_RvB9EvU_fosq7fpX4AaZzYyUnUKprV1h23EOASxIS4ZOxTK3bzNVB-h-h1wnx-_mbaREw2xIlxZVoB-CxB3mFoGFPhjVGZjZreewNanLPQKGLSqSPiYSW48YmPPXeg3mXtpxfu5fv_ceI_FT3yW15Jy1fucJTm81ZuAOm0im_A4WMYmn6aXrIAfYO9C1CYxvkDNafoSZ7slNjeoXijZPOwYefTmk4iSEoxw6Qv4rQIhh5927Cm8JjjOOHNgW-ztNBS82bD9ZmaRAfNebaGNTV6uILQ.juePM-sIG-sxGtRIJXrS-oIPq6ozPIrEBBjNcGI8seyOeFVxE0v037qQqkReZR8eWAw8jsvTxDwwpE4RwwDKow"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fail"
+    },
+    {
+      "name": "a sealed value for a secret field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "secret"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fail"
+    },
+    {
+      "name": "a sealed value for a field sealed to the module",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fail"
+    },
+    {
+      "name": "a bound key that is a textarea field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "textarea"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "a bound key that is a datetime field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "datetime"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "2026-12-16T09:00:00+01:00",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BKKB9t6j2GyYjgaa-k14s2o4274xWMb7rgnowFt7JFaz51kxIrCV5i-BidiKCCqJ5Ie5RSQVpKHChthUiUe3jIZmjCDjpswmBDs3bKyIHqD6kqmbABtOr5Z9_IwBkuzXOLEOksTlWwYCNvru8c3rhUcr4kYmm3I6tsJRNKmF7b4E4z5DSymnt7u701_WMqwPy3K27DpDogTOmG2lgTolPD_DDq1VjWCUiwhckaXvJjIB50Atc8QH2AsDNX4g9s3LgAwdgROba_ygyy11ImiG_YTD2XnJJYqptHJxDiVPLsiwV4HO1JeztSlZsgifVwq8A-qx1fH3URqCnsgYiIGTsjhIjLE1EE-QIoWnxnf00ATKBSRyf6f08Z12pmFaTcoBO_AB-qngKAVi5aSoJVcAJZK6BIc-HDYpxAemMt6tvYnhzZFwalcEq_P56evgkUuHpA.Pay30Sx5VxhlzjtTy4Eh6JhBL_PXe7QqGqF-1oA1ne8K6L_Gbpxh_KmOyepvU0_2c_7zXdiZUfb4YULbJU_5gw"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "bytes: a trailing space",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BMkkfaM6Nhx3KE6j9wCk2DDxyIaDhUMyoi-BUCJEKrnhRrMzPy9cAziNoFxeCgmJA_EGaSYkeEPbPIW-LLh8v98s3eR68NK7BdsvjzAb8MudiDa6LWTf7Mf6p7MW6aHWySgSMHxjsD7-xSgreD_froNw4P-U47vfSX--e88CXqDH3HgSOOpX72a9qXryz6q9URHXMWq--LB7MZ46xfyJbU-LYZNWq6K2CAAouli4JjbMfhcekVogNwMK4VOK1ywznHHQvP0SHmwwrB48svG8NYGy-Ipxymk5nlzfve5nWos3kfPVotIXP8wP8YOeuPpznONTO86XuxPlRoru1PNmqliPh-53ldsPXmd6s32hU6BUA_hP5TrsFqe6sRet69ZNFe4iMvKPwQgL0ah-0Jwo1ktkKxj87ZrrPfHVS-ipV8CUul8uJCSQaiu4j6FLgBO-nQ.sv62XK1azQZPhTRF1-N_a3sj0INuAg196m504l2WeCeAdQjb0hSZsVVQe0o37D35auHFNLNP21ljfVM_DSJvFQ"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "bytes: a no-break space against a space",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "at work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BJC8mD1mSeddJ7zXJFbUU9J7kUz7ZP-IdhOn5rvgTHtAHszQz9_eC2Ra2_nDkpPC7B_qPsPbKJGzfSYDsWozec7Vn2kJbN9nIE5BvQd_6zJkO20jqGg35ya3FzLMkU-99GOK8OcDVzuTQpDrCDJ2rHpeLbqsqSJEoX-blHyny59XBkaeMtzncSGLXqwg20-7EIEoiIDMlGqm07gfHATOLLteyDbWTA3s6oUnQYzeICiifuI3jDYSnPLTPlad461NVUy-ddUkpClhtcNfOTjakLw-tmDYd4JJzJHuLX89E8dXmZhOR5LuRAcovKllsK_GYiJF5N11crfzxejiT2i0nIkTX7tpigsb8e0mkH2Hl2QrqRVjT6mZPhUiQnnStuCn33LLyFAUXswKH9pGAubQ0GePRH5QQBVl6ywB7wsgXQfHFZtAphw0yIvV4ipJJP9ESg.4xEz7mrZ6MqXITtNeP9tVTRM-kGhKcZk4sR0JTIp1_-X6stai_-OUZhbDu43w1e2SGpPX1UnQD1RAnNkT2jZkw"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "bytes: a format character the hub removes from the prefill (U+200B)",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEp4fVgiVUHH8HXYa30a0NUnrtLlN6RbdezZGlQ2eEzNL_30AS_uo75Kk9Y0BAw3LAs0cNGVSCfe4jGlxho3Getizf0MB68gi-0bttbhq4-RcDS2u-mRHgadPRfrfObjiUKjiJ3tHOstCv2i87pzRKz9y8cYi8jbeeUgLycEN8SvNNc9hPH4qIiB6zkZGrti8PVBJANmYG2z20kED0Bm6K3Zv3pEivxANsP16i8GWDde_IZ8yu4H-fHToZ29khH6vYQ0JPeVt2di4nbQMfv6Qa4Hlr7SQ24fkxefXqMzgEOsbHkzxlCPkYbXtTpfG4HREQzIZ5vBJg_624LeYv8hG8_NGM0PUAvPr_51HrbcgL8mUvYrBYr0ZN3zXYWifPY0w57VOWQuKdXR3gLyy08ZfB3T2vMd8-3vi0SWlkWhAyDcH6u-yLsqpDniiZd6YmTIrA.9BBvCqcb457sHzHgjmo4-dTAHHgj8Dmb0fM9SCAhaIqnbRWwqMzbfKXVI5KTy81vR5zQ8vSs_63LTTotP5EF_g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "mismatch"
+    },
+    {
+      "name": "a text field prefilled empty that the bundle does not bind",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BDupjh48JgepKElnfmKeDgl2uNGu1_LUO-Cq89CRIoZumQv6z9U7gPpYwCkaW0h59h8UXneOOA7s6xRYqU4csSe_IeAmoqVE4dhWecbqwKgSL6MOLN2tYT7FbqeO9ZSIp27NDGuYLH6XzDry-l9xahuGp78b6TTBZFkiH066LRI4jGSAR_HcPAsUHDTJ8RRPwznFg4OMVAJEfvNFcg0b9SHhpGikWZR9lyQsgZHqVlGOq3CH_7eNcvd3gAckRqVAIGJGB_3dP2l4kRmXY-8Uk5GAkvhgDVGKACe81SOfQxY-EUS95jxZ7PCiNFJ_5QqBQzSu6ECawPIFukVoVH3mYblKmjSLeRzjB9vmJL-YSkzCliGbKPT2hx9Qrf4TuarMgMhoCLfJoeA3rX0ZJ7ohS5tR9mYlwVQXrOBSAaEhZcz1hAunQ007KAVFS4kAS9fxPA.ktJQf4DnO4u938zr0U10ujzefFPuWNaBYesy30QL2tSmZUcmHqXHoM50m57vxyq_uTwHmZmOm_d4v9r0YovIGw"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fill",
+      "fill": {
+        "login": "alice@example.com",
+        "password": "pässwörd Ω 🔑 correct horse"
+      }
+    },
+    {
+      "name": "a text field not prefilled that the bundle does not bind",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BL8cYgVpnG1T4yf1Loq7oYymeOgRQw4hUpMZN1BNGPC3b0KU957y65vVQrHvXARaX8yn2LqXkau7tSP7f2zzhG-lTvpu9ciQoFN0JuiGhxi0YiYiVn8QAYUZJPzVwJ_n1pqNWdJBUwIRrt3QgG9jOwy9eACgtk3wfvVPdz4mZnHKFvZTiM93CJuWD6o5K2dhx4uXyjoi6JGzugLegEd_8s31P3Tj_O5p09pSNdAneJ-iSTEZ3EIJXU4nXgzcHHhMgIp3KFyGDDUr_jUElu_siooOT8plBTshhiKVVUKz9RFmRLa6vEJCr_vup1CqbWfAu2Zzdw2Ko9g-Lfkq7KLb0mem3Bl5swN4Okd_1pY6xMHe8q7F62Ao1hiQoHTTBzGOCEDifkR6S9e5QpbQR3QiD8Kc9cAMwNPqQpqFAWLDTHPoc20YiaPd4boh8qbqtFEndQ.u6nyp_vqhEIPf6p_77R6vw8XMhh_UEmqPYcOVq3D5jRbHFpzTVOf_5cdhj9gsnwhClGf-U-XIUNUD2yz418BYA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fill",
+      "fill": {
+        "login": "alice@example.com",
+        "password": "pässwörd Ω 🔑 correct horse"
+      }
+    },
+    {
+      "name": "the form opened has a pins field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          },
+          {
+            "key": "code",
+            "label": {
+              "en": "Code"
+            },
+            "type": "text",
+            "scan": "qr",
+            "pins": "receiver"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "the form opened has no field sealed to the device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a duplicate key: the field sealed to the device, then a text field",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password again"
+            },
+            "type": "text",
+            "autocomplete": "new-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a duplicate key: a text field, then the field sealed to the device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password again"
+            },
+            "type": "text",
+            "autocomplete": "new-password"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a field key that is not ASCII",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          },
+          {
+            "key": "hínt",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "hínt": "",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a text field that names seal device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "text",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "a secret field that names seal device",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "secret",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "none"
+    },
+    {
+      "name": "one ciphertext byte flipped, the signature kept",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_0ppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR2g"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "a truncated signature",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "example",
+        "hint": "work",
+        "site": "https://login.example.com"
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BEUZZ3GdpTuYBFJMzwmBrjEZ4m6-b3slzkcuF-XkM02BRCehczjK0_ZBEpT87W9D5QFQZCUyRR3IXgMr-Zcmz_GqneIMQbIrI9b-oTccGVCJDf7nkRvwQGL7jAn5RRNL83wf6hK7EdsDJwt0o_UnZv6qobe3h-ZbpQmmD7WRSQ1_MRR4l468JKr26mvE8cGZou5vWvfG6XqCu7YyNW-60qFXACVkxPUG_kppauEUtiCB2A75QozwVavD5JsHZyLU1RpV2eXUAwvfLV6JmZTlACz0TEM69jBmIw9vDtCu46UEg_7JkHxGEnNT3695DhXf1cYHsb23lK4qQtMwMt7t8bQEUUzzyNQTxH5fa7_GRZ1l6J865v-tEmedjkrOYmRRnYD0cLK40PUWznTpcG2TxkdXQKcM4esw_SFezY4wMaiuo5sB8wr2GJJilft_EuLpjg.b2IlyERhbIEo-ld47GDq3Id9XqKk_Y9JwVSEKr038RNwJUbZBcA4yVccL63ewZmRhSdCgSsIHM8vn-9UK8eR"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": false,
+      "outcome": "fail"
+    },
+    {
+      "name": "values only, no bound text, every text field prefilled empty",
+      "form": {
+        "title": {
+          "en": "Edit"
+        },
+        "fields": [
+          {
+            "key": "site",
+            "label": {
+              "en": "Site"
+            },
+            "type": "text"
+          },
+          {
+            "key": "alias",
+            "label": {
+              "en": "Name"
+            },
+            "type": "text"
+          },
+          {
+            "key": "hint",
+            "label": {
+              "en": "Hint"
+            },
+            "type": "text"
+          },
+          {
+            "key": "login",
+            "label": {
+              "en": "Login"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "username"
+          },
+          {
+            "key": "password",
+            "label": {
+              "en": "Password"
+            },
+            "type": "sealed",
+            "seal": "device",
+            "autocomplete": "current-password"
+          }
+        ]
+      },
+      "values": {
+        "alias": "",
+        "hint": "",
+        "site": ""
+      },
+      "bundle": {
+        "form": "add",
+        "value": "dsealed.v2.PsWcoui4YFCrX_mcxl4OMw.BJe2PxRaFk17XYFOlZVww-d8oQ0k4wuMxwJ94aPhkCk7FPLDgSDf9IK4r_LrGgaY36WBSG3IAzYtUTf9Ox7_IxyE7YnIJrSBV9Uo_fJe2Gu4K0LLD2Iew2LYPIYh24NgLKEMM7Lw4nUK-NC9Aoel9Ng4x2gF1Rvn4-T_HKWXBc6lSE5WcGupe6279YfzVa3uZSW0SHo_T_apu3bX3KHOvZtRIyx8uS7WWPPhOoRf40Cca0Erm6_MFkzu6ZI2FTNZKfJznpFdnzvz2OQt5zzVqcNTYtdfPwJ3p2n7BetXueWVbfjfTgTepMUU2WsvliApGQiuvXy_fpb7sYIvCHF15f6ByXs6xbmuebutqKxrDpNhZF8nWmvirgbtmzN2YNd8JvlJ3d86RkdiQSt775FEWEKkVP9c06z77ormp_2lQrKCihWmKkGXcg7bUawoSvTnrw.yXGUS0PUS3kqjog6czBH3gq7syOPA64tSCZV2yHJgc_1OmXJcLJIix06l7ZeEvElrs0n4EgVaf7ld4b-FMMUSA"
+      },
+      "agree": [
+        "PsWcoui4YFCrX_mcxl4OMw",
+        "foXeH3bG0fFhblbpw1e0Lw"
+      ],
+      "face_id": true,
+      "outcome": "fill",
+      "fill": {
+        "login": "alice@example.com",
+        "password": "pässwörd Ω 🔑 correct horse"
+      }
+    }
+  ]
+}

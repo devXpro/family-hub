@@ -35,11 +35,14 @@ struct IconTile: View {
     }
 }
 
-/// A person's initials on a tile colour picked from their id, as the web's `Avatar` does.
+/// A person's initials on a tile colour picked from their id, as the web's `Avatar` does; a family member whom the hub
+/// gives a colour (`Account.peopleColors`) is in that people-palette colour, as on their pills in the module tabs.
 struct AvatarView: View {
     let id: String
     let name: String
     var size: CGFloat = 30
+    /// The hub's palette index for this person; nil: the tile colour of the id.
+    var colorIndex: Int?
     @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
@@ -48,8 +51,15 @@ struct AvatarView: View {
             .font(.system(size: side * 0.4, weight: .semibold))
             .foregroundStyle(Color.white)
             .frame(width: side, height: side)
-            .background(Circle().fill(Color(tile: TilePalette.color(for: id)).gradient))
+            .background(Circle().fill(fill.gradient))
             .accessibilityHidden(true)
+    }
+
+    private var fill: Color {
+        if let colorIndex, PeoplePalette.entries.indices.contains(colorIndex) {
+            return PeoplePalette.entries[colorIndex].solidColor
+        }
+        return Color(tile: TilePalette.color(for: id))
     }
 
     /// The first letters of the first two words, in capitals; «?» for no name.

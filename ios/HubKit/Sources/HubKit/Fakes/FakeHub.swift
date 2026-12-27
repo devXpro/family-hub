@@ -41,12 +41,36 @@ public actor FakeHub: HubAPI {
         /// The hub takes device keys and sends confirmations (with `push`): discovery says `confirm`. Off, it is an
         /// older hub that ignores `keys`.
         public var confirm = false
+        /// The hub serves rows' own pages and validates the new form field types (hub 1.13): discovery says
+        /// `tab_pages` and `form_fields`. Off, it is an older hub.
+        public var tabPages = true
+        /// The hub offers self-deletion (gatekeeper v0.10): `GET /api/account` says `self_delete` and `DELETE /api/me`
+        /// works. Off, it is an older hub: no field, and the route answers 404.
+        public var selfDelete = true
+        /// `DELETE /api/me` answers this refusal whatever the account said (another owner left in the meantime).
+        public var selfDeleteRefusal: SelfDelete?
+        /// The hub offers the «all in one» connector (`GET`/`PUT /api/account/bundle`). Off, it is an older hub: both
+        /// routes answer 404.
+        public var bundle = true
+        /// How long a `PUT /api/account/bundle` takes before it answers (a row waiting for the hub, for screenshots).
+        public var bundleDelay: Duration = .zero
+        /// The hub serves live sessions' viewers (hub v1.18.0): discovery says `live`. Off, it is an older hub, and the
+        /// app opens a module's tab where it would open the viewer.
+        public var live = true
 
         public init(offline: Bool = false, unreachable: Bool = false, discovery: DiscoveryMode = .current,
                     accessEnded: Bool = false, noAccess: Bool = false, revokeNeedsStepUp: Bool = false,
                     appConnect: Bool = false, appAttest: Bool = false, pushOff: Bool = false,
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
-                    tabPins: TabPinMode = .startsOn, confirm: Bool = false) {
+                    tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
+                    selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil, bundle: Bool = true,
+                    bundleDelay: Duration = .zero, live: Bool = true) {
+            self.live = live
+            self.bundle = bundle
+            self.bundleDelay = bundleDelay
+            self.selfDelete = selfDelete
+            self.selfDeleteRefusal = selfDeleteRefusal
+            self.tabPages = tabPages
             self.tabPins = tabPins
             self.confirm = confirm
             self.pushOff = pushOff
@@ -221,7 +245,11 @@ public actor FakeHub: HubAPI {
                                            push: !conditions.pushOff,
                                            watchAlerts: !conditions.pushOff && conditions.watchAlerts,
                                            tabPins: conditions.tabPins != .unsupported,
-                                           confirm: !conditions.pushOff && conditions.confirm))
+                                           confirm: !conditions.pushOff && conditions.confirm,
+                                           tabPages: conditions.tabPages,
+                                           formFields: conditions.tabPages ? ["textarea", "emoji", "choice", "people"]
+                                                                           : [],
+                                           live: conditions.live))
     }
 
     public func currentSession() -> StoredSession? {
@@ -679,7 +707,7 @@ public actor FakeHub: HubAPI {
         return db.personal.count - 1
     }
 
-    private func connected(_ v: MPerson, _ module: String) -> Bool {
+    func connected(_ v: MPerson, _ module: String) -> Bool {
         db.personal.contains { $0.account == v.account && $0.person == v.id && $0.module == module && $0.configured }
     }
 
@@ -697,7 +725,7 @@ public actor FakeHub: HubAPI {
         }
     }
 
-    private func configured(_ account: String, _ module: String) -> Bool {
+    func configured(_ account: String, _ module: String) -> Bool {
         let m = db.modules.first { $0.id == module }
         let s = db.switches[switchIndex(account, module)]
         return (m?.manifest.setup ?? []).filter(\.required).allSatisfy { s.set[$0.key] == true } && s.error == nil
@@ -713,7 +741,7 @@ public actor FakeHub: HubAPI {
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
                              setupErrors: man?.setupErrors ?? [:],
                              // A tab is for the people who see the module among the family's services: on only.
-                             tab: s.enabled ? FakeData.tabs[module] : nil)
+                             tab: s.enabled ? elementsTab(module) ?? catalog.tabs[module] : nil)
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {
@@ -761,8 +789,50 @@ public actor FakeHub: HubAPI {
                 m.tab = tab
                 return m
             }
+        // The family's colours, as the hub gives them: by joining, the creator first, ties broken by id.
+        let order = db.people.filter { $0.account == v.account }.sorted { ($0.joinedAt, $0.id) < ($1.joinedAt, $1.id) }
+        let colors = Dictionary(uniqueKeysWithValues: order.enumerated().map { i, p in
+            (p.id, PeoplePalette.familyOrder[i % PeoplePalette.familyOrder.count])
+        })
         return Account(id: v.account, name: a?.name ?? "", members: members, invites: invites, modules: modules,
-                       leaving: leaving(v))
+                       leaving: leaving(v), selfDelete: conditions.selfDelete ? selfDeleteState(v) : nil,
+                       peopleColors: colors)
+    }
+
+    /// What the hub says about the viewer deleting themselves (gatekeeper `people.Service.Leave`): the superadmin
+    /// never; an owner while another owner of the account remains; a member always. The demo shows the whole flow,
+    /// whatever the rules.
+    private func selfDeleteState(_ v: MPerson) -> SelfDelete {
+        if db.scenario == .demo { return .allowed }
+        if v.superadmin { return .superadmin }
+        if v.role == .owner, !db.people.contains(where: { $0.account == v.account && $0.id != v.id && $0.role == .owner }) {
+            return .lastOwner
+        }
+        return .allowed
+    }
+
+    public func deleteMe(confirm: String) async throws {
+        try await gate()
+        guard conditions.selfDelete else { throw fail(404, "not_found", "not found") }
+        // The order of the hub: the session, the refusals, the step-up, the body.
+        var v = try viewer()
+        if let refusal = conditions.selfDeleteRefusal {
+            throw fail(409, refusal.rawValue, "refused")
+        }
+        switch selfDeleteState(v) {
+        case .allowed: break
+        case .lastOwner: throw fail(409, "last_owner", "you are the last owner of the account: delete the account instead")
+        case .superadmin: throw fail(409, "superadmin", "the superadmin cannot delete their own account here")
+        }
+        v = try viewer(stepUp: true)
+        guard confirm == v.name else { throw fail(400, "invalid", "confirm must equal your name") }
+        audit("account.member.leave", account: v.account, target: v.name, detail: ["role": v.role.rawValue])
+        db.people.removeAll { $0.id == v.id }
+        db.grants.removeAll { $0.person == v.id }
+        db.passkeys.removeAll { $0.person == v.id }
+        db.sessions.removeAll { $0.person == v.id }
+        db.personal.removeAll { $0.person == v.id }
+        forgetSession()
     }
 
     public func deleteAccount(confirm: String) async throws {
@@ -959,7 +1029,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// The hub's rule: the owner always, everyone while the module is open to the family, else the people listed.
-    private static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
+    static func allows(_ access: ModuleAccess, _ person: MPerson) -> Bool {
         person.role == .owner || access.mode == .all || access.people.contains(person.id)
     }
 
@@ -1114,7 +1184,8 @@ public actor FakeHub: HubAPI {
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
         var out: [String: String] = [:]
-        for m in mods { if let icon = FakeData.icons[m.id] { out[m.id] = icon.hash } }
+        let icons = allIcons
+        for m in mods { if let icon = icons[m.id] { out[m.id] = icon.hash } }
         return out
     }
 
@@ -1122,7 +1193,7 @@ public actor FakeHub: HubAPI {
         try await gate()
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
-        guard mods.contains(where: { $0.id == id }), let icon = FakeData.icons[id], let data = Data(base64Encoded: icon.png)
+        guard mods.contains(where: { $0.id == id }), let icon = allIcons[id], let data = Data(base64Encoded: icon.png)
         else { throw fail(404, "not_found", "no such icon") }
         return data
     }
@@ -1247,7 +1318,7 @@ public actor FakeHub: HubAPI {
         try viewer(superadmin: true)
         applyFinishedJobs()
         guard let m = db.modules.first(where: { $0.id == moduleID }) else { throw fail(404, "not_found", "no such module") }
-        let tags = FakeData.releases[m.repo] ?? []
+        let tags = catalog.releases[m.repo] ?? []
         let installed = ReleaseRef(commit: m.commit, tag: m.tag ?? tags.first { $0.commit == m.commit }?.tag,
                                    version: m.manifest.version)
         if db.scenario == .trouble {
@@ -1291,9 +1362,9 @@ public actor FakeHub: HubAPI {
                                                    http: .init(port: 0, health: "", mcp: "")),
                                 problems: [Problem(code: "allowlist", message: "\(repo) is not in the allowlist", fatal: true)])
         }
-        let manifest = FakeData.known[repo] ?? FakeData.genericManifest(repo)
+        let manifest = catalog.known[repo] ?? catalog.generic(repo)
         var problems: [Problem] = []
-        if FakeData.known[repo] == nil {
+        if catalog.known[repo] == nil {
             problems.append(Problem(code: "egress.host", message: "egress api.example.com: the module reaches the internet",
                                     fatal: false))
         }
@@ -1305,7 +1376,7 @@ public actor FakeHub: HubAPI {
             problems.append(Problem(code: "manifest.tools", message: "tools: at least one tool is required", fatal: true))
         }
         if Self.isReleaseTag(ref) {
-            guard let rel = (FakeData.releases[repo] ?? []).first(where: { $0.tag == ref }) else {
+            guard let rel = (catalog.releases[repo] ?? []).first(where: { $0.tag == ref }) else {
                 return PlanResponse(allowed: true, commit: "", manifest: manifest,
                                     problems: [Problem(code: "source.ref", message: "ref not found: \(repo) has no tag \(ref)",
                                                        fatal: true)])
@@ -1321,9 +1392,10 @@ public actor FakeHub: HubAPI {
     private static let jobSteps: [String: [String]] = [
         "deploy": ["fetch", "build", "sandbox", "swap"], "rollback": ["rollback", "start"], "start": ["start"],
         "stop": ["stop"], "remove": ["stop", "remove"], "wipe": ["wipe"],
+        "clean": ["images_dangling", "images_stack_old", "build_cache"],
     ]
 
-    private func startJob(_ module: String, _ kind: String, _ effect: MEffect, fail failAt: String? = nil) -> Job {
+    func startJob(_ module: String, _ kind: String, _ effect: MEffect, fail failAt: String? = nil) -> Job {
         let j = MJob(id: "job_\(Self.rand(8))", module: module, kind: kind, steps: Self.jobSteps[kind] ?? [kind],
                      started: now(), fail: failAt, effect: effect)
         db.jobs.append(j)
@@ -1331,7 +1403,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// A job as the deployer shows it at `now`; a job that just succeeded takes effect.
-    private func jobOut(_ index: Int) -> Job {
+    func jobOut(_ index: Int) -> Job {
         let j = db.jobs[index]
         let elapsed = now().timeIntervalSince(j.started)
         let failIndex = j.fail.flatMap { j.steps.firstIndex(of: $0) }
@@ -1366,7 +1438,7 @@ public actor FakeHub: HubAPI {
     }
 
     /// Lets every job that has finished by now take effect.
-    private func applyFinishedJobs() {
+    func applyFinishedJobs() {
         for i in db.jobs.indices where !db.jobs[i].applied { _ = jobOut(i) }
     }
 
@@ -1415,6 +1487,12 @@ public actor FakeHub: HubAPI {
         case .wipe:
             db.switches.removeAll { $0.module == j.module }
             audit("module.remove.done", target: j.module)
+        case .clean:
+            #if !os(watchOS)
+            applyClean()
+            #else
+            break
+            #endif
         }
     }
 
@@ -1439,7 +1517,7 @@ public actor FakeHub: HubAPI {
         if let cur = db.modules.first(where: { $0.id == moduleID }), cur.commit == request.commit, cur.path.isEmpty {
             throw fail(409, "conflict", "conflict: already installed: \(cur.id) runs commit \(request.commit.prefix(12))")
         }
-        var manifest = FakeData.known[request.repo] ?? FakeData.genericManifest(request.repo)
+        var manifest = catalog.known[request.repo] ?? catalog.generic(request.repo)
         if let tag = request.tag { manifest.version = String(tag.dropFirst()) }
         return startJob(moduleID, "deploy", .deploy(repo: request.repo, path: "", commit: request.commit, tag: request.tag,
                                                     manifest: manifest),

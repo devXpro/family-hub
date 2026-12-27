@@ -209,6 +209,8 @@ func scopeOf(path string) string {
 		return contract.ScopeSetup
 	case path == contract.PathAccount, strings.HasPrefix(path, contract.PersonPath("")):
 		return contract.ScopeDelete
+	case strings.HasPrefix(path, "/hub/v1/workers/"):
+		return contract.ScopeWorkers
 	}
 	return contract.ScopeMCP
 }

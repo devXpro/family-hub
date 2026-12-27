@@ -68,11 +68,17 @@ struct AlertContent: Equatable {
     /// What the extension does with an alert: opens `r`/`s` from its `userInfo` and writes the opened words in, quietly
     /// when the same notification was shown already (`seen`, the list `alerts`). One that does not open keeps the
     /// fallback words it came with.
+    ///
+    /// An alert the hub sent quiet (its `aps` has no sound and asks for `passive`, such as the tunnel's «restored», which
+    /// replaces the «down» of the same drop through their shared collapse id) stays passive: the words change, the level
+    /// does not (UI0 §2.4).
     static func prepare(_ content: UNMutableNotificationContent, opener: PushOpener, seen: any PushSeenStore,
                         words: AlertWords, now: Date = Date()) {
         guard let opened = try? opener.open(content.userInfo) else { return }
+        let sentQuiet = content.interruptionLevel == .passive
         AlertContent(opened, words: words).apply(to: content)
-        if !seen.markFirst(opened.seenKey, until: now.addingTimeInterval(PushSeen.alertWindow), now: now) {
+        let first = seen.markFirst(opened.seenKey, until: now.addingTimeInterval(PushSeen.alertWindow), now: now)
+        if sentQuiet || !first {
             quiet(content)
         }
     }

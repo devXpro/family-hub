@@ -13,7 +13,7 @@ struct ConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            content
+            ConfirmContent(model: model, close: close)
                 .navigationTitle(Text(L.Confirm.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -32,8 +32,16 @@ struct ConfirmSheet: View {
             if phase != .active { model.hideShown() }
         }
     }
+}
 
-    @ViewBuilder private var content: some View {
+/// What a confirmation shows by its phase: the request, the trust step, the shown values, the outcome or a problem.
+/// The confirmation sheet draws it, and so does a form's sheet that turned into a confirmation it cannot draw in its
+/// compact look (`ConfirmInPlaceView`).
+struct ConfirmContent: View {
+    let model: ConfirmSheetModel
+    let close: () -> Void
+
+    var body: some View {
         switch model.phase {
         case .loading:
             ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -66,6 +74,11 @@ private struct RequestView: View {
 
     var body: some View {
         List {
+            // A mint's facts lead, the bound site first, above the module's own title: what this iPhone saves is the
+            // phone's word, the title only the module's.
+            if let facts = model.mintFacts {
+                MintSection(facts: facts, label: mintLabel)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L.Confirm.from(request.moduleLabel))
@@ -80,19 +93,22 @@ private struct RequestView: View {
                 }
                 .padding(.vertical, 4)
             }
-            Section {
-                VStack(spacing: 6) {
-                    Text(L.Confirm.code).font(.footnote).foregroundStyle(.secondary)
-                    Text(verbatim: request.item.code)
-                        .font(.system(size: 44, weight: .bold, design: .monospaced))
-                        .tracking(6)
-                        .accessibilityIdentifier("confirm.code")
-                    Text(L.Confirm.codeHint).font(.footnote).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Countdown(model: model)
+            // A pairing has no code card: the app checks the receiver's code itself, against one the person entered.
+            if request.trust == nil {
+                Section {
+                    VStack(spacing: 6) {
+                        Text(L.Confirm.code).font(.footnote).foregroundStyle(.secondary)
+                        Text(verbatim: request.item.code)
+                            .font(.system(size: 44, weight: .bold, design: .monospaced))
+                            .tracking(6)
+                            .accessibilityIdentifier("confirm.code")
+                        Text(L.Confirm.codeHint).font(.footnote).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Countdown(model: model)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
             }
             if !request.expected.isEmpty {
                 Section {
@@ -100,14 +116,37 @@ private struct RequestView: View {
                         LabeledContent {
                             Text(verbatim: pair.value).font(.callout).multilineTextAlignment(.trailing)
                         } label: {
-                            Label { Text(verbatim: pair.key) } icon: { Image(systemName: "checkmark.shield") }
+                            Label { Text(verbatim: fieldLabel(pair.key)) } icon: { Image(systemName: "checkmark.shield") }
                         }
                     }
                 } header: {
                     Text(L.Confirm.checked)
                 }
             }
-            if let receiver = request.receiver {
+            if let trust = request.trust {
+                Section {
+                    PairingRow(model: model, name: trust.name, module: request.moduleLabel)
+                } header: {
+                    Text(L.Confirm.pairHeader)
+                } footer: {
+                    Countdown(model: model)
+                }
+                // The trust step's protections: the loud warning, then the receivers already trusted for the module.
+                if let warning = model.trustWarning {
+                    Section {
+                        TrustWarningBox(warning: warning, module: request.moduleLabel, pairing: true)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                if !model.trusted.isEmpty {
+                    Section {
+                        TrustedList(pins: model.trusted, module: request.moduleLabel)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+            } else if let receiver = request.receiver {
                 Section {
                     ReceiverRow(name: receiver.name, status: model.status)
                 } header: {
@@ -125,33 +164,100 @@ private struct RequestView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .safeAreaInset(edge: .bottom) { buttons }
+        // The buttons sit in a bottom bar with the system's scroll edge under it: the last section («Получатель»)
+        // scrolls fully clear of them and is never left half under a translucent strip.
+        .safeAreaBar(edge: .bottom) { buttons }
     }
+
+    /// The label of a checked field as this iPhone last read the bundle's form, else its key.
+    private func fieldLabel(_ key: String) -> String {
+        guard let form = request.item.bundle?.form, let origin = HubOrigin(request.hub)?.string else { return key }
+        return FormLabels.label(key, origin: origin, module: request.module, form: form) ?? key
+    }
+
+    /// The name of a mint's field: the label of the mint's form as this iPhone last read it, else «Website» for the
+    /// bound site, else the key as a plain word.
+    private func mintLabel(_ key: String, isWebsite: Bool) -> String {
+        if let form = request.mint?.form, let origin = HubOrigin(request.hub)?.string,
+           let label = FormLabels.label(key, origin: origin, module: request.module, form: form) {
+            return label
+        }
+        return isWebsite ? String(localized: L.Confirm.mintWebsite) : MintFacts.plainKey(key)
+    }
+
+    /// A pairing under a warning: «Deny» comes first and «Approve» is not the filled default, as in the trust step.
+    private var warns: Bool { request.trust != nil && model.trustWarning != nil }
 
     private var buttons: some View {
         VStack(spacing: 10) {
             if model.phase == .working {
                 ProgressView().controlSize(.large).padding(.vertical, 8)
             } else {
+                if warns { deny }
                 if model.canApprove {
-                    Button { Task { await model.approve() } } label: {
-                        Label { Text(L.Confirm.approve) } icon: { Image(systemName: "faceid") }
-                            .frame(maxWidth: .infinity)
+                    if warns {
+                        approve.buttonStyle(.bordered).controlSize(.large)
+                    } else {
+                        approve.accentFilledButton()
                     }
-                    .accentFilledButton()
-                    .accessibilityIdentifier("confirm.approve")
                 }
-                Button(role: .destructive) { Task { await model.deny() } } label: {
-                    Text(L.Confirm.deny).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityIdentifier("confirm.deny")
+                if !warns { deny }
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(.bar)
+    }
+
+    private var approve: some View {
+        Button { Task { await model.approve() } } label: {
+            Label { Text(L.Confirm.approve) } icon: { Image(systemName: "faceid") }
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(!model.isApprovable)
+        .accessibilityIdentifier("confirm.approve")
+    }
+
+    private var deny: some View {
+        Button(role: .destructive) { Task { await model.deny() } } label: {
+            Text(L.Confirm.deny).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("confirm.deny")
+    }
+}
+
+/// A mint's "To save, sealed to this iPhone", the sheet's first section: the bound site first, then the other bound
+/// texts and the given values in full (joiners written out), so a password a lying hub put among them would show in
+/// clear, then each value this iPhone makes with its length. A field is named by its form's label this iPhone kept,
+/// else by a plain word (`label`). The generated values themselves never show.
+private struct MintSection: View {
+    let facts: MintFacts
+    let label: (_ key: String, _ isWebsite: Bool) -> String
+
+    var body: some View {
+        Section {
+            ForEach(facts.given, id: \.key) { fact in
+                LabeledContent {
+                    Text(verbatim: fact.shown).font(.callout).multilineTextAlignment(.trailing)
+                } label: {
+                    Label { Text(verbatim: label(fact.key, fact.isWebsite)) } icon: {
+                        Image(systemName: fact.isWebsite ? "globe" : "lock")
+                    }
+                }
+                .accessibilityIdentifier("confirm.mint.given.\(fact.key)")
+            }
+            ForEach(facts.made, id: \.key) { made in
+                LabeledContent {
+                    Text(L.Confirm.mintMade(made.length)).font(.callout).multilineTextAlignment(.trailing)
+                } label: {
+                    Label { Text(verbatim: label(made.key, false)) } icon: { Image(systemName: "key") }
+                }
+                .accessibilityIdentifier("confirm.mint.made.\(made.key)")
+            }
+        } header: {
+            Text(L.Confirm.mintHeader)
+        }
     }
 }
 
@@ -198,6 +304,114 @@ private struct ReceiverRow: View {
             Text(L.Confirm.receiverUnknown).foregroundStyle(Color.warningText)
         case .none:
             EmptyView()
+        }
+    }
+}
+
+/// A pairing's receiver: its name, what it will receive, then how its key compares with what the person entered on
+/// this iPhone. With a code kept from a form: a check mark when it is that code, a warning when it is not (approving is
+/// disabled, only «Deny» helps). With none kept: «Scan the Code» and a field to type it, and the check mark once what
+/// was entered matches. There is never a code to compare by eye.
+private struct PairingRow: View {
+    let model: ConfirmSheetModel
+    let name: String
+    let module: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label { Text(verbatim: name).font(.headline) } icon: { Image(systemName: "desktopcomputer") }
+            Text(L.Confirm.pairReceives(name, module: module))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("confirm.pair.receives")
+            if model.codeOnSheet, model.trustCheck != nil {
+                PairingCodeEntry(model: model, name: name)
+            }
+            switch model.trustCheck {
+            case .matches:
+                Label { Text(L.Confirm.pairMatch) } icon: { Image(systemName: "checkmark.circle.fill") }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.successText)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("confirm.pair.match")
+            case .mismatch where !model.codeOnSheet:
+                VStack(alignment: .leading, spacing: 4) {
+                    Label { Text(L.Confirm.pairMismatchTitle) } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.callout.weight(.semibold))
+                    Text(L.Confirm.pairMismatchText).font(.callout)
+                }
+                .foregroundStyle(Color.dangerText)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("confirm.pair.mismatch")
+            case .mismatch:
+                if model.isWrongEntry {
+                    Label { Text(L.Confirm.pairWrong(name)) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.dangerText)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("confirm.pair.wrong")
+                }
+            case .needsCode:
+                EmptyView()
+            case nil:
+                // A key that does not decode: refused at once, as a receiver's bad key.
+                switch model.status {
+                case .badKey: Text(L.Confirm.badKey).font(.footnote).foregroundStyle(Color.dangerText)
+                default: EmptyView()
+                }
+            }
+            if case .unknown = model.status {
+                Text(L.Confirm.receiverUnknown).font(.footnote).foregroundStyle(Color.warningText)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// A pairing with no code kept on this iPhone: the person scans the receiver's QR code (the form fields' VisionKit
+/// scanner; DEBUG `-fakeScan`) or types its code; «Approve» waits for a match.
+private struct PairingCodeEntry: View {
+    let model: ConfirmSheetModel
+    let name: String
+    @State private var scanning = false
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L.Confirm.pairEnter(name)).font(.callout)
+            if FieldScan.isOffered {
+                Button {
+                    if let fake = FieldScan.fakeText {
+                        model.enteredCode = fake
+                    } else {
+                        scanning = true
+                    }
+                } label: {
+                    Label { Text(L.Confirm.pairScan) } icon: { Image(systemName: "qrcode.viewfinder") }
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityIdentifier("confirm.pair.scan")
+            }
+            TextField(text: $model.enteredCode) { Text(L.Confirm.pairType) }
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .textContentType(nil)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.tertiarySystemFill)))
+                .accessibilityIdentifier("confirm.pair.code")
+        }
+        .disabled(model.phase != .ready)
+        .sheet(isPresented: $scanning) {
+            FieldScanSheet { code in
+                model.enteredCode = code
+                scanning = false
+            }
         }
     }
 }
@@ -293,6 +507,8 @@ private struct TrustView: View {
 private struct TrustWarningBox: View {
     let warning: ConfirmSheetModel.TrustWarning
     let module: String
+    /// On a pairing's sheet, whose button is «Deny».
+    var pairing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -308,7 +524,7 @@ private struct TrustWarningBox: View {
                                                  fingerprint: pin.fingerprint))
                     .font(.callout)
             }
-            Text(L.Confirm.trustRepair).font(.callout)
+            Text(pairing ? L.Confirm.pairRepair : L.Confirm.trustRepair).font(.callout)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -364,8 +580,28 @@ private struct TrustedList: View {
 private struct ShownView: View {
     let model: ConfirmSheetModel
     let until: Date
+    /// The screen is being recorded or mirrored: the values are covered while it is (SR1 P-L3), a capture already
+    /// running when they appear included (SR2 L-2).
+    @State private var captured = ScreenCapture.isCaptured
 
     var body: some View {
+        shown
+            .overlay {
+                if captured {
+                    ContentUnavailableView {
+                        Label { Text(L.Forms.sealedCovered) } icon: { Image(systemName: "eye.slash") }
+                    }
+                    .background(Color(.systemGroupedBackground))
+                    .accessibilityIdentifier("confirm.shown.covered")
+                }
+            }
+            .onAppear { captured = captured || ScreenCapture.isCaptured }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { note in
+                captured = (note.object as? UIScreen)?.isCaptured ?? false
+            }
+    }
+
+    private var shown: some View {
         List {
             Section {
                 ForEach(model.shown) { item in
@@ -425,7 +661,7 @@ private struct OutcomeView: View {
 
     private var symbol: (name: String, color: Color) {
         switch outcome {
-        case .approved, .sent, .shown: ("checkmark.circle.fill", .green)
+        case .approved, .sent, .paired, .shown: ("checkmark.circle.fill", .green)
         case .denied: ("xmark.circle.fill", .secondary)
         case .failed(.receiverChanged), .forged: ("exclamationmark.triangle.fill", .red)
         case .failed: ("exclamationmark.circle.fill", .orange)
@@ -436,7 +672,7 @@ private struct OutcomeView: View {
 
     private var title: LocalizedStringResource? {
         switch outcome {
-        case .approved, .sent, .shown: L.Confirm.approved
+        case .approved, .sent, .paired, .shown: L.Confirm.approved
         case .denied: L.Confirm.denied
         case .failed(.receiverChanged): L.Confirm.changedTitle
         case .forged: L.Confirm.forgedTitle
@@ -451,11 +687,13 @@ private struct OutcomeView: View {
     private var text: LocalizedStringResource? {
         switch outcome {
         case .sent(let name): L.Confirm.sent(name)
-        case .failed(.receiverChanged): L.Confirm.changedText(request?.receiver?.name ?? "")
+        case .paired(let name): L.Confirm.paired(name)
+        case .failed(.receiverChanged): L.Confirm.changedText(request?.receiverName ?? "")
         case .forged: L.Confirm.forgedText
         case .failed(.receiverKey): L.Confirm.badKey
         case .failed(.mismatch): L.Confirm.mismatch
         case .failed(.tooLarge): L.Confirm.tooLarge
+        case .failed(.rules): L.Confirm.rules
         case .failed: L.Confirm.notOpened
         default: nil
         }
