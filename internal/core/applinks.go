@@ -28,6 +28,9 @@ type AppLinks struct {
 	// Name is the app's name for the web's hint, "paste the link into <name>" (FH_APP_NAME); the web page falls back
 	// to a generic wording without it. "" is none.
 	Name string
+	// Android says the hub also serves the Android app (AndroidApp.On), which takes the same Scheme: the web then
+	// offers "Open in the app" on Android phones too.
+	Android bool
 }
 
 // The official app's settings, which FH_APP_SCHEME and FH_APP_NAME take when they are unset or blank, and the value

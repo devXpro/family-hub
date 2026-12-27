@@ -106,6 +106,81 @@ func TestAASANotConfigured(t *testing.T) {
 	}
 }
 
+// android is the tests' Android app: a made-up applicationId and digests.
+var android = core.AndroidApp{Package: "org.example.familyapp", CertDigests: []string{
+	"CA:97:81:12:CA:1B:BD:CA:FA:C2:31:B3:9A:23:DC:4D:A7:86:EF:F8:14:7C:4E:72:B9:80:77:85:AF:EE:48:BB",
+	"3E:23:E8:16:00:39:59:4A:33:89:4F:65:64:E1:B1:34:8B:BD:7A:00:88:D4:2C:4A:CB:73:EE:AE:D5:9C:00:9D",
+}}
+
+// TestAssetLinks: the Android app's Digital Asset Links, by the AASA's rules: GET and HEAD, application/json, the
+// exact path with no redirect, the same Cache-Control; one statement for the app's links, nothing for credentials.
+func TestAssetLinks(t *testing.T) {
+	h := routes(t, Options{Name: "Family Hub", Links: links, Android: android})
+	rec := do(h, http.MethodGet, AssetLinksPath)
+	require.Equal(t, http.StatusOK, rec.Code, "Google's verifier follows no redirect")
+	assert.Empty(t, rec.Header().Get("Location"))
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "public, max-age=300", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.JSONEq(t, `[{
+		"relation": ["delegate_permission/common.handle_all_urls"],
+		"target": {
+			"namespace": "android_app",
+			"package_name": "org.example.familyapp",
+			"sha256_cert_fingerprints": [
+				"CA:97:81:12:CA:1B:BD:CA:FA:C2:31:B3:9A:23:DC:4D:A7:86:EF:F8:14:7C:4E:72:B9:80:77:85:AF:EE:48:BB",
+				"3E:23:E8:16:00:39:59:4A:33:89:4F:65:64:E1:B1:34:8B:BD:7A:00:88:D4:2C:4A:CB:73:EE:AE:D5:9C:00:9D"
+			]
+		}
+	}]`, rec.Body.String())
+
+	head := do(h, http.MethodHead, AssetLinksPath)
+	assert.Equal(t, http.StatusOK, head.Code)
+	assert.Equal(t, "application/json", head.Header().Get("Content-Type"))
+	notServed(t, do(h, http.MethodPost, AssetLinksPath))
+	notServed(t, do(h, http.MethodGet, "/.well-known/assetlinks"))
+
+	// The AASA is the iPhone's own business: the Android app neither adds to it nor needs it.
+	assert.Equal(t, do(routes(t, Options{Name: "Family Hub", Links: links}), http.MethodGet, AASAPath).Body.String(),
+		do(h, http.MethodGet, AASAPath).Body.String())
+	notServed(t, do(routes(t, Options{Name: "Family Hub", Android: android}), http.MethodGet, AASAPath))
+}
+
+func TestAssetLinksNotConfigured(t *testing.T) {
+	for name, a := range map[string]core.AndroidApp{
+		"nothing set":            {},
+		"an applicationId alone": {Package: "org.example.familyapp"},
+		"digests alone":          {CertDigests: android.CertDigests},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := routes(t, Options{Name: "Family Hub", Links: links, Android: a})
+			notServed(t, do(h, http.MethodGet, AssetLinksPath))
+			notServed(t, do(h, http.MethodHead, AssetLinksPath))
+		})
+	}
+}
+
+// TestDocumentsWithoutAndroid: a hub without an Android app serves the iPhone's documents byte for byte, and one with
+// it the same AASA and discovery document (discovery's Android key is the gatekeeper's part, which the gatekeeper
+// writes only while Android Key Attestation is on).
+func TestDocumentsWithoutAndroid(t *testing.T) {
+	iphone := routes(t, Options{Name: "Family Hub", Links: links, Gatekeeper: gkPart, Push: true})
+	zero := routes(t, Options{Name: "Family Hub", Links: links, Android: core.AndroidApp{}, Gatekeeper: gkPart,
+		Push: true})
+	both := routes(t, Options{Name: "Family Hub", Links: links, Android: android, Gatekeeper: gkPart, Push: true})
+	for _, path := range []string{AASAPath, DiscoveryPath} {
+		want := do(iphone, http.MethodGet, path)
+		require.Equal(t, http.StatusOK, want.Code, path)
+		for name, h := range map[string]*gin.Engine{"zero": zero, "android": both} {
+			got := do(h, http.MethodGet, path)
+			assert.Equal(t, want.Body.Bytes(), got.Body.Bytes(), "%s %s", name, path)
+			assert.Equal(t, want.Header(), got.Header(), "%s %s", name, path)
+		}
+	}
+	notServed(t, do(iphone, http.MethodGet, AssetLinksPath))
+	notServed(t, do(zero, http.MethodGet, AssetLinksPath))
+}
+
 // TestDiscoveryNeedsTheGatekeeperPart: until the gatekeeper's part is there, the document is not served at all, so
 // an app reads the hub as too old instead of trusting half a document.
 func TestDiscoveryNeedsTheGatekeeperPart(t *testing.T) {
@@ -229,6 +304,10 @@ func TestModule(t *testing.T) {
 	rec := do(h, http.MethodGet, DiscoveryPath)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"name":"Family Hub"`, "the name is the gatekeeper brand's product")
+	notServed(t, do(h, http.MethodGet, AssetLinksPath))
+
+	h = collect(fx.Supply(links, android))
+	assert.Equal(t, http.StatusOK, do(h, http.MethodGet, AssetLinksPath).Code)
 }
 
 // TestDiscoveryPush: a hub whose pushes are off says so.

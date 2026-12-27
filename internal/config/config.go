@@ -95,6 +95,10 @@ type Config struct {
 	// platform:bundle pairs of the app whose devices may register (notify.ParseConfig).
 	PushRelay  string `env:"PUSH_RELAY" envDefault:"https://push.devxpro.net"`
 	AppBundles string `env:"APP_BUNDLES" envDefault:"ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp"`
+	// AndroidCertDigests are the SHA-256 digests of the certificates the Android app is signed with, separated by ","
+	// (core.ParseCertDigests). With the app's applicationId in AppBundles (android:<applicationId>) the hub serves
+	// the Android app as it serves the iPhone app (core.AndroidApp); empty, the default, serves none.
+	AndroidCertDigests string `env:"APP_ANDROID_CERT_DIGESTS"`
 
 	// TunnelDir holds the cloudflared config and credentials (data/tunnel of the stack), at the same path in the
 	// hub and in the cloudflared container, so the paths inside config.yml work in both.
@@ -121,6 +125,8 @@ type Config struct {
 	appLinks core.AppLinks
 	// push is PushRelay and AppBundles checked.
 	push notify.Config
+	// android is the android: entry of AppBundles and AndroidCertDigests checked.
+	android core.AndroidApp
 	// appConnectOff is AppConnectMode == off.
 	appConnectOff bool
 }
@@ -219,6 +225,16 @@ func (c *Config) check() error {
 	}
 	if c.push, err = notify.ParseConfig(c.PushRelay, c.AppBundles); err != nil {
 		return err
+	}
+	if c.android.CertDigests, err = core.ParseCertDigests(c.AndroidCertDigests); err != nil {
+		return fmt.Errorf("%sAPP_ANDROID_CERT_DIGESTS %w", Prefix, err)
+	}
+	if len(c.android.CertDigests) > 0 {
+		if c.android.Package = c.push.Bundles[notify.PlatformAndroid]; c.android.Package == "" {
+			return fmt.Errorf("%sAPP_ANDROID_CERT_DIGESTS is set, but %sAPP_BUNDLES names no Android app: add "+
+				"android:<applicationId> to it, or leave the digests empty", Prefix, Prefix)
+		}
+		c.appLinks.Android = true
 	}
 	if strings.TrimSpace(c.Store.URIFile) == "" {
 		return fmt.Errorf("%sMONGO_URI_FILE is empty", Prefix)
@@ -325,6 +341,10 @@ type AppConnect struct {
 
 // AppConnect is FH_APP_CONNECT, which the gatekeeper's auth takes.
 func (c Config) AppConnect() AppConnect { return AppConnect{Off: c.appConnectOff} }
+
+// AndroidApp is the Android app the hub serves: the applicationId of FH_APP_BUNDLES and FH_APP_ANDROID_CERT_DIGESTS;
+// none (the zero value) unless both are set.
+func (c Config) AndroidApp() core.AndroidApp { return c.android }
 
 // Notify is the push setting of the notification service: FH_PUSH_RELAY and FH_APP_BUNDLES.
 func (c Config) Notify() notify.Config { return c.push }

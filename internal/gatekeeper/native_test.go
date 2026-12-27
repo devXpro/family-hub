@@ -10,7 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
+	"go.uber.org/zap"
 
+	"github.com/devXpro/mcp-gatekeeper/adminsock"
 	"github.com/devXpro/mcp-gatekeeper/auth"
 
 	"github.com/devXpro/family-hub/internal/admin/admintest"
@@ -156,6 +159,61 @@ func TestAppConnectOff(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/me/device-links", nil)
 	h.engine.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code, "%s", rec.Body)
+}
+
+// androidApp is the test's Android app: a made-up applicationId and digest.
+var androidApp = core.AndroidApp{Package: "org.example.familyapp",
+	CertDigests: []string{"CA:97:81:12:CA:1B:BD:CA:FA:C2:31:B3:9A:23:DC:4D:A7:86:EF:F8:14:7C:4E:72:B9:80:77:85:AF:EE:48:BB"}}
+
+// TestAndroidAttestWiring: a hub that serves an Android app takes its Key Attestation at the app connect exchange, next
+// to the iPhone app's App Attest, says so in discovery, and fetches the status list from its source; the rest of the
+// document is the iPhone's.
+func TestAndroidAttestWiring(t *testing.T) {
+	f := newFakeStatus(t, statusList)
+	h := newHubWith(t, fx.Supply(androidApp, AndroidStatusSource{URL: f.srv.URL, Client: f.srv.Client()}))
+	assert.Equal(t, auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true,
+		AppConnect: true, AppAttest: true, AndroidKeyAttestation: true}, *h.discovery)
+	require.Eventually(t, func() bool { return len(f.seen()) > 0 }, 5*time.Second, 10*time.Millisecond,
+		"the list is fetched at start")
+}
+
+// TestAndroidAttestOptIn: nothing of it without the app (or with its applicationId alone, which core.AndroidApp then
+// does not carry), nor with app connect off: the discovery part is the iPhone's and the status list is never fetched.
+func TestAndroidAttestOptIn(t *testing.T) {
+	f := newFakeStatus(t, statusList)
+	src := AndroidStatusSource{URL: f.srv.URL, Client: f.srv.Client()}
+	iphone := auth.Discovery{NativeLevel: auth.NativeLevel, PublicURL: publicURL, RPID: "hub.example.com",
+		CSRFHeader: "X-Family-Hub", SessionScheme: "Session", NativeSessions: true, DeviceLinks: true, Recovery: true,
+		AppConnect: true, AppAttest: true}
+
+	h := newHubWith(t, fx.Supply(src))
+	assert.Equal(t, iphone, *h.discovery, "no Android app")
+	h = newHubWith(t, fx.Supply(src, core.AndroidApp{}))
+	assert.Equal(t, iphone, *h.discovery, "the zero app")
+	h = newHubWith(t, fx.Supply(src, androidApp, config.AppConnect{Off: true}))
+	iphone.AppConnect, iphone.AppAttest = false, false
+	assert.Equal(t, iphone, *h.discovery, "app connect off")
+	time.Sleep(100 * time.Millisecond) // a fetch would have started by now
+	assert.Empty(t, f.seen(), "never fetched")
+}
+
+// TestAndroidAttestNeedsAppAttest: FH_APP_ATTEST_APP_IDS=none with an Android app stops the start: with Android Key
+// Attestation on every exchange needs an attestation, so the iPhone app, which none tells not to attest, would be
+// locked out.
+func TestAndroidAttestNeedsAppAttest(t *testing.T) {
+	t.Setenv("FH_APP_ATTEST_APP_IDS", "none")
+	_, err := newAuth(authParams{Lifecycle: fxtest.NewLifecycle(t), Site: core.Site{PublicURL: publicURL,
+		RPID: "hub.example.com", ClientIP: core.ClientIPRemote}, Store: admintest.NewStore(),
+		Admin: adminsock.NewRegistry(), Log: zap.NewNop(), Android: androidApp})
+	require.ErrorIs(t, err, errNoAppleWithAndroid)
+	assert.ErrorContains(t, err, "FH_APP_ATTEST_APP_IDS=none cannot go with an Android app")
+
+	// Without the app, none is as before.
+	_, err = newAuth(authParams{Lifecycle: fxtest.NewLifecycle(t), Site: core.Site{PublicURL: publicURL,
+		RPID: "hub.example.com", ClientIP: core.ClientIPRemote}, Store: admintest.NewStore(),
+		Admin: adminsock.NewRegistry(), Log: zap.NewNop()})
+	require.NoError(t, err)
 }
 
 // TestRecoveryIssuer: the adapter makes recovery links along the chain (an owner restores a member of their account)

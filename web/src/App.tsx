@@ -72,8 +72,8 @@ const routes: RouteObject[] = [
 // checks the sign-in itself; the hub answers index.html on /live/* (internal/web.SPARoutes).
 const publicRoutes: RouteObject[] = [{ path: '/live/:module/:session', HydrateFallback: Splash, lazy: async () => ({ Component: (await import('@/features/live/LivePage')).LivePage }) }]
 
-// The iPhone app's settings, from the meta tags the hub writes into index.html; none without the app (and in the mock
-// build), and then the package shows nothing about an app.
+// The app's settings (the iPhone app's, and with `android` the Android app's too), from the meta tags the hub writes
+// into index.html; none without the app (and in the mock build), and then the package shows nothing about an app.
 const appLinks = readAppLinks()
 
 // Exported for its test (App.test.tsx): the gatekeeper's options are what the hub's /connect looks like.

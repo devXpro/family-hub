@@ -16,6 +16,9 @@ const (
 	MetaAppScheme   = "fh-app-scheme"
 	MetaAppStoreURL = "fh-app-store-url"
 	MetaAppName     = "fh-app-name"
+	// MetaAppAndroid is "on" when the app the scheme opens also runs on Android (core.AppLinks.Android); only with a
+	// scheme, since that is all the web offers on Android.
+	MetaAppAndroid = "fh-app-android"
 )
 
 const indexName = "index.html"
@@ -36,6 +39,9 @@ func appMeta(links core.AppLinks) string {
 	}
 	if links.Name != "" {
 		meta(MetaAppName, links.Name)
+	}
+	if links.Android && links.Scheme != "" {
+		meta(MetaAppAndroid, "on")
 	}
 	return b.String()
 }
