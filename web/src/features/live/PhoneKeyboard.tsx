@@ -1,5 +1,5 @@
 import { cn } from '@devxpro/mcp-gatekeeper-ui'
-import { ArrowRightToLine, ChevronDown } from 'lucide-react'
+import { ArrowRightToLine, ChevronDown, ClipboardPaste } from 'lucide-react'
 import { useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { focusTraits, modsOf, SENTINEL, textPieces, typedDiff, type LiveOutgoing } from '@/lib/live'
@@ -81,10 +81,10 @@ export function HiddenField({ input, focus, setUp, send }: Pick<PhoneKeyboard, '
 }
 
 /**
- * KeyRow sits on the phone's keyboard while it is up: «⇥ Tab» (the page's next field), the hint that letters go to the
- * page, and «Скрыть». Its buttons never take the focus, so the keyboard stays.
+ * KeyRow sits on the phone's keyboard while it is up: «⇥ Tab» (the page's next field), «Вставить» (the phone's
+ * clipboard into the page's field, at once) and «Скрыть». Its buttons never take the focus, so the keyboard stays.
  */
-export function KeyRow({ onHide, send, className }: { onHide: () => void; send: (m: LiveOutgoing) => void; className?: string }) {
+export function KeyRow({ onHide, onPaste, send, className }: { onHide: () => void; onPaste?: () => void; send: (m: LiveOutgoing) => void; className?: string }) {
   const { t } = useTranslation()
   const keep = { onPointerDown: (e: { preventDefault: () => void }) => e.preventDefault(), onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault() }
   const pill = 'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-fill px-3.5 type-subheadline font-semibold text-label'
@@ -94,7 +94,14 @@ export function KeyRow({ onHide, send, className }: { onHide: () => void; send: 
         <ArrowRightToLine aria-hidden className="size-[18px]" strokeWidth={2.2} />
         {t('live.kbd.tab')}
       </button>
-      <span className="min-w-0 flex-1 truncate text-center type-footnote text-label-2">{t('live.kbd.hint')}</span>
+      <span className="flex min-w-0 flex-1 justify-center">
+        {onPaste && (
+          <button type="button" {...keep} onClick={onPaste} className={cn(pill, 'min-w-0 shrink bg-accent-tint text-accent-text')}>
+            <ClipboardPaste aria-hidden className="size-[18px] shrink-0" strokeWidth={2.2} />
+            <span className="truncate">{t('live.paste')}</span>
+          </button>
+        )}
+      </span>
       <button type="button" {...keep} onClick={onHide} className={pill}>
         {t('live.kbd.hide')}
         <ChevronDown aria-hidden className="size-[18px]" strokeWidth={2.4} />

@@ -10,7 +10,9 @@ import {
   parseLiveText,
   reconnectDelay,
   closePhase,
+  CONTROL_ONLY,
   type LiveModel,
+  type LiveNotice,
   type LiveOutgoing,
   type LivePointerMsg,
   type Point,
@@ -35,6 +37,8 @@ export interface LiveSession {
   take: () => void
   /** a new connection after a card («Открыть здесь», «Открыть снова», «Попробовать снова») */
   reconnect: () => void
+  /** shows a result line of the viewer's own (a cut paste, a clipboard the browser would not read) */
+  notify: (notice: LiveNotice) => void
 }
 
 /**
@@ -83,7 +87,7 @@ export function useLiveSession({
   })
 
   const raw = useCallback((msg: LiveOutgoing) => {
-    if ((msg.t === 'pointer' || msg.t === 'wheel' || msg.t === 'key' || msg.t === 'text') && phase.current !== 'live') return
+    if (CONTROL_ONLY.has(msg.t) && phase.current !== 'live') return
     const s = ws.current
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(msg))
   }, [])
@@ -200,6 +204,8 @@ export function useLiveSession({
           } else if (m?.t === 'meta') dispatch({ type: 'meta', meta: m.meta })
           else if (m?.t === 'state') dispatch({ type: 'state', state: m.state, reason: m.reason })
           else if (m?.t === 'focus') dispatch({ type: 'focus', focus: m.focus })
+          else if (m?.t === 'tap') dispatch({ type: 'tap', x: m.x, y: m.y })
+          else if (m?.t === 'notice') dispatch({ type: 'notice', notice: m.notice })
           return
         }
         if (e.data instanceof ArrayBuffer) {
@@ -265,5 +271,7 @@ export function useLiveSession({
     setSeq((s) => s + 1)
   }, [])
 
-  return { model, send, move, wheel, done, take, reconnect }
+  const notify = useCallback((notice: LiveNotice) => dispatch({ type: 'notice', notice }), [])
+
+  return { model, send, move, wheel, done, take, reconnect, notify }
 }

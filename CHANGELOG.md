@@ -40,6 +40,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   file has the APNs key's checks (the relay's own user, 0400 or 0600). The limits, the hub's signature, the refusal of
   a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
   is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
+- **Live sessions: paste, the address bar, reload, the agent's clicks and notices** (CONTRACT.md "Live sessions";
+  `contract.LivePaste` (with `part` and `parts`), `LiveNavigate`, `LiveReload`, `LiveTap`, `LiveNotice`, `LivePasteMax`, `LivePastePartBytes`, `LiveNotice…`): optional,
+  additive messages, relayed as every other (released viewers and modules ignore them, a deployed hub passes them).
+  The web viewer gets a Safari-like address pill with ↻ in control and hand-off (the domain alone in watch), editing
+  with a URL keyboard and «Перейти»; a round «Вставить» above ⌨ and on the keyboard's key row (the phone's clipboard
+  as `paste` messages, a long one in ordered parts of at most 6000 bytes so a full 20 000 characters pass any hub); an
+  expanding ring at every click, the person's blue and the agent's orange (Reduce Motion: a still ring); the module's
+  notices as a short line. In 14 languages.
 
 ## [1.21.0] - 2026-12-26
 
