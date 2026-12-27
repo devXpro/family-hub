@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { declaredKinds, devicesOf, isOn, setRing, setSwitch, showNotifications, switchedModules, testKinds, withoutDevice, type NotifyDevice, type NotifyState } from './notify'
+import { declaredKinds, devicesOf, isOn, rings, setRing, setSwitch, showNotifications, switchedModules, testKinds, withoutDevice, type NotifyDevice, type NotifyState } from './notify'
 
 const phone: NotifyDevice = { id: 'dev_phone', platform: 'ios', name: 'iPhone', ring: true, alerts: true, created_at: '2026-12-01T10:00:00Z' }
 const watch: NotifyDevice = { id: 'dev_watch', platform: 'watchos', name: 'Apple Watch', ring: true, alerts: false, created_at: '2026-12-01T10:00:00Z' }
+const android: NotifyDevice = { id: 'dev_android', platform: 'android', name: 'Android phone', ring: true, alerts: false, created_at: '2026-12-01T10:00:00Z' }
 const state = (over: Partial<NotifyState> = {}): NotifyState => ({
   push: true,
   modules: [
@@ -49,6 +50,13 @@ describe('the devices', () => {
     expect(testKinds(phone)).toEqual(['call', 'alert'])
     expect(testKinds(watch)).toEqual(['call'])
     expect(testKinds({ ...watch, alerts: true })).toEqual(['call', 'alert'])
+  })
+
+  it('an Android phone, which has no push token, takes no test and does not ring', () => {
+    expect(testKinds(android)).toEqual([])
+    expect(rings(android)).toBe(false)
+    expect(rings(phone)).toBe(true)
+    expect(rings(watch)).toBe(true)
   })
 
   it('change the ring of one and drop one', () => {

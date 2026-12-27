@@ -707,7 +707,8 @@ FH_APP_ATTEST_DEVELOPMENT=off
 - `FH_APP_ATTEST_APP_IDS`: the allowed apps, `<TEAMID>.<bundle id>` separated by `,`. Default: the official app,
   `V79UBK43S9.com.devxpro.familyhub`. **You need it only if you build your own copy of the app** under your own Apple
   team: list your ID instead of, or next to, the official one. `none` switches attestation off: the app connect then
-  works as before, with no proof of the app. A malformed ID stops the hub at start, naming the variable.
+  works as before, with no proof of the app, for every app, the iPhone app too, so never use it to let an Android app
+  in. A malformed ID stops the hub at start, naming the variable.
 - `FH_APP_ATTEST_DEVELOPMENT`: `on` or `off` (default). Apps run from Xcode on a device attest in Apple's development
   environment, which the hub refuses unless this is `on`. **You need it only to test such builds** (yours, from Xcode);
   TestFlight and App Store builds are production. The simulator cannot attest at all, so a hub with attestation on
@@ -804,7 +805,14 @@ FH_APP_BUNDLES=ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkita
   `off` every item of a module ends `refused` (`disabled`), devices cannot register (409 `push_off`) and the discovery
   document says `"push": false`, so the app offers no notifications.
 - `FH_APP_BUNDLES`: the app whose devices may register, per platform. Change it only for a build of the app of your
-  own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`).
+  own, which then needs a relay that holds your team's APNs key (`cmd/pushrelay`, `deploy/pushrelay/`). To let an
+  Android app's phones in, add `android:<applicationId>` to the whole list, which replaces the default (e.g.
+  `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp,android:com.example.familyhub`); no default
+  names one. An Android phone then registers for confirmations and forms sealed to the device (docs/PUSH.md,
+  "Android"). Before you add it, every iPhone on the hub must run Family Hub AI 1.4.0 or later (older versions fail to
+  read a device list with an Android phone). Taking the entry out again stops those phones' device keys only: the
+  Android app stays signed in, so delete its passkey to cut a phone off. Never set `FH_APP_ATTEST_APP_IDS=none` to
+  let an Android app in: it switches App Attest off for the iPhone app too.
 - The hub signs its requests to the relay with `data/hub/keys/push-relay.key`, which it makes at its first start
   (Ed25519, 0600), and makes the call capabilities with `data/hub/keys/call-cap.key` (32 random bytes, 0600). Both are
   in the folder, so the backup below covers them; a lost relay key is made again and changes nothing but the hub's
@@ -890,7 +898,7 @@ The hub reads `FH_*` variables (compose.yml sets most of them):
 | `FH_APP_ATTEST_APP_IDS` | `V79UBK43S9.com.devxpro.familyhub` | the iPhone apps the app connect accepts, proven by Apple's App Attest: `,`-separated `<TEAMID>.<bundle id>`, or `none` to switch the check off. The default is the official app (see App Attest) |
 | `FH_APP_ATTEST_DEVELOPMENT` | `off` | `on` or `off`: `on` also accepts an app run from Xcode on a device (Apple's development environment) |
 | `FH_PUSH_RELAY` | `https://push.devxpro.net` | the push relay that sends the iPhone app's notifications and calls, or `off` (see Pushes and calls) |
-| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios` or `watchos`, each at most once |
+| `FH_APP_BUNDLES` | `ios:com.devxpro.familyhub,watchos:com.devxpro.familyhub.watchkitapp` | the apps whose devices may register for pushes: `,`-separated `<platform>:<bundle id>`, platform `ios`, `watchos` or `android` (its applicationId; none by default), each at most once |
 | `FH_OPERATOR_LINKS` | `off` | `on` or `off`: `on` adds `hub admin issue-link device <person-id>` (see The iPhone app). For a demo server only |
 | `FH_APP_CONNECT` | `on` | `on` or `off`: `off` leaves app connect out of the discovery document and the routes, so the iPhone app signs in by a pasted device link (see The iPhone app). For a demo server only; empty is `on` |
 
