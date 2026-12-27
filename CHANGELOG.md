@@ -41,6 +41,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   a replay and the sealed-only payload are the same; only Apple's answers count towards the bad-token block. FCM's TTL
   is at most a day. `/v1/info` leaves `topics` out on a relay without APNs.
 
+### Changed
+
+- **Gatekeeper v0.13.0** (the Go module and the web UI package). The UI can offer the app to an Android phone
+  (`appLinks.android`, which the hub does not set yet) and, where Apple and Google name a passkey differently, uses
+  Google's word in Ukrainian, Dutch, Polish, Brazilian Portuguese and Traditional Chinese. Texts only: the passkeys
+  page's title and the texts the iPhone app points to by name are unchanged, and the Go code is v0.12.1's.
+
 ## [1.21.0] - 2026-12-26
 
 A confirmation can ask the person's iPhone to **mint** a bundle (make a password itself and save it sealed to the
