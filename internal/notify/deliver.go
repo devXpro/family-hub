@@ -53,6 +53,7 @@ type outcome struct {
 	retryAfter time.Duration // the relay's Retry-After, or the rest of a pause
 	pause      bool          // the relay refuses the hub's pushes of env (Apple refuses its key)
 	env        string        // the device's environment
+	fcm        bool          // an Android phone's push, through FCM
 }
 
 // Deliver runs one round of item id when it is due: the checks and the devices at the first round, then a push to
@@ -166,12 +167,25 @@ func (s *Service) pushRound(ctx context.Context, it Item, sendable []int, now ti
 	}
 	wg.Wait()
 
+	// The next round: the backoff, or a relay's Retry-After or pause when it is longer. An Android phone's (another
+	// relay's, another operator's) counts only when no other device is still to get the item: it never holds back an
+	// iPhone's retry, and the Android phone is tried with the iPhone's, its pause still kept by push.
 	retryAt := now.Add(backoff(it.Attempts))
+	var fcmAt time.Time
+	others := false
 	for _, o := range outcomes {
 		if o.pause {
 			s.pause(o.env, now)
 		}
+		if o.fcm {
+			fcmAt = laterOf(fcmAt, now.Add(o.retryAfter))
+			continue
+		}
+		others = others || o.status == TargetPending
 		retryAt = laterOf(retryAt, now.Add(o.retryAfter))
+	}
+	if !others {
+		retryAt = laterOf(retryAt, fcmAt)
 	}
 	return s.merge(ctx, it.ID, outcomes, retryAt)
 }
@@ -370,7 +384,7 @@ func (s *Service) alive(ctx context.Context, d Device) (bool, error) {
 }
 
 // push sends item it to target t once and says what became of it.
-func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string, now time.Time) outcome {
+func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string, now time.Time) (o outcome) {
 	log := s.log.With(zap.String("notification", it.ID), zap.String("device", t.Device))
 	d, err := s.Store.GetDevice(ctx, t.Device)
 	if errors.Is(err, core.ErrNotFound) {
@@ -399,6 +413,7 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 		return outcome{status: TargetFailed}
 	}
 	android := d.Platform == PlatformAndroid
+	defer func() { o.fcm = android }()
 	shape, pause := pushType, d.Env
 	if android {
 		shape, pause, topic = shapeFCM, pauseFCM, d.Bundle
@@ -431,7 +446,7 @@ func (s *Service) push(ctx context.Context, it Item, t Target, moduleName string
 	}
 	ans, err := relay.Send(sctx, req)
 	if err != nil {
-		o := s.refused(log, err)
+		o = s.refused(log, err)
 		o.env = pause
 		return o
 	}
