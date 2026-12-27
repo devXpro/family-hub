@@ -1,13 +1,17 @@
-// Package wellknown serves the hub's public documents for its iPhone app, by MCP Gatekeeper's docs/NATIVE.md:
+// Package wellknown serves the hub's public documents for its iPhone and Android apps, by MCP Gatekeeper's
+// docs/NATIVE.md:
 //
 //   - GET /.well-known/apple-app-site-association: the app ids of FH_APPLE_APP_IDS, for universal links on /join
 //     (invites, device links and recovery links) and for shared web credentials (passkeys). Without app ids the path
 //     is not served (the engine's JSON 404).
+//   - GET /.well-known/assetlinks.json: Android's counterpart (Digital Asset Links), for the Android app the hub
+//     serves (core.AndroidApp): its applicationId and signing certificate digests, for verified app links on /join.
+//     Without that app the path is not served.
 //   - GET /.well-known/family-hub: the discovery document an app reads before signing in: the hub's name, release,
 //     API level and app-link settings, and the gatekeeper's part. Without the gatekeeper's part the path is not
 //     served: a half document would tell an app the hub is ready for it.
 //
-// Both hold nothing secret, need no session, are answered on the hub's one listener and never redirect.
+// All hold nothing secret, need no session, are answered on the hub's one listener and never redirect.
 package wellknown
 
 import (
@@ -28,8 +32,9 @@ import (
 
 // The paths.
 const (
-	AASAPath      = "/.well-known/apple-app-site-association"
-	DiscoveryPath = "/.well-known/family-hub"
+	AASAPath       = "/.well-known/apple-app-site-association"
+	AssetLinksPath = "/.well-known/assetlinks.json"
+	DiscoveryPath  = "/.well-known/family-hub"
 )
 
 // Version is the hub's release, without the "v" of its tag: the discovery document's "version", shown by an app and
@@ -45,9 +50,16 @@ var FormFields = []string{contract.FieldTextarea, contract.FieldEmoji, contract.
 // that breaks an existing app.
 const APILevel = 1
 
-// aasaCache is the AASA's Cache-Control: short, so a change of FH_APPLE_APP_IDS reaches the clients soon. Apple's
-// CDN keeps its own copy on its own schedule.
+// aasaCache is the AASA's Cache-Control, and the asset links': short, so a change of the settings reaches the clients
+// soon. Apple's CDN and Google's verifier keep their own copies on their own schedules.
 const aasaCache = "public, max-age=300"
+
+// appLinksRelation is the one statement of the asset links: the app may open the hub's links that its own intent
+// filters claim, the counterpart of the AASA's applinks (the app claims /join only). Android's credential sharing
+// (delegate_permission/common.get_login_creds, the AASA's webcredentials) is left out: a passkey the platform makes
+// for an app is signed for the origin android:apk-key-hash:…, which the gatekeeper does not accept, so the Android app
+// signs in with its own authenticator, as the iPhone app does on a hub not built into it.
+const appLinksRelation = "delegate_permission/common.handle_all_urls"
 
 // joinComponent is the only universal-link path: invites, device links and recovery links are all /join#t=<token>.
 // No "#" key: any fragment matches, and the app gets the whole URL.
@@ -117,6 +129,8 @@ type Options struct {
 	Name string
 	// Links are the app-link settings (config.Config.AppLinks).
 	Links core.AppLinks
+	// Android is the Android app (config.Config.AndroidApp); none leaves the asset links unserved.
+	Android core.AndroidApp
 	// Gatekeeper is the gatekeeper's part of the discovery document; nil leaves the document unserved.
 	Gatekeeper *Gatekeeper
 	// Push is the discovery document's push.
@@ -127,8 +141,9 @@ type Options struct {
 
 // Routes serves the documents; it is a core.RouteRegistrar.
 type Routes struct {
-	aasa      []byte // nil: no app ids, the path is not served
-	discovery []byte // nil: no gatekeeper part, the path is not served
+	aasa       []byte // nil: no app ids, the path is not served
+	assetLinks []byte // nil: no Android app, the path is not served
+	discovery  []byte // nil: no gatekeeper part, the path is not served
 }
 
 // New renders the documents once: they change only with the configuration, which a restart applies.
@@ -146,6 +161,17 @@ func New(o Options) (*Routes, error) {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
 		rt.aasa = b
+	}
+	if a := o.Android; a.On() {
+		b, err := json.Marshal([]any{map[string]any{
+			"relation": []string{appLinksRelation},
+			"target": map[string]any{"namespace": "android_app", "package_name": a.Package,
+				"sha256_cert_fingerprints": a.CertDigests},
+		}})
+		if err != nil {
+			return nil, fmt.Errorf("wellknown: %w", err)
+		}
+		rt.assetLinks = b
 	}
 	if o.Gatekeeper != nil {
 		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
@@ -182,6 +208,11 @@ func (rt *Routes) RegisterRoutes(r *gin.Engine) {
 		r.GET(AASAPath, serve)
 		r.HEAD(AASAPath, serve)
 	}
+	if rt.assetLinks != nil {
+		serve := document(rt.assetLinks, aasaCache)
+		r.GET(AssetLinksPath, serve)
+		r.HEAD(AssetLinksPath, serve)
+	}
 	if rt.discovery != nil {
 		r.GET(DiscoveryPath, document(rt.discovery, "no-store"))
 	}
@@ -198,18 +229,19 @@ func document(body []byte, cache string) gin.HandlerFunc {
 type params struct {
 	fx.In
 
-	Links      core.AppLinks `optional:"true"`
-	Gatekeeper *Gatekeeper   `optional:"true"`
-	Push       notify.Config `optional:"true"`
+	Links      core.AppLinks   `optional:"true"`
+	Android    core.AndroidApp `optional:"true"`
+	Gatekeeper *Gatekeeper     `optional:"true"`
+	Push       notify.Config   `optional:"true"`
 }
 
-// Module provides the documents' routes to the hub (group "routes"). core.AppLinks and the gatekeeper's part
-// (*Gatekeeper) are optional: without them nothing is served.
+// Module provides the documents' routes to the hub (group "routes"). core.AppLinks, core.AndroidApp and the
+// gatekeeper's part (*Gatekeeper) are optional: without them nothing is served.
 var Module = fx.Module("wellknown",
 	fx.Provide(fx.Annotate(
 		func(p params) (core.RouteRegistrar, error) {
-			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper,
-				Push: p.Push.On(), FCM: p.Push.Bundles[notify.PlatformAndroid] != ""})
+			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Android: p.Android,
+				Gatekeeper: p.Gatekeeper, Push: p.Push.On(), FCM: p.Push.Bundles[notify.PlatformAndroid] != ""})
 		},
 		fx.ResultTags(`group:"routes"`),
 	)),

@@ -459,13 +459,7 @@ func TestBundleClosesAResponseBrokenOff(t *testing.T) {
 					Arguments: map[string]any{"folder": "x"}})
 				require.NoError(t, err)
 				assert.Equal(t, "notes in x", res.Content[0].(*mcp.TextContent).Text)
-				var ended any
-				for _, l := range b.moduleCalls() {
-					if m := l.ContextMap(); m["module"] == "photos" {
-						ended = m["answer_end"]
-					}
-				}
-				assert.Equal(t, answerCutShort, ended)
+				assert.Equal(t, answerCutShort, b.moduleCallLine(t, "photos")["answer_end"])
 			})
 		}
 	}
@@ -743,12 +737,7 @@ func TestBundleKeepsMessagesWithinTheClientsNesting(t *testing.T) {
 				Arguments: map[string]any{"folder": "x"}})
 			require.NoError(t, err, "the connection stays for every other module")
 			assert.Equal(t, "notes in x", res.Content[0].(*mcp.TextContent).Text)
-			var line map[string]any
-			for _, l := range b.moduleCalls() {
-				if l.ContextMap()["module"] == "photos" {
-					line = l.ContextMap()
-				}
-			}
+			line := b.moduleCallLine(t, "photos")
 			if tc.end == "" {
 				assert.NotContains(t, line, "answer_end")
 			} else {
@@ -856,13 +845,7 @@ func TestBundleRewritesRenamedToolsInAnswers(t *testing.T) {
 			assert.Equal(t, map[string]any{"next": "photos_album_list", "data": "album_list",
 				"hint": map[string]any{"tool": "photos_album_show"}}, res.StructuredContent)
 			assert.Equal(t, "album_list", res.Meta["t"], "nor _meta")
-			var line map[string]any
-			for _, l := range b.moduleCalls() {
-				if m := l.ContextMap(); m["module"] == "photos" {
-					line = m
-				}
-			}
-			assert.EqualValues(t, 4, line["renamed"])
+			assert.EqualValues(t, 4, b.moduleCallLine(t, "photos")["renamed"])
 		})
 	}
 

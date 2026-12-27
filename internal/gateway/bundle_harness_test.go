@@ -409,6 +409,22 @@ func (b *bundleHarness) moduleCalls() []observer.LoggedEntry {
 	return out
 }
 
+// moduleCallLine is the fields of the last "module call" line of a call to module, waited for: the bundle writes it
+// once the call is over, which can be after the client read the response of an event stream.
+func (b *bundleHarness) moduleCallLine(t *testing.T, module core.ModuleID) map[string]any {
+	t.Helper()
+	var line map[string]any
+	require.Eventually(t, func() bool {
+		for _, l := range b.moduleCalls() {
+			if m := l.ContextMap(); m["module"] == string(module) {
+				line = m
+			}
+		}
+		return line != nil
+	}, failsafe, 10*time.Millisecond, "the module call line of %s", module)
+	return line
+}
+
 // toolCalls are the tools/call requests module m got.
 func toolCalls(m *fakeModule) []received {
 	var out []received

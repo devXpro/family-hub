@@ -150,7 +150,8 @@ to some addresses, never lock one out.
   and the person on a demo is the superadmin, so the link gives the superadmin's full role: a demo server must hold
   nothing else (no real family, no real module data).
 - **App connect off** (`FH_APP_CONNECT=off`, on by default, for a demo server only): the hub then has neither app connect
-  nor App Attest (which guards its exchange), so the app signs in only by a device link it redeems itself; nothing else
+  nor App Attest (which guards its exchange), nor the Android app's Key Attestation (so it fetches no revocation list),
+  so the app signs in only by a device link it redeems itself; nothing else
   in the sign-in changes, and the link, the person's key and the session header are as before.
 - The socket file is 0600 (directory 0700 if the hub creates it); the server checks the peer's uid (`SO_PEERCRED` /
   `LOCAL_PEERCRED`): only the hub's user and root get in. A socket that still answers is never replaced (a second hub
@@ -1238,7 +1239,7 @@ so no message of one kind reads as another.
   its next round, within a minute (their entries stay until deleted). The Android app's passkey and session stay, and
   a capability it already took still reads that open confirmation until it ends; to cut a phone off, delete its
   passkey. Never set `FH_APP_ATTEST_APP_IDS=none` to let an Android app in: it switches App Attest off for the iPhone
-  app too.
+  app too; the Android app's own way through app connect is `FH_APP_ANDROID_CERT_DIGESTS` ("App connect" below).
 - **A person left out of the module** ("Module access per person" below) decides nothing more of it, even with a
   capability their phone already holds. Every round of a confirmation (and of an alert or a call) checks that the
   owner has not left the person out of the module (`core.ModuleRegistry.Allowed`) and ends it `refused`/`no_access`
@@ -2384,15 +2385,17 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
   Mongo connection string lives only in a file (`FH_MONGO_URI_FILE`).
 - The `store` is decorated so every audit entry carries its actor's name as it was (also inside transactions).
 
-### Public documents for the iPhone app
+### Public documents for the iPhone and Android apps
 
-`internal/wellknown`, `internal/web`, `internal/core/applinks.go`. Settings in INSTALL.md, "The iPhone app".
+`internal/wellknown`, `internal/web`, `internal/core/applinks.go`, `internal/core/android.go`. Settings in INSTALL.md,
+"The iPhone app" and "The Android app".
 
 | Endpoint or page | Reveals | Notes |
 |---|---|---|
 | `GET /.well-known/apple-app-site-association` (only with `FH_APPLE_APP_IDS`) | the app ids (`<TEAMID>.<bundle id>`) the operator chose, and that `/join` opens the app | public by design (Apple's CDN fetches it); no session, no cookie, nothing per person; `404` when unset; the exact path answers `200` without a redirect, `Cache-Control: public, max-age=300` |
+| `GET /.well-known/assetlinks.json` (only with an Android app: `android:` in `FH_APP_BUNDLES` and `FH_APP_ANDROID_CERT_DIGESTS`) | the Android app's applicationId and signing certificate digests, which its APK shows anyway | Digital Asset Links, one statement, `delegate_permission/common.handle_all_urls` (verified app links; the app's own intent filters claim `/join` only); no `get_login_creds`, since the gatekeeper accepts no `android:apk-key-hash:` origin; by the AASA's rules otherwise: `404` when unset, `200` at the exact path without a redirect, `GET` and `HEAD`, the same `Cache-Control` |
 | `GET /.well-known/family-hub` (discovery) | the product name, the release, the app API level, the app-link settings, and the gatekeeper's public sign-in facts (public URL, RP ID, CSRF header name, which native features are on) | everything in it is already visible to any visitor of the web app; `no-store`, `GET` only; served only together with the gatekeeper's part, never as half a document |
-| `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="fh-app-name">`, `<meta name="apple-itunes-app">` in the SPA's page | the app's scheme, App Store page and name | added to `index.html` at start only when set; HTML-escaped; without them the page is the build's, byte for byte |
+| `<meta name="fh-app-scheme">`, `<meta name="fh-app-store-url">`, `<meta name="fh-app-name">`, `<meta name="apple-itunes-app">`, `<meta name="fh-app-android">` in the SPA's page | the app's scheme, App Store page and name, and (`on`) that the app also runs on Android | added to `index.html` at start only when set (`fh-app-android` only with an Android app and a scheme); HTML-escaped; without them the page is the build's, byte for byte |
 | `GET /connect-app` (SPA page; `/connect-app#c=<challenge>&s=<state>`) | nothing: the same `index.html` as every client route | the challenge and the state are in the fragment, which no request, proxy log or `Referer` carries; the page reads them, removes them from the address bar and keeps them in the tab only |
 
 - Every value is checked at start: app ids are `[A-Z0-9]{10}.` and a bundle id; the scheme is an RFC 3986 scheme in
@@ -2463,7 +2466,59 @@ and `webui`, run by the hub's Gin engine; the Cloudflare connect flow is its
       they do not control, or switches it off with `none`. App Attest also gives no identity of the person: it proves
       the app, not who holds the phone. Apple's service rate-limits new keys per device, so a phone that keeps trying
       starts again from the app after a wait.
-    - With `none` the exchange is the plain app connect above, protected by PKCE alone.
+    - With `none` the exchange is the plain app connect above, protected by PKCE alone (a hub with an Android app
+      refuses to start with `none`, below).
+  - **Android Key Attestation at the exchange** (`FH_APP_ANDROID_CERT_DIGESTS` with `android:<applicationId>` in
+    `FH_APP_BUNDLES`, off by default; docs/INSTALL.md, "The Android app"; MCP Gatekeeper's docs/NATIVE.md, "Android Key
+    Attestation"). The Android app's counterpart of App Attest, next to it: the exchange then takes either proof, told
+    apart by `attestation_format`, and refuses a body with neither. The app makes a key in the Android Keystore with
+    the hash of this hub's address, the code and the verifier as its attestation challenge, and sends the key's
+    certificate chain. The hub checks it offline, before the code: the chain up to one of Google's hardware attestation
+    roots (built into the gatekeeper), no certificate of it in Google's revocation list (below), the challenge, a key
+    in the TEE or StrongBox (a software key is refused), a locked bootloader with a verified system, and the app:
+    exactly the configured applicationId, signed only with listed certificates. Any failure is App Attest's single
+    `400 attestation_invalid`, logged with the failed check and `format=android-key`, and it does not use the code up.
+    The audit detail of a good exchange adds `attested_app` (the applicationId) and `attestation_format: android-key`.
+    - **What it stops:** what App Attest stops on the iPhone: another app that claims the scheme, a script, a copy
+      re-signed or rebuilt by anyone else (its chain names its own signing certificate), a stolen code and verifier.
+      It also refuses phones with an unlocked bootloader or a system signed with the user's own key, whose system could
+      name any app; they connect with a device link, an invite or a recovery link.
+    - **What it does not stop:** a phone whose TEE or verified system is compromised; a leaked attestation key that is
+      not in Google's list yet; a person who approves a consent they should not have; an operator who lists the
+      digests of an app they do not control. Like App Attest it proves the app and the phone, not the person, and the
+      device keys the app registers afterwards stay the app's word (above).
+    - **Revocation** (`internal/gatekeeper/androidstatus.go`). Leaked factory attestation keys ("keyboxes") forge any
+      chain, a locked and verified boot included, so the hub checks every certificate of a chain against Google's
+      attestation status list, `https://android.googleapis.com/attestation/status`. Only a hub with the Android app and
+      app connect on fetches it, and it is the hub's only call to Google: at start (the start does not wait for it),
+      then by the answer's `Cache-Control` (max-age less `Age`), never sooner than 1 hour and never later than 24 hours,
+      6 hours without a max-age; once a list is in, conditionally (`If-None-Match`, `If-Modified-Since`; a `304` keeps
+      it). Why these numbers: Google says the header tells how often to fetch, and that it revokes a leaked key within
+      several days of finding it, so at most a day of delay adds little to that; the hour keeps a short or missing
+      max-age from making the hub fetch a list of megabytes over and over.
+    - **It fails closed.** Until a list has loaded, every certificate counts as revoked: Android app connect is
+      refused (`400 attestation_invalid`, the gatekeeper's one answer), and the hub logs, at most once a minute,
+      `android app connect refused: Google's attestation status list has not loaded yet` with the last fetch error. A
+      failed fetch is retried after 30 seconds, doubling up to 15 minutes (longer when the answer's `Retry-After` asks,
+      up to an hour), each failure logged as a warning.
+    - **The last list stays.** A failed refresh (the network, an answer other than `200`, a body that is no list, more
+      than 32 MiB, a redirect to `http` or to another host, more than 3 redirects) keeps the last list and logs a
+      warning with its age; past 48 hours (two ceilings) the line is an error, "stale": revocations Google published
+      since are not applied. A stale list still refuses everything it names. Failing closed then would lock every
+      Android phone out for an outage of Google's or of the hub's network, which the operator should see in the log and
+      fix instead.
+    - **An empty list never replaces one with entries.** Google's list has named leaked keys for years; an empty one is
+      a glitch on the way, and taking it would drop every revocation until the next refresh. The hub keeps the last
+      list, logs an error ("came back empty") and tries again as after any failure. An empty first list is taken:
+      there is nothing to keep.
+    - `REVOKED` and `SUSPENDED` both refuse. The gatekeeper parses the list (`auth.ParseAndroidStatusList`); the hub
+      keeps it in memory only and swaps it atomically, and stores nothing of it.
+    - **Never set `FH_APP_ATTEST_APP_IDS=none` to let Android in.** It switches App Attest off for the iPhone app, and
+      the Android app does not need it: its digests turn its own proof on. With an Android app the hub refuses to start
+      with `none`: every exchange then needs an attestation, which the iPhone app, told by discovery not to attest,
+      would not send.
+    - The discovery document's gatekeeper part says `"android_key_attestation": true` only while it is on; a hub
+      without the Android app serves the iPhone's document byte for byte, and fetches nothing.
   - The discovery document says `"app_connect": true` in its gatekeeper part.
 - **A wrong `FH_APPLE_APP_IDS`** names someone else's app for universal links and passkeys of this domain: that app
   could then open `/join` links and use the domain's passkeys on its users' devices. Only the operator sets it, in

@@ -26,6 +26,20 @@ describe('readAppLinks', () => {
     expect(readAppLinks(page('<meta name="fh-app-name" content="Family Hub AI" />'))).toBeUndefined()
   })
 
+  it('says the app runs on Android too only with the tag and a scheme', () => {
+    expect(readAppLinks(page('<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-android" content="on" />'))).toEqual({
+      scheme: 'familyhub',
+      android: true,
+    })
+    expect(readAppLinks(page('<meta name="fh-app-scheme" content="familyhub" /><meta name="fh-app-android" content="off" />'))).toEqual({
+      scheme: 'familyhub',
+    })
+    expect(
+      readAppLinks(page('<meta name="fh-app-store-url" content="https://apps.apple.com/app/id42" /><meta name="fh-app-android" content="on" />')),
+    ).toEqual({ appStoreUrl: 'https://apps.apple.com/app/id42' })
+    expect(readAppLinks(page('<meta name="fh-app-android" content="on" />'))).toBeUndefined()
+  })
+
   it('passes nothing without a tag or with an empty one (the mock build, a hub without the app)', () => {
     expect(readAppLinks(page(''))).toBeUndefined()
     expect(readAppLinks(page('<meta name="fh-app-scheme" content="  " /><meta name="fh-app-store-url" content="" />'))).toBeUndefined()
