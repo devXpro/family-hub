@@ -466,11 +466,12 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertTrue(until { address.value as? String == "4pda.to" }, "the pill shows the new domain")
 
         go("refused.example")
-        XCTAssertTrue(app.staticTexts["This address is closed to the browser"].waitForExistence(timeout: 5))
+        let notice = element(app, "live.notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the refusal's line")
+        XCTAssertEqual(notice.label, "This address is closed to the browser")
         XCTAssertEqual(received(log).filter { $0["t"] as? String == "navigate" }.last?["url"] as? String,
                        "https://refused.example")
-        XCTAssertTrue(app.staticTexts["This address is closed to the browser"].waitForNonExistence(timeout: 8),
-                      "the line goes by itself")
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 8), "the line goes by itself")
     }
 
     /// «Cancel» closes the field without sending anything; ↻ sends `reload`.
