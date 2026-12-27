@@ -147,7 +147,8 @@ func New(d Deps, o Options) *Service {
 func (s *Service) now() time.Time { return s.opts.Now().UTC().Truncate(time.Millisecond) }
 
 // OnStart runs the background work: the dispatcher of due items, the outbox and results loops of the modules, the
-// sweeper and the reader of the relay's info.
+// sweeper and the reader of the relay's info (and of the Android relay's, FH_PUSH_RELAY_ANDROID's, with an Android
+// app).
 func (s *Service) OnStart(context.Context) error {
 	if s.Config.On() && s.Relay == nil {
 		s.log.Error("notify: pushes are on but no push relay client is wired; every push fails")
@@ -156,6 +157,9 @@ func (s *Service) OnStart(context.Context) error {
 	s.every(s.opts.SyncEvery, nil, s.syncLoops)
 	s.every(s.opts.SweepEvery, nil, s.sweep)
 	s.every(relayInfoEvery, nil, s.refreshRelayInfo)
+	if s.AndroidRelay != nil && s.Config.Bundles[PlatformAndroid] != "" {
+		s.every(relayInfoEvery, nil, s.refreshAndroidRelayInfo)
+	}
 	return nil
 }
 

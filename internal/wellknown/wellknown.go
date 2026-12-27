@@ -93,8 +93,9 @@ type Discovery struct {
 	// tab; a hub without the key reads as false.
 	Live bool `json:"live"`
 	// FCM says the hub takes an Android device's fcm_token and sends it calls, alerts and confirmations through FCM
-	// (docs/PUSH.md, "Android"): only with Push and an Android app in FH_APP_BUNDLES, and left out otherwise, so the
-	// document of a hub that serves no Android app is as before. A hub without it ignores an fcm_token without a word,
+	// (docs/PUSH.md, "Android"): only with Push and an Android app in FH_APP_BUNDLES, while the relay of its pushes
+	// has not said in GET /v1/info that it sends FCM to other apps or none, and left out otherwise, so the document of
+	// a hub that serves no Android app is as before. A hub without it ignores an fcm_token without a word,
 	// so the Android app sends one only to a hub that says so.
 	FCM bool `json:"fcm,omitempty"`
 }
@@ -123,12 +124,19 @@ type Options struct {
 	Push bool
 	// FCM is the discovery document's fcm.
 	FCM bool
+	// FCMServed, when set, is asked at each request of a document with fcm: false leaves fcm out (the relay of the
+	// Android app's pushes says it does not send to it; notify.Service.FCM).
+	FCMServed func() bool
 }
 
 // Routes serves the documents; it is a core.RouteRegistrar.
 type Routes struct {
 	aasa      []byte // nil: no app ids, the path is not served
 	discovery []byte // nil: no gatekeeper part, the path is not served
+	// noFCM is the discovery document without fcm, served instead of discovery while fcmServed says false; nil when
+	// discovery has no fcm or nothing is asked.
+	noFCM     []byte
+	fcmServed func() bool
 }
 
 // New renders the documents once: they change only with the configuration, which a restart applies.
@@ -148,13 +156,21 @@ func New(o Options) (*Routes, error) {
 		rt.aasa = b
 	}
 	if o.Gatekeeper != nil {
-		b, err := json.Marshal(Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
+		d := Discovery{Name: o.Name, Version: Version, APILevel: APILevel, Gatekeeper: o.Gatekeeper,
 			App: appOf(o.Links), Push: o.Push, WatchAlerts: o.Push,
-			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push, Live: true, FCM: o.Push && o.FCM})
+			TabPins: true, TabPages: true, FormFields: FormFields, Confirm: o.Push, Live: true, FCM: o.Push && o.FCM}
+		b, err := json.Marshal(d)
 		if err != nil {
 			return nil, fmt.Errorf("wellknown: %w", err)
 		}
 		rt.discovery = b
+		if d.FCM && o.FCMServed != nil {
+			d.FCM = false
+			if rt.noFCM, err = json.Marshal(d); err != nil {
+				return nil, fmt.Errorf("wellknown: %w", err)
+			}
+			rt.fcmServed = o.FCMServed
+		}
 	}
 	return rt, nil
 }
@@ -182,7 +198,17 @@ func (rt *Routes) RegisterRoutes(r *gin.Engine) {
 		r.GET(AASAPath, serve)
 		r.HEAD(AASAPath, serve)
 	}
-	if rt.discovery != nil {
+	switch {
+	case rt.noFCM != nil:
+		with, without := document(rt.discovery, "no-store"), document(rt.noFCM, "no-store")
+		r.GET(DiscoveryPath, func(c *gin.Context) {
+			if rt.fcmServed() {
+				with(c)
+			} else {
+				without(c)
+			}
+		})
+	case rt.discovery != nil:
 		r.GET(DiscoveryPath, document(rt.discovery, "no-store"))
 	}
 }
@@ -198,18 +224,24 @@ func document(body []byte, cache string) gin.HandlerFunc {
 type params struct {
 	fx.In
 
-	Links      core.AppLinks `optional:"true"`
-	Gatekeeper *Gatekeeper   `optional:"true"`
-	Push       notify.Config `optional:"true"`
+	Links      core.AppLinks   `optional:"true"`
+	Gatekeeper *Gatekeeper     `optional:"true"`
+	Push       notify.Config   `optional:"true"`
+	Notify     *notify.Service `optional:"true"`
 }
 
 // Module provides the documents' routes to the hub (group "routes"). core.AppLinks and the gatekeeper's part
-// (*Gatekeeper) are optional: without them nothing is served.
+// (*Gatekeeper) are optional: without them nothing is served. With the notification service (*notify.Service), the
+// discovery document's fcm follows what the Android app's relay says (notify.Service.FCM).
 var Module = fx.Module("wellknown",
 	fx.Provide(fx.Annotate(
 		func(p params) (core.RouteRegistrar, error) {
-			return New(Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper,
-				Push: p.Push.On(), FCM: p.Push.Bundles[notify.PlatformAndroid] != ""})
+			o := Options{Name: gatekeeper.Brand.Product, Links: p.Links, Gatekeeper: p.Gatekeeper,
+				Push: p.Push.On(), FCM: p.Push.Bundles[notify.PlatformAndroid] != ""}
+			if p.Notify != nil {
+				o.FCMServed = p.Notify.FCM
+			}
+			return New(o)
 		},
 		fx.ResultTags(`group:"routes"`),
 	)),
