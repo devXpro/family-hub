@@ -1,0 +1,7 @@
+Tarayıcı penceresinde: «Sayfayı yenile» düğmeli bir adres çubuğu, iPhone’unuzdan doğrudan sayfaya yapıştırma ve her dokunuşu gösteren halkalar — sizinkiler ve asistanınızınkiler.
+Kasa: Asistanınız sizi bir siteye kaydedebilir. Parolayı Face ID’den sonra bu iPhone oluşturur ve giriş bilgisi, bu iPhone için mühürlenerek Kasa’ya kaydedilir.
+Kasa’daki «1Password’e taşı…» giriş bilgilerinizi Apple’ın Credential Exchange özelliğiyle 1Password’e veya başka bir parola uygulamasına tek bir Face ID ile taşır.
+Her Claude bağlayıcısı artık kendi hizmetinin adını taşıyor.
+Android telefonlar artık cihaz listesinde görünüyor.
+Bazı özellikler için sunucunuzda Family Hub 1.22.0 veya üstü gerekir.
+İyileştirmeler ve düzeltmeler.

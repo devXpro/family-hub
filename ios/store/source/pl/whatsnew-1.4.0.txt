@@ -1,0 +1,7 @@
+W oknie przeglądarki: pasek adresu z „Odśwież stronę”, wklejanie z iPhone’a prosto na stronę i kręgi pokazujące każde stuknięcie — twoje i asystenta.
+Sejf: asystent może założyć ci konto na stronie. Hasło tworzy iPhone po Face ID, a login zapisuje się w Sejfie, zapieczętowany dla tego iPhone’a.
+„Przenieś do 1Password…” w Sejfie przenosi twoje loginy do 1Password lub innej aplikacji z hasłami przez Credential Exchange od Apple — jednym Face ID.
+Każdy konektor Claude nosi teraz nazwę swojej usługi.
+Telefony z Androidem widać teraz na liście urządzeń.
+Niektóre funkcje wymagają Family Hub 1.22.0 lub nowszego na twoim serwerze.
+Ulepszenia i poprawki.

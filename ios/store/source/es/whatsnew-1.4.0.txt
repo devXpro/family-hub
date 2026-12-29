@@ -1,0 +1,7 @@
+En la ventana del navegador: una barra de direcciones con «Recargar página», pegar desde tu iPhone directamente en la página y anillos que muestran cada toque, tuyo y de tu asistente.
+Caja fuerte: tu asistente puede registrarte en un sitio. El iPhone crea la contraseña tras Face ID y el acceso se guarda en la Caja fuerte, sellado para este iPhone.
+«Mover a 1Password…» en la Caja fuerte pasa tus accesos a 1Password u otra app de contraseñas con Credential Exchange de Apple, con un solo Face ID.
+Cada conector de Claude lleva ahora el nombre de su servicio.
+Los teléfonos Android ya aparecen en la lista de dispositivos.
+Algunas funciones requieren Family Hub 1.22.0 o posterior en tu servidor.
+Mejoras y correcciones.

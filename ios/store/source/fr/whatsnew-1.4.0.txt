@@ -1,0 +1,7 @@
+Dans la fenêtre du navigateur : une barre d’adresse avec « Recharger la page », le collage depuis votre iPhone directement dans la page et des cercles qui montrent chaque toucher, le vôtre et celui de votre assistant.
+Coffre : votre assistant peut vous inscrire sur un site. L’iPhone crée le mot de passe après Face ID, et l’identifiant est enregistré dans le Coffre, scellé pour cet iPhone.
+« Déplacer vers 1Password… » dans le Coffre transfère vos identifiants vers 1Password ou une autre app de mots de passe grâce à Credential Exchange d’Apple, avec un seul Face ID.
+Chaque connecteur Claude porte désormais le nom de son service.
+Les téléphones Android apparaissent désormais dans la liste des appareils.
+Certaines fonctions nécessitent Family Hub 1.22.0 ou ultérieur sur votre serveur.
+Améliorations et corrections.

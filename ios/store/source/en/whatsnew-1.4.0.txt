@@ -1,0 +1,7 @@
+In the browser window: an address bar with “Reload page”, Paste from your iPhone straight into the page, and rings that show every tap — yours and your assistant’s.
+Vault: your assistant can sign you up on a site. This iPhone makes the password after Face ID, and the login is saved in the Vault, sealed to this iPhone.
+“Move to 1Password…” in the Vault moves your logins to 1Password or another password app through Apple’s Credential Exchange, with one Face ID.
+Each service’s Claude connector is now named after the service.
+Android phones now show up in the device list.
+Some features need Family Hub 1.22.0 or later on your server.
+Improvements and fixes.

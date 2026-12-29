@@ -1,0 +1,7 @@
+In het browservenster: een adresbalk met “Pagina vernieuwen”, plakken vanaf je iPhone direct in de pagina en ringen die elke tik tonen, van jou en van je assistent.
+Kluis: je assistent kan je op een site aanmelden. De iPhone maakt het wachtwoord na Face ID en de inloggegevens worden in de Kluis bewaard, verzegeld voor deze iPhone.
+“Meerdere naar 1Password…” in de Kluis zet je inloggegevens over naar 1Password of een andere wachtwoordapp via Apples Credential Exchange, met één Face ID.
+Elke Claude-connector heet nu naar zijn dienst.
+Android-telefoons staan nu in de lijst met apparaten.
+Sommige functies vereisen Family Hub 1.22.0 of nieuwer op je server.
+Verbeteringen en fixes.

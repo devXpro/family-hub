@@ -1,0 +1,7 @@
+Im Browserfenster: eine Adresszeile mit „Seite neu laden“, Einfügen vom iPhone direkt in die Seite und Ringe, die jedes Tippen zeigen – deins und das deines Assistenten.
+Tresor: Dein Assistent kann dich auf einer Website registrieren. Das iPhone erstellt das Passwort nach Face ID, und die Zugangsdaten werden im Tresor gespeichert, für dieses iPhone versiegelt.
+„Mehrere in 1Password…“ im Tresor überträgt deine Zugangsdaten mit Apples Credential Exchange zu 1Password oder einer anderen Passwort-App – mit einem einzigen Face ID.
+Jeder Claude-Connector heißt jetzt wie sein Dienst.
+Android-Telefone erscheinen jetzt in der Geräteliste.
+Einige Funktionen erfordern Family Hub 1.22.0 oder neuer auf deinem Server.
+Verbesserungen und Fehlerbehebungen.

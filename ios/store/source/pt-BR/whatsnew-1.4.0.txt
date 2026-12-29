@@ -1,0 +1,7 @@
+Na janela do navegador: uma barra de endereço com «Recarregar página», colar do iPhone direto na página e anéis que mostram cada toque, seu e do seu assistente.
+Cofre: seu assistente pode criar uma conta para você em um site. O iPhone cria a senha após o Face ID e o login é salvo no Cofre, selado para este iPhone.
+«Mover para o 1Password…» no Cofre passa seus logins para o 1Password ou outro app de senhas pelo Credential Exchange da Apple, com um só Face ID.
+Cada conector do Claude agora leva o nome do seu serviço.
+Celulares Android agora aparecem na lista de dispositivos.
+Alguns recursos requerem Family Hub 1.22.0 ou posterior no seu servidor.
+Melhorias e correções.
