@@ -1,0 +1,2 @@
+Een dienst die je opent vanuit “Diensten” is nu hetzelfde scherm als in zijn eigen tab: “Alles tonen” opent de hele lijst en een rij opent zijn pagina.
+Pagina’s schuiven zoals gewoonlijk op de iPhone, en vegen vanaf de linkerrand gaat terug.

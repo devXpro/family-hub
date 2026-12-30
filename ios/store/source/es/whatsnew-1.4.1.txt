@@ -1,0 +1,2 @@
+Un servicio abierto desde «Servicios» es ahora la misma pantalla que en su propia pestaña: «Mostrar todo» abre la lista completa y una fila abre su página.
+Las páginas se deslizan como siempre en el iPhone, y un deslizamiento desde el borde izquierdo vuelve atrás.

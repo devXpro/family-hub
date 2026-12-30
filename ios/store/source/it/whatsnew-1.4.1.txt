@@ -1,0 +1,2 @@
+Un servizio aperto da «Servizi» ora è la stessa schermata della sua scheda: «Mostra tutti» apre l’intero elenco e una riga apre la sua pagina.
+Le pagine scorrono come di consueto su iPhone, e uno scorrimento dal bordo sinistro torna indietro.

@@ -1,0 +1,2 @@
+«Hizmetler»den açılan bir hizmet artık kendi sekmesindekiyle aynı ekran: «Tümünü göster» listenin tamamını, bir satır da kendi sayfasını açar.
+Sayfalar iPhone’daki alışılmış şekilde kayar, sol kenardan kaydırmak geri döner.

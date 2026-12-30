@@ -1,0 +1,2 @@
+A service opened from Services is now the same screen as in its own tab: “Show all” opens the whole list, and a row opens its page.
+Pages slide in the usual iPhone way, and a swipe from the left edge goes back.

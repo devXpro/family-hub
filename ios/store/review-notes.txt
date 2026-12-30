@@ -31,7 +31,6 @@ Camera: only to scan QR codes (a hub's, a pairing code, a tunnel profile). Face 
 6. PRIVACY AND LINKS
 No ads, no analytics, no tracking. The only developer-run service is a push relay for sealed notifications it cannot read. Privacy policy: https://familyhub.devxpro.net/privacy/ Support: https://familyhub.devxpro.net/support/
 
-7. NEW IN 1.4.0 (demo hub)
-- Vault: Family > Notifications and calls > "Confirm on This iPhone" (Face ID). Services > Vault > Open > "Add a login", fill in, "Add". Then "Move to 1Password…", Face ID, pick Passwords or another app in the system sheet.
-- The FamilyHubCredentials extension is only for this export: iOS needs a credential provider extension declaring Credential Exchange. It holds no logins and fills no passwords.
-- The Browser's live window and an assistant's sign-ups need a family's own Browser module and agent; the demo hub has neither (its tunnel cards say "Unavailable").
+7. NEW IN 1.4.1
+- A service opened from Services is now the same screen as its own tab: "Show all" opens the whole section, a row opens its page (standard push, edge swipe back). Demo mode: Services > Passwords > Open > "Show all (8)", tap a login. Demo hub: Family > Notifications and calls > "Confirm on This iPhone", Services > Vault > Open > "Add a login", tap the login.
+- The FamilyHubCredentials extension (since 1.4.0) only serves "Move to 1Password…" in Vault (Credential Exchange). It holds no logins and fills no passwords.

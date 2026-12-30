@@ -1,0 +1,2 @@
+Um serviço aberto em «Serviços» agora é a mesma tela da sua própria aba: «Mostrar tudo» abre a lista inteira e uma linha abre a sua página.
+As páginas deslizam como de costume no iPhone, e um gesto a partir da borda esquerda volta.

@@ -1,0 +1,2 @@
+Ein Dienst, der aus „Dienste“ geöffnet wird, ist jetzt derselbe Bildschirm wie in seinem eigenen Tab: „Alle zeigen“ öffnet die ganze Liste und eine Zeile ihre Seite.
+Seiten gleiten wie gewohnt auf dem iPhone herein, und ein Wischen vom linken Rand führt zurück.

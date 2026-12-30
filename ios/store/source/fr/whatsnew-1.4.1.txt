@@ -1,0 +1,2 @@
+Un service ouvert depuis « Services » est maintenant le même écran que dans son propre onglet : « Tout afficher » ouvre toute la liste et une ligne ouvre sa page.
+Les pages glissent comme d’habitude sur l’iPhone, et un balayage depuis le bord gauche revient en arrière.

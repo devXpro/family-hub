@@ -1,0 +1,2 @@
+Usługa otwarta z „Usług” to teraz ten sam ekran co w jej własnej karcie: „Pokaż wszystkie” otwiera całą listę, a wiersz — swoją stronę.
+Strony wsuwają się jak zwykle na iPhonie, a przesunięcie od lewej krawędzi wraca.
