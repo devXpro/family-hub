@@ -28,11 +28,8 @@ private struct ModuleTabStack: View {
     var body: some View {
         NavigationStack(path: $path) {
             ModuleTabScreen(model: model, item: item)
-                .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
-                .navigationBarTitleDisplayMode(.large)
                 .toolbar { DemoBadgeItem() }
         }
-        .onChange(of: item.label) { _, label in model.label = label }
         #if DEBUG
         .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
         .task { await ModuleTabDebug.openSection(model) { if path.isEmpty { path.append($0) } } }
@@ -41,7 +38,8 @@ private struct ModuleTabStack: View {
 }
 
 /// A module's screen pushed onto the Services stack ("Open" on its service's page, or a notification for a module
-/// whose tab is not in the bar): the same list its tab shows, in the page's own title.
+/// whose tab is not in the bar): the same `ModuleTabScreen` its tab shows (title, actions, rows, pages, refresh); only
+/// the stack around it differs.
 struct ModuleScreenPage: View {
     let id: String
     @Environment(ActiveHub.self) private var hub
@@ -73,14 +71,12 @@ private struct ModuleScreenContent: View {
 
     var body: some View {
         ModuleTabScreen(model: model, item: item, pushed: true)
-            .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: item.label) { _, label in model.label = label }
     }
 }
 
-/// The tab's content: loading, the error state, the empty state or the list; its reads and its actions, the
-/// document's own actions in the header and the form an action opens.
+/// The tab's content: loading, the error state, the empty state or the list; its large title, its reads and its
+/// actions, the document's own actions in the header and the form an action opens. The module's tab and its screen
+/// pushed from Services both draw this one view.
 private struct ModuleTabScreen: View {
     let model: ModuleTabModel
     let item: ModuleTabItem
@@ -89,8 +85,6 @@ private struct ModuleTabScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    /// A row's tile zooms into its page.
-    @Namespace private var zoom
 
     private var isSelected: Bool { app.tab == (pushed ? .services : .module(item.id)) }
 
@@ -104,6 +98,9 @@ private struct ModuleTabScreen: View {
     var body: some View {
         @Bindable var model = model
         content
+            .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
+            .navigationBarTitleDisplayMode(.large)
+            .onChange(of: item.label) { _, label in model.label = label }
             .refreshable { await model.load(force: true) }
             .task(id: Plan(selected: isSelected, seconds: model.refreshAfter)) { await read() }
             // The app came back to the foreground (or the hub answers again): read at once, whatever the last read's age.
@@ -125,12 +122,8 @@ private struct ModuleTabScreen: View {
             } message: { link in
                 Text(plain: L.Tabs.linkMessage(link.host))
             }
-            .navigationDestination(for: RowPageRoute.self) { route in
-                RowPageView(route: route, list: model)
-                    .navigationTransition(.zoom(sourceID: route.zoomID, in: zoom))
-            }
+            .navigationDestination(for: RowPageRoute.self) { route in RowPageView(route: route, list: model) }
             .navigationDestination(for: SectionPageRoute.self) { route in SectionPageView(route: route, model: model) }
-            .environment(\.tabZoom, zoom)
             .toolbar {
                 if let actions = model.screen?.actions, !actions.isEmpty {
                     ToolbarItemGroup(placement: .primaryAction) {
@@ -299,16 +292,6 @@ private struct TabEmptyView: View {
     }
 }
 
-extension EnvironmentValues {
-    /// The namespace a row's tile zooms from into its page (`ModuleTabScreen`).
-    @Entry var tabZoom: Namespace.ID?
-}
-
-extension RowPageRoute {
-    /// The id a row's tile and its page's zoom share.
-    var zoomID: String { "\(section).\(row)" }
-}
-
 /// A row (the polish's SPEC §2.1): its lead or emoji tile in the leading column, the title in at most two lines, and a
 /// meta line under it: the detail, « · », the subtitle, the badge, and at the trailing edge the people as pills. What
 /// a tap does follows `TabScreen.Row.routing`: its page, its link (the host first), its `tap` action, or the menu of
@@ -319,7 +302,6 @@ struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
     let column: LeadColumn?
-    @Environment(\.tabZoom) private var zoom
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -344,7 +326,7 @@ struct TabRowView: View {
     private var key: String { "\(row.section).\(row.id)" }
 
     private var look: some View {
-        WholePointHeight { RowContent(row: row, column: column, zoom: row.page ? zoom : nil) }
+        WholePointHeight { RowContent(row: row, column: column) }
             .accessibilityIdentifier("row.\(key)")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lookHeight = $0 }
     }
@@ -573,8 +555,6 @@ extension VerticalAlignment {
 struct RowContent: View {
     let row: TabScreen.Row
     let column: LeadColumn?
-    /// The namespace the row's tile zooms from into its page; nil: no zoom.
-    var zoom: Namespace.ID?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -593,7 +573,7 @@ struct RowContent: View {
     var body: some View {
         AdaptiveHStack(alignment: .rowLead, spacing: 12) {
             if let column, row.lead != nil || row.emoji != nil || !typeSize.isAccessibilitySize {
-                tile(column)
+                RowLead(lead: row.lead, emoji: row.emoji, rowID: row.id, column: column)
                     // Stacked above the title (accessibility sizes), the tile gets 8 pt more room under the card's top
                     // edge.
                     .padding(.top, typeSize.isAccessibilitySize ? 8 : 0)
@@ -626,15 +606,6 @@ struct RowContent: View {
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
-    }
-
-    @ViewBuilder private func tile(_ column: LeadColumn) -> some View {
-        let lead = RowLead(lead: row.lead, emoji: row.emoji, rowID: row.id, column: column)
-        if let zoom {
-            lead.matchedTransitionSource(id: RowPageRoute(section: row.section, row: row.id).zoomID, in: zoom)
-        } else {
-            lead
-        }
     }
 
     /// The detail, the subtitle and the badge, the people at the trailing edge: 10 pt under the title, or a 24 pt line

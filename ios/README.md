@@ -81,8 +81,8 @@ nothing and opens no form). A section with `preview` shows its first rows and «
 `SectionPageView` (the section's rows from the same document, a local search over title, subtitle and detail, the
 footer). The row page (`RowPageView`) has a 64 pt tile, a large bold title, 50 pt glass buttons (the first tinted with
 the accent, the others neutral; the running one spins and all wait), the facts in a card, each destructive action as
-a card row of its own, pull to refresh, and a zoom from the row's tile. DEBUG: `-fakeTabSection <module>:<section>`
-pushes a section's page and `-fakeTabSearch <text>` fills its search (`TabPolishUITests`).
+a card row of its own, and pull to refresh; it opens with the standard push and the edge swipe goes back. DEBUG:
+`-fakeTabSection <module>:<section>` pushes a section's page and `-fakeTabSearch <text>` fills its search (`TabPolishUITests`).
 
 **People and pages** (hub 1.13, discovery `tab_pages` and `form_fields`). A row's `people` are drawn with the palette of
 HubKit's `PeoplePalette` (a person's colour is `palette[fnv1a32(utf8(id)) % 8]`, light and dark hex, tested against the
@@ -181,8 +181,9 @@ shown in place or in the sheet loses its push banner (`PushCenter.hidesBanner`).
 **Pins.** A hub whose discovery says `tab_pins` keeps a per-person pin for each module tab (`tab.pinned` in the account,
 `GET /api/me/tabs`, `PUT /api/me/tabs/{module}`; default off): the tab bar holds only the pinned ones
 (`ActiveHub.moduleTabs`), while `ActiveHub.moduleScreens` lists every module with a tab. An older hub has no pins and
-every tab is in the bar. A service's page has «Open» (pushes `ModuleScreenPage`, the same list the tab shows, onto the
-Services stack, `ServicesRoute.screen`) and, on a hub with pins, the «Show in tab bar» switch (optimistic,
+every tab is in the bar. A service's page has «Open» (pushes `ModuleScreenPage`, the same `ModuleTabScreen` the tab
+shows, onto the Services stack, `ServicesRoute.screen`; the stack's path is a `NavigationPath`, so the screen's «Show
+all», row pages and section search push as in the tab) and, on a hub with pins, the «Show in tab bar» switch (optimistic,
 `ServicesModel.setPinned`). A tapped notification opens the module's tab, else (a tab that is not pinned) its screen in
 Services (`opensScreen`), else its service page (`opensService`); a link in it still shows its host first. The page's
 address, the ChatGPT/Claude buttons and the connections are one section, collapsed by default, whose header says «Connected:

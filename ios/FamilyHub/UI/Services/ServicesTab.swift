@@ -24,7 +24,9 @@ enum ServicesRoute: Hashable {
 private struct ServicesRoot: View {
     let app: AppModel
     @State private var model: ServicesModel
-    @State private var path: [ServicesRoute] = ServicesDebug.path
+    /// Any route, not only `ServicesRoute`: a module's screen pushed here pushes its own rows' and sections' pages
+    /// (`RowPageRoute`, `SectionPageRoute`), as in its tab. A typed path would swallow those links.
+    @State private var path = NavigationPath(ServicesDebug.path)
 
     init(hub: ActiveHub, app: AppModel) {
         self.app = app
@@ -38,7 +40,7 @@ private struct ServicesRoot: View {
                 .toolbar { DemoBadgeItem() }
                 .navigationDestination(for: ServicesRoute.self) { route in
                     switch route {
-                    case .service(let id): ServiceView(id: id, model: model, home: { path = [] })
+                    case .service(let id): ServiceView(id: id, model: model, home: { path = NavigationPath() })
                     case .screen(let id): ModuleScreenPage(id: id)
                     case .bundle: BundleView(model: model)
                     }
@@ -50,13 +52,13 @@ private struct ServicesRoot: View {
         // `AppModel.openModule` for a module without a tab: its card.
         .onChange(of: app.opensService, initial: true) { _, id in
             guard let id else { return }
-            path = [.service(id)]
+            path = NavigationPath([ServicesRoute.service(id)])
             app.opensService = nil
         }
         // `AppModel.openModule` for a module whose tab is not pinned: its screen.
         .onChange(of: app.opensScreen, initial: true) { _, id in
             guard let id else { return }
-            path = [.screen(id)]
+            path = NavigationPath([ServicesRoute.screen(id)])
             app.opensScreen = nil
         }
     }
