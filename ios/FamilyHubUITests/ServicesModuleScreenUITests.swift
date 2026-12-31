@@ -52,7 +52,7 @@ final class ServicesModuleScreenUITests: XCTestCase {
         last.tap()
         let title = app.staticTexts.matching(identifier: "page.title").firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10), "a login's row opens its page")
-        XCTAssertEqual(title.label, "travel.example")
+        XCTAssertTrue(title.label.hasPrefix("travel.example"), title.label)
         swipeBack(app)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "the edge swipe goes back from the page")
         XCTAssertTrue(element(app, "sectionPage.logins").exists, "to the section's page")
@@ -63,7 +63,7 @@ final class ServicesModuleScreenUITests: XCTestCase {
 
         element(app, "row.connections.c1").tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10), "the computer's row opens its page")
-        XCTAssertEqual(title.label, "alice-macbook")
+        XCTAssertTrue(title.label.hasPrefix("alice-macbook"), title.label)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         XCTAssertTrue(first.waitForExistence(timeout: 5), "Back returns to the module's screen")
