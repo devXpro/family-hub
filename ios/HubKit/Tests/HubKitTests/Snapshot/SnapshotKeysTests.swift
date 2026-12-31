@@ -26,6 +26,8 @@ struct SnapshotKeysTests {
         "color", "initial", "lead", "lead.key", "monogram", "preview", "symbol", "tag", "tap",
         // Discovery's `live` (the hub serves the live session viewer, UI0 §2.3): a flag, not a session.
         "live",
+        // Discovery's «Screen = one frame» flags (hub v1.24.0): what the hub supports, never a rev.
+        "tab_etag", "tab_pages_batch", "tab_action_page",
     ]
 
     /// Keys that must never be on disk.

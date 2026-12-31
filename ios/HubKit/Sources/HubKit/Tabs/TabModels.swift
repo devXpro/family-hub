@@ -661,12 +661,24 @@ public struct TabActionResult: Sendable, Hashable, Codable {
     /// A live session the action just made (UI0 §1.2): the app opens its viewer instead of the toast. Nil: none, a
     /// malformed id, and from a hub that predates it.
     public var live: String?
+    /// The rev of `document` (hub `tab_etag`): a later read of the same bytes is a 304.
+    public var documentRev: String?
+    /// The row's page right after the action (asked for with `page=1`, hub `tab_action_page`).
+    public var page: TabPage?
+    public var pageRev: String?
+    /// The row is gone after the action: its page goes back to the list.
+    public var pageGone: Bool
 
-    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil, live: String? = nil) {
+    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil, live: String? = nil,
+                documentRev: String? = nil, page: TabPage? = nil, pageRev: String? = nil, pageGone: Bool = false) {
         self.document = document
         self.toast = toast
         self.confirm = confirm
         self.live = live
+        self.documentRev = documentRev
+        self.page = page
+        self.pageRev = pageRev
+        self.pageGone = pageGone
     }
 
     public init(from decoder: Decoder) throws {
@@ -675,9 +687,22 @@ public struct TabActionResult: Sendable, Hashable, Codable {
         toast = try c.decodeIfPresent(String.self, forKey: .toast).flatMap { $0.isEmpty ? nil : $0 }
         confirm = (try? c.decodeIfPresent(String.self, forKey: .confirm))?.flatMap { $0.isEmpty ? nil : $0 }
         live = (try? c.decodeIfPresent(String.self, forKey: .live))?.flatMap { TabAction.isLiveSession($0) ? $0 : nil }
+        func rev(_ key: CodingKeys) -> String? {
+            (try? c.decodeIfPresent(String.self, forKey: key))?.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        documentRev = document == nil ? nil : rev(.documentRev)
+        // A page that does not decode is as none: the app reads it itself.
+        page = (try? c.decodeIfPresent(TabPage.self, forKey: .page)) ?? nil
+        pageRev = page == nil ? nil : rev(.pageRev)
+        pageGone = page == nil && ((try? c.decodeIfPresent(Bool.self, forKey: .pageGone)) ?? nil) == true
     }
 
-    enum CodingKeys: String, CodingKey { case document, toast, confirm, live }
+    enum CodingKeys: String, CodingKey {
+        case document, toast, confirm, live, page
+        case documentRev = "document_rev"
+        case pageRev = "page_rev"
+        case pageGone = "page_gone"
+    }
 }
 
 /// The limits of the tab redesign's contract that the app enforces when it draws.

@@ -112,9 +112,19 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     /// tab's `live` action and `TabActionResult.live` open the native viewer. A missing key is false: the app opens the
     /// module's tab instead.
     public var live: Bool
+    /// «Screen = one frame» (hub v1.24.0; a missing key is false, and the app keeps its older flow for that part):
+    /// `ETag` / `If-None-Match` → 304 on the tab, a page and a form, and the revs in answers.
+    public var tabETag: Bool
+    /// `GET …/tab/pages`: the pages of up to 20 rows in one read.
+    public var tabPagesBatch: Bool
+    /// `page=1` on an action or a form attaches the row's page to the answer.
+    public var tabActionPage: Bool
 
     enum CodingKeys: String, CodingKey {
         case name, version, gatekeeper, app, push, confirm, live
+        case tabETag = "tab_etag"
+        case tabPagesBatch = "tab_pages_batch"
+        case tabActionPage = "tab_action_page"
         case tabPages = "tab_pages"
         case formFields = "form_fields"
         case apiLevel = "api_level"
@@ -124,7 +134,11 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
 
     public init(name: String, version: String, apiLevel: Int, gatekeeper: Gatekeeper, app: AppLinks? = nil,
                 push: Bool = false, watchAlerts: Bool = false, tabPins: Bool = false, confirm: Bool = false,
-                tabPages: Bool = false, formFields: [String] = [], live: Bool = false) {
+                tabPages: Bool = false, formFields: [String] = [], live: Bool = false, tabETag: Bool = false,
+                tabPagesBatch: Bool = false, tabActionPage: Bool = false) {
+        self.tabETag = tabETag
+        self.tabPagesBatch = tabPagesBatch
+        self.tabActionPage = tabActionPage
         self.name = name
         self.version = version
         self.apiLevel = apiLevel
@@ -153,6 +167,9 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
         tabPages = try c.decodeIfPresent(Bool.self, forKey: .tabPages) ?? false
         formFields = (try? c.decodeIfPresent([String].self, forKey: .formFields)) ?? []
         live = try c.decodeIfPresent(Bool.self, forKey: .live) ?? false
+        tabETag = (try? c.decodeIfPresent(Bool.self, forKey: .tabETag)) ?? nil ?? false
+        tabPagesBatch = (try? c.decodeIfPresent(Bool.self, forKey: .tabPagesBatch)) ?? nil ?? false
+        tabActionPage = (try? c.decodeIfPresent(Bool.self, forKey: .tabActionPage)) ?? nil ?? false
     }
 
     /// The hub's origin (`gatekeeper.public_url`), nil when it is not an https origin.
