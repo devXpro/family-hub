@@ -643,6 +643,13 @@ iPhone app agree. A pin never set is off.
   and `"form_fields": ["textarea","emoji","choice","people"]` (the form field types it validates), both since v1.13.0
   ([docs/CONTRACT.md](CONTRACT.md#row-pages)). A client facing a hub without them opens no row's page and draws no form
   with those types.
+- Since v1.24.0 discovery says `"tab_etag": true`, `"tab_pages_batch": true` and `"tab_action_page": true`
+  ([docs/CONTRACT.md](CONTRACT.md#revisions)): the tab, a row's page and a form carry `ETag: "<rev>"` and answer 304 to
+  an `If-None-Match` that names it (`W/` taken); `GET /api/account/modules/{id}/tab/pages?row=<section>/<row>[/<rev>]`
+  answers the pages of up to 20 rows in one tab read; `page=1` on an action or a form submission with a row attaches
+  that row's page (`page`, `page_rev` or `page_gone`), and every answer with a `document` has its `document_rev`. The
+  apps keep the revs in memory only, next to their copy of the document; the answers stay `no-store`. A client facing
+  a hub without a key keeps today's flow for that part.
 
 Like the notification switches, these are `/api/me` routes: any session of the person (the browser's cookie or the
 app's `Authorization: Session`), the CSRF checks and the per-person write limit on the `PUT`. Pins are not audited. The

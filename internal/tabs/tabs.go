@@ -95,6 +95,10 @@ type Handler struct {
 	log   *zap.Logger
 	now   func() time.Time
 	reads *readLimit
+	// fan is the batch pages' fan-out limit (newFanLimit).
+	fan *readLimit
+	// revKey is the key of the revs (rev.go), drawn at start and kept in memory only.
+	revKey []byte
 	// pinsWarned holds the module/form/field keys whose prefill of a pins field was logged already, and the
 	// module/form/"bundle:"rule keys of the offered bundles it dropped (prefillBundle).
 	pinsWarned sync.Map
@@ -114,7 +118,7 @@ func New(d Deps) *Handler {
 	if now == nil {
 		now = time.Now
 	}
-	return &Handler{Deps: d, log: log, now: now, reads: newReadLimit()}
+	return &Handler{Deps: d, log: log, now: now, reads: newReadLimit(), fan: newFanLimit(), revKey: newRevKey()}
 }
 
 // Params is what the fx module needs. Caller is the gateway's core.ModuleCaller, which must also be a Caller.
@@ -151,6 +155,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/api/account/modules/:id", httpx.Middleware(gkpeople.NoStore), httpx.Middleware(h.Sessions.RequireViewer))
 	g.GET("/tab", h.get)
 	g.GET("/tab/page", h.getPage)
+	g.GET("/tab/pages", h.getPages)
 	g.POST("/tab/action", h.action)
 	g.POST("/tab/export", h.export)
 	g.GET("/forms/:form", h.getForm)
@@ -178,8 +183,9 @@ func (h *Handler) failUpstream(c *gin.Context, m core.ModuleID) {
 		Message: "the module " + string(m) + " did not answer"})
 }
 
-// get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang. A person
-// reads a module's tab 60 times a minute at most (burst 20); past that it is 429 with Retry-After.
+// get is GET /api/account/modules/{id}/tab?lang=<tag>: the module's tab document for the viewer, in lang, with its
+// ETag (304 for an If-None-Match that names it, rev.go). A person reads a module's tab 60 times a minute at most
+// (burst 20); past that it is 429 with Retry-After.
 func (h *Handler) get(c *gin.Context) {
 	m, _, ok := h.tabModule(c)
 	if !ok {
@@ -188,14 +194,14 @@ func (h *Handler) get(c *gin.Context) {
 	if !h.admitRead(c) {
 		return
 	}
-	v := viewer(c)
-	doc, err := h.Caller.Tab(c.Request.Context(), m, v, langOf(c.Query("lang")))
+	v, lang := viewer(c), langOf(c.Query("lang"))
+	doc, err := h.Caller.Tab(c.Request.Context(), m, v, lang)
 	if err != nil {
 		h.failCall(c, m, err)
 		return
 	}
 	h.colorsOf(c.Request.Context(), v.Account.ID).document(&doc)
-	c.JSON(http.StatusOK, doc)
+	h.serveDoc(c, m, revTab, nil, lang, doc)
 }
 
 // pageIDsMessage is the 400 of a row's page asked with ids of the wrong shape.
@@ -203,7 +209,8 @@ const pageIDsMessage = "section and row must both be ids of the form [A-Za-z0-9.
 
 // getPage is GET /api/account/modules/{id}/tab/page?section=<id>&row=<id>&lang=<tag>: the page of a row of the viewer's
 // tab (contract.TabPage), checked like the document. The same checks as get (session, per-person access, a tab, the
-// switch) and the same read limit. 404 gone when the module says the row is gone for the person.
+// switch) and the same read limit, and an ETag as the document's. 404 gone when the module says the row is gone for the
+// person.
 func (h *Handler) getPage(c *gin.Context) {
 	m, _, ok := h.tabModule(c)
 	if !ok {
@@ -217,8 +224,8 @@ func (h *Handler) getPage(c *gin.Context) {
 	if !h.admitRead(c) {
 		return
 	}
-	v := viewer(c)
-	page, err := h.Caller.TabPage(c.Request.Context(), m, v, langOf(c.Query("lang")), section, row)
+	v, lang := viewer(c), langOf(c.Query("lang"))
+	page, err := h.Caller.TabPage(c.Request.Context(), m, v, lang, section, row)
 	if errors.Is(err, gateway.ErrPageGone) {
 		fail(c, http.StatusNotFound, codeGone, "the row is gone")
 		return
@@ -228,7 +235,7 @@ func (h *Handler) getPage(c *gin.Context) {
 		return
 	}
 	h.colorsOf(c.Request.Context(), v.Account.ID).page(&page)
-	c.JSON(http.StatusOK, page)
+	h.serveDoc(c, m, revPage, []string{section, row}, lang, page)
 }
 
 // actionBody is the body of POST .../tab/action.
@@ -243,9 +250,9 @@ const idsMessage = "action must be an id of the form [A-Za-z0-9._:-], 1 to 128 c
 	"both such ids (an action of a row) or both empty (an action of the document)"
 
 // action is POST /api/account/modules/{id}/tab/action?lang=<tag>: runs an action of a row of the viewer's tab, or of
-// the whole document (section and row both ""). 200 {document?, toast?, confirm?} when the module did it (confirm: the
-// hub's id of the confirmation the module named, passConfirm), 422 action_refused with the module's own sentence when
-// it refused.
+// the whole document (section and row both ""). 200 {document?, document_rev?, toast?, confirm?, live?} when the module
+// did it (confirm: the hub's id of the confirmation the module named, passConfirm; with page=1 and a row, the row's page
+// too, withPage), 422 action_refused with the module's own sentence when it refused.
 func (h *Handler) action(c *gin.Context) {
 	started := time.Now() // an answer may name only a confirmation taken from now on (passConfirm)
 	m, _, ok := h.tabModule(c)
@@ -260,9 +267,8 @@ func (h *Handler) action(c *gin.Context) {
 		fail(c, http.StatusBadRequest, codeInvalid, idsMessage)
 		return
 	}
-	v := viewer(c)
-	res, err := h.Caller.TabAction(c.Request.Context(), m, v, langOf(c.Query("lang")),
-		contract.TabActionRequest(body))
+	v, lang := viewer(c), langOf(c.Query("lang"))
+	res, err := h.Caller.TabAction(c.Request.Context(), m, v, lang, contract.TabActionRequest(body))
 	if refusal, ok := errors.AsType[*gateway.TabRefusal](err); ok {
 		fail(c, http.StatusUnprocessableEntity, codeRefused, refusal.Message)
 		return
@@ -271,9 +277,7 @@ func (h *Handler) action(c *gin.Context) {
 		h.failCall(c, m, err)
 		return
 	}
-	h.colorsOf(c.Request.Context(), v.Account.ID).document(res.Document)
-	h.passConfirm(c, m, v, started, &res)
-	c.JSON(http.StatusOK, res)
+	h.answer(c, m, started, lang, body.Section, body.Row, res)
 }
 
 // failCall answers a failed call to a module: a module the registry lost is not found, anything else is upstream.

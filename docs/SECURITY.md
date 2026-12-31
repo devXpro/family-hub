@@ -1482,6 +1482,21 @@ so no message of one kind reads as another.
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
     manifest, never from an answer.
     Every document's actions name only forms the manifest declares (`contract.CheckTabForms`), or it is a 502 too.
+  - *Revisions and batch pages* (CONTRACT.md "Revisions", since v1.24.0). The `ETag` of a tab, a page or a form is
+    an HMAC-SHA256 (16 bytes, base64url) under a 32-byte key drawn from `crypto/rand` at start, kept in memory only
+    and never logged, over the account, the person, the module, the kind of document, its ids, the language and the
+    exact bytes sent: a rev never matches for another person or module (so a 304 tells nobody anything about someone
+    else's documents), cannot be checked offline against a guess of a document holding a code, and dies with the
+    process. `If-None-Match` is compared in constant time. A 304 comes only after every check a 200 passes and after
+    the module answered, costs a tab read, and stays `no-store`. `GET …/tab/pages` runs the single route's checks once
+    (session, visibility, a tab, per-person access, the switch) and asks the module for each row with the viewer's own
+    identity, so a row hidden from the person is `gone` there as on the single route; the ids and revs are checked
+    before anything is asked (1–20 rows, no row twice); 4 calls at a time, 12 s for the whole batch. It takes one tab
+    read and one token per row of a fan-out bucket per person (100, refilled 300 a minute; both or neither, the read
+    given back on a refusal), so a stolen session cannot turn the 60 reads a minute into 20 times as many module
+    calls. The page attached to an action's or a form's answer (`page=1`) is read with the same identity after the
+    module's 200 and takes no tab read: the write limit bounds it. The log of a failed entry names the module and the
+    error, never a page or a rev.
   - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
     person's tab content is stored by the hub (only the person's pins, next).
   - *Forms* (CONTRACT.md "Forms"). `GET /api/account/modules/{id}/forms/{form}?lang=&section=&row=&action=` and

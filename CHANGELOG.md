@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Screen = one frame: revisions, batch pages and the page in the answer** ([docs/CONTRACT.md,
+  "Revisions"](docs/CONTRACT.md#revisions)), all generic and opt-in by the client; modules need nothing new.
+  - `ETag: "<rev>"` on a module's tab, a row's page and a form, and 304 without a body for an `If-None-Match` that
+    names it (`W/` taken). A rev is an HMAC under a key kept in memory, over the person, the module, the document and
+    its exact bytes: never valid for another person or module. A 304 costs a tab read; the answers stay `no-store`.
+  - `GET /api/account/modules/{id}/tab/pages?row=<section>/<row>[/<rev>]…`: the pages of up to 20 rows in one tab read
+    (`page`, `same`, `gone` or `error` each, with the single route's bytes and rev), fanned out to the module's own
+    `GET /hub/v1/tab/page`, 4 at a time within 12 s, plus a fan-out limit of 100 rows (300 a minute) per person.
+  - `page=1` on `POST …/tab/action` and `POST …/forms/{form}` with a row attaches that row's page (`page`,
+    `page_rev`, or `page_gone`); every answer with a `document` has `document_rev`.
+  - Discovery: `"tab_etag"`, `"tab_pages_batch"` and `"tab_action_page"`, all `true`.
+  - Conformance: `tab: two reads, same bytes` and `tab: page, two reads, same bytes` fail a module whose tab or page
+    differs between two reads with no change between them (a third read forgives one tick of a relative time).
+
 ## [1.23.0] - 2026-12-27
 
 ### Added

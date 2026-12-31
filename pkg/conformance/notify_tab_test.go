@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,6 +41,21 @@ type notifyTabFaults struct {
 	exportUnsigned    bool   // POST /hub/v1/tab/export takes any request
 	exportStatus      int    // overrides the 404 of an export of an unknown action
 	exportBody        string // overrides its {"error","message"}
+	// tabTicks and pageTicks make the document (the page) differ on the first that many reads that pass the guard,
+	// then stay: 1 is a relative time that ticks over once, a large number a fresh token on every read.
+	tabTicks, pageTicks int
+	reads               *atomic.Int32 // counts the reads of the tab and the page that pass the guard
+}
+
+// tick is body with a counter in it while the read is one of the first ticks.
+func (n notifyTabFaults) tick(body string, ticks int) string {
+	if n.reads == nil || ticks == 0 {
+		return body
+	}
+	if i := int(n.reads.Add(1)); i <= ticks {
+		return strings.Replace(body, `"A note"`, `"A note `+strconv.Itoa(i)+`"`, 1)
+	}
+	return body
 }
 
 // pageOn reports whether the module serves a page: the tab document then has a row with page: true.
@@ -111,7 +128,7 @@ func notifyTabModule(n notifyTabFaults) faults {
 			if n.tabBody != "" {
 				body = n.tabBody
 			}
-			_, _ = io.WriteString(w, body)
+			_, _ = io.WriteString(w, n.tick(body, n.tabTicks))
 		})
 		if n.pageOn() {
 			page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +142,7 @@ func notifyTabModule(n notifyTabFaults) faults {
 				if n.pageBody != "" {
 					body = n.pageBody
 				}
-				_, _ = io.WriteString(w, body)
+				_, _ = io.WriteString(w, n.tick(body, n.pageTicks))
 			})
 			if n.pageAnyScope {
 				mux.Handle("GET "+contract.PathTabPage, anyScope(page, contract.ScopeTab, contract.ScopeStatus))
@@ -189,10 +206,10 @@ func notifyTabManifest() contract.Manifest {
 func TestRunNotifyAndTab(t *testing.T) {
 	r := runWith(t, notifyTabModule(notifyTabFaults{}), notifyTabManifest())
 	assert.True(t, r.OK(), r.String())
-	assert.Len(t, r.Checks, 24+7+3)
+	assert.Len(t, r.Checks, 24+7+4)
 	for _, name := range []string{"refuse: unsigned outbox", "refuse: wrong scope on outbox", "refuse: outbox with a person",
 		"outbox: get", "outbox: ack", "refuse: unsigned result", "notify: result",
-		"refuse: unsigned tab", "refuse: wrong scope on tab", "tab: get"} {
+		"refuse: unsigned tab", "refuse: wrong scope on tab", "tab: get", "tab: two reads, same bytes"} {
 		assert.Contains(t, r.String(), "PASS "+name+"\n")
 	}
 
@@ -209,7 +226,7 @@ func TestRunNotifyAndTab(t *testing.T) {
 		m.Notify = nil
 		r := runWith(t, notifyTabModule(notifyTabFaults{}), m)
 		assert.True(t, r.OK(), r.String())
-		assert.Len(t, r.Checks, 24+3)
+		assert.Len(t, r.Checks, 24+4)
 		assert.NotContains(t, r.String(), "outbox")
 	})
 }
@@ -260,9 +277,9 @@ func TestRunCatchesNotifyAndTab(t *testing.T) {
 func TestRunTabPage(t *testing.T) {
 	r := runWith(t, notifyTabModule(notifyTabFaults{pages: true}), notifyTabManifest())
 	assert.True(t, r.OK(), r.String())
-	assert.Len(t, r.Checks, 24+7+3+4)
+	assert.Len(t, r.Checks, 24+7+4+5)
 	for _, name := range []string{"refuse: unsigned tab page", "refuse: wrong scope on tab page", "tab: page",
-		"tab: page of an unknown row"} {
+		"tab: page, two reads, same bytes", "tab: page of an unknown row"} {
 		assert.Contains(t, r.String(), "PASS "+name+"\n")
 	}
 
@@ -277,6 +294,8 @@ func TestRunTabPage(t *testing.T) {
 		{"page names a form it lacks", notifyTabFaults{pageBody: `{"version":1,"title":"x","edit":{"id":"e","title":"Edit","form":"ghost"}}`},
 			[]string{"tab: page"}},
 		{"unknown row is answered", notifyTabFaults{pageNoGone: true}, []string{"tab: page of an unknown row"}},
+		{"page differs on every read", notifyTabFaults{pages: true, pageTicks: 1000, reads: &atomic.Int32{}},
+			[]string{"tab: page, two reads, same bytes"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -284,6 +303,21 @@ func TestRunTabPage(t *testing.T) {
 			assert.Equal(t, tt.want, failed(r), r.String())
 		})
 	}
+}
+
+// TestRunTabTwoReads: a document that differs on every read fails "two reads, same bytes"; one that ticks over once
+// between the first two reads (a relative time at a minute boundary) passes.
+func TestRunTabTwoReads(t *testing.T) {
+	r := runWith(t, notifyTabModule(notifyTabFaults{tabTicks: 1000, reads: &atomic.Int32{}}), notifyTabManifest())
+	assert.Equal(t, []string{"tab: two reads, same bytes"}, failed(r), r.String())
+	assert.Contains(t, r.String(), "three reads in a row of the tab document answered different bytes")
+	assert.NotContains(t, r.String(), "A note 2", "the failure never quotes the content")
+
+	r = runWith(t, notifyTabModule(notifyTabFaults{tabTicks: 1, reads: &atomic.Int32{}}), notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
+	r = runWith(t, notifyTabModule(notifyTabFaults{pages: true, pageTicks: 1, reads: &atomic.Int32{}}),
+		notifyTabManifest())
+	assert.True(t, r.OK(), r.String())
 }
 
 func TestRunNotifyTabAbsentWhenNotDeclared(t *testing.T) {

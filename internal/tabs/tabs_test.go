@@ -54,6 +54,8 @@ type fakeCaller struct {
 	pages  []pageCall
 	page   contract.TabPage
 	pgErr  error
+	// pageFn, when set, answers TabPage per row instead of page and pgErr; it runs without mu held.
+	pageFn func(section, row string) (contract.TabPage, error)
 	result contract.TabActionResult
 	actErr error
 
@@ -125,9 +127,13 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 func (f *fakeCaller) TabPage(_ context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
 	contract.TabPage, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.pages = append(f.pages, pageCall{m, v, lang, section, row})
-	return f.page, f.pgErr
+	fn, page, err := f.pageFn, f.page, f.pgErr
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(section, row)
+	}
+	return page, err
 }
 
 func (f *fakeCaller) TabAction(_ context.Context, m core.ModuleID, v core.Viewer, lang string,

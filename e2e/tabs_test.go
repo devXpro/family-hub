@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -135,6 +136,35 @@ func TestEndToEndTab(t *testing.T) {
 	require.Len(t, res.Document.Sections[0].Rows, 1)
 	assert.Equal(t, "pick up the kids", res.Document.Sections[0].Rows[0].Title)
 	assert.NotContains(t, callText(t, s, "note_list", nil), "milk", "the module did delete it")
+	var revs struct {
+		DocumentRev string `json:"document_rev"`
+	}
+	require.NoError(t, json.Unmarshal(body, &revs))
+	assert.Regexp(t, `^[A-Za-z0-9_-]{22}$`, revs.DocumentRev)
+
+	// Revisions through the real stack (docs/CONTRACT.md, "Revisions"): the tab has an ETag, the action's answer gave
+	// the rev of the same bytes, and an If-None-Match that names it is a 304 without a body.
+	status, header, body := alice.do(http.MethodGet, "/api/account/modules/hello/tab?lang=ru", nil)
+	require.Equal(t, http.StatusOK, status, string(body))
+	assert.Equal(t, `"`+revs.DocumentRev+`"`, header.Get("ETag"), "the answer's document_rev is the tab's ETag")
+	status, header, body = alice.conditional("/api/account/modules/hello/tab?lang=ru", `W/"`+revs.DocumentRev+`"`)
+	assert.Equal(t, http.StatusNotModified, status)
+	assert.Empty(t, body)
+	assert.Contains(t, header.Get("Cache-Control"), "no-store")
+	status, _, _ = alice.conditional("/api/account/modules/hello/tab?lang=en", `"`+revs.DocumentRev+`"`)
+	assert.Equal(t, http.StatusOK, status, "another language is another document")
+
+	// Batch pages through the real gateway: hello has no row pages, so each entry is gone or an error, never the
+	// whole request.
+	status, _, body = alice.do(http.MethodGet, "/api/account/modules/hello/tab/pages?row=notes/n1&row=notes/n2", nil)
+	require.Equal(t, http.StatusOK, status, string(body))
+	var batch struct {
+		Pages []struct{ Section, Row, Status string } `json:"pages"`
+	}
+	require.NoError(t, json.Unmarshal(body, &batch))
+	require.Len(t, batch.Pages, 2)
+	assert.Equal(t, "n2", batch.Pages[1].Row)
+	assert.Contains(t, []string{"gone", "error"}, batch.Pages[0].Status)
 
 	// The same action again: the module says the row is gone, and the hub passes its sentence on as a refusal.
 	status, _, body = alice.do(http.MethodPost, "/api/account/modules/hello/tab/action?lang=ru", act)
@@ -153,4 +183,18 @@ func TestEndToEndTab(t *testing.T) {
 	anon := h.browser()
 	status, _, _ = anon.do(http.MethodGet, "/api/account/modules/hello/tab", nil)
 	assert.Equal(t, http.StatusUnauthorized, status)
+}
+
+// conditional is a GET of path with If-None-Match: inm.
+func (b *browser) conditional(path, inm string) (int, http.Header, []byte) {
+	b.h.t.Helper()
+	req, err := http.NewRequestWithContext(b.h.t.Context(), http.MethodGet, b.h.url+path, nil)
+	require.NoError(b.h.t, err)
+	req.Header.Set("If-None-Match", inm)
+	resp, err := b.hc.Do(req)
+	require.NoError(b.h.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(b.h.t, err)
+	return resp.StatusCode, resp.Header, raw
 }

@@ -123,7 +123,7 @@ func TestRunForms(t *testing.T) {
 	var targets []string
 	r := runWith(t, formsModule(formFaults{seenTarget: &targets}), formsManifest())
 	assert.True(t, r.OK(), r.String())
-	assert.Len(t, r.Checks, 24+4+5)
+	assert.Len(t, r.Checks, 24+5+5)
 	for _, name := range []string{"refuse: unsigned form", "refuse: wrong scope on form", "refuse: wrong scope on form post", "refuse: form scope on tab",
 		"form: get new_note", "form: get site_login"} {
 		assert.Contains(t, r.String(), "PASS "+name+"\n")
