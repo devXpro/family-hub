@@ -46,13 +46,31 @@ final class RowPageModel {
         self.language = language
     }
 
-    /// Reads the page. A page that is gone ends the screen; a failed read keeps what is shown.
+    private var isLoading = false
+    /// A read was asked for while one ran: it runs once more when that one ends, so the last word is the newest.
+    private var rereadRequested = false
+
+    /// Reads the page. A page that is gone ends the screen; a failed read keeps what is shown. Reads never overlap: one
+    /// asked for meanwhile (the app returns while the first read runs) runs once after it.
     func load() async {
+        guard !isLoading else {
+            rereadRequested = true
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        repeat {
+            rereadRequested = false
+            await fetch()
+        } while rereadRequested && !Task.isCancelled
+    }
+
+    private func fetch() async {
         do {
             let fresh = try await hub.call { [moduleID, route, language] in
                 try await $0.tabPage(moduleID: moduleID, language: language, section: route.section, row: route.row)
             }
-            if fresh != page { page = fresh }
+            show(fresh)
             loadError = nil
         } catch is CancellationError {
         } catch let error as HubError where error.isConnectivity {
@@ -62,6 +80,15 @@ final class RowPageModel {
         } catch {
             if page == nil { loadError = error } else { self.error = error }
         }
+    }
+
+    /// A page read again: nothing happens when it is the same; otherwise it changes in place, never animated (the
+    /// blocks and facts keep their keys, so only what changed is redrawn).
+    private func show(_ fresh: TabPage) {
+        guard fresh != page else { return }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { page = fresh }
     }
 
     /// "Edit" at the top right: the page's `edit` form.
