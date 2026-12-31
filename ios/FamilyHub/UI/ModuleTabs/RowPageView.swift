@@ -7,7 +7,7 @@ import SwiftUI
 // the lead or the emoji, the title in large bold, the subtitle, a badge), the actions as 50 pt glass buttons (the first
 // tinted with the accent when it is a plain action, the others neutral), the page's blocks (facts, text, people) as cards, and each destructive
 // action as a card row of its own at the bottom. An action posts as a row's action does; while it runs its button
-// spins and every button waits; its answer refreshes the list behind, and the page is read again, or the screen goes
+// spins and the others wait (none dims); its answer refreshes the list behind, and the page is read again, or the screen goes
 // back when the row is gone (404).
 
 /// Where a pushed page is: the row's section and id.
@@ -101,6 +101,8 @@ final class RowPageModel {
     /// The person chose a button: what the app does itself (copy, a link, a live session), else its form, else its
     /// question first when it has one, else it is sent.
     func choose(_ action: TabAction) {
+        // While one runs the others wait, without dimming: only the pressed button changes.
+        guard running == nil else { return }
         let screen = TabScreen.Action(action)
         if let kind = screen.kind {
             list.run(kind, title: screen.title,
@@ -413,7 +415,7 @@ private struct PageQuestion: ViewModifier {
 
 /// A page's button: 50 pt of glass, full width, the icon before the title. The first is tinted with the accent (an
 /// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, it
-/// spins and every button waits.
+/// spins and the others wait, none dimmed.
 private struct PageButton: View {
     let action: TabAction
     let tinted: Bool
@@ -441,7 +443,6 @@ private struct PageButton: View {
                          in: .capsule)
         }
         .buttonStyle(.plain)
-        .disabled(model.running != nil)
         .accessibilityIdentifier("pageAction.\(action.id)")
     }
 }
@@ -469,7 +470,6 @@ private struct PageDangerRow: View {
             .contentShape(.rect(cornerRadius: 26))
         }
         .buttonStyle(.plain)
-        .disabled(model.running != nil)
         .padding(.horizontal, 20)
         .accessibilityIdentifier("pageAction.\(action.id)")
     }
