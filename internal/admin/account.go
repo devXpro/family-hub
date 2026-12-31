@@ -341,17 +341,37 @@ func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
 // peekValues reads the "values" of a setup write and puts the body back for putSetup, which decodes and checks it
 // properly. Anything it cannot read is no values.
 func peekValues(c *gin.Context) map[string]string {
+	values, _ := peekSetup(c)
+	return values
+}
+
+// peekSetup is peekValues that also reports whether the body was a JSON object it could read.
+func peekSetup(c *gin.Context) (map[string]string, bool) {
 	r := c.Request
 	if r.Body == nil || r.Body == http.NoBody {
-		return nil
+		return nil, false
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
 	var body valuesBody
 	if err != nil || len(raw) > maxBody || json.Unmarshal(raw, &body) != nil {
-		return nil
+		return nil, false
 	}
-	return body.Values
+	return body.Values, true
+}
+
+// setupStepUp guards PUT /api/account/modules/{id}/setup with step (RequireStepUp), except for a write with no values:
+// by the contract that changes nothing and only reads the state again (the "Check" of a waiting step), so it needs a
+// session, not a fresh passkey. The role checks before it (setupWriter) stay; a body it cannot read, and any value,
+// "" included (a sign-out), still needs step-up.
+func setupStepUp(step gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if values, ok := peekSetup(c); ok && len(values) == 0 {
+			c.Next()
+			return
+		}
+		step(c)
+	}
 }
 
 // writableModule is usableModule for a setup read or write: it also returns a person-scoped module hidden from the

@@ -25,7 +25,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **A setup PUT with no values** (a re-read, the "Check" of a waiting step) takes a token of the setup and status
-  reads (30 a minute) instead of the setup writes (5 per 10 minutes), so checking never uses up the tries of a login.
+  reads (30 a minute) instead of the setup writes (5 per 10 minutes), so checking never uses up the tries of a login,
+  and needs no step-up: by the contract it changes nothing. Any value, `""` included (a sign-out), still needs one,
+  and the role checks before step-up are unchanged.
 
 ## [1.23.0] - 2026-12-27
 

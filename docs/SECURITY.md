@@ -931,7 +931,8 @@ that module's person erase for them succeeds, and per module when the module is 
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches, module access (it revokes
 connections), the bundle's ticks when one adds a service (each person's own, member or owner; "Bundle door" in section 3) and setup writes (a setup
-write can point a module's stored login at another address), and module deploy, rollback, start, stop, remove,
+write can point a module's stored login at another address; a setup write with no values is a re-read by the contract,
+changes nothing and needs none, though its role checks stay, while any value, a sign-out's `""` included, needs one), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
 
 ### The no-data-path rule

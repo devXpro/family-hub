@@ -435,7 +435,7 @@ Rules:
   - a step whose fields are all `code` fields waits for something outside the hub (the other device taking the
     code). While it is open the apps read `GET /hub/v1/setup` again every `contract.SetupWaitSeconds` (3 s) and offer
     "Check", a PUT with no values (a re-read, which costs the person nothing: the hub counts it as a read, not as a
-    setup write). Answer the next step, or `configured: true`, once the code was taken; a fresh code when the old
+    setup write, and asks for no step-up). Answer the next step, or `configured: true`, once the code was taken; a fresh code when the old
     one expired; or the step before with an `error` code when it failed. A step with a `code` field and fields the
     person types is sent as usual;
   - a PUT never carries a `code` field's key: the hub refuses one with 400 `invalid` before you are called, so

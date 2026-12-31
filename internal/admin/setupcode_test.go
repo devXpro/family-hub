@@ -277,3 +277,36 @@ func TestSetupCheckIsARead(t *testing.T) {
 	w = e.do(http.MethodPut, setupPath("notes"), values(), tok)
 	assert.Equal(t, http.StatusOK, w.Code, "a check still passes: %s", w.Body.String())
 }
+
+// TestSetupCheckNeedsNoStepUp: a setup write with no values (a re-read) answers the state on a session without a fresh
+// step-up; any value, "" (a sign-out) included, and a body the hub cannot read still need one, and the role checks
+// before step-up stay: a member's re-read of an account-scoped setup is still forbidden.
+func TestSetupCheckNeedsNoStepUp(t *testing.T) {
+	e := newEnv(t)
+	acc, owner := e.account("Kowalscy", "Alice", false)
+	member := e.person(acc, "Bob", core.RoleMember, false)
+	e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopeAccount))
+	e.enable(acc.ID, "notes", false)
+	e.caller.SetSetup("notes", acc.ID, contract.SetupState{Step: "link", Fields: map[string]bool{"phone": true},
+		Codes: map[string]string{"pairing": pairingCode}})
+	tok := e.session(owner, false)
+
+	for _, body := range []any{values(), map[string]any{}} {
+		w := e.do(http.MethodPut, setupPath("notes"), body, tok)
+		require.Equal(t, http.StatusOK, w.Code, "%v: %s", body, w.Body.String())
+		assert.Equal(t, map[string]string{"pairing": pairingCode}, decodeJSON[codeSetupResp](t, w).Codes)
+	}
+	assert.Len(t, e.caller.Calls(), 2)
+
+	for _, body := range []any{values("phone", "+48 600 000 000"), values("phone", ""), "not an object", nil} {
+		w := e.do(http.MethodPut, setupPath("notes"), body, tok)
+		assert.Equal(t, http.StatusForbidden, w.Code, "%v: %s", body, w.Body.String())
+		assert.Equal(t, "step_up_required", errCode(t, w), "%v", body)
+	}
+	assert.Len(t, e.caller.Calls(), 2, "nothing more reached the module")
+
+	w := e.do(http.MethodPut, setupPath("notes"), values(), e.session(member, false))
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "forbidden", errCode(t, w))
+	assert.Len(t, e.caller.Calls(), 2)
+}
