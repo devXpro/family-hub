@@ -1,5 +1,5 @@
 import { configure, dismissToast, i18n, StepUpProvider, toastStore, type Me } from '@devxpro/mcp-gatekeeper-ui'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
@@ -140,16 +140,17 @@ function sheet(m: AccountModule, role: 'owner' | 'member' = 'member') {
   qc.setQueryData<Me>(qk.me, me(role))
   qc.setQueryData<FHAccount>(qk.account, { id: 'acc_1', name: 'Example family', members: [], invites: [], modules: [m] })
   const onClose = vi.fn()
-  render(
+  const tree = (open: boolean) => (
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <StepUpProvider>
-          <SetupSheet module={m} open onClose={onClose} />
+          <SetupSheet module={m} open={open} onClose={onClose} />
         </StepUpProvider>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return { qc, onClose }
+  const r = render(tree(true))
+  return { qc, onClose, close: () => r.rerender(tree(false)) }
 }
 
 const toasts = () => toastStore.getSnapshot().map((t) => t.text)
@@ -551,6 +552,222 @@ describe('a setup field’s autocomplete token, and fields of a newer contract',
     expect(screen.queryByLabelText('Login')).toBeNull()
     expect(screen.queryByLabelText('X')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(h.puts).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------- setup codes
+
+// A module that links an app on another device (CONTRACT.md "Setup codes"): a phone number, then a step that only shows
+// the pairing code the module made, which the person types on the phone, and waits.
+const linked: AccountModule = {
+  ...notes,
+  id: 'linked',
+  name: 'Linked',
+  setup_steps: [
+    { id: 'phone', note: { en: 'The phone number of the app.' } },
+    { id: 'code', note: { en: 'Type this code on the phone.' } },
+  ],
+  setup_errors: { code_expired: { en: 'The code ran out. Start over for a new one.' } },
+}
+const linkedFields = (): SetupField[] => [
+  { key: 'phone', label: { en: 'Phone number' }, type: 'text', required: true, set: true, step: 'phone' },
+  { key: 'pairing', label: { en: 'Pairing code' }, type: 'code', required: false, set: false, step: 'code', help: { en: 'It works for a few minutes.' } },
+]
+const waitingState = (over: Partial<SetupState> = {}): SetupState => ({ fields: linkedFields(), configured: false, step: 'code', codes: { pairing: 'K7QD-2M9X' }, ...over })
+const linkedDone = (): SetupState => ({ fields: linkedFields(), configured: true, step: 'phone' })
+
+describe('a setup code', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    focusManager.setFocused(undefined)
+  })
+
+  it('is drawn read-only and large in mono, with its label, help and «Copy», never as an input', async () => {
+    const user = userEvent.setup()
+    const write = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    hub('linked', { get: () => json(waitingState()) })
+    sheet(linked)
+    const group = await screen.findByRole('group', { name: 'Pairing code' })
+    expect(group).toHaveAccessibleDescription('It works for a few minutes.')
+    const code = within(group).getByText('K7QD-2M9X')
+    expect(code.tagName).toBe('CODE')
+    expect(within(group).getByText('K 7 Q D - 2 M 9 X')).toHaveClass('sr-only') // a screen reader spells it out
+    expect(code).toHaveClass('font-mono')
+    expect(code).toHaveAttribute('dir', 'ltr')
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    expect(screen.getByText('Type this code on the phone.')).toBeInTheDocument()
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument()
+    // Nothing to type: neither the sentence about typed values nor "Save".
+    expect(screen.queryByText(en['setup.text'])).toBeNull()
+    expect(screen.getByText(en['setup.footer.wait'])).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+
+    await user.click(within(group).getByRole('button', { name: 'Copy' }))
+    expect(write).toHaveBeenCalledWith('K7QD-2M9X')
+    expect(within(group).getByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    await waitFor(() => expect(within(group).getByRole('button', { name: 'Copy' })).toBeInTheDocument(), { timeout: 3000 })
+  })
+
+  it('without a value yet says so, and «Copy» is off', async () => {
+    hub('linked', { get: () => json(waitingState({ codes: undefined })) })
+    sheet(linked)
+    const group = await screen.findByRole('group', { name: 'Pairing code' })
+    expect(within(group).getByText('The code will show up here in a moment.')).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'Copy' })).toBeDisabled()
+  })
+
+  it('"Check" is a PUT with no values; the module done closes the sheet as a save', async () => {
+    const user = userEvent.setup()
+    const h = hub('linked', { get: () => json(waitingState()), put: (_v, n) => json(n === 1 ? waitingState() : linkedDone()) })
+    const { onClose } = sheet(linked)
+    await user.click(await screen.findByRole('button', { name: 'Check' }))
+    await waitFor(() => expect(h.puts).toHaveLength(1))
+    expect(h.puts[0].raw).toBe('{"values":{}}')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Check' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(h.puts[1].raw).toBe('{"values":{}}')
+    expect(toasts().filter((x) => x === 'Settings saved')).toHaveLength(1)
+  })
+
+  it('a waiting step reads the setup every 3 s while the sheet is open, and shows the done line once the module is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', { get: (n) => json(n < 3 ? waitingState() : linkedDone()) })
+    const { qc, onClose } = sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    expect(h.gets()).toBe(1)
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(2)
+    const account = vi.spyOn(qc, 'invalidateQueries')
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(await screen.findByText("You're signed in. To change anything, sign out and set it up again.")).toBeInTheDocument()
+    expect(h.gets()).toBe(3)
+    expect(screen.queryByText('K7QD-2M9X')).toBeNull()
+    expect(account).toHaveBeenCalledWith({ queryKey: qk.account })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(qc.getQueryData<SetupState>(qk.setup('linked'))?.configured).toBe(true)
+    await act(() => vi.advanceTimersByTimeAsync(9000))
+    expect(h.gets()).toBe(3) // done: nothing more to wait for
+    expect(h.puts).toHaveLength(0)
+  })
+
+  it('"Check" turned away (429) says nothing and keeps waiting', async () => {
+    const user = userEvent.setup()
+    const h = hub('linked', { get: () => json(waitingState()), put: () => json({ error: 'rate_limited', message: 'slow down' }, 429) })
+    const { onClose } = sheet(linked)
+    await user.click(await screen.findByRole('button', { name: 'Check' }))
+    await waitFor(() => expect(h.puts).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled())
+    expect(toasts()).toEqual([])
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('a read turned away (429) is no error: the next one waits for Retry-After', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', {
+      get: (n) => (n === 2 ? new Response(JSON.stringify({ error: 'rate_limited', message: 'slow down' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '10' } }) : json(waitingState())),
+    })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(2)
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    expect(h.gets()).toBe(2)
+    await act(() => vi.advanceTimersByTimeAsync(4100))
+    expect(h.gets()).toBe(3)
+  })
+
+  it('stops reading once the sheet is closed, or the page is out of view', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', { get: () => json(waitingState()) })
+    const { close } = sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    act(() => focusManager.setFocused(false))
+    await act(() => vi.advanceTimersByTimeAsync(7000))
+    expect(h.gets()).toBe(1)
+    act(() => focusManager.setFocused(true))
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    const seen = h.gets()
+    expect(seen).toBeGreaterThan(1)
+    close()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const closed = h.gets()
+    expect(closed - seen).toBeLessThanOrEqual(1) // at most one read while the sheet slid away
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(h.gets()).toBe(closed)
+  })
+
+  it('stops reading when the module moves to a step with something to type, and shows its error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', { get: (n) => json(n === 1 ? waitingState() : { fields: linkedFields(), configured: false, step: 'phone', error: 'code_expired' }) })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The code ran out. Start over for a new one.')
+    expect(screen.getByLabelText('Phone number')).toBeInTheDocument()
+    expect(screen.queryByText('K7QD-2M9X')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(9000))
+    expect(h.gets()).toBe(2)
+  })
+
+  it('a read that fails keeps the code on screen, and the next one goes on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', { get: (n) => (n === 2 ? json({ error: 'upstream', message: 'the module did not answer' }, 502) : json(waitingState())) })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(2)
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(3)
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+  })
+
+  it('a step with a code and a field to type sends only the typed one', async () => {
+    const user = userEvent.setup()
+    const mixed: SetupState = {
+      fields: [
+        { key: 'pairing', label: { en: 'Pairing code' }, type: 'code', required: false, set: false, step: 'code' },
+        { key: 'name', label: { en: 'Device name' }, type: 'text', required: true, set: false, step: 'code' },
+      ],
+      configured: false,
+      step: 'code',
+      codes: { pairing: 'AB12' },
+    }
+    const h = hub('linked', { get: () => json(mixed), put: () => json(linkedDone()) })
+    sheet(linked)
+    expect(await screen.findByText('AB12')).toBeInTheDocument()
+    expect(screen.getByText(en['setup.text'])).toBeInTheDocument()
+    await user.type(field('Device name'), 'Kitchen')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(h.puts).toHaveLength(1))
+    expect(h.puts[0].values).toEqual({ name: 'Kitchen' })
+  })
+
+  it.each([
+    ['"Start over"', waitingState, 'Start over', undefined],
+    ['"Sign out"', () => ({ ...waitingState(), configured: true, error: 'code_expired' }), 'Sign out', 'Sign out'],
+  ])('%s sends every key empty but the code’s', async (_why, state, action, confirm) => {
+    const user = userEvent.setup()
+    const h = hub('linked', { get: () => json(state()), put: () => json({ fields: linkedFields(), configured: false, step: 'phone' }) })
+    sheet(linked)
+    await user.click(await screen.findByRole('button', { name: action }))
+    if (confirm) await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: confirm }))
+    await waitFor(() => expect(h.puts).toHaveLength(1))
+    expect(h.puts[0].values).toEqual({ phone: '' })
+  })
+
+  it('a code field with a seal is a newer contract’s: "Update needed", nothing sent', async () => {
+    const h = hub('linked', { get: () => json(waitingState({ fields: [{ ...linkedFields()[1], seal: 'device' }] })) })
+    sheet(linked)
+    expect(await screen.findByText('Update needed: reload the page')).toBeInTheDocument()
+    expect(screen.queryByText('K7QD-2M9X')).toBeNull()
     expect(h.puts).toHaveLength(0)
   })
 })

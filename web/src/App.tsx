@@ -15,7 +15,7 @@ import { openConfirms } from '@/lib/confirms'
 import { personColorOf } from '@/lib/people'
 import { qk, useAlerts, useConfirms } from '@/lib/queries'
 import { isPersonal, serviceCards } from '@/lib/setup'
-import { serviceLook } from '@/lib/status'
+import { needsAttention, serviceLook } from '@/lib/status'
 import { registerTabLabels, tabDefs } from '@/lib/tabs'
 import type { AccountModule, AdminModule, FHAccount } from '@/lib/types'
 import type * as AdminRoutesModule from '@/features/admin/routes'
@@ -116,9 +116,8 @@ function AccountSections() {
   )
 }
 
-/** useBadges marks "Services" when a service needs the owner or is unwell, "Admin" when a module failed or an
- * admin alert is active, and "Family" while a confirmation waits for the viewer's answer. A personal setup has no
- * family-wide "configured": such a service marks it only when down. */
+/** useBadges marks "Services" when a service needs the owner or is unwell (lib/status.ts needsAttention), "Admin" when a
+ * module failed or an admin alert is active, and "Family" while a confirmation waits for the viewer's answer. */
 function useBadges(me: Me) {
   const account = useAccount<FHAccount>()
   const confirms = useConfirms()
@@ -131,9 +130,7 @@ function useBadges(me: Me) {
   const alerts = useAlerts(me.person.superadmin)
   const owner = me.person.role === 'owner'
   return {
-    connect: (account.data?.modules ?? []).some(
-      (m) => m.enabled && (isPersonal(m) ? !m.healthy : (owner && !m.configured) || (m.configured && !m.healthy)),
-    ),
+    connect: (account.data?.modules ?? []).some((m) => needsAttention(m, owner)),
     admin: adminBadge(modules.data, alerts.data),
     account: openConfirms(confirms.data, now).length > 0,
   }

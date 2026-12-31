@@ -970,7 +970,7 @@ step. Scenarios are picked with `?mock=<name>`: `default`, `member`, `last-owner
 personal: two steps and a sealed field, sealed to a real RSA-OAEP key the mock module keeps in the page; one member has
 set it up, the owner not yet); then the same module switched off or hidden while people are still signed in to it, who
 may only sign out: `personal-off` (a member), `personal-off-owner` (the owner, on her switched-off card) and
-`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-clean` and `bundle-empty` (the owner with nothing connected on its own: the first with two services ticked, the second with none), `bundle-old-hub` (a hub that has no bundle: both routes are 404), `bundle-recovery` (a member's open recovery link, with their Claude on the bundle as well as on a service); the consent transaction `txn_all` is the bundle's (its tools grouped by service, none when nothing is ticked); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch); then `resources` and `resources-alert` («Ресурсы» with the production server's modules and numbers, in Russian; the second with the browser's session at 94 % of its limit and its memory alert). The mock also holds the one-time links
+`personal-hidden` (hidden from the family by the superadmin, the owner signed in); then `bundle` and `bundle-member` (the owner with a saved choice that has a service that needs setting up and a new one, with her Claude connected to the bundle; a member who never saved) and `bundle-clean` and `bundle-empty` (the owner with nothing connected on its own: the first with two services ticked, the second with none), `bundle-old-hub` (a hub that has no bundle: both routes are 404), `bundle-recovery` (a member's open recovery link, with their Claude on the bundle as well as on a service); the consent transaction `txn_all` is the bundle's (its tools grouped by service, none when nothing is ticked); then `tabs` and `tabs-member` (the owner or a member, with the module "chores" that has a tab and pushes, the photo album that only banners, a hub that can send pushes and the viewer's iPhone and Apple Watch); then `resources` and `resources-alert` («Ресурсы» with the production server's modules and numbers, in Russian; the second with the browser's session at 94 % of its limit and its memory alert); then `setup-code` (the owner, with the linked phone, a personal setup whose second step only shows a pairing code and waits, linked on the third read of that step, and the notes, which have no setup fields: `has_setup: false`). The mock also holds the one-time links
 of the iPhone app's release: a device link of the owner waiting to be opened (`/join#t=device-ok`, listed on the
 passkeys page) and a recovery link that the owner made for Bob (`/join#t=recovery-ok`, on his row on /account), and the
 routes behind them. The mock page has no app meta tags, so nothing about an app shows there. No hub and no network are
@@ -994,7 +994,10 @@ npx --prefix web playwright install chromium
   `lib/forms.test.ts` for the date-time conversions in two zones; document actions and form actions in
   `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
-  "start over", "sign out" and "reset setup"), the card's own setup row and status of a personal setup, and
+  "start over", "sign out" and "reset setup"; setup codes: the code read-only in mono with «Copy», spelled out for a
+  screen reader, its absence, "Check" as a PUT of no values, the read every 3 s of a waiting step while the sheet is
+  open and the page in view, a 429 that waits for `Retry-After`, a mixed step, the code key never sent), the card's own
+  setup row (none, and never "Needs setup", for a module with `has_setup: false`; `lib/status.test.ts` `needsAttention`) and status of a personal setup, and
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) "Sign out" of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's "My …" row while it is off, the
   setup's keys read and every one sent empty, the card gone after, and the words of `module_off`.
@@ -1003,6 +1006,11 @@ npx --prefix web playwright install chromium
   module opens under the form label, a refusal at its field, a replaced key answered with one more POST, a row's "Edit"
   with the module's prefill and notice, a document action posted with an empty section and row, a form of an unknown
   field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
+- **Playwright setup codes** (`web/tests/setup-code.spec.ts`, scenario `setup-code`, the same project and CSP): the linked
+  phone's phone number through the passkey step-up, the pairing code with «Copy» (read back from the clipboard) and
+  "Check" (a PUT of `{"values":{}}`), the done line once the mock app is linked by the sheet's own reads, "Sign out" with
+  the phone's key only; the notes' card with no Setup row and "Working"; axe on the code step in both themes. With
+  `FH_SHOTS_DIR=<dir>` it saves dark pictures of the code step and of the notes' card on a phone and a desktop.
 - **Playwright access** (`web/tests/access.spec.ts`, the same project and CSP): the owner of the default scenario opens "Who can use it"
   on the school diary (open to the family) and the photo album (kept to Alice and Bob: "You, Bob"), picks "Selected people", sees the
   owner locked, ticks Bob, saves through the passkey step-up and reads "You, Bob" (the mock holds it), then back to "Whole family"; a

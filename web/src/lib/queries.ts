@@ -37,8 +37,18 @@ export const qk = {
   form: (id: string, form: string, opener: FormOpener, lang: string) => ['form', id, form, opener.section, opener.row, opener.action, lang] as const,
 }
 
-export function useSetup(id: string, enabled = true) {
-  return useQuery({ queryKey: qk.setup(id), queryFn: () => api.get<SetupState>(`/account/modules/${seg(id)}/setup`), enabled, staleTime: 0 })
+/**
+ * useSetup is a module's setup state; with `every` (ms for a state, or false) it reads it again on that beat while the
+ * page is in view (the open waiting step of a setup sheet).
+ */
+export function useSetup(id: string, enabled = true, every?: (state: SetupState | undefined, error: Error | null) => number | false) {
+  return useQuery({
+    queryKey: qk.setup(id),
+    queryFn: () => api.get<SetupState>(`/account/modules/${seg(id)}/setup`),
+    enabled,
+    staleTime: 0,
+    ...(every && { refetchInterval: (q: { state: { data: SetupState | undefined; error: Error | null } }) => every(q.state.data, q.state.error) }),
+  })
 }
 
 export function useModuleStatus(id: string, enabled = true) {

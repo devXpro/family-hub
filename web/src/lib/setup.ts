@@ -2,10 +2,10 @@
 // words for its setup error codes. Every text comes from the manifest or the hub's strings, never from what a module
 // answers at runtime.
 
-import { label, type Lang } from '@devxpro/mcp-gatekeeper-ui'
+import { ApiError, label, type Lang } from '@devxpro/mcp-gatekeeper-ui'
 import type { TFunction } from 'i18next'
 import { tabLabel } from './tabs'
-import type { AccountModule, FHAccount, LeavingModule, SetupState, SetupStep } from './types'
+import type { AccountModule, FHAccount, LeavingModule, SetupField, SetupState, SetupStep } from './types'
 
 /** isPersonal: every person of the family has their own setup of m (setup_scope "person"), members included. */
 export function isPersonal(m: Pick<AccountModule, 'setup_scope'>) {
@@ -70,6 +70,44 @@ export function stepOf(m: Pick<AccountModule, 'setup_steps'>, state: Pick<SetupS
   const index = Math.max(0, steps.findIndex((s) => s.id === state.step))
   return { step: steps[index], index, total: steps.length }
 }
+
+/** stepFields are the fields the sheet shows: the current step's, or every field of a setup without steps. */
+export function stepFields(m: Pick<AccountModule, 'setup_steps'>, state: Pick<SetupState, 'step' | 'fields'>): SetupField[] {
+  const at = stepOf(m, state)
+  return (state.fields ?? []).filter((f) => !at || f.step === at.step.id)
+}
+
+/** isCode: a field of type `code` is not typed, the module shows its value; its key is never sent. */
+export const isCode = (f: Pick<SetupField, 'type'>) => f.type === 'code'
+
+/** clearKeys are the keys a reset, a sign-out or "start over" sends empty: every setup field but the code fields. */
+export const clearKeys = (fields: SetupField[]) => fields.filter((f) => !isCode(f)).map((f) => f.key)
+
+/** SETUP_WAIT_MS is how often an open waiting step reads the setup again (contract.SetupWaitSeconds). */
+export const SETUP_WAIT_MS = 3_000
+
+/**
+ * waiting: the step to show has only code fields, so it waits for something outside the hub (the person types the code
+ * on another device); a finished setup waits for nothing.
+ */
+export function waiting(m: Pick<AccountModule, 'setup_steps'>, state: Pick<SetupState, 'step' | 'fields' | 'configured' | 'error'>) {
+  if (state.configured && !state.error) return false
+  const fields = stepFields(m, state)
+  return fields.length > 0 && fields.every(isCode)
+}
+
+/**
+ * waitMs is when an open waiting step reads the setup again: SETUP_WAIT_MS, or after the hub's Retry-After when the last
+ * read was turned away (429 rate_limited, not an error here); false for any other step.
+ */
+export function waitMs(m: Pick<AccountModule, 'setup_steps'>, state: SetupState | undefined, error: Error | null): number | false {
+  if (!state || !waiting(m, state)) return false
+  if (error instanceof ApiError && error.status === 429 && error.retryAfter) return Math.max(SETUP_WAIT_MS, error.retryAfter * 1000)
+  return SETUP_WAIT_MS
+}
+
+/** hasSetup: the module has setup fields; a hub that predates `has_setup` is taken to have them, as before. */
+export const hasSetup = (m: Pick<AccountModule, 'has_setup'>) => m.has_setup !== false
 
 /**
  * setupErrorText words a setup error code: the manifest's text for it (given, as a setup state brings it, else the

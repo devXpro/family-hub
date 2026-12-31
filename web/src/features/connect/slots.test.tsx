@@ -131,6 +131,40 @@ describe('ServiceStatus', () => {
   })
 })
 
+// A module whose manifest has no setup fields (GET /api/account `has_setup: false`): no Setup row, for nobody, and
+// never "Needs setup", whatever its `configured`; a hub without `has_setup` keeps the row (the tests above).
+
+describe('a service without setup fields', () => {
+  it.each([
+    ['the owner, a family service', diary, true],
+    ['a member, a personal service', notes, false],
+    ['the owner, a personal service', notes, true],
+  ])('has no Setup row for %s, and nothing is asked', (_who, m, owner) => {
+    const fetch = own(false)
+    expect(slot(ServiceSetup, { ...m, has_setup: false }, owner)).toBeEmptyDOMElement()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a family service', diary],
+    ['a personal service', notes],
+  ])('of %s is never "Needs setup": working or not responding', (_why, m) => {
+    const fetch = own(false)
+    slot(ServiceStatus, { ...m, configured: false, has_setup: false }, true)
+    expect(screen.getByText('Working')).toBeInTheDocument()
+    slot(ServiceStatus, { ...m, configured: false, healthy: false, has_setup: false }, true)
+    expect(screen.getByText('Not responding')).toBeInTheDocument()
+    expect(screen.queryByText('Needs setup')).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('with setup fields keeps its row as before', () => {
+    own(true)
+    slot(ServiceSetup, { ...diary, has_setup: true }, true)
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Needs setup')
+  })
+})
+
 // "Open" and "Show in tab bar" of a service that declares a tab: for every viewer, the switch the viewer's own pin.
 
 const chores: AccountModule = {

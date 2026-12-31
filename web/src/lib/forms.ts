@@ -23,8 +23,12 @@ export function fieldKnown(f: { type: string; seal?: string }): boolean {
   return KNOWN_FIELD_TYPES.includes(f.type) && KNOWN_SEALS.includes(f.seal ?? '')
 }
 
-/** setupFieldKnown: a setup field is a form field of a type the contract allows in setup (not `datetime` and the newer form-only types). */
-export const setupFieldKnown = (f: { type: string; seal?: string }): boolean => !FORM_ONLY_FIELD_TYPES.includes(f.type) && fieldKnown(f)
+/**
+ * setupFieldKnown: a setup field is a form field of a type the contract allows in setup (not `datetime` and the newer
+ * form-only types), or a `code` field (setup only, never sealed).
+ */
+export const setupFieldKnown = (f: { type: string; seal?: string }): boolean =>
+  f.type === 'code' ? !f.seal : !FORM_ONLY_FIELD_TYPES.includes(f.type) && fieldKnown(f)
 
 /** An option of a `choice` or `people` field, as the hub sends it: the label is already a plain string in the request's language. */
 export interface FormOption {
