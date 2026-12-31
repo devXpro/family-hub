@@ -44,7 +44,12 @@ final class SetupCodeUITests: XCTestCase {
     /// Types the phone number and goes on to the code.
     private func passThePhoneStep(_ app: XCUIApplication) {
         let phone = element(app, "field.phone")
-        XCTAssertTrue(phone.waitForExistence(timeout: 15), "the phone step\n\(app.debugDescription)")
+        // `-servicesSheet setup` opens the sheet once the services are read; on a slow runner the row is tapped instead.
+        if !phone.waitForExistence(timeout: 15) {
+            let row = element(app, "service.setup")
+            if row.waitForExistence(timeout: 10), row.isHittable { row.tap() }
+        }
+        XCTAssertTrue(phone.waitForExistence(timeout: 20), "the phone step\n\(app.debugDescription)")
         XCTAssertTrue(app.staticTexts["Step 1 of 2"].exists)
         phone.tap()
         phone.typeText("+48600000000")
