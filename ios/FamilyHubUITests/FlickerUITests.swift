@@ -18,9 +18,14 @@ final class FlickerUITests: XCTestCase {
     /// The probe's lines so far (`t=<ms> <event>`).
     private func probe(_ app: XCUIApplication) -> [String] {
         let probe = element(app, "flicker.probe")
-        guard probe.waitForExistence(timeout: 5) else { return [] }
-        let value = probe.value as? String ?? ""
-        return value.isEmpty ? [] : value.components(separatedBy: "; ")
+        XCTAssertTrue(probe.waitForExistence(timeout: 5), "the probe is on")
+        let label = probe.label
+        return label.isEmpty || label == "none" ? [] : label.components(separatedBy: "; ")
+    }
+
+    /// The row page's phases in these lines.
+    private func phases(_ lines: [String]) -> [String] {
+        lines.filter { $0.contains(" phase rowPage ") }.compactMap { $0.split(separator: " ").last.map(String.init) }
     }
 
     /// The time of a line, in ms since the app's start.
@@ -77,8 +82,7 @@ final class FlickerUITests: XCTestCase {
         openDiary(app)
         let lines = openPage(app)
         log("rowPage", latency: 0.05, lines)
-        XCTAssertFalse(lines.contains { $0.contains("phase rowPage skeleton") || $0.contains("phase rowPage preview") },
-                       "a page in memory opens ready: \(lines)")
+        XCTAssertEqual(phases(lines), ["ready"], "a page in memory opens ready, in one commit: \(lines)")
         XCTAssertFalse(lines.contains { $0.contains("toolbarLate") }, "«Edit» came with the content: \(lines)")
         XCTAssertFalse(app.descendants(matching: .any)["page.skeleton"].exists)
         assertNoFlash(probe(app))
@@ -98,8 +102,8 @@ final class FlickerUITests: XCTestCase {
         if let skeleton, let ready, let from = time(skeleton), let to = time(ready) {
             XCTAssertGreaterThanOrEqual(to - from, 295, "the skeleton stays at least 300 ms: \(lines)")
         }
-        XCTAssertEqual(lines.filter { $0.contains("phase rowPage") }.count, 2,
-                       "skeleton, then the page: nothing in between: \(lines)")
+        XCTAssertEqual(phases(lines), ["preview", "skeleton", "ready"],
+                       "the row's header, the skeleton, the page: nothing in between: \(lines)")
         assertNoFlash(probe(app))
     }
 
@@ -113,8 +117,7 @@ final class FlickerUITests: XCTestCase {
         (button.exists ? button : cell).tap()
         let lines = openPage(app)
         log("rowPage.services", latency: 0, lines)
-        XCTAssertFalse(lines.contains { $0.contains("phase rowPage skeleton") || $0.contains("phase rowPage preview") },
-                       "a page in memory opens ready from Services too: \(lines)")
+        XCTAssertEqual(phases(lines), ["ready"], "a page in memory opens ready from Services too: \(lines)")
         XCTAssertFalse(lines.contains { $0.contains("toolbarLate") }, "«Edit» came with the content: \(lines)")
         assertNoFlash(probe(app))
     }
@@ -129,8 +132,7 @@ final class FlickerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["snoozed"].waitForExistence(timeout: 5))
         let lines = since(before, app)
         self.log("rowPage.action", latency: 0, lines)
-        XCTAssertFalse(lines.contains { $0.contains("phase rowPage") && !$0.hasSuffix("ready") },
-                       "the page never leaves ready: \(lines)")
+        XCTAssertEqual(phases(lines), [], "the page stays ready, its words change in place: \(lines)")
         XCTAssertTrue(app.buttons["pageAction.snooze"].exists || app.buttons["pageAction.pause"].exists)
     }
 }

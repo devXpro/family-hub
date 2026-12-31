@@ -114,6 +114,7 @@ final class RowPageModel {
         let held = list.pages.entry(PageStore.Key(section: route.section, row: route.row))?.page
         phase = held.map(Phase.ready) ?? .preview
         phases = [(phase.name, .now)]
+        FlickerProbe.phase("rowPage", phase.name)
         if let held { list.remember(held, section: route.section) }
     }
 

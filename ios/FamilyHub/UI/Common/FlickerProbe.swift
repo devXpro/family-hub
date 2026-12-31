@@ -63,17 +63,19 @@ enum FlickerProbe {
 }
 
 #if DEBUG
-/// The probe's hidden element: its value is every recorded line, joined by «; ».
+/// The probe's element: a 1 pt text in no colour whose label is every recorded line, joined by «; » («none» before the
+/// first). Fully opaque, so the accessibility tree keeps it.
 struct FlickerProbeView: View {
     var body: some View {
         if FlickerProbe.isOn {
             let _ = FlickerProbe.version.count
-            Text(verbatim: "probe")
-                .font(.system(size: 2))
-                .opacity(0.02)
+            Text(verbatim: ".")
+                .font(.system(size: 1))
+                .foregroundStyle(.clear)
+                .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
-                .accessibilityLabel(Text(verbatim: "Flicker probe"))
-                .accessibilityValue(Text(verbatim: FlickerProbe.lines.joined(separator: "; ")))
+                .accessibilityLabel(Text(verbatim: FlickerProbe.lines.isEmpty ? "none"
+                                                   : FlickerProbe.lines.joined(separator: "; ")))
                 .accessibilityIdentifier("flicker.probe")
         }
     }
