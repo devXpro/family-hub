@@ -16,7 +16,7 @@ struct AboutLinksTests {
         let version = info["CFBundleShortVersionString"] as? String
         let build = info["CFBundleVersion"] as? String
         #expect(AboutLink.versionText() == "\(version ?? "?") (\(build ?? "?"))")
-        #expect(AboutLink.versionText().hasPrefix("1.4.1 ("))
+        #expect(AboutLink.versionText().hasPrefix("1.4.2 ("))
     }
 
     @Test func theAboutWordsHaveAllLanguagesAndNoLeftovers() {
