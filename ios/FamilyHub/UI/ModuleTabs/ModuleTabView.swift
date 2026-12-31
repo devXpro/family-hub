@@ -30,6 +30,7 @@ private struct ModuleTabStack: View {
             ModuleTabScreen(model: model, item: item)
                 .toolbar { DemoBadgeItem() }
         }
+        .environment(\.pushRowPage) { path.append($0) }
         #if DEBUG
         .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
         .task { await ModuleTabDebug.openSection(model) { if path.isEmpty { path.append($0) } } }
@@ -304,6 +305,7 @@ struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
     let column: LeadColumn?
+    @Environment(\.pushRowPage) private var pushRowPage
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -323,6 +325,9 @@ struct TabRowView: View {
                     model.confirming = nil
                 }
             }
+            // The pages of the rows on screen are read ahead, so a tap opens one whole.
+            .onAppear { model.rowShown(row, true) }
+            .onDisappear { model.rowShown(row, false) }
     }
 
     private var key: String { "\(row.section).\(row.id)" }
@@ -340,9 +345,15 @@ struct TabRowView: View {
     @ViewBuilder private var content: some View {
         switch row.routing {
         case .page:
-            NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
-                .navigationLinkIndicatorVisibility(.hidden)
-                .accessibilityHint(Text(L.Tabs.rowPageHint))
+            if let push = pushRowPage {
+                // The push waits for the page (in memory: at once; else up to 120 ms), so it opens whole.
+                Button { Task { await model.openPage(row, push: push) } } label: { look }
+                    .accessibilityHint(Text(L.Tabs.rowPageHint))
+            } else {
+                NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityHint(Text(L.Tabs.rowPageHint))
+            }
         case .link:
             Button { model.tap(row) } label: { look }
                 .buttonStyle(.plain)
@@ -403,6 +414,12 @@ struct TabRowView: View {
             ActionLabel(action: action)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Pushes a row's page onto the stack around a module's screen (its tab's, or Services'); nil: the row is a
+    /// plain `NavigationLink`.
+    @Entry var pushRowPage: ((RowPageRoute) -> Void)?
 }
 
 /// An action's title with its icon when it has one (menus, swipes, page buttons).

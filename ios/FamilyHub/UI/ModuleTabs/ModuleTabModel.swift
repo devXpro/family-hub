@@ -52,6 +52,18 @@ final class ModuleTabModel {
     /// The follow-up reads still to come; nil when there are none.
     @ObservationIgnored private(set) var followUp: Task<Void, Never>?
 
+    /// The rows' pages in memory, with their revs («Screen = one frame»): a tap opens a page that is already here.
+    @ObservationIgnored let pages: PageStore
+    /// The last shape of a page seen in each section: a cold page's skeleton is drawn in it.
+    @ObservationIgnored private(set) var shapes: [String: PageShape] = [:]
+    /// The rev of `document` as the hub gave it (memory only): an unchanged tab answers 304.
+    @ObservationIgnored private var documentRev: String?
+    /// The rows with a page on screen now (each with its fingerprint), and the batch read that waits for them.
+    @ObservationIgnored private var shownPageRows: [PageStore.Key: TabScreen.Row] = [:]
+    @ObservationIgnored private var warmTask: Task<Void, Never>?
+    /// A tap is opening a page: a second tap waits for it.
+    @ObservationIgnored private var opening = false
+
     private var loadedAt: Date?
     private var isLoading = false
     /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
@@ -81,6 +93,15 @@ final class ModuleTabModel {
         self.language = language
         // The document of the hub's snapshot first, read again by `load`.
         document = hub.snapshot?.tab(moduleID, language: language)
+        pages = PageStore(reader: PageStore.Reader(single: { [hub, moduleID, language] key, rev in
+            try await hub.call {
+                try await $0.tabPage(moduleID: moduleID, language: language, section: key.section, row: key.row, rev: rev)
+            }
+        }, batch: { [hub, moduleID, language] rows in
+            // Asked at read time: the discovery verdict may come after the model is made.
+            guard hub.document?.tabPagesBatch == true else { throw HubError(code: .notFound, message: "no batch pages") }
+            return try await hub.call { try await $0.tabPages(moduleID: moduleID, language: language, rows: rows) }
+        }))
     }
 
     /// What the screen draws; nil while there is no document.
@@ -140,14 +161,24 @@ final class ModuleTabModel {
     }
 
     /// The next `load` reads again whatever the age of the last read (a confirmation closed meanwhile).
-    func invalidate() { loadedAt = nil }
+    func invalidate() {
+        loadedAt = nil
+        pages.markStale()
+    }
 
     private func fetch() async {
         do {
-            let fresh = try await hub.call { [moduleID, language] in
-                try await $0.tab(moduleID: moduleID, language: language)
+            let rev = document == nil ? nil : documentRev
+            let answer = try await hub.call { [moduleID, language] in
+                try await $0.tab(moduleID: moduleID, language: language, rev: rev)
             }
-            keep(fresh)
+            switch answer {
+            case .fresh(let fresh, let rev):
+                keep(fresh, rev: rev)
+            case .same:
+                // The document on screen is the module's answer now: nothing is drawn again.
+                warmShownRows()
+            }
             loadError = nil
             loadedAt = Date()
         } catch is CancellationError {
@@ -171,9 +202,66 @@ final class ModuleTabModel {
     }
 
     /// Shows a document the module wrote (only when it changed) and keeps it in the hub's snapshot.
-    private func keep(_ fresh: TabDocument) {
+    private func keep(_ fresh: TabDocument, rev: String?) {
+        documentRev = rev
         if fresh != document { document = fresh }
         hub.keep { [moduleID, language] in $0.setTab(moduleID, language: language, fresh) }
+        warmShownRows()
+    }
+
+    // MARK: Pages («Screen = one frame»)
+
+    /// A row with a page came on screen, or went: the pages of the rows on screen are read ahead in one batch.
+    func rowShown(_ row: TabScreen.Row, _ shown: Bool) {
+        guard row.page else { return }
+        let key = PageStore.Key(section: row.section, row: row.id)
+        if shown { shownPageRows[key] = row } else { shownPageRows[key] = nil }
+        if shown { warmShownRows() }
+    }
+
+    /// Reads the missing, old or changed pages of the rows on screen, after the cells settle (one batch for a screen).
+    private func warmShownRows() {
+        guard warmTask == nil, hub.document?.tabPagesBatch == true else { return }
+        warmTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let self, !Task.isCancelled else { return }
+            warmTask = nil
+            pages.prefetch(shownPageRows.compactMap { key, _ in fingerprint(key).map { (key, $0) } })
+        }
+    }
+
+    /// The row as the document has it, hashed: a page read for another version of the row is read again.
+    func fingerprint(_ key: PageStore.Key) -> Int? {
+        document?.sections.first { $0.id == key.section }?.rows.first { $0.id == key.row }?.hashValue
+    }
+
+    /// A page was shown: its section's skeleton takes its shape.
+    func remember(_ page: TabPage, section: String) {
+        shapes[section] = PageShape(page)
+    }
+
+    /// The person tapped a row with a page: a page in memory opens at once, whole; otherwise its read starts and the
+    /// push waits for it up to 120 ms, and then goes with the row's header (the page draws its skeleton).
+    func openPage(_ row: TabScreen.Row, push: (RowPageRoute) -> Void) async {
+        guard !opening else { return }
+        opening = true
+        defer { opening = false }
+        let key = PageStore.Key(section: row.section, row: row.id)
+        let route = RowPageRoute(section: row.section, row: row.id)
+        if let held = pages.entry(key), pages.isFresh(key) || held.fingerprint == fingerprint(key) {
+            // In memory for this version of the row: whole at once (a stale one is read again on the page, and its
+            // words change in place).
+            push(route)
+            return
+        }
+        let read = Task { [pages, fingerprint = fingerprint(key)] in _ = try? await pages.load(key, fingerprint: fingerprint) }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await read.value }
+            group.addTask { try? await Task.sleep(for: ScreenTiming.pushHold) }
+            await group.next()
+            group.cancelAll()
+        }
+        push(route)
     }
 
     // MARK: Actions
@@ -277,13 +365,25 @@ final class ModuleTabModel {
     /// `ConfirmCenter.openAnswered`) against `context`, what waited before the tap; without a context, or for one
     /// that does not pass, the toast shows and the banner offers it.
     func apply(_ result: TabActionResult, context: ConfirmCenter.AnswerContext? = nil) async {
-        if let fresh = result.document {
-            keep(fresh)
-            loadError = nil
-            loadedAt = Date()
-        } else {
-            await load(force: true)
-        }
+        if keepAnswer(result) { await load(force: true) }
+        await announce(result, context: context)
+    }
+
+    /// The answer's document, at once (in the caller's turn, so a page commits with it): true when it carried none
+    /// and the tab must be read. Any action may change any page of the module: each is read again before a tap
+    /// trusts it.
+    @discardableResult
+    func keepAnswer(_ result: TabActionResult) -> Bool {
+        pages.markStale()
+        guard let fresh = result.document else { return true }
+        keep(fresh, rev: result.documentRev)
+        loadError = nil
+        loadedAt = Date()
+        return false
+    }
+
+    /// The rest of an answer: its confirmation in place, its live session's viewer, or its toast.
+    func announce(_ result: TabActionResult, context: ConfirmCenter.AnswerContext?) async {
         if let id = result.confirm, let context, hub.document?.confirm == true, let confirms = app?.push.confirms,
            await confirms.openAnswered(id, context: context, on: hub) {
             return

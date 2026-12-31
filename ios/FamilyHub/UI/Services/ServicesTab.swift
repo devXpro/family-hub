@@ -46,6 +46,7 @@ private struct ServicesRoot: View {
                     }
                 }
         }
+        .environment(\.pushRowPage) { path.append($0) }
         .task {
             await model.load()
         }
