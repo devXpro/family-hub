@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { accessValue } from '@/lib/access'
 import { qk, useModuleStatus, useSetup } from '@/lib/queries'
-import { isPersonal, type ServiceCard } from '@/lib/setup'
+import { hasSetup, isPersonal, type ServiceCard } from '@/lib/setup'
 import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
 import { canPin, hasTab, isPinned, moduleScreenPath, withPinned } from '@/lib/tabs'
 import type { AccountModule, FHAccount } from '@/lib/types'
@@ -18,15 +18,15 @@ import { SetupSheet, SignOutRow } from './SetupSheet'
 // hidden while the viewer is still signed in to it (GET /api/account "leaving") keeps a "Sign out" row: on the owner's
 // card of it, or on a bare card of its own (lib/setup.ts serviceCards).
 
-/** useOwnSetup is the viewer's own setup state of a switched-on personal service; idle for any other. */
+/** useOwnSetup is the viewer's own setup state of a switched-on personal service with setup fields; idle for any other. */
 function useOwnSetup(m: AccountModule) {
-  return useSetup(m.id, isPersonal(m) && m.enabled)
+  return useSetup(m.id, isPersonal(m) && m.enabled && hasSetup(m))
 }
 
 /** useLook is how the viewer sees service m; undefined while their own setup of a personal service loads. */
 function useLook(m: AccountModule): ServiceLook | undefined {
   const own = useOwnSetup(m)
-  if (!isPersonal(m) || !m.enabled) return serviceLook(m)
+  if (!isPersonal(m) || !m.enabled || !hasSetup(m)) return serviceLook(m)
   if (own.error) return 'down'
   return own.data && serviceLook({ ...m, configured: own.data.configured })
 }
@@ -65,7 +65,7 @@ function Detail({ resource }: CardSlotProps) {
 
 /**
  * ServiceSetup is the Setup row and its sheet at the end of an enabled service's card (the BodyEnd slot): the owner's
- * for the family, or everyone's own ("My …") for a personal setup.
+ * for the family, or everyone's own ("My …") for a personal setup; none for a module without setup fields.
  */
 export function ServiceSetup({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
@@ -73,7 +73,7 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
   const m = resource as AccountModule
   const own = useOwnSetup(m)
   const personal = isPersonal(m)
-  if (!owner && !personal) return null
+  if ((!owner && !personal) || !hasSetup(m)) return null
   const configured = personal ? own.data?.configured : m.configured
   const warn = personal ? configured === false : serviceLook(m) === 'setup'
   return (

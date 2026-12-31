@@ -73,11 +73,39 @@ async function open(value: string, p: MPersonal, field: string): Promise<{ plain
 }
 
 /**
- * signOut: values clear every setup key of the manifest and name no other, the disconnect ("forget me"). The hub lets
- * only this through to a personal service switched off or hidden for the family.
+ * signOut: values clear every setup key of the manifest but a code field's (a PUT never carries one) and name no other,
+ * the disconnect ("forget me"). The hub lets only this through to a personal service switched off or hidden for the
+ * family.
  */
 export function signOut(setup: ManifestSetupField[], values: Record<string, string>) {
-  return setup.length > 0 && Object.keys(values).length === setup.length && setup.every((f) => values[f.key] === '')
+  const keys = setup.filter((f) => f.type !== 'code')
+  return keys.length > 0 && Object.keys(values).length === keys.length && keys.every((f) => values[f.key] === '')
+}
+
+/** PAIRING_CODE is the code the mock app is linked with (contract.ValidSetupCode). */
+export const PAIRING_CODE = 'K7QD-2M9X'
+
+/**
+ * pairingPut is the linked phone's setup write for one person (data.ts PAIRING). Every key "" forgets the person; a
+ * phone number makes the pairing code and moves to its step; no values at that step ("Check") is a read.
+ */
+export function pairingPut(p: MPersonal, setup: ManifestSetupField[], values: Record<string, string>) {
+  if (signOut(setup, values)) {
+    Object.assign(p, { set: {}, step: undefined, error: undefined, configured: false, codes: undefined, reads: undefined })
+    return
+  }
+  if (values.phone) {
+    Object.assign(p, { set: { phone: true }, step: 'code', configured: false, codes: { pairing_code: PAIRING_CODE }, reads: 0 })
+    return
+  }
+  if (Object.keys(values).length === 0) pairingRead(p)
+}
+
+/** pairingRead: a read of the waiting step; on the third the person has typed the code on the phone, and it is linked. */
+export function pairingRead(p: MPersonal) {
+  if (p.step !== 'code') return
+  p.reads = (p.reads ?? 0) + 1
+  if (p.reads >= 3) Object.assign(p, { step: undefined, configured: true, codes: undefined, reads: undefined })
 }
 
 /**

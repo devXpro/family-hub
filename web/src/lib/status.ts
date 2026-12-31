@@ -2,16 +2,30 @@
 // their classes are @devxpro/mcp-gatekeeper-ui's.
 
 import type { Tone } from '@devxpro/mcp-gatekeeper-ui'
+import { hasSetup, isPersonal } from './setup'
 import type { AccountModule, Job, JobStep, ModuleState } from './types'
 
 /** ServiceLook is how a family sees one of its services on /connect. */
 export type ServiceLook = 'off' | 'setup' | 'down' | 'ok'
 
-export function serviceLook(m: Pick<AccountModule, 'enabled' | 'configured' | 'healthy'>): ServiceLook {
+/** serviceLook: a module without setup fields (`has_setup` false) never needs setting up, whatever `configured` says. */
+export function serviceLook(m: Pick<AccountModule, 'enabled' | 'configured' | 'healthy' | 'has_setup'>): ServiceLook {
   if (!m.enabled) return 'off'
-  if (!m.configured) return 'setup'
+  if (!m.configured && hasSetup(m)) return 'setup'
   if (!m.healthy) return 'down'
   return 'ok'
+}
+
+/**
+ * needsAttention: service m marks "Services" for the viewer when it is on and unwell, or, to the owner, when the
+ * family's setup is not done. A personal setup has no family-wide "configured": such a service marks it only when
+ * down; one without setup fields never for its setup.
+ */
+export function needsAttention(m: AccountModule, owner: boolean) {
+  if (!m.enabled) return false
+  if (isPersonal(m)) return !m.healthy
+  const look = serviceLook(m)
+  return (owner && look === 'setup') || look === 'down'
 }
 
 const SERVICE_TONE: Record<ServiceLook, Tone> = { off: 'gray', setup: 'warning', down: 'danger', ok: 'success' }

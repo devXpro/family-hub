@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { serviceLook, stepStates } from './status'
-import type { Job } from './types'
+import { needsAttention, serviceLook, stepStates } from './status'
+import type { AccountModule, Job } from './types'
 
 const job = (state: Job['state'], steps: [string, string][]): Pick<Job, 'state' | 'steps'> => ({
   state,
@@ -54,7 +54,27 @@ describe('serviceLook', () => {
     [{ enabled: true, configured: false, healthy: true }, 'setup'],
     [{ enabled: true, configured: true, healthy: false }, 'down'],
     [{ enabled: true, configured: true, healthy: true }, 'ok'],
+    [{ enabled: true, configured: false, healthy: true, has_setup: false }, 'ok'],
+    [{ enabled: true, configured: false, healthy: false, has_setup: false }, 'down'],
+    [{ enabled: true, configured: false, healthy: true, has_setup: true }, 'setup'],
   ] as const)('%j is %s', (m, look) => {
     expect(serviceLook(m)).toBe(look)
+  })
+})
+
+describe('needsAttention', () => {
+  const m = (over: Partial<AccountModule>): AccountModule => ({ id: 'x', name: 'X', description: '', enabled: true, configured: true, healthy: true, mcp_url: '', ...over })
+  it.each([
+    ['a family setup not done, to the owner', m({ configured: false }), true, true],
+    ['a family setup not done, to a member', m({ configured: false }), false, false],
+    ['a set-up service that is down', m({ healthy: false }), false, true],
+    ['a switched-off one', m({ enabled: false, healthy: false }), true, false],
+    ['a personal one, not set up by the family', m({ setup_scope: 'person', configured: false }), true, false],
+    ['a personal one that is down', m({ setup_scope: 'person', healthy: false }), false, true],
+    ['one without setup fields, configured or not', m({ configured: false, has_setup: false }), true, false],
+    ['one without setup fields that is down', m({ configured: false, healthy: false, has_setup: false }), true, true],
+    ['one of a hub without has_setup, not set up', m({ configured: false, has_setup: undefined }), true, true],
+  ])('%s', (_why, x, owner, want) => {
+    expect(needsAttention(x, owner)).toBe(want)
   })
 })

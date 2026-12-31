@@ -45,6 +45,7 @@ export const SCENARIOS = [
   'generic-calm',
   'resources',
   'resources-alert',
+  'setup-code',
 ] as const
 export type Scenario = (typeof SCENARIOS)[number]
 
@@ -127,6 +128,9 @@ export interface MPersonal {
   step?: string
   error?: string
   configured: boolean
+  /** the codes the module shows at its step (PAIRING), and how often its waiting step was read since */
+  codes?: Record<string, string>
+  reads?: number
 }
 
 export interface MGrant {
@@ -406,6 +410,36 @@ export const NOTES: Manifest = {
 }
 
 /**
+ * PAIRING has a setup code (CONTRACT.md "Setup codes"), personal like NOTES: a phone number, then a pairing code the
+ * person types in the app on the phone. That step has only the code, so it waits: the mock app is linked on the third
+ * read of the step (mocks/personal.ts pairingRead).
+ */
+export const PAIRING: Manifest = {
+  contract: 1,
+  id: 'pairing',
+  name: 'Linked phone',
+  description: 'Messages from the app on your phone, once it is linked with a pairing code.',
+  version: '1.1.0',
+  http: { port: 8080, health: '/healthz', mcp: '/mcp' },
+  tools: [
+    { name: 'chat_list', title: 'List chats', access: 'read' },
+    { name: 'message_send', title: 'Send a message', access: 'write' },
+  ],
+  storage: { volume: true },
+  egress: ['phone.example.org'],
+  person_delete: true,
+  setup_scope: 'person',
+  setup_steps: [
+    { id: 'phone', note: { en: 'The phone number of the app to link.' } },
+    { id: 'code', note: { en: 'On the phone, open the app, then Linked devices → Link with a code, and type this code.' } },
+  ],
+  setup: [
+    { key: 'phone', label: { en: 'Phone number' }, type: 'text', required: true, step: 'phone' },
+    { key: 'pairing_code', label: { en: 'Pairing code' }, type: 'code', step: 'code', help: { en: 'It works for a few minutes. For a new one, start over.' } },
+  ],
+}
+
+/**
  * CHORES is a module with a tab and pushes: a document with every feature (sections with a header and a footer, rows
  * with a subtitle, a detail, an emoji and a badge of each tone, a link and actions with and without a question).
  */
@@ -448,6 +482,7 @@ export const KNOWN: Record<string, Manifest> = {
   'github.com/example/photos-module': PHOTOS,
   'github.com/example/hello': HELLO,
   'github.com/example/notes-module': NOTES,
+  'github.com/example/pairing-module': PAIRING,
 }
 
 /**
@@ -722,6 +757,26 @@ export function seed(scenario: Scenario, slow: boolean): MockState {
       if (scenario === 'personal-off-owner' || scenario === 'personal-hidden') {
         s.personal.push({ account: 'acc_family', person: 'per_alice', module: 'notes', set: { login: true }, configured: true })
       }
+      break
+    }
+    case 'setup-code': {
+      // A personal service with a setup code, nobody linked yet, and the notes (no setup fields) on for the family.
+      const fam = 'acc_family'
+      s.modules = s.modules.map((m) => (m.id === 'hello' ? { ...m, state: 'running', visibility: { all: false, accounts: [fam] } } : m))
+      s.switches.push({ account: fam, module: 'hello', enabled: true, set: {}, healthy: true })
+      s.modules.push({
+        id: 'pairing',
+        repo: 'github.com/example/pairing-module',
+        path: '',
+        commit: commitOf('pairing-1.1.0'),
+        state: 'running',
+        deployed_at: ago(D),
+        visibility: { all: false, accounts: [fam] },
+        manifest: PAIRING,
+      })
+      s.allowlist.push('github.com/example/pairing-module@main')
+      s.switches.push({ account: fam, module: 'pairing', enabled: true, set: {}, healthy: true })
+      s.personal = []
       break
     }
     case 'bundle':

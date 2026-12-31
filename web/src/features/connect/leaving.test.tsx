@@ -82,7 +82,7 @@ function json(body: unknown, status = 200) {
  * hub answers the page: /api/account with accounts in turn (the last one again), no connections, and the notebook's
  * setup: its GET signed in, its PUT by put. It keeps every request, and the values of every PUT.
  */
-function hub(role: 'owner' | 'member', accounts: FHAccount[], put: (values: Record<string, string>) => Response = () => json({ ...signedIn, configured: false })) {
+function hub(role: 'owner' | 'member', accounts: FHAccount[], put: (values: Record<string, string>) => Response = () => json({ ...signedIn, configured: false }), setup = signedIn) {
   const calls: string[] = []
   const puts: Record<string, string>[] = []
   let n = 0
@@ -93,7 +93,7 @@ function hub(role: 'owner' | 'member', accounts: FHAccount[], put: (values: Reco
     if (url === '/api/me') return json(me(role))
     if (url === '/api/account') return json(accounts[Math.min(n++, accounts.length - 1)])
     if (url === '/api/account/connections') return json([])
-    if (url === '/api/account/modules/notes/setup' && method === 'GET') return json(signedIn)
+    if (url === '/api/account/modules/notes/setup' && method === 'GET') return json(setup)
     if (url === '/api/account/modules/notes/setup' && method === 'PUT') {
       const { values } = JSON.parse(String(init?.body)) as { values: Record<string, string> }
       puts.push(values)
@@ -272,6 +272,18 @@ describe('/connect while a personal service is off', () => {
     const setup = calls.filter((c) => c.endsWith('/notes/setup'))
     expect(setup).toEqual(['GET /api/account/modules/notes/setup', 'PUT /api/account/modules/notes/setup'])
     expect(toasts()).toContain('Signed out of “Notes”')
+  })
+
+  it('"Sign out" leaves out a code field’s key: a PUT never carries one', async () => {
+    const user = userEvent.setup()
+    const withCode: SetupState = { ...signedIn, fields: [...(signedIn.fields ?? []), { key: 'pairing', label: { en: 'Pairing code' }, type: 'code', required: false, set: false, step: 'code' }] }
+    const { puts } = hub('owner', [family([diary], [hidden]), family([diary])], undefined, withCode)
+    page('owner')
+    const card = await opened('Notes')
+    await user.click(within(card).getByRole('button', { name: 'Sign out' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(puts).toHaveLength(1))
+    expect(puts[0]).toEqual({ login: '', code: '', password: '' })
   })
 
   it('a refused sign-out (module_off) says so and keeps the card', async () => {

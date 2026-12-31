@@ -9,7 +9,7 @@ import { BUNDLE_ID } from '@/lib/bundle'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBundleChoice, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
-import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
+import { openForm, pairingPut, pairingRead, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
 import { choresAction, choresDocument, choresForm, choresFormSend } from './chores'
 import { liveAction, liveDocument, liveHandlers } from './live'
 import { pagesCheck, pagesPage } from './pages'
@@ -228,6 +228,8 @@ function accountModule(accountId: string, moduleId: string): AccountModule {
     ...(man?.setup_scope ? { setup_scope: man.setup_scope } : {}),
     ...(man?.setup_steps?.length ? { setup_steps: man.setup_steps } : {}),
     ...(man?.setup_errors && Object.keys(man.setup_errors).length > 0 ? { setup_errors: man.setup_errors } : {}),
+    // Whether the manifest has setup fields at all: without any there is no Setup row and never "Needs setup".
+    has_setup: (man?.setup ?? []).length > 0,
   }
 }
 
@@ -1570,6 +1572,11 @@ export const handlers = [
     const v = viewer() as MPerson
     const m = writable(v, params.id as string)
     if (!m) return fail(404, 'not_found', 'no such module')
+    // The linked phone's waiting step: each read is a look whether the code was typed on the phone.
+    if (m.id === 'pairing') {
+      pairingRead(personalOf(v, m.id))
+      save()
+    }
     return HttpResponse.json(await setupState(v, m.id))
   }),
 
@@ -1593,9 +1600,12 @@ export const handlers = [
     for (const [k, val] of Object.entries(values)) {
       const f = (m.manifest.setup ?? []).find((x) => x.key === k)
       if (!f) return fail(400, 'invalid', `${k} is not a setup field of this module`)
+      if (f.type === 'code') return fail(400, 'invalid', `${k} is a code the module shows, never sent`)
       if (f.type === 'sealed' && !sealedForm(val)) return fail(400, 'invalid', `the value of ${k} must be sealed in the browser`)
     }
-    if (personal) {
+    if (m.id === 'pairing') {
+      pairingPut(personalOf(v, m.id), m.manifest.setup ?? [], values)
+    } else if (personal) {
       if ((await personalPut(personalOf(v, m.id), m.manifest.setup ?? [], values)) === 'refused') return fail(400, 'invalid', 'the module refused the values')
     } else {
       const s = switchOf(v.account, m.id)
@@ -2028,13 +2038,15 @@ async function setupState(v: MPerson, moduleId: string): Promise<SetupState> {
   const key = fields.some((f) => f.type === 'sealed' && (!step || f.step === step.id)) ? await sealingKey() : undefined
   const errorText = s.error ? man?.setup_errors?.[s.error] : undefined
   return {
-    fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key], ...(f.step ? { step: f.step } : {}) })),
+    fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key], ...(f.step ? { step: f.step } : {}), ...(f.help ? { help: f.help } : {}) })),
     configured: own ? own.configured : configured(v.account, moduleId),
     ...(s.error ? { error: s.error } : {}),
     ...(step ? { step: step.id } : {}),
     ...(key ? { key: { kid: key.kid, alg: 'RSA-OAEP-256', spki: key.spki } } : {}),
     ...(step?.note ? { note: step.note } : {}),
     ...(errorText ? { error_text: errorText } : {}),
+    // The values of the step's code fields, as the module made them (the linked phone's pairing code).
+    ...(own?.codes && step ? { codes: Object.fromEntries(Object.entries(own.codes).filter(([k]) => fields.some((f) => f.key === k && f.step === step.id && f.type === 'code'))) } : {}),
   }
 }
 

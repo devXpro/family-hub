@@ -44,6 +44,11 @@ export interface AccountModule {
   /** who may use the module: sent to the owner only, and only by a hub that knows module access */
   access?: ModuleAccess
   /**
+   * the manifest has at least one setup field; false: no Setup row and never "Needs setup". A hub that predates it
+   * sends none, and then every service keeps its Setup row as before.
+   */
+  has_setup?: boolean
+  /**
    * not sent by the API: the name the pages show, the tab's in the viewer's language (lib/setup.ts serviceCards), while
    * `name` stays the manifest's, the connector's (the gatekeeper's Resource.title)
    */
@@ -99,8 +104,11 @@ export interface FHAccount extends Account {
 /** A setup label is the module's map of language → text; a plain string is accepted too. */
 export type Label = string | Record<string, string>
 
-/** A setup field's type; a sealed one is encrypted in the browser to the module's key (SetupState.key). */
-export type SetupFieldType = 'text' | 'secret' | 'sealed'
+/**
+ * A setup field's type; a sealed one is encrypted in the browser to the module's key (SetupState.key); a code one is
+ * not typed: the module shows its value (SetupState.codes), and its key is never sent.
+ */
+export type SetupFieldType = 'text' | 'secret' | 'sealed' | 'code'
 
 export interface SetupField {
   key: string
@@ -142,6 +150,8 @@ export interface SetupState {
   note?: Record<string, string> | null
   /** the manifest's text of error */
   error_text?: Record<string, string> | null
+  /** the values of the current step's code fields (key → code, contract.ValidSetupCode); never sent back */
+  codes?: Record<string, string> | null
 }
 
 /** GET /api/account/modules/{id}/status (contract.Status) */
@@ -196,6 +206,7 @@ export interface ManifestSetupField {
   type: SetupFieldType
   required?: boolean
   step?: string
+  help?: Record<string, string>
 }
 
 /** contract.Manifest as JSON */

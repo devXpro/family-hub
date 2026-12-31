@@ -1,6 +1,7 @@
 import {
   ActionSheet,
   api,
+  ApiError,
   Badge,
   Button,
   CardDivider,
@@ -25,13 +26,14 @@ import {
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CodeField } from '@/components/ui/code-field'
 import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
 import { setupFieldKnown } from '@/lib/forms'
 import { qk, useSetup } from '@/lib/queries'
 import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
-import { isPersonal, setupErrorText, stepOf, type StepAt } from '@/lib/setup'
+import { clearKeys, isCode, isPersonal, setupErrorText, stepFields, stepOf, waiting, waitMs, type StepAt } from '@/lib/setup'
 import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/types'
 
 // The setup form of one service (docs/SECURITY.md §4 "Setup"; DESIGN.md §8.4): the module's own fields, e.g. the
@@ -40,13 +42,16 @@ import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/typ
 // placeholder, and an empty field is left as it is. A module may split the form into steps: it names the step to
 // show, and only that step's fields are sent; once done it shows no form, only the reset, and halfway through it can
 // start over. A sealed field is encrypted here to the module's key; its plaintext leaves the form as soon as it is sent.
+// A code field is the module's short code, shown read-only with «Copy» and never sent; a step of only code fields waits
+// for something outside the hub (the code typed on another device): while the sheet is open it reads the setup again
+// every few seconds and offers "Check" (a PUT with no values); a read that finds it done shows the done line in place.
 
 export function SetupSheet({ module: m, open, onClose }: { module: AccountModule; open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const shown = useSticky(open ? m : undefined)
   return (
     <Sheet open={open} onClose={onClose} title={t('setup.title', { module: shown ? (shown.title ?? shown.name) : '' })}>
-      {shown && <SetupForm key={shown.id} module={shown} onDone={onClose} />}
+      {shown && <SetupForm key={shown.id} module={shown} open={open} onDone={onClose} />}
     </Sheet>
   )
 }
@@ -65,10 +70,21 @@ function saved(qc: QueryClient, m: SetupTarget, state: SetupState) {
   void qc.invalidateQueries({ queryKey: qk.account })
 }
 
-function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () => void }) {
+function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: boolean; onDone: () => void }) {
   const { t } = useTranslation()
-  const setup = useSetup(m.id)
+  const qc = useQueryClient()
+  // A waiting step is read again while the sheet is open and the page in view; any other step, or a done setup, is not.
+  const setup = useSetup(m.id, true, (s, err) => open && waitMs(m, s, err))
   const at = setup.data && stepOf(m, setup.data)
+  // A read that finds a waiting step done keeps the account in step, as a save does; the sheet shows the done line.
+  const wasWaiting = useRef(false)
+  useEffect(() => {
+    const s = setup.data
+    if (!s) return
+    const before = wasWaiting.current
+    wasWaiting.current = waiting(m, s)
+    if (before && s.configured && !s.error) saved(qc, m, s)
+  }, [setup.data, m, qc])
   // A step the module moves to slides in from its side (1 forward, -1 back) and takes the focus; the first one shown
   // does neither.
   const [shownIndex, setShownIndex] = useState(at?.index)
@@ -78,7 +94,8 @@ function SetupForm({ module: m, onDone }: { module: AccountModule; onDone: () =>
     if (shownIndex !== undefined && at) setSlide(at.index > shownIndex ? 1 : -1)
   }
 
-  if (setup.error) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => void setup.refetch()} />
+  // A read of a waiting step that fails keeps the step on screen: the next one may well answer.
+  if (setup.error && !(setup.data && waiting(m, setup.data))) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => void setup.refetch()} />
   if (!setup.data) {
     return (
       <div aria-busy="true" className="flex flex-col gap-5 pt-1">
@@ -121,7 +138,9 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
   const [tooLong, setTooLong] = useState<string[]>([])
   // What the form itself has to say: the module's key changed under a sealed value, or it cannot be encrypted to.
   const [notice, setNotice] = useState<'key_expired' | 'bad_key'>()
-  const fields = (state.fields ?? []).filter((f) => !at || f.step === at.step.id)
+  const fields = stepFields(m, state)
+  // A step of only code fields has nothing to type: its button is "Check", a PUT with no values (the module looks again).
+  const wait = waiting(m, state)
   const nameOf = (f: SetupField) => label(f.label, lang) || f.key
 
   const save = useMutation({
@@ -141,7 +160,8 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
         onDone()
       }
     },
-    onError: (err) => toast(errorText(err, t), 'warning'),
+    // "Check" turned away (429 rate_limited) is no error: the step goes on waiting, and its reads go on.
+    onError: (err) => (wait && err instanceof ApiError && err.status === 429 ? undefined : toast(errorText(err, t), 'warning')),
   })
 
   const submit = async () => {
@@ -150,8 +170,9 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
     setMissing(need)
     setTooLong(long)
     if (need.length > 0 || long.length > 0) return
-    // Only this step's fields are sent, and of them only the filled ones.
-    const v = Object.fromEntries(fields.filter((f) => values[f.key]?.trim()).map((f) => [f.key, values[f.key]]))
+    // Only this step's fields are sent, and of them only the filled ones; a code field never.
+    const v = Object.fromEntries(fields.filter((f) => !isCode(f) && values[f.key]?.trim()).map((f) => [f.key, values[f.key]]))
+    if (wait) return save.mutate({})
     if (Object.keys(v).length === 0) return onDone()
     setNotice(undefined)
     const sealed = fields.filter((f) => f.type === 'sealed' && f.key in v).map((f) => f.key)
@@ -194,7 +215,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
         void submit()
       }}
     >
-      <p className="mb-5 px-1 type-subheadline text-label-2">{t('setup.text')}</p>
+      {!wait && <p className="mb-5 px-1 type-subheadline text-label-2">{t('setup.text')}</p>}
       <motion.div initial={slide ? { opacity: 0, x: 24 * slide * inlineSign() } : false} animate={{ opacity: 1, x: 0 }} transition={spring.smooth}>
         {at && (
           <div className="mb-5 px-1">
@@ -210,6 +231,17 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
         )}
         <div className="flex flex-col gap-5">
           {fields.map((f, i) => {
+            if (isCode(f)) {
+              return (
+                <CodeField
+                  key={f.key}
+                  label={nameOf(f)}
+                  value={state.codes?.[f.key] || undefined}
+                  hint={f.help ? label(f.help, lang) : undefined}
+                  autoFocus={slide !== 0 && i === 0}
+                />
+              )
+            }
             const sealed = f.type === 'sealed'
             return (
               <FieldInput
@@ -237,10 +269,10 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
           })}
         </div>
       </motion.div>
-      <p className="mt-5 px-1 type-footnote text-label-2">{t('setup.footer')}</p>
+      <p className="mt-5 px-1 type-footnote text-label-2">{t(wait ? 'setup.footer.wait' : 'setup.footer')}</p>
       <SheetFooter>
         <Button type="submit" form="setup-form" variant="filled" size="lg" loading={save.isPending}>
-          {t(last ? 'common.save' : 'common.next')}
+          {t(wait ? 'setup.check' : last ? 'common.save' : 'common.next')}
         </Button>
       </SheetFooter>
     </form>
@@ -248,9 +280,9 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
 }
 
 /**
- * useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write). Without the
- * fields at hand (a card's "Sign out") it reads them from the setup first: the hub takes a sign-out of a switched-off
- * service only with every key "".
+ * useClear sends every setup field empty (a PUT of "" for each key, with step-up as for every setup write), but a code
+ * field, whose key a PUT never carries. Without the fields at hand (a card's "Sign out") it reads them from the setup
+ * first: the hub takes a sign-out of a switched-off service only with every such key "".
  */
 function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: string, onCleared: () => void) {
   const { t } = useTranslation()
@@ -258,7 +290,7 @@ function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: stri
   const { withStepUp } = useStepUp()
   return useMutation({
     mutationFn: async () => {
-      const keys = (fields ?? (await api.get<SetupState>(setupPath(m))).fields ?? []).map((f) => f.key)
+      const keys = clearKeys(fields ?? (await api.get<SetupState>(setupPath(m))).fields ?? [])
       return withStepUp(() => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(keys.map((k) => [k, ''])) }), action)
     },
     onSuccess: (next) => {
