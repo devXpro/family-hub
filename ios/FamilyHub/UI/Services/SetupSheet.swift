@@ -1,6 +1,7 @@
 import HubKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// C3: a service's setup sheet, the module's own form (`SetupForm`), read afresh each time it opens: the family's
 /// setup (the owner) or the person's own (a personal service).
@@ -296,15 +297,15 @@ private struct SetupFormView: View {
     }
 }
 
-/// A `code` field of a setup step: its label, then the module's code, large and monospaced, with a Copy button (a light
-/// haptic and the `common.copied` capsule) and Copy in its context menu. VoiceOver reads the code one character at a
-/// time. While the module has not given it, a spinner says it is on its way.
+/// A `code` field of a setup step: its label, then the module's code, large and monospaced, with a Copy button and Copy
+/// in its context menu. A copy turns the button into a green check for 2 s (as the invite link's, since the app's
+/// capsule shows under the sheet), with a light haptic, and VoiceOver hears «Copied». VoiceOver reads the code one
+/// character at a time. While the module has not given it, a spinner says it is on its way.
 struct SetupCodeRow: View {
     let label: String
     let code: String?
     let key: String
-    @Environment(AppModel.self) private var app
-    @State private var copies = 0
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -325,19 +326,22 @@ struct SetupCodeRow: View {
                         .accessibilityValue(Text(verbatim: code).speechSpellsOutCharacters())
                         .accessibilityIdentifier("setup.code.\(key)")
                     Button(action: copy) {
-                        Image(systemName: "doc.on.doc")
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.body.weight(.medium))
+                            .foregroundStyle(copied ? Color.green : Color.accentColor)
+                            .contentTransition(.symbolEffect(.replace))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text(L.copy))
+                    .accessibilityValue(copied ? Text(L.copied) : Text(verbatim: ""))
                     .accessibilityIdentifier("setup.code.\(key).copy")
                 }
                 .contextMenu {
                     Button(action: copy) { Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") } }
                 }
-                .sensoryFeedback(.impact(weight: .light), trigger: copies)
+                .sensoryFeedback(.impact(weight: .light), trigger: copied) { _, new in new }
             } else {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -353,8 +357,14 @@ struct SetupCodeRow: View {
 
     private func copy() {
         guard let code else { return }
-        UIPasteboard.general.string = code
-        copies += 1
-        app.showToast(L.copied, symbol: "doc.on.doc.fill", haptic: nil)
+        // The code is short-lived: the clipboard lets it go after 10 minutes.
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: code]],
+                                      options: [.expirationDate: Date().addingTimeInterval(600)])
+        copied = true
+        UIAccessibility.post(notification: .announcement, argument: String(localized: L.copied))
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }

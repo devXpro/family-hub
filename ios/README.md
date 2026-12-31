@@ -155,7 +155,8 @@ vault's "Add a login".
 **Setup codes** (docs/CONTRACT.md "Setup codes"). A setup step's `code` field (`SetupFieldType.code`, setup only:
 in a module's form it is "Update the app") is drawn read-only by `SetupCodeRow`: its label, then the module's code of
 the step (`SetupState.codes`, only values of `SetupCode.isValid` are kept) large and monospaced, with a Copy button
-(the light haptic and the «Copied» capsule) and Copy in its context menu; VoiceOver reads the code one character at a
+(a green check for 2 s, a light haptic and «Copied» for VoiceOver, as the app's capsule shows under the sheet; the
+clipboard lets the code go after 10 minutes) and Copy in its context menu; VoiceOver reads the code one character at a
 time; while the module has not given it, a spinner and «Waiting for the code». A code is never sent: `payload` skips
 it, and every clear (reset, sign out, start over, a bare card's sign out) sends `SetupState.clearValues`, every key but
 the code fields'. A step of only code fields waits (`SetupForm.isWaiting`): no ✓ and no intro line, the step's note,
