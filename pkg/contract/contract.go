@@ -236,7 +236,7 @@ type Storage struct {
 type SetupField struct {
 	Key      string            `yaml:"key" json:"key"`
 	Label    map[string]string `yaml:"label" json:"label"` // language code ("ru", "en") -> label
-	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret or FieldSealed; the other types in a form only
+	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret, FieldSealed, FieldCode; the rest in a form only
 	Required bool              `yaml:"required,omitempty" json:"required,omitempty"`
 	Step     string            `yaml:"step,omitempty" json:"step,omitempty"` // the SetupStep.ID it belongs to, with setup_steps
 	// Seal is where a FieldSealed value is sealed: SealModule (the default, also when empty) or SealDevice (the

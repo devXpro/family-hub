@@ -533,3 +533,51 @@ func TestRunWithSetupKeys(t *testing.T) {
 		})
 	}
 }
+
+// codeManifest is a setup in two steps whose second only shows a code, one the person types on another device.
+func codeManifest() contract.Manifest {
+	m := manifest()
+	m.SetupSteps = []contract.SetupStep{{ID: "login"}, {ID: "link", Note: map[string]string{"en": "Type the code"}}}
+	m.Setup = []contract.SetupField{
+		{Key: "greeting", Label: map[string]string{"en": "Greeting"}, Type: contract.FieldText, Step: "login"},
+		{Key: "pairing", Label: map[string]string{"en": "Pairing code"}, Type: contract.FieldCode, Step: "link"},
+	}
+	return m
+}
+
+// TestRunWithSetupCodes: a module that shows a code at its waiting step passes (its fields need not name the code
+// field); the codes check runs only for a manifest with a code field and catches every code the hub would refuse.
+func TestRunWithSetupCodes(t *testing.T) {
+	for _, c := range run(t, faults{}).Checks {
+		assert.NotEqual(t, "setup: codes", c.Name, "no code field, no codes check")
+	}
+
+	m := codeManifest()
+	require.Empty(t, contract.Validate(m))
+	for name, st := range map[string]contract.SetupState{
+		"the waiting step shows its code": {Step: "link", Codes: map[string]string{"pairing": "AB12-CD34"}},
+		"the waiting step, no code yet":   {Step: "link"},
+		"the first step":                  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := runWith(t, answering(st), m)
+			assert.True(t, r.OK(), r.String())
+			assert.Contains(t, r.String(), "PASS setup: codes")
+		})
+	}
+
+	for name, st := range map[string]contract.SetupState{
+		"a key of no field":            {Step: "link", Codes: map[string]string{"elsewhere": "AB12"}},
+		"a field the person types":     {Step: "login", Codes: map[string]string{"greeting": "AB12"}},
+		"a code field of another step": {Codes: map[string]string{"pairing": "AB12"}},
+		"lower case":                   {Step: "link", Codes: map[string]string{"pairing": "ab12"}},
+		"too long":                     {Step: "link", Codes: map[string]string{"pairing": strings.Repeat("A", 33)}},
+		"empty":                        {Step: "link", Codes: map[string]string{"pairing": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := runWith(t, answering(st), m)
+			assert.Equal(t, []string{"setup: codes"}, failed(r), r.String())
+			assert.NotContains(t, r.String(), "ab12", "the detail never repeats a code")
+		})
+	}
+}

@@ -44,7 +44,7 @@ lint with `PKGS` set to the Go packages if that gets in the way.
 | `hubctl module check` (`integration`) | `go test -race -tags integration -run TestCheckHello ./cmd/hubctl/` | yes | first pull and builds |
 | Deployer source and build (`integration`) | `go test -race -tags integration ./internal/deployer/source/... ./internal/deployer/build/...` | yes, and `git` | registries, proxy.golang.org, GitHub for one test |
 | Deployer runtime and sandbox (`integration`) | `go test -race -tags integration ./internal/deployer/runtime/... ./internal/deployer/sandbox/... ./cmd/deployer/...` | yes; on Linux root or passwordless `sudo -n` | first pull |
-| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidFCMFromRelay`, `TestEndToEndAndroidAppConnect`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
+| End to end: `TestEndToEnd`, `TestEndToEndReleases`, `TestEndToEndPersonSetup`, `TestEndToEndSetupCode`, `TestEndToEndAppLinks`, `TestEndToEndAppLinksByDefault`, `TestEndToEndSelfDelete`, `TestEndToEndNativeSession`, `TestEndToEndAppConnect`, `TestEndToEndNotify`, `TestEndToEndTab`, `TestEndToEndForms`, `TestEndToEndDeviceForms`, `TestEndToEndConfirm`, `TestEndToEndAndroid`, `TestEndToEndAndroidPush`, `TestEndToEndAndroidFCMFromRelay`, `TestEndToEndAndroidAppConnect`, `TestEndToEndModuleAccess`, `TestEndToEndBundle`, `TestEndToEndLive` (`integration`) | `go test -race -tags integration ./e2e/...` (after `make web`) | yes | first pull |
 | Sealed fields: the WebCrypto vector | `node pkg/contract/sealed/testdata/webcrypto-seal.mjs` (only to make it again) | no | no |
 | Sealed fields: the Swift vector | `FH_WRITE_SWIFT_VECTOR=1 swift test --package-path ios/HubKit --filter writeTheSwiftVector` (only to make it again; a Mac) | no | no |
 | End to end: `TestStack`, opt-in | `FH_E2E_STACK=1 go test -tags integration -run TestStack -timeout 25m ./e2e/...` | yes | first pull and builds |
@@ -105,7 +105,7 @@ Packages worth knowing:
   -update` writes it again), and `TestGenerateLength` and `TestGenerate` the floor, the caps, the alphabets, the pattern
   filter, the 1000 tries, an rng that fails and a rough uniformity.
 - `pkg/conformance`: the module conformance suite, run against in-process modules and against broken variants, one per
-  rule, including the setup scope, steps and sealing key checks, and the forms (their scope, the scope kept off the
+  rule, including the setup scope, steps, sealing key and setup codes checks, and the forms (their scope, the scope kept off the
   tab, each form opened by the action of the tab that names it, its key), the refusal of an export of an unknown action
   (`TestRunTabExport`) and mints in the outbox against the manifest's forms (`TestRunMintOutbox`).
 - `pkg/contract`'s `export_test.go`: the manifest's `exports` and every problem code, export actions and their kind
@@ -588,6 +588,13 @@ test process on the hub's identity keys, through the same real hub: two people o
 state, a member writes theirs, a plaintext for a sealed field gets 400, a sealed value replayed for another person
 does not open, "forget me" clears one person only, and a unique marker sealed and submitted reaches the module but
 appears in no log line, no document of the hub's database (the audit included) and no answer.
+
+`TestEndToEndSetupCode` drives a fixture module whose setup asks for a phone number and then shows a pairing code (a
+step of only a `code` field): `GET /api/account` says `has_setup`, the code reaches the sheet on the answer to the
+phone number, on a re-read and on "Check", a write that carries the code field's key gets 400 and never reaches the
+module, the module's "the other device took it" ends the setup, the disconnect (the phone number `""`) goes through
+while the module is switched off, and the code appears in no log line and no document of the hub's database (the
+audit names `phone` only).
 
 `TestEndToEndReleases` walks a module's update by release tags with the hub's real deployer client against local
 fixture repos with annotated tags.

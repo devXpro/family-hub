@@ -136,6 +136,20 @@ setup_errors:
   key_expired: {en: The form expired. Send it again.}
 ```
 
+A setup that shows a code the person types on another device ([setup codes](#setup-codes)): the second step only
+waits.
+
+```yaml
+setup_steps:
+  - id: phone
+    note: {en: Your phone number.}
+  - id: link
+    note: {en: Type this code on your other device.}
+setup:
+  - {key: phone, label: {en: Phone number}, type: text, required: true, step: phone}
+  - {key: pairing, label: {en: Pairing code}, type: code, step: link, help: {en: The code works for a few minutes.}}
+```
+
 [`pkg/contract/schema.json`](../pkg/contract/schema.json) is a JSON Schema for editors. The authority is
 `contract.Parse` and `contract.Validate`, which the deployer and `hubctl` run.
 
@@ -154,7 +168,7 @@ setup_errors:
 | `storage.volume` | `true` gives a writable `/data`. |
 | `storage.database` | Empty, `mongo` (`mongo:8.0`) or `postgres` (`postgres:17-alpine`). |
 | `egress` | Host names the module talks to, optionally `*.`-prefixed; no IP addresses, no URLs. It documents intent and is **not enforced**: a module can reach the whole public internet (see Runtime). |
-| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)), never `datetime` (form fields only, see [field types](#field-types)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise; `seal`, only on a `sealed` field, may say `module` (the default); `device` is for the fields of a module form only ([sealed to the device](#sealed-to-the-device)); `autocomplete` is optional, one [autofill hint](#autofill-hints) (`current-password` and `new-password` only on `secret` or `sealed`). |
+| `setup` | Keys `^[a-z][a-z0-9_]{0,31}$`, unique; `type` is `text`, `secret` or `sealed` ([sealed fields](#sealed-fields)), or `code` in a stepped setup only, never `required` and without `autocomplete`, next to at least one field of another type ([setup codes](#setup-codes)); never `datetime` (form fields only, see [field types](#field-types)); `label` needs an `en` entry (`ru` is shown when present); `step` names one of `setup_steps` when they are declared and is absent otherwise; `seal`, only on a `sealed` field, may say `module` (the default); `device` is for the fields of a module form only ([sealed to the device](#sealed-to-the-device)); `autocomplete` is optional, one [autofill hint](#autofill-hints) (`current-password` and `new-password` only on `secret` or `sealed`). |
 | `setup_scope` | Optional: `account` (the default, also when absent) or `person` ([personal setup](#personal-setup)); `person` needs `person_delete: true`. |
 | `setup_steps` | Optional: the steps of a [stepped setup form](#setup-steps), in order. `id` is `^[a-z][a-z0-9_]{0,31}$` and unique; `note` is an optional static text per language shown above the step's fields (an `en` entry, at most 300 characters each). |
 | `setup_errors` | Optional: the texts the hub shows for the module's setup error codes: `code` (`^[a-z][a-z0-9_]{0,63}$`) → language → text (an `en` entry, at most 300 characters each). A code without a text gets the hub's generic one. |
@@ -330,7 +344,7 @@ tunnel:
 | `GET <http.health>` | none | 200 once ready. No identity, no data in the answer. |
 | `<http.mcp>` | `mcp` | MCP Streamable HTTP, revision 2025-06-18 or later, answering JSON or SSE. |
 | `GET /hub/v1/status` | `status` | `contract.Status`: `{"configured":bool,"healthy":bool,"detail":"…"}`. |
-| `GET /hub/v1/setup` | `setup` | `contract.SetupState`: `{"fields":{"<key>":set?},"configured":bool,"error":"…","step":"…","key":{…}}` (`step` and `key` only with [steps](#setup-steps) and [sealed fields](#sealed-fields)). |
+| `GET /hub/v1/setup` | `setup` | `contract.SetupState`: `{"fields":{"<key>":set?},"configured":bool,"error":"…","step":"…","key":{…},"codes":{"<key>":"<code>"}}` (`step`, `key` and `codes` only with [steps](#setup-steps), [sealed fields](#sealed-fields) and [setup codes](#setup-codes)). |
 | `PUT /hub/v1/setup` | `setup` | Body `contract.SetupRequest` `{"values":{"<key>":"<value>"}}` → `SetupState`. |
 | `DELETE /hub/v1/account` | `delete` | 204 once everything of the account is gone. |
 | `DELETE /hub/v1/person/{person}` | `delete` | Only with `person_delete`: 204 once everything of that person in the account is gone, see [person delete](#person-delete). |
@@ -403,7 +417,34 @@ Rules:
   The hub never stores, logs, audits (field names only) or echoes a sealed value. See SECURITY.md §4 for what sealing
   protects against and what it does not. A sealed field of a module form with `seal: device` is sealed to the
   person's own phone instead, and the module never opens it: see [sealed to the device](#sealed-to-the-device).
-- <a id="disconnect"></a>**Disconnect.** A PUT with every setup key `""` clears the whole setup; for a person-scoped
+- <a id="setup-codes"></a>**Setup codes** (`type: code`, `contract.FieldCode`). Some logins end with a code that the
+  person does not type into the hub but reads from it: a pairing code the person types on another device, say. A
+  setup field of type `code` shows such a code, which you make at runtime:
+  - declare it in a stepped setup only (`setup_steps`), with a `label` and an optional `help` like any field, never
+    `required`, and without `autocomplete`, `seal`, `scan`, `pins` or `options`; a form field is never a `code`, and a
+    setup needs at least one field of another type next to it (that is what the [disconnect](#disconnect) clears).
+    `contract.Validate` refuses anything else (`setup.code`, `form.field.type`). Only clients that know the rule for
+    a type they do not know ("Update the app", see [forms](#forms)) draw a stepped setup, so an older app never
+    shows a code field as something else;
+  - put the codes of the CURRENT step in `SetupState.codes`, field key → code. A code is 1–32 characters
+    (`contract.SetupCodeMax`) of `A-Z`, `0-9` and `-`, starting and ending with a letter or digit
+    (`contract.ValidSetupCode`): group it with `-` for reading, e.g. `QX7R-K2M9`. The hub refuses (502 `upstream`, as
+    for any bad answer) a code for a key that is not a `code` field of the step your answer names (none: the first),
+    and a code that is not valid. `fields` need not list a code field; it is never "set";
+  - the apps show the code read-only, monospaced, with a Copy button; the step's `note` says what to do with it;
+  - a step whose fields are all `code` fields waits for something outside the hub (the other device taking the
+    code). While it is open the apps read `GET /hub/v1/setup` again every `contract.SetupWaitSeconds` (3 s) and offer
+    "Check", a PUT with no values (a re-read, which costs the person nothing: the hub counts it as a read, not as a
+    setup write). Answer the next step, or `configured: true`, once the code was taken; a fresh code when the old
+    one expired; or the step before with an `error` code when it failed. A step with a `code` field and fields the
+    person types is sent as usual;
+  - a PUT never carries a `code` field's key: the hub refuses one with 400 `invalid` before you are called, so
+    nothing a person types is ever sent under it;
+  - the hub never logs, audits, caches or stores a code: it passes it from your answer to the person's screen only.
+    Make codes short-lived and single-use; a code is meant for the person's eyes, so it is no secret from them, but
+    never put a password or a token in one.
+- <a id="disconnect"></a>**Disconnect.** A PUT with every setup key `""` but the `code` fields' (which a PUT never
+  carries) clears the whole setup; for a person-scoped
   module it means "forget me": erase what you keep of that person in the account, as for person delete.
   **Disconnect is always possible** for a person-scoped module: the hub remembers, per (account, module, person) and
   by ids only, whether your last setup answer for that person said `configured`, and while the module is switched off
@@ -2036,6 +2077,7 @@ is not an MCP tool: adding, changing or removing one revokes no connection.
 | `emoji` | a tile; a tap opens the emoji keyboard | one emoji | yes | none | **no** | yes |
 | `choice` | up to 3 options a segmented control, more a menu | one option id | yes | none | **no** | yes |
 | `people` | chips with the person's colour | option ids joined by `,` | yes | none | **no** | yes |
+| `code` | the module's code, read-only, monospaced, with Copy ([setup codes](#setup-codes)) | never sent | no | none | stepped setup only | **no** |
 
 A `datetime` value is a date and a time with the UTC offset the person's device had for that moment, the seconds
 optional and no fraction of a second: `2026-12-12T09:00:00+01:00`, `2026-12-12T09:00+01:00` or
@@ -2564,9 +2606,10 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `mcp: tools/list` | the manifest's tools and `readOnlyHint` rules |
 | `status` | 200 with a JSON `Status` |
 | `manifest: setup` | only for a manifest with `setup_scope`, `setup_steps`, `setup_errors` or a sealed field: no `setup.*` problem of `contract.Validate` |
-| `setup: get`, `setup: empty put` | when setup is declared: 200 with a JSON `SetupState` naming every key |
+| `setup: get`, `setup: empty put` | when setup is declared: 200 with a JSON `SetupState` naming every key but the `code` fields' |
 | `setup: step` | only with `setup_steps`: the `step` of `GET /hub/v1/setup` is declared, or absent |
 | `setup: key` | only with a sealed field: while the current step has a sealed field, `GET /hub/v1/setup` carries a `key` the browser may seal to (`RSA-OAEP-256`, a `kid`, an SPKI of RSA 3072 with e = 65537); a `key` at another step must be usable too |
+| `setup: codes` | only with a `code` field: every code of `GET /hub/v1/setup` is of a `code` field of the current step and valid (`contract.ValidSetupCode`), as the hub requires |
 | `refuse: bad identities on setup get`, `refuse: bad identities on setup put` | when setup is declared: `GET`/`PUT /hub/v1/setup` without identity, signed with another key, of another `iss` or `aud`, expired, with another `htm`, `htu` or `bh`, with `scp` `status`, and with a token used before (its first use must get through) → 401; the detail names each one let through |
 | `refuse: unsigned person delete`, `refuse: wrong scope on person delete` | only with `person_delete`: `DELETE /hub/v1/person/per_conformance` without identity, with `scp` `status` → 401 |
 | `person delete: first`, `person delete: second` | only with `person_delete`: 204 twice (`sub` `per_conformance`) |
@@ -2609,6 +2652,7 @@ are stable (the deployer adds codes of its own, e.g. `icon.invalid`, a warning f
 | `egress` | `egress[i]` |
 | `setup.key`, `setup.duplicate`, `setup.type`, `setup.label`, `setup.help`, `setup.seal`, `setup.autocomplete` | `setup[i].key`, `.type`, `.label`, `.help`, `.help.<lang>`, `.seal`, `.autocomplete` |
 | `setup.field` | `setup[i]` (a setup field with `scan` or `pins`, which belong to form fields only) |
+| `setup.code` | `setup[i].type` (a `code` field without `setup_steps`), `setup[i].required`, `setup[i].autocomplete`, `setup` (only `code` fields) |
 | `setup.scope` | `setup_scope` |
 | `setup.person_delete` | `person_delete` (`setup_scope: person` without `person_delete: true`) |
 | `setup.steps` | `setup_steps[i].id`, `setup_steps[i].note`, `setup_steps[i].note.<lang>` |

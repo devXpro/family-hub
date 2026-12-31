@@ -251,10 +251,13 @@ func validateSetup(ps *problems, m Manifest) {
 			f.Type == FieldPeople:
 			// Setup sheets older than forms draw a type they do not know as a text input or not at all, so these
 			// types stay in forms, which only clients that know the rule for unknown types ever draw.
-			ps.add("setup.type", field+".type", "%q is for form fields only; a setup field must be %q, %q or %q",
-				f.Type, FieldText, FieldSecret, FieldSealed)
+			ps.add("setup.type", field+".type", "%q is for form fields only; a setup field must be %q, %q, %q or %q",
+				f.Type, FieldText, FieldSecret, FieldSealed, FieldCode)
+		case f.Type == FieldCode:
+			validateSetupCode(ps, field, f, len(m.SetupSteps) > 0)
 		case f.Type != FieldText && f.Type != FieldSecret && f.Type != FieldSealed:
-			ps.add("setup.type", field+".type", "must be %q, %q or %q", FieldText, FieldSecret, FieldSealed)
+			ps.add("setup.type", field+".type", "must be %q, %q, %q or %q", FieldText, FieldSecret, FieldSealed,
+				FieldCode)
 		}
 		if strings.TrimSpace(f.Label["en"]) == "" {
 			ps.add("setup.label", field+".label", "must have an \"en\" entry")
@@ -265,7 +268,9 @@ func validateSetup(ps *problems, m Manifest) {
 			ps.add("setup.seal", field+".seal", "only a field of a module form may be sealed to the device: the web "+
 				"app fills the setup, and it cannot")
 		}
-		validateAutocomplete(ps, "setup.autocomplete", field+".autocomplete", f)
+		if f.Type != FieldCode { // validateSetupCode refuses any hint on it
+			validateAutocomplete(ps, "setup.autocomplete", field+".autocomplete", f)
+		}
 		if f.Scan != "" || f.Pins != "" || len(f.Options) > 0 {
 			ps.add("setup.field", field, "scan, pins and options belong to the fields of a module form only")
 		}
@@ -276,12 +281,39 @@ func validateSetup(ps *problems, m Manifest) {
 			ps.add("setup.step", field+".step", "must name one of setup_steps")
 		}
 	}
+	codes := 0
+	for _, f := range m.Setup {
+		if f.Type == FieldCode {
+			codes++
+		}
+	}
+	if codes > 0 && codes == len(m.Setup) {
+		ps.add("setup.code", "setup", "needs a field the person fills next to the %q fields: the disconnect clears "+
+			"those, and a setup of codes alone has nothing to clear", FieldCode)
+	}
 	for _, code := range slices.Sorted(maps.Keys(m.SetupErrors)) {
 		field := "setup_errors." + code
 		if !reCode.MatchString(code) {
 			ps.add("setup.errors", field, "the code must match %s", reCode)
 		}
 		validateSetupTexts(ps, "setup.errors", field, m.SetupErrors[code])
+	}
+}
+
+// validateSetupCode checks the rules of a FieldCode setup field (docs/CONTRACT.md, "Setup codes"): only in a stepped
+// setup, whose clients draw a step with a type they do not know as "Update the app", and read-only, so never required
+// and without an autofill hint. Seal, scan, pins and options are refused for it as for every other type it cannot take.
+func validateSetupCode(ps *problems, field string, f SetupField, stepped bool) {
+	if !stepped {
+		ps.add("setup.code", field+".type", "a %q field needs setup_steps: only a stepped setup may show a code",
+			FieldCode)
+	}
+	if f.Required {
+		ps.add("setup.code", field+".required", "a %q field is never required: the person types nothing into it",
+			FieldCode)
+	}
+	if f.Autocomplete != "" {
+		ps.add("setup.code", field+".autocomplete", "a %q field takes no autofill hint", FieldCode)
 	}
 }
 

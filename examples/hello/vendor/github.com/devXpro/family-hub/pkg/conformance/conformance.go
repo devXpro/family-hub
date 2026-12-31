@@ -1,6 +1,6 @@
 // Package conformance checks a running module against the module contract (docs/CONTRACT.md): health, the
-// identity refusals, MCP initialize and tools/list against the manifest, status, setup (with its steps and sealing
-// key, when declared), person delete (when declared), the outbox and result endpoints (with notify), the request
+// identity refusals, MCP initialize and tools/list against the manifest, status, setup (with its steps, sealing key
+// and codes, when declared), person delete (when declared), the outbox and result endpoints (with notify), the request
 // channel (with requests), the tab (with tab), the refusal of an unknown export (with exports), each form (with
 // forms), the worker release (with workers) and delete,
 // each hub-only endpoint with its own bad identities. It speaks raw
@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"slices"
@@ -700,6 +701,9 @@ func (r *runner) setup(ctx context.Context) {
 	if hasSealed(r.cfg.Manifest) {
 		r.result("setup: key", r.checkKey(st, err))
 	}
+	if hasCodes(r.cfg.Manifest) {
+		r.result("setup: codes", r.checkCodes(st, err))
+	}
 
 	// An empty PUT changes nothing and answers the current state.
 	put := call{method: http.MethodPut, path: contract.PathSetup, body: []byte(`{"values":{}}`),
@@ -722,7 +726,7 @@ func (r *runner) checkSetupState(a answer) (contract.SetupState, error) {
 	}
 	var missing []string
 	for _, f := range r.cfg.Manifest.Setup {
-		if _, ok := st.Fields[f.Key]; !ok {
+		if _, ok := st.Fields[f.Key]; !ok && f.Type != contract.FieldCode { // a code is the module's, never "set"
 			missing = append(missing, f.Key)
 		}
 	}
@@ -740,6 +744,10 @@ func usesSetupKeys(m contract.Manifest) bool {
 
 func hasSealed(m contract.Manifest) bool {
 	return slices.ContainsFunc(m.Setup, func(f contract.SetupField) bool { return f.Type == contract.FieldSealed })
+}
+
+func hasCodes(m contract.Manifest) bool {
+	return slices.ContainsFunc(m.Setup, func(f contract.SetupField) bool { return f.Type == contract.FieldCode })
 }
 
 // manifestSetup checks the manifest's setup rules (contract.Validate, the problems of the setup keys): a person scope
@@ -798,6 +806,31 @@ func (r *runner) checkKey(st contract.SetupState, getErr error) error {
 	case sealed.CheckKey(*st.Key) != nil:
 		return errors.New("the key is not usable: it must be RSA-OAEP-256 with a key id and an SPKI of RSA 3072, " +
 			"e = 65537 (sealed.KeyPair.Public makes one)")
+	}
+	return nil
+}
+
+// checkCodes: every code of the setup state is of a code field (contract.FieldCode) of the current step and
+// contract.ValidSetupCode, as the hub requires (it refuses any other answer with 502). The detail names a key of the
+// manifest, never a code.
+func (r *runner) checkCodes(st contract.SetupState, getErr error) error {
+	if getErr != nil {
+		return errors.New("skipped: setup get failed")
+	}
+	step := r.currentStep(st)
+	for _, k := range slices.Sorted(maps.Keys(st.Codes)) {
+		i := slices.IndexFunc(r.cfg.Manifest.Setup, func(f contract.SetupField) bool {
+			return f.Key == k && f.Type == contract.FieldCode
+		})
+		switch {
+		case i < 0:
+			return errors.New("codes names a key that is not a code field of the manifest")
+		case r.cfg.Manifest.Setup[i].Step != step:
+			return fmt.Errorf("codes carries %s, a code field of another step than %q", k, step)
+		case !contract.ValidSetupCode(st.Codes[k]):
+			return fmt.Errorf("the code of %s is not 1-%d characters of A-Z, 0-9 and \"-\" that start and end with "+
+				"a letter or digit", k, contract.SetupCodeMax)
+		}
 	}
 	return nil
 }

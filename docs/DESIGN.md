@@ -271,7 +271,10 @@ out of; the owner all the hub offers the family):
   says "Address copied — paste it into ChatGPT";
 - "Connections": the person's connections (the owner sees everyone's, with names), each with "Disconnect" → an action
   sheet → `DELETE /api/account/connections/{grant}`;
-- owner only: "Setup" → the setup sheet, and the switch "On for the family" (optimistic);
+- owner only: "Setup" → the setup sheet, and the switch "On for the family" (optimistic). A module whose
+  `GET /api/account` entry says `has_setup: false` (its manifest has no setup field) gets no "Setup" row, no personal
+  setup row and never the "Needs setup" pill (its card reads "Working" while it runs); a hub that sends no `has_setup`
+  (one that predates it) keeps today's rows;
 - owner only, under the switch and also while the service is off: "Who can use it" (shown only when the owner's
   `GET /api/account` module carries `access`, so an older hub has no row), with its value at the end and a chevron: "Whole
   family", "Only you", "You, Bob" / "You, Bob, Dana" (names in the family's order; an id the account no longer lists is
@@ -294,7 +297,7 @@ out of; the owner all the hub offers the family):
 - leaving (`GET /api/account`'s `leaving`: `[{id, name, hidden}]`, always present): a personal module the person is
   still signed in to but that is switched off for the family, or hidden from it or one the owner left the person out
   of (both `hidden: true`), gets a row with only
-  "Sign out" (the reset below, a PUT with every setup key `""`, the keys from the setup GET, which answers
+  "Sign out" (the reset below, a PUT with every setup key but the `code` fields' `""`, the keys from the setup GET, which answers
   for such a module too), no form. Once they are out it is gone for
   them; they cannot log in again until it is on (and visible, and open to them) again.
 - a member the owner left out of a service sees nothing of it: no card, no tile or icon, no tab; a personal one they
@@ -318,12 +321,23 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
   label of CONTRACT.md "Sealed fields" (module, account, person, field, key id) and sends only the sealed form; the
   plaintext leaves the React state as the form is sent, whatever the outcome. On `key_expired` the app reads the setup
   again and asks the person to send the form once more.
+- **Setup codes** (`type: code`, CONTRACT.md "Setup codes"): the field shows the answer's `codes[key]` read-only in the
+  mono face (the `CopyField` look), with a "Copy" button; its label and `help` as for any field, the step's `note`
+  above. A screen reader gets the label and the code spelled out character by character. Without a code in the answer
+  the field says it is waiting for one. The sheet never sends a code field's key.
+  - **A waiting step** (every field of the step is a `code` field): no "Save"; instead "Check" (a PUT with no values,
+    the one primary action) and, while the sheet is open and the page visible, a GET of the setup every
+    `contract.SetupWaitSeconds` (3 s; none while hidden, one at once when the page shows again). A new code replaces the
+    old in place (announced politely); the next step, `configured: true` (the done line) or an `error` follow as for any
+    answer. A 429 `rate_limited` during the wait is not an error: the next read waits for `Retry-After`. "Start over"
+    stays, as on any step past the first.
 - **Autofill hints** (a field's `autocomplete`, CONTRACT.md "Autofill hints"; each field of the answer carries it when
   the manifest has one): the input gets that token as its `autocomplete`, in place of the `off` and the opt-outs
   above, so a password manager offers the person's saved login for the module's service. A field without one stays
   as described.
 - **Reset** ("Reset setup" for a family's setup, "Sign out" for a personal one), for
-  a configured module: after a confirmation sheet, a PUT with every setup key `""`. A personal setup forgets only the
+  a configured module: after a confirmation sheet, a PUT with every setup key `""` but the `code` fields', which a PUT
+  never carries (the hub refuses one with 400). A personal setup forgets only the
   viewer. The words differ from the card's "Disconnect", which disconnects an assistant.
 - **Finished and half-done steps**: a configured stepped setup shows no form, only a done line and the reset; to change
   it the person resets and sets it up again. A stepped setup past its first step and not finished offers "Start over": the same PUT of `""`, without a confirmation, since nothing finished is lost.
@@ -335,7 +349,7 @@ module, a hidden one, one the member is left out of, which comes as `hidden: tru
 tile dimmed, the name, a footnote "This service is switched off" ("This service is no longer available" /
 "This service is no longer available" when hidden) and "Sign out" only: no pill, address, assistant buttons, switch or
 setup row. "Sign out" is the reset's sheet and step-up, with its own text: signing in again waits until the service is on.
-The card has no form, so the app reads the setup for its keys first, then sends every one `""`; the account is read
+The card has no form, so the app reads the setup for its keys first, then sends every one but the `code` fields' `""`; the account is read
 again and the card goes. A login while the service is off (403 `module_off`) reads "This service is switched off: you can't sign in to it now.". A member sees a bare card through the gatekeeper page's `Resource.listed`.
 
 

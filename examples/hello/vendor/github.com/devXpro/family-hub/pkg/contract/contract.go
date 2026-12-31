@@ -117,6 +117,21 @@ const (
 	FieldEmoji    = "emoji"
 	FieldChoice   = "choice"
 	FieldPeople   = "people"
+	// FieldCode is a setup field the person does not type: the module shows a short code at that step (its value in
+	// SetupState.Codes), e.g. one to type on another device, and the apps draw it read-only, monospaced, with a Copy
+	// button. Only a setup field of a stepped setup may have it, never a form field; a PUT never carries its key. A
+	// step whose fields are all FieldCode waits for something outside the hub: while it is open the apps read the
+	// setup again every SetupWaitSeconds and offer "Check" (a PUT with no values), docs/CONTRACT.md "Setup codes".
+	FieldCode = "code"
+)
+
+// Limits of setup codes (FieldCode).
+const (
+	// SetupCodeMax is the most characters of a SetupState.Codes value: 1..SetupCodeMax of A-Z, 0-9 and "-", starting
+	// and ending with a letter or digit (ValidSetupCode).
+	SetupCodeMax = 32
+	// SetupWaitSeconds is how often the apps read the setup again while a step of only FieldCode fields is open.
+	SetupWaitSeconds = 3
 )
 
 // Scopes of a module's setup (Manifest.SetupScope).
@@ -221,7 +236,7 @@ type Storage struct {
 type SetupField struct {
 	Key      string            `yaml:"key" json:"key"`
 	Label    map[string]string `yaml:"label" json:"label"` // language code ("ru", "en") -> label
-	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret or FieldSealed; the other types in a form only
+	Type     string            `yaml:"type" json:"type"`   // FieldText, FieldSecret, FieldSealed, FieldCode; the rest in a form only
 	Required bool              `yaml:"required,omitempty" json:"required,omitempty"`
 	Step     string            `yaml:"step,omitempty" json:"step,omitempty"` // the SetupStep.ID it belongs to, with setup_steps
 	// Seal is where a FieldSealed value is sealed: SealModule (the default, also when empty) or SealDevice (the
@@ -342,6 +357,9 @@ type SetupState struct {
 	Step string `json:"step,omitempty"`
 	// Key is the public key the current step's sealed fields are encrypted to; present while that step has one.
 	Key *SealKey `json:"key,omitempty"`
+	// Codes are the values of the current step's FieldCode fields: key -> code (ValidSetupCode). The hub refuses an
+	// answer (502 upstream) with a code for any other key, or one that is not valid. Never logged or audited.
+	Codes map[string]string `json:"codes,omitempty"`
 }
 
 // SealKey is a module's public key for sealed setup fields (FieldSealed).
@@ -354,4 +372,19 @@ type SealKey struct {
 // SetupRequest is the body of PUT /hub/v1/setup.
 type SetupRequest struct {
 	Values map[string]string `json:"values"`
+}
+
+// ValidSetupCode reports whether s may be shown as a setup code: 1..SetupCodeMax characters of A-Z, 0-9 and "-",
+// starting and ending with a letter or digit.
+func ValidSetupCode(s string) bool {
+	if len(s) == 0 || len(s) > SetupCodeMax || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+	return true
 }

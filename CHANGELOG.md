@@ -4,6 +4,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Setup codes** ([docs/CONTRACT.md, "Setup codes"](docs/CONTRACT.md#setup-codes)): a setup field of the new type
+  `code` (`contract.FieldCode`) shows a short code the module makes at runtime, e.g. a pairing code the person types
+  on another device. The module sends it in `SetupState.codes` (field key → code, `contract.ValidSetupCode`: 1–32 of
+  `A-Z`, `0-9`, `-`), and the hub passes it to the setup sheet as `codes`, never logging, auditing, caching or storing
+  it. `contract.Validate` takes it only in a stepped setup, never `required`, without `autocomplete`, `seal`, `scan`,
+  `pins` or `options`, and next to at least one field of another type (`setup.code`); a form field of type `code` is
+  `form.field.type`. A step of only code fields waits: the apps read the setup again every `contract.SetupWaitSeconds`
+  (3 s) and offer "Check".
+  - The hub refuses (502 `upstream`) a module's answer with a code for anything but a code field of the step it names,
+    or one that is not valid; and (400 `invalid`, before the module is called) a setup write that carries a code
+    field's key. The disconnect ("Reset setup", "Sign out") is every setup key but the code fields' `""`.
+  - `hubctl module check` and the conformance suite: `setup: codes` for a manifest with a code field; a code field
+    need not be listed in `fields`.
+- **`has_setup`** on each module of `GET /api/account`: whether its manifest has a setup field. The apps draw no Setup
+  row and never "Needs setup" for a module without one.
+
+### Changed
+
+- **A setup PUT with no values** (a re-read, the "Check" of a waiting step) takes a token of the setup and status
+  reads (30 a minute) instead of the setup writes (5 per 10 minutes), so checking never uses up the tries of a login.
+
 ## [1.23.0] - 2026-12-27
 
 ### Added

@@ -68,6 +68,9 @@ func validateForms(ps *problems, m Manifest) {
 			seen[ff.Key] = true
 			switch ff.Type {
 			case FieldText, FieldSecret, FieldSealed, FieldDatetime, FieldTextarea, FieldEmoji, FieldChoice, FieldPeople:
+			case FieldCode:
+				ps.add("form.field.type", fpath+".type", "%q is for setup fields only: a module shows a code at a "+
+					"step of its setup, never in a form", FieldCode)
 			default:
 				ps.add("form.field.type", fpath+".type", "must be %q, %q, %q, %q, %q, %q, %q or %q", FieldText, FieldSecret,
 					FieldSealed, FieldDatetime, FieldTextarea, FieldEmoji, FieldChoice, FieldPeople)

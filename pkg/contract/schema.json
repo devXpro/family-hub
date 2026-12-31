@@ -75,9 +75,10 @@
         "allOf": [
           { "not": { "required": ["seal"], "properties": { "seal": { "const": "device" } } } },
           { "not": { "required": ["type"], "properties": { "type": { "enum": ["datetime", "textarea", "emoji", "choice", "people"] } } } },
-          { "not": { "required": ["options"] } }
+          { "not": { "required": ["options"] } },
+          { "not": { "required": ["type", "required"], "properties": { "type": { "const": "code" }, "required": { "const": true } } } }
         ],
-        "description": "Setup refuses seal: device (the web app fills the setup, and it cannot seal to a device), the types datetime, textarea, emoji, choice and people, and options (forms only)."
+        "description": "Setup refuses seal: device (the web app fills the setup, and it cannot seal to a device), the types datetime, textarea, emoji, choice and people, and options (forms only). A code field (read-only: the module shows a short code at its step) needs setup_steps and is never required."
       }
     },
     "setup_scope": {
@@ -189,7 +190,13 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 20,
-            "items": { "$ref": "#/$defs/field", "not": { "required": ["step"] } },
+            "items": {
+              "$ref": "#/$defs/field",
+              "allOf": [
+                { "not": { "required": ["step"] } },
+                { "not": { "required": ["type"], "properties": { "type": { "const": "code" } } } }
+              ]
+            },
             "description": "Fields of the setup form's kind, without step, or of type datetime (RFC 3339 with the UTC offset), textarea, emoji, choice or people (the last three take options; datetime, emoji, choice and people take no autocomplete); labels of at most 60 characters."
           }
         }
@@ -259,7 +266,7 @@
       "additionalProperties": false,
       "required": ["key", "label", "type"],
       "description": "A field of the setup form or of a module form.",
-      "if": { "required": ["type"], "properties": { "type": { "enum": ["datetime", "emoji", "choice", "people"] } } },
+      "if": { "required": ["type"], "properties": { "type": { "enum": ["datetime", "emoji", "choice", "people", "code"] } } },
       "then": { "not": { "required": ["autocomplete"] } },
       "properties": {
         "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
@@ -268,7 +275,7 @@
           "required": ["en"],
           "additionalProperties": { "type": "string" }
         },
-        "type": { "enum": ["text", "secret", "sealed", "datetime", "textarea", "emoji", "choice", "people"], "description": "datetime, textarea, emoji, choice and people only in a form, never in setup." },
+        "type": { "enum": ["text", "secret", "sealed", "datetime", "textarea", "emoji", "choice", "people", "code"], "description": "datetime, textarea, emoji, choice and people only in a form, never in setup; code only in a stepped setup (setup_steps), never in a form." },
         "required": { "type": "boolean" },
         "step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "One of setup_steps[].id; only in setup, and only with setup_steps." },
         "seal": { "enum": ["module", "device"], "description": "Only with type sealed: sealed to the module's key (module, the default) or to the person's own phone (device, only in a module form)." },

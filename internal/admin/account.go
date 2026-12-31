@@ -40,6 +40,10 @@ type accountModuleJSON struct {
 	Configured  bool          `json:"configured"`
 	Healthy     bool          `json:"healthy"`
 	MCPURL      string        `json:"mcp_url"`
+	// HasSetup says the manifest declares at least one setup field (of any type): without one the apps draw no Setup
+	// row and never "Needs setup" for the module. A hub that predates it sends no such key, which a client reads as
+	// unknown (keep drawing the row).
+	HasSetup bool `json:"has_setup"`
 	// The manifest's tab (label per language and icon) and the viewer's pin of it, only when the module declares one.
 	// The document itself comes from GET /api/account/modules/{id}/tab.
 	Tab *accountTabJSON `json:"tab,omitempty"`
@@ -142,8 +146,8 @@ type setupFieldJSON struct {
 
 // setupJSON is a setup state as the web app gets it. The fields after Error are there only for a module that
 // declares setup steps or sealed fields, so the answers of every other module stay as they were. Every text in it
-// comes from the manifest: of the module's runtime answer only the flags, the error code, the step id and the key
-// pass.
+// comes from the manifest: of the module's runtime answer only the flags, the error code, the step id, the key and
+// the codes of the step's code fields (contract.ValidSetupCode) pass.
 type setupJSON struct {
 	Fields     []setupFieldJSON  `json:"fields"`
 	Configured bool              `json:"configured"`
@@ -152,10 +156,14 @@ type setupJSON struct {
 	Key        *contract.SealKey `json:"key,omitempty"`        // the key the step's sealed fields are sealed to
 	Note       map[string]string `json:"note,omitempty"`       // the manifest's note of Step
 	ErrorText  map[string]string `json:"error_text,omitempty"` // the manifest's text of Error
+	// Codes are the values of Step's code fields (contract.FieldCode), key -> code: shown to the person, never logged,
+	// audited or stored by the hub.
+	Codes map[string]string `json:"codes,omitempty"`
 }
 
 // setupOf renders st for the web app. It refuses (an upstream error) an answer that names a step the manifest does
-// not declare or publishes a key no browser may seal to.
+// not declare, publishes a key no browser may seal to, or carries a code for anything but a code field of the step it
+// names (none: the first) or one that is not contract.ValidSetupCode. No error names a code or its key.
 func setupOf(m core.ModuleID, man contract.Manifest, st contract.SetupState) (setupJSON, error) {
 	out := setupJSON{Fields: []setupFieldJSON{}, Configured: st.Configured, Error: clipCode(st.Error)}
 	for _, f := range man.Setup {
@@ -186,6 +194,17 @@ func setupOf(m core.ModuleID, man contract.Manifest, st contract.SetupState) (se
 	}
 	if text, ok := man.SetupErrors[out.Error]; ok && out.Error != "" {
 		out.ErrorText = text
+	}
+	if len(st.Codes) > 0 {
+		out.Codes = make(map[string]string, len(st.Codes))
+		for k, code := range st.Codes {
+			if !slices.ContainsFunc(man.Setup, func(f contract.SetupField) bool {
+				return f.Key == k && f.Type == contract.FieldCode && f.Step == out.Step
+			}) || !contract.ValidSetupCode(code) {
+				return setupJSON{}, upstream(m, "the module "+string(m)+" answered a setup code the hub refuses")
+			}
+			out.Codes[k] = code
+		}
 	}
 	return out, nil
 }
@@ -365,18 +384,20 @@ func (h *Handler) writableModule(c *gin.Context) (core.Module, contract.Manifest
 	return core.Module{}, contract.Manifest{}, false
 }
 
-// signOut reports whether values clear every setup key of the manifest: the disconnect, "forget me" for a
-// person-scoped module.
+// signOut reports whether values clear every setup key of the manifest but its code fields (which a PUT never
+// carries): the disconnect, "forget me" for a person-scoped module.
 func signOut(man contract.Manifest, values map[string]string) bool {
-	if len(man.Setup) == 0 || len(values) != len(man.Setup) {
-		return false
-	}
+	keys := 0
 	for _, f := range man.Setup {
+		if f.Type == contract.FieldCode {
+			continue
+		}
+		keys++
 		if v, ok := values[f.Key]; !ok || v != "" {
 			return false
 		}
 	}
-	return true
+	return keys > 0 && len(values) == keys
 }
 
 // putSetup is PUT /api/account/modules/{id}/setup: the owner's for an account-scoped setup, each person's own for a
@@ -385,7 +406,7 @@ func signOut(man contract.Manifest, values map[string]string) bool {
 // anyone of the account, the owner included (for a hidden one, or from a person left out, only from a person whose
 // setup is connected); anything else there is 403 module_off.
 // The values go to the module only: the hub never stores, logs, audits or echoes them. A sealed field takes "" or a
-// sealed value only, so a plaintext never leaves the hub.
+// sealed value only, so a plaintext never leaves the hub; a code field (the module's to fill) takes nothing.
 func (h *Handler) putSetup(c *gin.Context) {
 	m, man, ok := h.writableModule(c)
 	if !ok {
@@ -410,6 +431,10 @@ func (h *Handler) putSetup(c *gin.Context) {
 			h.fail(c, invalid(strconv.Quote(clip(k, 64))+" is not a setup field of this module"))
 			return
 		}
+		if typ == contract.FieldCode {
+			h.fail(c, invalid(k+" is a code the module shows; a setup write never carries it"))
+			return
+		}
 		if len(val) > maxSetupValue || !utf8.ValidString(val) {
 			h.fail(c, invalid("the value of "+k+" is too long or not text"))
 			return
@@ -431,7 +456,13 @@ func (h *Handler) putSetup(c *gin.Context) {
 			return
 		}
 	}
-	if !h.admit(c, h.lim.setupWrites, m.ID, man) {
+	// A PUT with no values changes nothing and reads the state again (the "Check" of a step that waits for a code to be
+	// typed elsewhere): it takes a read's token, so checking never uses up the tries of a login.
+	lim := h.lim.setupWrites
+	if len(body.Values) == 0 {
+		lim = h.lim.moduleReads
+	}
+	if !h.admit(c, lim, m.ID, man) {
 		return
 	}
 	// The switch row exists before the module gets anything, so deleting the account always reaches it.
@@ -563,7 +594,7 @@ func (h *Handler) AccountFields(ctx context.Context, v core.Viewer) (map[string]
 		}
 		out = append(out, accountModuleJSON{ID: m.ID, Name: m.Name, Description: man.Description,
 			Enabled: am.Enabled, Configured: am.Configured, Healthy: m.State == core.ModuleRunning,
-			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), SetupScope: man.SetupScope,
+			MCPURL: h.Site.PublicURL + core.MCPPaths.Path(m.ID), HasSetup: len(man.Setup) > 0, SetupScope: man.SetupScope,
 			SetupSteps: man.SetupSteps, SetupErrors: man.SetupErrors, Tab: tab, Access: access})
 	}
 	leaving, err := h.leaving(ctx, v, mods, switches)
