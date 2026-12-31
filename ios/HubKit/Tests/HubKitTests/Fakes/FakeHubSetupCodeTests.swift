@@ -47,4 +47,20 @@ struct FakeHubSetupCodeTests {
         let cleared = try await hub.putSetup(moduleID: "linked", values: state.clearValues)
         #expect(cleared.step == "phone" && !cleared.configured)
     }
+
+    @Test func theWaitingStepsReadsCanBeLimited() async throws {
+        let hub = FakeHub(stepUpFresh: true)
+        await hub.offerSetupCode(.onCheck)
+        _ = try await hub.putSetup(moduleID: "linked", values: ["phone": "1"])
+        await hub.limitCodeStepReads(1, retryAfter: 7)
+        #expect(try await hub.setup(moduleID: "linked").step == "pair")
+        do {
+            _ = try await hub.setup(moduleID: "linked")
+            Issue.record("a second read is refused")
+        } catch let e as HubError {
+            #expect(e.code == .rateLimited && e.status == 429 && e.retryAfter == 7)
+        }
+        await hub.limitCodeStepReads(nil)
+        #expect(try await hub.setup(moduleID: "linked").step == "pair")
+    }
 }

@@ -92,6 +92,24 @@ struct SetupCodeTests {
         #expect(box.states.count == told + 1)
     }
 
+    @Test func aRateLimitedReadKeepsWaitingAndWaitsAsTheHubSays() async throws {
+        let (form, fake, box) = try await waiting(.afterReads(2))
+        await fake.limitCodeStepReads(0, retryAfter: 30)
+        await form.reread()
+        #expect(form.isWaiting && form.error == nil, "a 429 is still waiting, never an error")
+        let until = try #require(form.pausedUntil)
+        #expect(until.timeIntervalSinceNow > 25)
+        // Until then no read goes out: lifting the limit changes nothing yet.
+        await fake.limitCodeStepReads(nil)
+        await form.reread()
+        await form.reread()
+        #expect(form.isWaiting && box.states.last?.configured != true)
+        // "Check" refused the same way keeps waiting too.
+        await fake.limitCodeStepReads(0, retryAfter: 30)
+        #expect(await form.check() == .stays)
+        #expect(form.error == nil && form.isWaiting)
+    }
+
     @Test func readsNeverLinkWhenOnlyCheckDoes() async throws {
         let (form, _, box) = try await waiting(.onCheck)
         let told = box.states.count

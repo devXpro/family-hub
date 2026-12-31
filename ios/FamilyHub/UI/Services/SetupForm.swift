@@ -181,13 +181,34 @@ final class SetupForm {
 
     // MARK: Reading
 
+    /// Until when a waiting step is not read again: the hub limits setup reads (429 `rate_limited`, 30 a minute with
+    /// the status reads), and asked to wait (`Retry-After`). That is still waiting, never an error.
+    private(set) var pausedUntil: Date?
+
+    /// The hub said "too many reads": wait as it says (else 10 s) before the next one.
+    private func pause(_ error: any Error) -> Bool {
+        guard let e = error as? HubError, e.code == .rateLimited else { return false }
+        pausedUntil = Date().addingTimeInterval(TimeInterval(e.retryAfter ?? 10))
+        return true
+    }
+
     /// A waiting step's read again (every `SetupCode.waitSeconds` while the sheet shows it): the answer replaces the
-    /// state, and the services follow once it is done. Nothing is said when it fails: the next read tries again.
+    /// state, and the services follow once it is done. Nothing is said when it fails: the next read tries again (after
+    /// the hub's `Retry-After` when it limits the reads).
     func reread() async {
         guard isWaiting, !saving, !clearing else { return }
+        if let pausedUntil, pausedUntil > Date() { return }
         let step = at?.step.id
-        guard let next = try? await hub.call({ try await $0.setup(moduleID: card.id) }),
-              !saving, !clearing, at?.step.id == step else { return }
+        let read: SetupState
+        do {
+            read = try await hub.call { try await $0.setup(moduleID: card.id) }
+        } catch {
+            _ = pause(error)
+            return
+        }
+        pausedUntil = nil
+        let next = read
+        guard !saving, !clearing, at?.step.id == step else { return }
         let changedState = next != state
         apply(next)
         if changedState, next.configured || at?.step.id != step { await changed(next) }
@@ -254,7 +275,8 @@ final class SetupForm {
         } catch is CancellationError {
             return .stays
         } catch {
-            self.error = error
+            // Too many reads: the step keeps waiting, and asks again after the hub's Retry-After.
+            if !pause(error) { self.error = error }
             return .stays
         }
         apply(next)

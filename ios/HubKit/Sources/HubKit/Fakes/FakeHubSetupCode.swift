@@ -65,12 +65,27 @@ extension FakeHub {
     /// Every setup PUT that reached the hub so far, oldest first: `module:key,key` (the keys sorted, no values).
     public func receivedSetupPuts() -> [String] { db.setupPuts }
 
-    /// A read of the sample's waiting step: with `.afterReads(n)`, the n-th one links the device.
-    func readCodeStep(_ v: MPerson, _ module: String) {
-        guard module == FakeData.linkedID, case .afterReads(let n)? = db.linking,
+    /// The hub answers `reads` more reads of the sample's waiting step, then 429 `rate_limited` with this Retry-After
+    /// (the hub's limit of setup reads); nil lifts it.
+    public func limitCodeStepReads(_ reads: Int?, retryAfter: Int = 5) {
+        db.linkReadLimit = reads.map { ($0, retryAfter) }
+    }
+
+    /// A read of the sample's waiting step (a GET, or "Check"): past the limit a 429; with `.afterReads(n)`, the n-th one
+    /// links the device.
+    func readCodeStep(_ v: MPerson, _ module: String) throws {
+        guard module == FakeData.linkedID,
               let i = db.personal.firstIndex(where: { $0.account == v.account && $0.person == v.id && $0.module == module }),
               db.personal[i].step == "pair"
         else { return }
+        if let limit = db.linkReadLimit {
+            guard limit.left > 0 else {
+                throw HubError(code: .rateLimited, status: 429, message: "too many setup reads",
+                               retryAfter: limit.retryAfter)
+            }
+            db.linkReadLimit?.left -= 1
+        }
+        guard case .afterReads(let n)? = db.linking else { return }
         db.linkReads += 1
         if db.linkReads >= n { link(i) }
     }

@@ -1076,7 +1076,7 @@ public actor FakeHub: HubAPI {
         try await gate()
         let v = try viewer()
         guard writable(v, moduleID) != nil else { throw fail(404, "not_found", "no such module") }
-        readCodeStep(v, moduleID)
+        try readCodeStep(v, moduleID)
         return setupState(v, moduleID)
     }
 
@@ -1119,6 +1119,8 @@ public actor FakeHub: HubAPI {
             // A code is the module's to show: a PUT never carries its key.
             if f.type == .code { throw fail(400, "invalid", "\(k) is a code the module shows") }
         }
+        // A PUT with no values reads the module again: it takes a read of the hub's limit.
+        if values.isEmpty { try readCodeStep(v, m.id) }
         db.setupPuts.append("\(m.id):" + values.keys.sorted().joined(separator: ","))
         if m.id == FakeData.linkedID {
             linkedPut(personalIndex(v, m.id), setup: m.manifest.setup, values: values)

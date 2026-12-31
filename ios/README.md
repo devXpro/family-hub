@@ -164,7 +164,9 @@ the footer «This screen checks again by itself every few seconds», and «Check
 `SetupForm.check`; done closes with «Settings saved»). While the sheet shows such a step in the foreground it reads the
 setup again every `SetupCode.waitSeconds` (3 s, `SetupForm.reread`, a `.task` keyed by the step and the scene phase:
 it stops in the background, on another step and when the sheet closes); a read that finds the setup done shows the
-done card and updates the services, a failed read says nothing. A module whose account entry says `has_setup: false`
+done card and updates the services, a failed read says nothing. The hub limits setup reads (30 a minute with the
+status reads; «Check» takes one): a 429 `rate_limited` on a read or on «Check» is still waiting, never an error, and
+no read goes out until its `Retry-After` (else 10 s) has passed (`SetupForm.pausedUntil`). A module whose account entry says `has_setup: false`
 has no Setup row (`ServicesModel.hasSetupRow`), never looks «Needs setup» and adds nothing to the Services badge
 (`AccountModule.isSetUp`), and a personal one's own setup is not read; a hub that sends no `has_setup` keeps today's
 behaviour. DEBUG: `-fakeSetupCode check|auto` offers FakeHub's «Linked device» (a phone number, then a pairing code;
