@@ -94,7 +94,7 @@ struct ScreenFramesAppTests {
         let shown = try #require(first.page)
         let second = RowPageModel(route: RowPageRoute(section: "today", row: "t2"), list: list, language: "en")
         #expect(second.shape == PageShape(shown))
-        #expect(second.editTitle == "Edit", "the toolbar holds «Edit» from the first frame")
+        #expect(second.editTitle == nil, "a cold page's «Edit» commits with its body (mockups/02)")
     }
 
     @Test func anUnchangedPageReadAgainCommitsNothing() async throws {

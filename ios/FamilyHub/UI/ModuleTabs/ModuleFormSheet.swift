@@ -108,8 +108,10 @@ struct ModuleFormSheet: View {
     /// One placeholder, with one identity, from the read to the values: the Face ID that opens saved data does not
     /// start a second one.
     private var fields: some View {
-        LoadingGate(isLoading: (form.form == nil && form.loadError == nil) || form.sealedMode == .opening, count: 3) {
+        LoadingGate(isLoading: (form.form == nil && form.loadError == nil) || form.sealedMode == .opening) {
             loaded
+        } placeholder: {
+            FormSkeleton(shows: $0, fields: form.form?.fields)
         }
     }
 

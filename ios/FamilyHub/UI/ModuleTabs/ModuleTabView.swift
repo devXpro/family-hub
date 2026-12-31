@@ -173,7 +173,9 @@ private struct ModuleTabScreen: View {
     }
 
     private var content: some View {
-        LoadingGate(isLoading: model.screen == nil && model.loadError == nil) { loaded }
+        LoadingGate(isLoading: model.screen == nil && model.loadError == nil) { loaded } placeholder: {
+            TabListSkeleton(shows: $0)
+        }
     }
 
     @ViewBuilder private var loaded: some View {

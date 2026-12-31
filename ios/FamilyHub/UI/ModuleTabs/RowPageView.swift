@@ -77,10 +77,6 @@ final class RowPageModel {
             guard phase.name != oldValue.name else { return }
             phases.append((phase.name, .now))
             FlickerProbe.phase("rowPage", phase.name)
-            if case .ready(let page) = phase, oldValue != .failed, page.edit?.form != nil, shape.editTitle == nil,
-               oldValue == .preview || oldValue == .skeleton {
-                FlickerProbe.toolbarLate("rowPage")
-            }
         }
     }
     /// Every phase the screen went through, with when (tests read it).
@@ -195,19 +191,18 @@ final class RowPageModel {
 
     private func commit(_ fresh: TabPage) {
         held = nil
+        // A page on screen whose «Edit» arrives only now: the toolbar came after its content.
+        if let page, page.edit?.form == nil, fresh.edit?.form != nil { FlickerProbe.toolbarLate("rowPage") }
         list.remember(fresh, section: route.section)
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) { phase = .ready(fresh) }
     }
 
-    /// The toolbar's «Edit»: the page's, else (cold) the one of its section's last page.
+    /// The toolbar's «Edit»: the page's, in the same commit as the page's body (`mockups/02`); none while cold.
     var editTitle: String? {
-        switch phase {
-        case .ready(let page): page.edit?.form != nil ? page.edit?.title : nil
-        case .preview, .skeleton: shape.editTitle
-        case .failed: nil
-        }
+        guard case .ready(let page) = phase, page.edit?.form != nil else { return nil }
+        return page.edit?.title
     }
 
     private var isBusy: Bool { confirming != nil || openForm != nil || running != nil }
@@ -330,12 +325,10 @@ struct RowPageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load() }
         .toolbar {
-            // From the first frame, one item: the page's «Edit», or the one its section's pages have, waiting (off)
-            // for the page; never a button that arrives after the content.
+            // The page's «Edit», drawn from the same phase as the body: it commits with it, never after.
             if let title = model.editTitle {
                 ToolbarItem(placement: .primaryAction) {
                     Button { model.edit() } label: { Text(verbatim: title) }
-                        .disabled(model.page == nil)
                         .accessibilityIdentifier("page.edit")
                 }
             }
@@ -386,9 +379,9 @@ private struct PageHeader: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 3)
                 } else if subtitlePlaceholder {
-                    Text(verbatim: "subtitle.example.com")
-                        .font(.subheadline)
-                        .redacted(reason: .placeholder)
+                    // The page's subtitle may differ from the row's: a bar, never a text that changes.
+                    SkeletonBar(width: 132)
+                        .frame(height: 20)
                         .padding(.top, 3)
                         .accessibilityHidden(true)
                 }
@@ -424,9 +417,9 @@ private struct PageHeader: View {
     }
 }
 
-/// A cold page: the row's real header, then (`showsBody`) the section's last page shape in placeholders: the buttons,
-/// the cards with their lines, the destructive rows, at the page's own sizes, so the page replaces it in one frame
-/// with nothing moving. A neutral look (no shimmer) until the skeleton's mock-up is chosen.
+/// A cold page (`mockups/02`, variant A): the row's real header, then (`showsBody`) the section's last page shape as
+/// still bars on the page's own shapes: the 50 pt glass capsules, the cards with their 52 pt lines and separators, the
+/// destructive rows; so the page replaces it in one frame with nothing moving.
 private struct RowPageSkeleton: View {
     let preview: RowPreview?
     let shape: PageShape
@@ -443,21 +436,24 @@ private struct RowPageSkeleton: View {
                 if showsBody {
                     if shape.plainButtons > 0 {
                         VStack(spacing: 10) {
-                            ForEach(0..<shape.plainButtons, id: \.self) { _ in
-                                Capsule().fill(Color(.tertiarySystemFill)).frame(height: 50)
+                            ForEach(0..<shape.plainButtons, id: \.self) { i in
+                                SkeletonBar(width: [128, 84, 104][i % 3])
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                                    .glassEffect(.regular, in: .capsule)
                             }
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 24)
                     }
-                    ForEach(Array(shape.blocks.enumerated()), id: \.offset) { _, block in
-                        SkeletonCard(block: block)
+                    ForEach(Array(shape.blocks.enumerated()), id: \.offset) { i, block in
+                        SkeletonCard(block: block, index: i)
                             .padding(.top, block.titled ? 27 : 20)
                     }
                     ForEach(0..<shape.destructive, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .fill(Color(.secondarySystemGroupedBackground))
-                            .frame(height: 52)
+                        SkeletonBar(width: 104)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color(.secondarySystemGroupedBackground),
+                                        in: .rect(cornerRadius: 26, style: .continuous))
                             .padding(.horizontal, 20)
                             .padding(.top, 32)
                     }
@@ -473,27 +469,28 @@ private struct RowPageSkeleton: View {
     }
 }
 
-/// A card of the skeleton: its header's bar and its lines, each a 52 pt row with a placeholder.
+/// A card of the skeleton: its header's bar, and its lines as a label bar and a value bar on a 52 pt row each.
 private struct SkeletonCard: View {
     let block: PageShape.Block
+    let index: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if block.titled {
-                Text(verbatim: "Header")
-                    .font(.headline)
+                SkeletonBar(width: SkeletonWidths.header(index))
                     .padding(.horizontal, 40)
-                    .padding(.bottom, 9)
-                    .redacted(reason: .placeholder)
+                    .padding(.bottom, 12)
             }
             VStack(spacing: 0) {
-                ForEach(0..<block.lines, id: \.self) { index in
-                    if index > 0 { Divider().padding(.horizontal, 20) }
-                    Text(verbatim: "Placeholder line of a card")
-                        .font(.body)
-                        .redacted(reason: .placeholder)
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .padding(.horizontal, 20)
+                ForEach(0..<block.lines, id: \.self) { line in
+                    if line > 0 { Divider().padding(.horizontal, 20) }
+                    HStack(spacing: 12) {
+                        SkeletonBar(width: block.kind == "facts" ? [96, 168, 120][line % 3] : [240, 180, 210][line % 3])
+                        Spacer(minLength: 0)
+                        if block.kind == "facts" { SkeletonBar(width: [150, 34, 72][line % 3]) }
+                    }
+                    .frame(minHeight: 52)
+                    .padding(.horizontal, 20)
                 }
             }
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
