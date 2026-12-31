@@ -26,6 +26,8 @@ struct SnapshotKeysTests {
         "color", "initial", "lead", "lead.key", "monogram", "preview", "symbol", "tag", "tap",
         // Discovery's `live` (the hub serves the live session viewer, UI0 §2.3): a flag, not a session.
         "live",
+        // A module's `has_setup` (its manifest has setup fields): a flag. A setup's `codes` are never kept.
+        "has_setup",
     ]
 
     /// Keys that must never be on disk.

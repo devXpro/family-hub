@@ -741,7 +741,8 @@ public actor FakeHub: HubAPI {
                              setupScope: man?.setupScope ?? .account, setupSteps: man?.setupSteps ?? [],
                              setupErrors: man?.setupErrors ?? [:],
                              // A tab is for the people who see the module among the family's services: on only.
-                             tab: s.enabled ? elementsTab(module) ?? catalog.tabs[module] : nil)
+                             tab: s.enabled ? elementsTab(module) ?? catalog.tabs[module] : nil,
+                             hasSetup: man.map { !$0.setup.isEmpty })
     }
 
     private func liveRecovery(for person: MPerson) -> RecoveryLinkInfo? {
@@ -1021,11 +1022,14 @@ public actor FakeHub: HubAPI {
         let steps = man?.setupSteps ?? []
         let step = steps.first { $0.id == current } ?? steps.first
         let sealedHere = fields.contains { $0.type == .sealed && (step == nil || $0.step == step?.id) }
+        // The module's codes of this step's code fields only, as the hub passes them on.
+        let shown = Set(fields.filter { $0.type == .code && $0.step == step?.id }.map(\.key))
+        let codes = (db.setupCodes[module] ?? [:]).filter { shown.contains($0.key) }
         return SetupState(
             fields: fields.map { SetupField(key: $0.key, label: $0.label, type: $0.type, required: $0.required,
                                             set: set[$0.key] == true, step: $0.step) },
             configured: configured, error: error, step: step?.id, key: sealedHere ? FakeData.sealKey : nil,
-            note: step?.note, errorText: error.flatMap { man?.setupErrors[$0] })
+            note: step?.note, errorText: error.flatMap { man?.setupErrors[$0] }, codes: codes)
     }
 
     /// The hub's rule: the owner always, everyone while the module is open to the family, else the people listed.
@@ -1072,12 +1076,14 @@ public actor FakeHub: HubAPI {
         try await gate()
         let v = try viewer()
         guard writable(v, moduleID) != nil else { throw fail(404, "not_found", "no such module") }
+        try readCodeStep(v, moduleID)
         return setupState(v, moduleID)
     }
 
-    /// Every key of the manifest set to "": the disconnect.
-    private static func signOut(_ setup: [ManifestSetupField], _ values: [String: String]) -> Bool {
-        !setup.isEmpty && values.count == setup.count && setup.allSatisfy { values[$0.key] == "" }
+    /// Every key of the manifest but the code fields' set to "": the disconnect.
+    static func signOut(_ setup: [ManifestSetupField], _ values: [String: String]) -> Bool {
+        let keys = setup.filter { $0.type != .code }
+        return !keys.isEmpty && values.count == keys.count && keys.allSatisfy { values[$0.key] == "" }
     }
 
     /// The sealed form (`sealed.v1.<kid>.<base64url of 384 bytes>`), or "".
@@ -1110,8 +1116,15 @@ public actor FakeHub: HubAPI {
             if f.type == .sealed && Self.sealedForm(val) == nil {
                 throw fail(400, "invalid", "the value of \(k) must be sealed in the browser")
             }
+            // A code is the module's to show: a PUT never carries its key.
+            if f.type == .code { throw fail(400, "invalid", "\(k) is a code the module shows") }
         }
-        if personal {
+        // A PUT with no values reads the module again: it takes a read of the hub's limit.
+        if values.isEmpty { try readCodeStep(v, m.id) }
+        db.setupPuts.append("\(m.id):" + values.keys.sorted().joined(separator: ","))
+        if m.id == FakeData.linkedID {
+            linkedPut(personalIndex(v, m.id), setup: m.manifest.setup, values: values)
+        } else if personal {
             personalPut(personalIndex(v, m.id), setup: m.manifest.setup, values: values)
         } else {
             let i = switchIndex(v.account, m.id)

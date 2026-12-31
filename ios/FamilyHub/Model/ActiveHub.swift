@@ -36,10 +36,11 @@ final class ActiveHub: Identifiable {
         var admin = 0
 
         /// The web's rule: a personal service marks only when down; another when (for the owner) it is not configured,
-        /// or when it is configured and not healthy.
+        /// or when it is configured and not healthy. A module with nothing to set up (`has_setup: false`) counts as
+        /// configured.
         static func services(_ modules: [AccountModule], owner: Bool) -> Int {
             modules.filter { m in
-                m.enabled && (m.setupScope == .person ? !m.healthy : (owner && !m.configured) || (m.configured && !m.healthy))
+                m.enabled && (m.setupScope == .person ? !m.healthy : (owner && !m.isSetUp) || (m.isSetUp && !m.healthy))
             }.count
         }
 

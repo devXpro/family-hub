@@ -298,16 +298,20 @@ public enum FieldRule {
         // The types of the tab redesign are for a module's forms only, never a setup step.
         switch type {
         case .textarea, .emoji, .choice, .people, .other: return false
+        // A code is shown, never sealed: one with a `seal` is a newer contract's.
+        case .code: return seal == nil
         default:
             guard let seal else { return true }
             return knownSeals.contains(seal)
         }
     }
 
-    /// A field of a module's form: as a setup field, and also a `sealed` one with `seal: device` (forms only), a
-    /// `textarea`, an `emoji`, a `choice` and a `people` field.
+    /// A field of a module's form: as a setup field (but a `code`), and also a `sealed` one with `seal: device` (forms
+    /// only), a `textarea`, an `emoji`, a `choice` and a `people` field.
     public static func isDrawableInForm(type: SetupFieldType, seal: String?) -> Bool {
+        // A code is a setup step's only, never a form's.
         if case .other = type { return false }
+        if type == .code { return false }
         if type == .sealed && seal == deviceSeal { return true }
         guard let seal else { return true }
         return knownSeals.contains(seal)

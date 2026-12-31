@@ -87,6 +87,12 @@ import UserNotifications
 ///   filled (as after the background); `-fakePrefillMasks none` leaves no masking record (every value masked).
 /// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
+/// - `-fakeSetupCode check|auto`: the fake hub offers "Linked device", a personal service whose setup takes a phone
+///   number, then shows a pairing code and waits (a step of only a `code` field, docs/CONTRACT.md "Setup codes"):
+///   `check` links it only on "Check", `auto` on the second read of that step (the sheet's re-read after about 6 s).
+///   With `-fakeTabLog <path>`, the keys of every setup PUT go to `<path>.setup`, one `<module>:key,key` line each.
+/// - `-fakeNoSetup <module>`: that module's manifest declares no setup (`has_setup: false`, as a password vault's): its
+///   page has no Setup row and it never looks "Needs setup".
 /// - `-fakeSealedLogin YES`: the school module's "Portal login" form has a login sealed to the module (with the
 ///   `username` hint) and a text alias, like a password vault's "Add a login" form (field-rendering checks).
 /// - `-demo YES`: the app starts straight in the demo (the welcome screen's «Try the demo»), on an empty fake
@@ -312,6 +318,12 @@ enum DebugLaunch {
             await stageBundle(hub)
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
+            switch arg("fakeSetupCode") {
+            case "check": await hub.offerSetupCode(.onCheck)
+            case "auto": await hub.offerSetupCode(.afterReads(2))
+            default: break
+            }
+            if let module = arg("fakeNoSetup") { await hub.dropSetup(module: module) }
             await LiveDebug.prepare(hub)
             model.restartFromSavedHubs()
             await model.start()
@@ -493,14 +505,17 @@ enum DebugLaunch {
                 let forms = await hub.receivedForms()
                 let accesses = await hub.receivedAccessChanges()
                 let bundles = await hub.receivedBundleWrites()
-                if actions.count + forms.count + accesses.count + bundles.count != written {
+                let setups = await hub.receivedSetupPuts()
+                if actions.count + forms.count + accesses.count + bundles.count + setups.count != written {
                     let lines = actions.map { "\($0.section):\($0.row):\($0.action)\n" }.joined()
                         + forms.map { "form:\($0.form):\($0.request.section):\($0.request.row):\($0.request.action)\n" }.joined()
                         + accesses.map { "access:\($0)\n" }.joined() + bundles.map { "bundle:\($0)\n" }.joined()
                     try? Data(lines.utf8).write(to: url, options: .atomic)
                     let values = forms.map { "\($0.form):\($0.valuesLine)\n" }.joined()
                     try? Data(values.utf8).write(to: URL(filePath: path + ".values"), options: .atomic)
-                    written = actions.count + forms.count + accesses.count + bundles.count
+                    let keys = setups.map { "\($0)\n" }.joined()
+                    try? Data(keys.utf8).write(to: URL(filePath: path + ".setup"), options: .atomic)
+                    written = actions.count + forms.count + accesses.count + bundles.count + setups.count
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
