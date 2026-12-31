@@ -46,15 +46,15 @@ struct ModuleScreenPage: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
-            ModuleScreenContent(item: item, hub: hub, app: app)
-        } else if hub.moduleScreens == nil {
-            LoadingRows()
-        } else {
-            ContentUnavailableView {
-                Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
-            } description: {
-                Text(L.error(.notFound))
+        LoadingGate(isLoading: hub.moduleScreens == nil) {
+            if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
+                ModuleScreenContent(item: item, hub: hub, app: app)
+            } else {
+                ContentUnavailableView {
+                    Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
+                } description: {
+                    Text(L.error(.notFound))
+                }
             }
         }
     }
@@ -171,7 +171,11 @@ private struct ModuleTabScreen: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        LoadingGate(isLoading: model.screen == nil && model.loadError == nil) { loaded }
+    }
+
+    @ViewBuilder private var loaded: some View {
         if let screen = model.screen {
             if screen.isEmpty, let attention = screen.attention {
                 // With no rows at all, the attention card is drawn above the empty state.
@@ -231,8 +235,6 @@ private struct ModuleTabScreen: View {
             }
         } else if let error = model.loadError {
             ErrorStateView(error: error) { Task { await model.load(force: true) } }
-        } else {
-            LoadingRows()
         }
     }
 }

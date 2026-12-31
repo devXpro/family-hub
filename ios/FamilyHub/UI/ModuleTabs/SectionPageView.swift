@@ -45,7 +45,11 @@ struct SectionPageView: View {
             }
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        LoadingGate(isLoading: model.screen == nil) { loaded }
+    }
+
+    @ViewBuilder private var loaded: some View {
         if let section {
             let rows = section.rows(matching: query)
             let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -76,8 +80,6 @@ struct SectionPageView: View {
                 }
             }
             .accessibilityIdentifier("sectionPage.\(section.id)")
-        } else if model.screen == nil {
-            LoadingRows()
         } else {
             // The module's new document dropped the section.
             ContentUnavailableView {

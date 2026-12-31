@@ -145,13 +145,11 @@ struct RowPageView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
+        LoadingGate(isLoading: model.page == nil && model.loadError == nil) {
             if let page = model.page {
                 RowPageContent(page: page, model: model)
             } else if let error = model.loadError {
                 ErrorStateView(error: error) { Task { await model.load() } }
-            } else {
-                LoadingRows()
             }
         }
         .background(Color(.systemGroupedBackground))

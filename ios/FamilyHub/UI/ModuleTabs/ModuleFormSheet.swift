@@ -98,7 +98,15 @@ struct ModuleFormSheet: View {
         .onDisappear { form.closed() }
     }
 
-    @ViewBuilder private var fields: some View {
+    /// One placeholder, with one identity, from the read to the values: the Face ID that opens saved data does not
+    /// start a second one.
+    private var fields: some View {
+        LoadingGate(isLoading: (form.form == nil && form.loadError == nil) || form.sealedMode == .opening, count: 3) {
+            loaded
+        }
+    }
+
+    @ViewBuilder private var loaded: some View {
         if form.form == nil {
             if let error = form.loadError {
                 if (error as? HubError)?.isDemoRefusal == true {
@@ -106,8 +114,6 @@ struct ModuleFormSheet: View {
                 } else {
                     ErrorStateView(error: error) { Task { await form.load() } }
                 }
-            } else {
-                LoadingRows(count: 2)
             }
         } else if form.weakened != nil {
             WeakenedFormView(pins: false)
@@ -117,9 +123,6 @@ struct ModuleFormSheet: View {
             UpdateAppView()
         } else if let gate = form.deviceGate, gate != .ready {
             DeviceGateView(form: form, gate: gate)
-        } else if form.sealedMode == .opening {
-            // The one Face ID that opens the saved data covers this.
-            LoadingRows(count: 3)
         } else if let field = form.scanField {
             ScanFormView(form: form, field: field) { await submit() }
                 .errorAlert(Binding(get: { form.error }, set: { form.error = $0 }))
