@@ -29,7 +29,7 @@ struct ScreenFramesAppTests {
     }
 
     private func pageReads(_ fake: FakeHub) async -> [String] {
-        await fake.readLog().filter { $0.hasPrefix("page") }
+        await fake.readLog().filter { $0.hasPrefix("page ") }
     }
 
     @Test func theRowsOnScreenAreReadAheadAndATapOpensThePageWholeAtOnce() async throws {

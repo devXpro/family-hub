@@ -254,13 +254,12 @@ final class ModuleTabModel {
             push(route)
             return
         }
-        let read = Task { [pages, fingerprint = fingerprint(key)] in _ = try? await pages.load(key, fingerprint: fingerprint) }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await read.value }
-            group.addTask { try? await Task.sleep(for: ScreenTiming.pushHold) }
-            await group.next()
-            group.cancelAll()
-        }
+        Task { [pages, fingerprint = fingerprint(key)] in _ = try? await pages.load(key, fingerprint: fingerprint) }
+        // Whichever comes first: the page, or 120 ms (the read goes on; the page waits for it).
+        let deadline = ContinuousClock.now.advanced(by: ScreenTiming.pushHold)
+        repeat {
+            try? await Task.sleep(for: .milliseconds(8))
+        } while pages.entry(key) == nil && pages.isLoading(key) && ContinuousClock.now < deadline
         push(route)
     }
 
