@@ -96,7 +96,11 @@ func TestCallerStatusAndSetup(t *testing.T) {
 		headerNames(got[2].header))
 	assert.JSONEq(t, `{"values":{"login":"alice","password":"s3cret-pass"}}`, string(got[2].body))
 
-	assert.Equal(t, 3, h.logs.FilterMessage("hub call").Len())
+	calls := h.logs.FilterMessage("hub call").All()
+	require.Len(t, calls, 3)
+	assert.Equal(t, zapcore.InfoLevel, calls[0].Level)
+	assert.Equal(t, zapcore.DebugLevel, calls[1].Level, "a waiting setup sheet reads the setup every 3 s")
+	assert.Equal(t, zapcore.InfoLevel, calls[2].Level)
 	h.requireNoSecrets(t, "s3cret-pass", "Alice")
 }
 

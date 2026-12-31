@@ -251,6 +251,9 @@ func (h *Handler) getSetup(c *gin.Context) {
 
 // answerSetup answers a module's setup state. The account's configured flag follows an account-scoped setup only:
 // a person-scoped one is each person's own, and the flag would flip with whoever looked last.
+// The codes go only to the person who may do the setup now (showCodes); a person-scoped answer that carries codes
+// counts as connected, so the sign-out of a login in progress stays reachable when the person is left out of the
+// module or it is switched off or hidden before the other device takes the code.
 func (h *Handler) answerSetup(c *gin.Context, m core.ModuleID, man contract.Manifest, st contract.SetupState) {
 	out, err := setupOf(m, man, st)
 	if err != nil {
@@ -259,21 +262,43 @@ func (h *Handler) answerSetup(c *gin.Context, m core.ModuleID, man contract.Mani
 		h.fail(c, err)
 		return
 	}
-	v := viewer(c)
+	ctx, v := c.Request.Context(), viewer(c)
 	if personScope(man) {
-		if err := h.recordPersonSetup(c.Request.Context(), v, m, st.Configured); err != nil {
+		if err := h.recordPersonSetup(ctx, v, m, st.Configured || len(out.Codes) > 0); err != nil {
 			h.fail(c, err)
 			return
 		}
-	} else if err := h.Modules.SetConfigured(c.Request.Context(), v.Account.ID, m, st.Configured); err != nil {
+	} else if err := h.Modules.SetConfigured(ctx, v.Account.ID, m, st.Configured); err != nil {
 		h.fail(c, err)
 		return
+	}
+	if len(out.Codes) > 0 {
+		show, err := h.showCodes(ctx, v, m, man)
+		if err != nil {
+			h.fail(c, err)
+			return
+		}
+		if !show {
+			out.Codes = nil
+		}
 	}
 	c.JSON(http.StatusOK, out)
 }
 
+// showCodes reports whether viewer v gets the codes of a setup answer of module m: only the person who may do that
+// setup now, as putSetup decides it. For an account-scoped setup that is the owner (a member reads the flags only);
+// for a person-scoped one the person themself, and only while they may use the module (on for the family, visible to
+// it, and not left out by the owner), so nobody finishes a login on another device that the hub would refuse here.
+func (h *Handler) showCodes(ctx context.Context, v core.Viewer, m core.ModuleID, man contract.Manifest) (bool, error) {
+	if !personScope(man) {
+		return v.Person.Role == core.RoleOwner, nil
+	}
+	return h.Modules.May(ctx, v.Person, m)
+}
+
 // recordPersonSetup keeps the hub's record of whether the viewer's own setup of person-scoped module m is connected
-// (core.PersonSetup), from the setup state the module just answered for them.
+// (core.PersonSetup), from the setup state the module just answered for them: configured, or a login in progress
+// (an answer with codes).
 func (h *Handler) recordPersonSetup(ctx context.Context, v core.Viewer, m core.ModuleID, configured bool) error {
 	if !configured {
 		return h.Store.PersonSetups().Delete(ctx, v.Account.ID, m, v.Person.ID)
@@ -341,37 +366,17 @@ func (h *Handler) setupWriter(owner gin.HandlerFunc) gin.HandlerFunc {
 // peekValues reads the "values" of a setup write and puts the body back for putSetup, which decodes and checks it
 // properly. Anything it cannot read is no values.
 func peekValues(c *gin.Context) map[string]string {
-	values, _ := peekSetup(c)
-	return values
-}
-
-// peekSetup is peekValues that also reports whether the body was a JSON object it could read.
-func peekSetup(c *gin.Context) (map[string]string, bool) {
 	r := c.Request
 	if r.Body == nil || r.Body == http.NoBody {
-		return nil, false
+		return nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
 	var body valuesBody
 	if err != nil || len(raw) > maxBody || json.Unmarshal(raw, &body) != nil {
-		return nil, false
+		return nil
 	}
-	return body.Values, true
-}
-
-// setupStepUp guards PUT /api/account/modules/{id}/setup with step (RequireStepUp), except for a write with no values:
-// by the contract that changes nothing and only reads the state again (the "Check" of a waiting step), so it needs a
-// session, not a fresh passkey. The role checks before it (setupWriter) stay; a body it cannot read, and any value,
-// "" included (a sign-out), still needs step-up.
-func setupStepUp(step gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if values, ok := peekSetup(c); ok && len(values) == 0 {
-			c.Next()
-			return
-		}
-		step(c)
-	}
+	return body.Values
 }
 
 // writableModule is usableModule for a setup read or write: it also returns a person-scoped module hidden from the
@@ -476,13 +481,7 @@ func (h *Handler) putSetup(c *gin.Context) {
 			return
 		}
 	}
-	// A PUT with no values changes nothing and reads the state again (the "Check" of a step that waits for a code to be
-	// typed elsewhere): it takes a read's token, so checking never uses up the tries of a login.
-	lim := h.lim.setupWrites
-	if len(body.Values) == 0 {
-		lim = h.lim.moduleReads
-	}
-	if !h.admit(c, lim, m.ID, man) {
+	if !h.admit(c, h.lim.setupWrites, m.ID, man) {
 		return
 	}
 	// The switch row exists before the module gets anything, so deleting the account always reaches it.

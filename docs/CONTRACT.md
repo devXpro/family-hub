@@ -375,10 +375,12 @@ Rules:
   The hub may call status in the background, about once a minute per account (the admin alerts, for the modules the
   superadmin watches; `clt` `hub`, `sub` an active owner of the account with `name` and `role` empty). Status must
   stay cheap: answer from what the module already knows, never by reaching the module's external service (the
-  portal) for it.
+  portal) for it. So must a setup read (the apps repeat it every 3 s on a waiting step): it never makes a new
+  external code ([setup codes](#setup-codes)).
 - **Setup.** `fields` lists every manifest setup key with `true` when it has a value. Values are never echoed back
   and never logged. A PUT carries the keys to change: a value replaces, `""` clears, an absent key stays. A PUT with
-  no values changes nothing and answers the current state. Unknown keys are a 400. A module may check the values
+  no values changes nothing and answers the current state, the same a GET answers at that moment (errors such as
+  `code_expired` included). Unknown keys are a 400. A module may check the values
   (e.g. log in once) and report a failure in `error`, e.g. `invalid_credentials`. `error` is a short code
   (`^[a-z][a-z0-9_]{0,63}$`); the hub passes anything else as `error`, and the text a person reads comes from the
   manifest's `setup_errors`, never from your answer.
@@ -434,12 +436,20 @@ Rules:
   - the apps show the code read-only, monospaced, with a Copy button; the step's `note` says what to do with it;
   - a step whose fields are all `code` fields waits for something outside the hub (the other device taking the
     code). While it is open the apps read `GET /hub/v1/setup` again every `contract.SetupWaitSeconds` (3 s) and offer
-    "Check", a PUT with no values (a re-read, which costs the person nothing: the hub counts it as a read, not as a
-    setup write, and asks for no step-up). Answer the next step, or `configured: true`, once the code was taken; a fresh code when the old
-    one expired; or the step before with an `error` code when it failed. A step with a `code` field and fields the
-    person types is sent as usual;
+    "Check", which is the same GET at once (a PUT, one with no values included, is a setup write: step-up and the
+    write limits). Answer the next step, or `configured: true`, once the code was taken, or the step before with an
+    `error` code when it expired (e.g. `code_expired`) or failed. A step with a `code` field and fields the person
+    types is sent as usual;
+  - a read never starts anything outside your module: a GET of the setup, like status, answers from the state you
+    already hold, and never asks your external service for a new code (a sheet left open would ask every 3 s, for
+    as long as it stays open). A new code comes only from a PUT with values, such as the step before sent again;
   - a PUT never carries a `code` field's key: the hub refuses one with 400 `invalid` before you are called, so
     nothing a person types is ever sent under it;
+  - the hub passes `codes` only to the person who may do the setup now: for an account-scoped setup the owner (a
+    member's read gets the flags and the step without them); for a person-scoped one the person themself, and not
+    while the module is switched off or hidden for the family or the owner left them out (a login there is 403
+    `module_off`). An answer with `codes` counts as connected for the [disconnect](#disconnect), so a person whose
+    other device finishes the login after that can still sign out;
   - the hub never logs, audits, caches or stores a code: it passes it from your answer to the person's screen only.
     Make codes short-lived and single-use; a code is meant for the person's eyes, so it is no secret from them, but
     never put a password or a token in one.
@@ -447,7 +457,7 @@ Rules:
   carries) clears the whole setup; for a person-scoped
   module it means "forget me": erase what you keep of that person in the account, as for person delete.
   **Disconnect is always possible** for a person-scoped module: the hub remembers, per (account, module, person) and
-  by ids only, whether your last setup answer for that person said `configured`, and while the module is switched off
+  by ids only, whether your last setup answer for that person said `configured` or carried `codes`, and while the module is switched off
   for the family, or hidden from it, it still relays that person's setup reads and disconnect to you (any other write
   is refused with 403 `module_off` before you are called). So expect a setup read and a disconnect for an account
   that has you off or does not see you, and answer them as usual: `configured: false` is what lets the hub forget

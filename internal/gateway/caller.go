@@ -136,7 +136,8 @@ func (c *Caller) GetSetup(ctx context.Context, m core.ModuleID, v core.Viewer) (
 		return contract.SetupState{}, err
 	}
 	var out contract.SetupState
-	if err := c.call(ctx, m, who, contract.ScopeSetup, http.MethodGet, contract.PathSetup, nil,
+	// Debug: an open setup sheet with a waiting step reads it every contract.SetupWaitSeconds.
+	if err := c.callAt(ctx, zapcore.DebugLevel, m, who, contract.ScopeSetup, http.MethodGet, contract.PathSetup, nil,
 		c.opts.StatusTimeout, &out); err != nil {
 		return contract.SetupState{}, err
 	}

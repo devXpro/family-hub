@@ -59,8 +59,9 @@ type ModuleStore interface {
 }
 
 // PersonSetup records that a person's own setup of a person-scoped module (contract.SetupScopePerson) is
-// connected: the last setup state the hub relayed for them said configured. Ids and a time only. It lets a person
-// sign out of such a module while it is switched off or hidden for their account.
+// connected: the last setup state the hub relayed for them said configured or carried codes (a login in progress that
+// another device may finish). Ids and a time only. It lets a person sign out of such a module while it is switched off
+// or hidden for their account.
 type PersonSetup struct {
 	Account   AccountID
 	Module    ModuleID

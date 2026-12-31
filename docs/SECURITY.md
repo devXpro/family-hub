@@ -922,17 +922,25 @@ for its setup as for a module hidden from the family: an account-scoped setup re
 are still signed in to (`person_setups`) takes their own setup read and their sign-out, and any other write is 403
 `module_off` before step-up, whether the module is on or off. The owner is never left out.
 
+Setup codes (`codes` of a setup answer, CONTRACT.md "Setup codes") go only to the person who may do that setup now,
+in a setup read and in the answer to a write: for an account-scoped module the owner (a member's read shows the flags
+and the step without them, so nobody else can take the owner's code on a device of their own first); for a
+person-scoped one the person themself, and not while the module is switched off or hidden for the family or the
+owner left them out (the hub would refuse that login with 403 `module_off`, so no other device may finish it). The
+read itself, which names the sign-out's keys, still answers.
+
 The record (`person_setups`, one row per (account, module, person), ids and a time only, `_id` =
-`account|module|person`) is written from every setup answer the hub relays for that person: `configured` puts the row,
-anything else drops it. It is what `GET /api/account`'s `leaving` lists and what lets a hidden module's setup read
+`account|module|person`) is written from every setup answer the hub relays for that person: `configured`, or `codes`
+(a login in progress that another device may finish after the person is left out or the module is switched off or
+hidden), puts the row, anything else drops it. It is what `GET /api/account`'s `leaving` lists and what lets a hidden module's setup read
 and sign-out through, and it is dropped with the account (the cascade), with the person row (`People().Delete`), per module when
 that module's person erase for them succeeds, and per module when the module is removed with its data wiped (a
 `data=keep` removal keeps it, so a redeploy still lets people sign out). It never holds a name or a setup value.
 Step-up covers invites, removing a member,
 delete everything, creating and deleting accounts, a family's module switches, module access (it revokes
 connections), the bundle's ticks when one adds a service (each person's own, member or owner; "Bundle door" in section 3) and setup writes (a setup
-write can point a module's stored login at another address; a setup write with no values is a re-read by the contract,
-changes nothing and needs none, though its role checks stay, while any value, a sign-out's `""` included, needs one), and module deploy, rollback, start, stop, remove,
+write can point a module's stored login at another address; that holds for every setup PUT, one with no values
+included: the apps re-read a setup, the "Check" of a waiting step too, with a GET), and module deploy, rollback, start, stop, remove,
 secrets and visibility. A member is told `forbidden` rather than asked for a passkey.
 
 ### The no-data-path rule
@@ -1729,7 +1737,9 @@ Accepted or open:
 
 ### Limits on calls into modules and on the views
 
-- Per (account, module): 5 setup writes per 10 minutes, 30 setup or status reads a minute (members together); 429
+- Per (account, module): 5 setup writes per 10 minutes, 30 setup or status reads a minute (members together); every
+  setup PUT is a write, one with no values included, and the apps' re-reads of a waiting step (every
+  `contract.SetupWaitSeconds`, and "Check") are GETs, so they take reads; 429
   `rate_limited` with `Retry-After`. For a person-scoped module the same limits hold per (account, module, person):
   each person's setup is their own, and one person's tries must not lock out the family. Taken after the hub's own checks, right before the module call. Resets on a
   restart.

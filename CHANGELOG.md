@@ -13,7 +13,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   it. `contract.Validate` takes it only in a stepped setup, never `required`, without `autocomplete`, `seal`, `scan`,
   `pins` or `options`, and next to at least one field of another type (`setup.code`); a form field of type `code` is
   `form.field.type`. A step of only code fields waits: the apps read the setup again every `contract.SetupWaitSeconds`
-  (3 s) and offer "Check".
+  (3 s) and offer "Check", the same GET at once: a setup PUT, one with no values included, stays a setup write (step-up,
+  5 per 10 minutes). A module answers a GET and an empty PUT the same, and a read never makes a new code at its
+  external service: an expired code is the step before with an `error` such as `code_expired`.
+  - The hub passes `codes` only to the person who may do the setup now: the owner of an account-scoped setup (a
+    member's read shows the flags and the step without them); for a person-scoped one the person themself, and not
+    while the module is switched off or hidden for the family or the owner left them out. An answer with `codes`
+    counts as connected (`person_setups`), so a person whose other device finishes the login after that can still
+    sign out.
   - The hub refuses (502 `upstream`) a module's answer with a code for anything but a code field of the step it names,
     or one that is not valid; and (400 `invalid`, before the module is called) a setup write that carries a code
     field's key. The disconnect ("Reset setup", "Sign out") is every setup key but the code fields' `""`.
@@ -24,10 +31,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- **A setup PUT with no values** (a re-read, the "Check" of a waiting step) takes a token of the setup and status
-  reads (30 a minute) instead of the setup writes (5 per 10 minutes), so checking never uses up the tries of a login,
-  and needs no step-up: by the contract it changes nothing. Any value, `""` included (a sign-out), still needs one,
-  and the role checks before step-up are unchanged.
+- The hub logs its setup read of a module (`GET /hub/v1/setup`, "hub call") at Debug, as the alerts' status call: a
+  setup sheet on a waiting step makes one every 3 s.
 
 ## [1.23.0] - 2026-12-27
 

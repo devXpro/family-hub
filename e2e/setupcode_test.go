@@ -155,7 +155,7 @@ type codeSetup struct {
 }
 
 // TestEndToEndSetupCode drives the fixture module through the real hub: the account lists it with has_setup; the
-// owner sends a phone number and gets the module's code at the waiting step, again on every re-read and "Check"; a
+// owner sends a phone number and gets the module's code at the waiting step, again on every re-read and empty PUT; a
 // write carrying the code field never reaches the module; the other device takes the code and the setup is done;
 // with the module switched off, the disconnect (every key but the code's "") still goes through. The code appears in
 // the answers only: in no log line, and nowhere in the database (the audit included).
@@ -218,7 +218,7 @@ func TestEndToEndSetupCode(t *testing.T) {
 	code := st.Codes["code"]
 	require.True(t, contract.ValidSetupCode(code), code)
 
-	// The apps read it again while they wait, and "Check" is a PUT with no values: the same code.
+	// The apps read it again while they wait ("Check" too, a GET); a PUT with no values answers the same code.
 	assert.Equal(t, code, setup(http.MethodGet, nil).Codes["code"])
 	assert.Equal(t, code, setup(http.MethodPut, map[string]string{}).Codes["code"])
 

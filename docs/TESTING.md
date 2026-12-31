@@ -591,7 +591,7 @@ appears in no log line, no document of the hub's database (the audit included) a
 
 `TestEndToEndSetupCode` drives a fixture module whose setup asks for a phone number and then shows a pairing code (a
 step of only a `code` field): `GET /api/account` says `has_setup`, the code reaches the sheet on the answer to the
-phone number, on a re-read and on "Check", a write that carries the code field's key gets 400 and never reaches the
+phone number, on a re-read (a GET) and on a PUT with no values, a write that carries the code field's key gets 400 and never reaches the
 module, the module's "the other device took it" ends the setup, the disconnect (the phone number `""`) goes through
 while the module is switched off, and the code appears in no log line and no document of the hub's database (the
 audit names `phone` only).

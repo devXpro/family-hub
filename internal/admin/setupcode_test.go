@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,7 +77,7 @@ func TestSetupCodes(t *testing.T) {
 			assert.Equal(t, contract.FieldCode, got.Fields[1].Type)
 			assert.Equal(t, "link", got.Fields[1].Step)
 
-			// "Check": a PUT with no values reads the state again; its answer carries the code too.
+			// A PUT with no values (with step-up, as any setup write) answers the current state; it carries the code too.
 			w = e.do(http.MethodPut, setupPath("notes"), values(), e.session(owner, true))
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.Equal(t, map[string]string{"pairing": pairingCode}, decodeJSON[codeSetupResp](t, w).Codes)
@@ -107,17 +108,20 @@ func TestSetupCodes(t *testing.T) {
 // first), or a code that is not contract.ValidSetupCode, is a bad answer (502 upstream), on a read and on the answer
 // to a write; neither the answer nor a log line repeats the code or its key.
 func TestSetupCodesRefused(t *testing.T) {
-	e := newEnv(t)
-	acc, owner := e.account("Kowalscy", "Alice", false)
 	m := codeManifest(contract.SetupScopeAccount)
 	m.Setup = append(m.Setup, contract.SetupField{Key: "hint", Label: map[string]string{"en": "Hint"},
 		Type: contract.FieldCode, Step: "phone"})
 	require.Empty(t, contract.Validate(m))
-	e.moduleWith("notes", core.Visibility{All: true}, m)
-	e.module("school", core.Visibility{All: true})
-	e.enable(acc.ID, "notes", false)
-	e.enable(acc.ID, "school", false)
-	tok := e.session(owner, true)
+	// A fresh family per case: each case's PUT is a setup write, and those are 5 per 10 minutes.
+	family := func(t *testing.T) (*env, core.AccountID, string) {
+		e := newEnv(t)
+		acc, owner := e.account("Kowalscy", "Alice", false)
+		e.moduleWith("notes", core.Visibility{All: true}, m)
+		e.module("school", core.Visibility{All: true})
+		e.enable(acc.ID, "notes", false)
+		e.enable(acc.ID, "school", false)
+		return e, acc.ID, e.session(owner, true)
+	}
 
 	for _, tt := range []struct {
 		name  string
@@ -140,7 +144,8 @@ func TestSetupCodesRefused(t *testing.T) {
 			[]string{"<b>", "QX7R"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			e.caller.SetSetup("notes", acc.ID, tt.st)
+			e, acc, tok := family(t)
+			e.caller.SetSetup("notes", acc, tt.st)
 			for _, method := range []string{http.MethodGet, http.MethodPut} {
 				var body any
 				if method == http.MethodPut {
@@ -158,7 +163,8 @@ func TestSetupCodesRefused(t *testing.T) {
 	}
 
 	// A module without code fields may not send one either.
-	e.caller.SetSetup("school", acc.ID, contract.SetupState{Codes: map[string]string{"login": pairingCode}})
+	e, acc, tok := family(t)
+	e.caller.SetSetup("school", acc, contract.SetupState{Codes: map[string]string{"login": pairingCode}})
 	w := e.do(http.MethodGet, setupPath("school"), nil, tok)
 	assert.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
 	assert.NotContains(t, e.allLogs(), pairingCode)
@@ -255,58 +261,157 @@ func TestAccountHasSetup(t *testing.T) {
 	}
 }
 
-// TestSetupCheckIsARead: a PUT with no values (the "Check" of a waiting step) takes a token of the reads, not of the
-// writes: checking works when the writes are used up, and never uses up the tries of a login.
-func TestSetupCheckIsARead(t *testing.T) {
+// TestSetupEmptyPutIsAWrite: the apps re-read a waiting step with a GET ("Check" included), so a PUT with no values
+// is a setup write like any other: it needs step-up and takes a write token (5 per 10 minutes). A bare session, a
+// member's included, gets step_up_required, reaches no module and writes no audit entry, also for a module without a
+// code field.
+func TestSetupEmptyPutIsAWrite(t *testing.T) {
 	e := newEnv(t)
 	acc, owner := e.account("Kowalscy", "Alice", false)
-	e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopeAccount))
+	bob := e.person(acc, "Bob", core.RoleMember, false)
+	e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopePerson))
+	e.module("school", core.Visibility{All: true}) // login + password, no code field
 	e.enable(acc.ID, "notes", false)
-	tok := e.session(owner, true)
+	e.enable(acc.ID, "school", false)
 
-	for i := range 8 {
-		w := e.do(http.MethodPut, setupPath("notes"), values(), tok)
-		require.Equal(t, http.StatusOK, w.Code, "check %d: %s", i+1, w.Body.String())
+	bare := e.session(bob, false)
+	for i := range 30 {
+		w := e.do(http.MethodPut, setupPath("notes"), values(), bare)
+		require.Equal(t, http.StatusForbidden, w.Code, "check %d: %s", i+1, w.Body.String())
+		require.Equal(t, "step_up_required", errCode(t, w))
 	}
+	for _, body := range []any{values(), map[string]any{}} {
+		w := e.do(http.MethodPut, setupPath("school"), body, e.session(owner, false))
+		assert.Equal(t, http.StatusForbidden, w.Code, "%v: %s", body, w.Body.String())
+		assert.Equal(t, "step_up_required", errCode(t, w))
+	}
+	assert.Empty(t, e.caller.Calls())
+	assert.Empty(t, e.auditActions(acc.ID), "a bare session audits nothing")
+
+	// With step-up an empty PUT is a write: it uses up the tries of the login like any other.
+	tok := e.session(owner, true)
 	for i := range 5 {
-		w := e.do(http.MethodPut, setupPath("notes"), values("phone", "+48 600 000 000"), tok)
+		w := e.do(http.MethodPut, setupPath("notes"), values(), tok)
 		require.Equal(t, http.StatusOK, w.Code, "write %d: %s", i+1, w.Body.String())
 	}
 	w := e.do(http.MethodPut, setupPath("notes"), values("phone", "+48 600 000 000"), tok)
 	assert.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
 	w = e.do(http.MethodPut, setupPath("notes"), values(), tok)
-	assert.Equal(t, http.StatusOK, w.Code, "a check still passes: %s", w.Body.String())
+	assert.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	w = e.do(http.MethodGet, setupPath("notes"), nil, tok)
+	assert.Equal(t, http.StatusOK, w.Code, "the re-read, a GET, still passes: %s", w.Body.String())
 }
 
-// TestSetupCheckNeedsNoStepUp: a setup write with no values (a re-read) answers the state on a session without a fresh
-// step-up; any value, "" (a sign-out) included, and a body the hub cannot read still need one, and the role checks
-// before step-up stay: a member's re-read of an account-scoped setup is still forbidden.
-func TestSetupCheckNeedsNoStepUp(t *testing.T) {
+// TestSetupCodesOnlyForTheOwnerOfAnAccountSetup: only the owner does an account-scoped setup, so only the owner gets
+// its codes; a member's read of it shows the flags and the step without them.
+func TestSetupCodesOnlyForTheOwnerOfAnAccountSetup(t *testing.T) {
 	e := newEnv(t)
 	acc, owner := e.account("Kowalscy", "Alice", false)
 	member := e.person(acc, "Bob", core.RoleMember, false)
 	e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopeAccount))
 	e.enable(acc.ID, "notes", false)
-	e.caller.SetSetup("notes", acc.ID, contract.SetupState{Step: "link", Fields: map[string]bool{"phone": true},
+	e.setCodeSetup("notes", contract.SetupScopeAccount, owner, contract.SetupState{Step: "link",
+		Fields: map[string]bool{"phone": true}, Codes: map[string]string{"pairing": pairingCode}})
+
+	w := e.do(http.MethodGet, setupPath("notes"), nil, e.session(member, false))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), pairingCode, "a member reads the owner's live code")
+	assert.NotContains(t, w.Body.String(), `"codes"`)
+	assert.Equal(t, "link", decodeJSON[codeSetupResp](t, w).Step)
+
+	w = e.do(http.MethodGet, setupPath("notes"), nil, e.session(owner, false))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, map[string]string{"pairing": pairingCode}, decodeJSON[codeSetupResp](t, w).Codes)
+}
+
+// TestSetupCodesNotWhileOff: a person-scoped login is refused while the module is switched off or hidden for the
+// family, or the owner left the person out (403 module_off), so the setup read shows no code then either: nobody
+// finishes such a login on another device. The read itself (the keys of the sign-out) still answers.
+func TestSetupCodesNotWhileOff(t *testing.T) {
+	for _, state := range []string{"off", "hidden", "left out"} {
+		t.Run(state, func(t *testing.T) {
+			e := newEnv(t)
+			acc, alice, bob, _ := e.family()
+			other, _ := e.account("Nowakowie", "Jan", false)
+			e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopePerson))
+			e.enable(acc.ID, "notes", false)
+			e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Step: "link",
+				Fields: map[string]bool{"phone": true}, Codes: map[string]string{"pairing": pairingCode}})
+			tok := e.session(bob, false)
+			w := e.do(http.MethodGet, setupPath("notes"), nil, tok)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.Equal(t, map[string]string{"pairing": pairingCode}, decodeJSON[codeSetupResp](t, w).Codes)
+
+			switch state {
+			case "off":
+				require.NoError(t, e.st.Modules().SetAccountModule(t.Context(), core.AccountModule{AccountID: acc.ID,
+					ModuleID: "notes", Enabled: false, UpdatedAt: time.Now().UTC()}))
+			case "hidden":
+				e.moduleWith("notes", core.Visibility{Accounts: []core.AccountID{other.ID}},
+					codeManifest(contract.SetupScopePerson))
+			case "left out":
+				e.only(alice, "notes")
+			}
+			w = e.do(http.MethodGet, setupPath("notes"), nil, tok)
+			require.Equal(t, http.StatusOK, w.Code, "the code on screen kept the read reachable: %s", w.Body.String())
+			assert.NotContains(t, w.Body.String(), pairingCode, "a code of a login the hub refuses")
+			assert.Equal(t, "link", decodeJSON[codeSetupResp](t, w).Step)
+			w = e.do(http.MethodPut, setupPath("notes"), values("phone", "+48 600 000 000"), e.session(bob, true))
+			assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+			assert.Equal(t, "module_off", errCode(t, w))
+		})
+	}
+}
+
+// TestSetupCodeStepCanSignOut: a waiting step finishes outside the hub. An answer with codes counts as connected in
+// the hub's record, so a person left out of the module, or one it is switched off for, while their code is on screen
+// can still sign out of the login the other device finished (and is listed as leaving); once the module answers no
+// codes and not configured (the code expired), the record goes.
+func TestSetupCodeStepCanSignOut(t *testing.T) {
+	for _, state := range []string{"off", "left out"} {
+		t.Run(state, func(t *testing.T) {
+			e := newEnv(t)
+			acc, alice, bob, _ := e.family()
+			e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopePerson))
+			e.enable(acc.ID, "notes", false)
+			e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Step: "link",
+				Fields: map[string]bool{"phone": true}, Codes: map[string]string{"pairing": pairingCode}})
+			w := e.do(http.MethodGet, setupPath("notes"), nil, e.session(bob, false))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.True(t, e.isConnected(bob, "notes"), "a login in progress counts as connected")
+
+			if state == "off" {
+				require.NoError(t, e.st.Modules().SetAccountModule(t.Context(), core.AccountModule{AccountID: acc.ID,
+					ModuleID: "notes", Enabled: false, UpdatedAt: time.Now().UTC()}))
+			} else {
+				e.only(alice, "notes")
+			}
+			// Bob's other device takes the code: the module is linked for him.
+			e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Configured: true,
+				Fields: map[string]bool{"phone": true}})
+			got := decodeJSON[leavingResp](t, e.do(http.MethodGet, "/api/account", nil, e.session(bob, false)))
+			require.Len(t, got.Leaving, 1)
+			assert.Equal(t, "notes", got.Leaving[0].ID)
+
+			e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Fields: map[string]bool{"phone": false}})
+			w = e.do(http.MethodPut, setupPath("notes"), values("phone", ""), e.session(bob, true))
+			require.Equal(t, http.StatusOK, w.Code, "Bob signs out of the login he finished: %s", w.Body.String())
+			assert.False(t, e.isConnected(bob, "notes"))
+		})
+	}
+
+	// The code expired: the step before, no codes, not configured. The record goes.
+	e := newEnv(t)
+	acc, _, bob, _ := e.family()
+	e.moduleWith("notes", core.Visibility{All: true}, codeManifest(contract.SetupScopePerson))
+	e.enable(acc.ID, "notes", false)
+	e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Step: "link", Fields: map[string]bool{"phone": true},
 		Codes: map[string]string{"pairing": pairingCode}})
-	tok := e.session(owner, false)
-
-	for _, body := range []any{values(), map[string]any{}} {
-		w := e.do(http.MethodPut, setupPath("notes"), body, tok)
-		require.Equal(t, http.StatusOK, w.Code, "%v: %s", body, w.Body.String())
-		assert.Equal(t, map[string]string{"pairing": pairingCode}, decodeJSON[codeSetupResp](t, w).Codes)
-	}
-	assert.Len(t, e.caller.Calls(), 2)
-
-	for _, body := range []any{values("phone", "+48 600 000 000"), values("phone", ""), "not an object", nil} {
-		w := e.do(http.MethodPut, setupPath("notes"), body, tok)
-		assert.Equal(t, http.StatusForbidden, w.Code, "%v: %s", body, w.Body.String())
-		assert.Equal(t, "step_up_required", errCode(t, w), "%v", body)
-	}
-	assert.Len(t, e.caller.Calls(), 2, "nothing more reached the module")
-
-	w := e.do(http.MethodPut, setupPath("notes"), values(), e.session(member, false))
-	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	assert.Equal(t, "forbidden", errCode(t, w))
-	assert.Len(t, e.caller.Calls(), 2)
+	tok := e.session(bob, false)
+	require.Equal(t, http.StatusOK, e.do(http.MethodGet, setupPath("notes"), nil, tok).Code)
+	require.True(t, e.isConnected(bob, "notes"))
+	e.caller.SetPersonSetup("notes", bob.ID, contract.SetupState{Step: "phone", Error: "code_expired",
+		Fields: map[string]bool{"phone": false}})
+	require.Equal(t, http.StatusOK, e.do(http.MethodGet, setupPath("notes"), nil, tok).Code)
+	assert.False(t, e.isConnected(bob, "notes"))
 }

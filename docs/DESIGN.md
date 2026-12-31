@@ -325,8 +325,8 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
   mono face (the `CopyField` look), with a "Copy" button; its label and `help` as for any field, the step's `note`
   above. A screen reader gets the label and the code spelled out character by character. Without a code in the answer
   the field says it is waiting for one. The sheet never sends a code field's key.
-  - **A waiting step** (every field of the step is a `code` field): no "Save"; instead "Check" (a PUT with no values,
-    the one primary action; a re-read, so it asks for no passkey) and, while the sheet is open and the page visible, a GET of the setup every
+  - **A waiting step** (every field of the step is a `code` field): no "Save"; instead "Check" (a GET of the setup at
+    once, the one primary action; it asks for no passkey) and, while the sheet is open and the page visible, a GET of the setup every
     `contract.SetupWaitSeconds` (3 s; none while hidden, one at once when the page shows again). A new code replaces the
     old in place (announced politely); the next step, `configured: true` (the done line) or an `error` follow as for any
     answer. A 429 `rate_limited` during the wait is not an error: the next read waits for `Retry-After`. "Start over"
