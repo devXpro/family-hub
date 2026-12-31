@@ -223,7 +223,7 @@ final class RowPageModel {
     /// question first when it has one, else it is sent.
     func choose(_ action: TabAction) {
         // While one runs the others wait, without dimming: only the pressed button changes.
-        guard running == nil else { return }
+        guard running == nil, !action.held else { return }
         let screen = TabScreen.Action(action)
         if let kind = screen.kind {
             list.run(kind, title: screen.title,

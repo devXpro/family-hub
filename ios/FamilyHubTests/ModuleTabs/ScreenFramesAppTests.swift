@@ -170,4 +170,19 @@ struct ScreenFramesAppTests {
         #expect(list.document == document)
         #expect(await fake.readLog().filter { $0 == "tab" }.count == 2)
     }
+
+    @Test func theSnapshotKeepsTheShapeWithHeldLinksAndActions() throws {
+        var s = HubSnapshot(origin: HubOrigin("https://hub.example.org")!, personID: "per_alice")
+        let doc = TabDocument(sections: [TabSection(id: "s", rows: [
+            TabRow(id: "l", title: "L", url: "https://example.com/x"),
+            TabRow(id: "c", title: "C", actions: [TabAction(id: "copy", title: "Copy", copy: "secret")]),
+        ])], attention: TabAttention(title: "A", action: TabAction(id: "go", title: "Go", url: "https://example.com")))
+        s.setTab("m", language: "en", doc)
+        let screen = TabScreen(try #require(s.tab("m", language: "en")), label: "M")
+        let link = try #require(screen.row(section: "s", row: "l"))
+        #expect(link.routing == .link && link.hasLink && link.url == nil, "drawn as the link it will be")
+        let copy = try #require(screen.row(section: "s", row: "c")?.actions.first)
+        #expect(copy.isHeld && copy.kind == nil, "in place, with nothing to copy")
+        #expect(screen.attention?.action.isHeld == true, "the attention card stays where it will be")
+    }
 }

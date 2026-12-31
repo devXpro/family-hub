@@ -77,6 +77,11 @@ struct TabScreen: Equatable {
         var lead: TabLead.Drawable?
         /// The action a tap on the row runs (`tap`, one of `actions`); nil with a page or a link.
         var tap: Action?
+        /// The snapshot's row had a link it does not keep: drawn as a link, it opens nothing until the fresh document.
+        var linkHeld = false
+
+        /// The row is a link (its own, or one the snapshot holds back).
+        var hasLink: Bool { url != nil || linkHeld }
 
         /// What a tap on the row does.
         enum Routing: Equatable {
@@ -94,14 +99,14 @@ struct TabScreen: Equatable {
 
         var routing: Routing {
             if page { return .page }
-            if url != nil { return .link }
+            if hasLink { return .link }
             if let tap { return .tap(tap) }
             return actions.isEmpty ? .none : .menu
         }
 
         /// The row shows the «⋯»: it has actions, no page or link, and more than its tap.
         var showsMore: Bool {
-            !page && url == nil && !actions.isEmpty && !(actions.count == 1 && tap != nil)
+            !page && !hasLink && !actions.isEmpty && !(actions.count == 1 && tap != nil)
         }
 
         /// The red twin of the call-to-action row (R6): a tap row whose lead has the danger tone draws its title red.
@@ -156,9 +161,13 @@ struct TabScreen: Equatable {
         /// What the app does itself on a tap (copy, a link, a live session), with no request to the module; nil: the
         /// action is posted, or opens its form.
         var kind: TabAction.Kind?
+        /// The snapshot's copy of an action the app runs itself, without its payload: drawn where it was, it does
+        /// nothing until the fresh document.
+        var isHeld = false
 
         init(id: String, title: String, isDestructive: Bool, confirm: String?, form: String? = nil,
-             symbol: String? = nil, kind: TabAction.Kind? = nil) {
+             symbol: String? = nil, kind: TabAction.Kind? = nil, isHeld: Bool = false) {
+            self.isHeld = isHeld
             self.id = id
             self.title = title
             self.isDestructive = isDestructive
@@ -174,7 +183,7 @@ struct TabScreen: Equatable {
             let kind = action.kind
             self.init(id: action.id, title: action.title, isDestructive: action.style == .destructive,
                       confirm: action.form == nil && kind == nil ? action.confirm : nil, form: action.form,
-                      symbol: action.icon.flatMap(TabIcons.sfSymbol), kind: kind)
+                      symbol: action.icon.flatMap(TabIcons.sfSymbol), kind: kind, isHeld: action.held)
         }
     }
 
@@ -208,11 +217,11 @@ struct TabScreen: Equatable {
                 let page = pages && row.page
                 let url = row.httpsURL
                 // `tap` names one of the row's actions; never with a page or a link (the hub refuses it, this guards).
-                let tap = (page || url != nil) ? nil : row.tap.flatMap { id in actions.first { $0.id == id } }
+                let tap = (page || url != nil || row.linkHeld) ? nil : row.tap.flatMap { id in actions.first { $0.id == id } }
                 return Row(id: row.id, section: section.id, emoji: row.emoji, title: row.title, subtitle: row.subtitle,
                            detail: row.detail, badge: row.badge.map { Badge(text: $0.text, tone: $0.tone) },
                            url: url, actions: actions, people: Array(row.people.prefix(TabLimits.maxPeople)),
-                           page: page, lead: row.lead?.drawable, tap: tap)
+                           page: page, lead: row.lead?.drawable, tap: tap, linkHeld: url == nil && row.linkHeld)
             }, preview: section.preview, search: section.search)
         }
     }

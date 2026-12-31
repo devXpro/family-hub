@@ -28,6 +28,9 @@ struct SnapshotKeysTests {
         "live",
         // Discovery's «Screen = one frame» flags (hub v1.24.0): what the hub supports, never a rev.
         "tab_etag", "tab_pages_batch", "tab_action_page",
+        // A tab's shape without its payloads: a row's link is only marked (an action the app runs itself is marked
+        // `held`; the scenarios' tabs have none, `TabElementsTests` checks it).
+        "link_held",
     ]
 
     /// Keys that must never be on disk.

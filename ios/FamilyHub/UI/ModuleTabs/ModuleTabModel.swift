@@ -269,6 +269,8 @@ final class ModuleTabModel {
     /// The person chose an action of a row (a swipe or the menu): what the app does itself (copy, a link, a live
     /// session), else its form, else the question first when it has one.
     func choose(_ action: TabScreen.Action, on row: TabScreen.Row) {
+        // The snapshot's copy of an action the app runs itself: nothing until the fresh document brings it whole.
+        guard !action.isHeld else { return }
         if let kind = action.kind {
             run(kind, title: action.title,
                 opener: TabActionRequest(section: row.section, row: row.id, action: action.id))
@@ -284,6 +286,7 @@ final class ModuleTabModel {
     /// The person chose one of the document's own actions (a header button): its form, else the question first when
     /// it has one, else it is sent with no section and no row.
     func chooseDocument(_ action: TabScreen.Action) {
+        guard !action.isHeld else { return }
         if let kind = action.kind {
             run(kind, title: action.title, opener: .document(action.id))
         } else if let form = action.form {

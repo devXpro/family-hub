@@ -264,6 +264,7 @@ private struct DocumentActionButton: View {
                 Text(verbatim: action.title)
             }
         }
+        .disabled(action.isHeld)
         .accessibilityIdentifier("docAction.\(action.id)")
         .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
             Question(message: action.confirm ?? "", action: action.title, destructive: action.isDestructive) {
@@ -415,6 +416,7 @@ struct TabRowView: View {
         } label: {
             ActionLabel(action: action)
         }
+        .disabled(action.isHeld)
     }
 }
 
@@ -455,6 +457,7 @@ struct RowActionItems: View {
         } label: {
             ActionLabel(action: action)
         }
+        .disabled(action.isHeld)
     }
 }
 
@@ -658,7 +661,7 @@ struct RowContent: View {
                 $0.height > threeLines ? tileHalf : $0[VerticalAlignment.center]
             }
             // A row with a link ends with the open glyph, never «⋯» (R7).
-            if row.url != nil, !row.page, !typeSize.isAccessibilitySize {
+            if row.hasLink, !row.page, !typeSize.isAccessibilitySize {
                 Image(systemName: "arrow.up.forward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
