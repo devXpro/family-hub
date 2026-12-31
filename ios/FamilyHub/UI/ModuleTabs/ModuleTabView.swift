@@ -330,11 +330,8 @@ struct TabRowView: View {
     private var look: some View {
         WholePointHeight { RowContent(row: row, column: column) }
             .accessibilityIdentifier("row.\(key)")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lookHeight = $0 }
     }
 
-    /// The row's height, for where its «⋯» sits (R1: centred on up to three lines, on the title line from four on).
-    @State private var lookHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
     @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
@@ -369,11 +366,11 @@ struct TabRowView: View {
     /// The «⋯» trails a row that has actions and no page, link or sole tap.
     @ViewBuilder private var withMore: some View {
         if row.showsMore {
-            // Centred on a text block of up to three lines; from four on, on the title line.
-            HStack(alignment: pinsToTitle ? .top : .center, spacing: 4) {
+            // Centred on a text block of up to three lines; from four on, on the title line: decided in the layout
+            // pass that measures the text, so the «⋯» never moves in a second one.
+            RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 content
                 RowMoreMenu(row: row, model: model)
-                    .padding(.top, pinsToTitle ? titleLine - 22 : 0)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -381,9 +378,6 @@ struct TabRowView: View {
             content
         }
     }
-
-    /// The row's text runs to four lines or more: the «⋯» (44 pt) sits on its title line.
-    private var pinsToTitle: Bool { lookHeight > threeLines }
 
     private var rowBody: some View {
         withMore
@@ -531,6 +525,54 @@ private struct WholePointHeight: Layout {
                            subviews: Subviews, cache: inout ()) -> CGFloat? {
         guard let content = subviews.first else { return nil }
         return bounds.minX + content.dimensions(in: ProposedViewSize(bounds.size))[guide]
+    }
+}
+
+/// A row's text and its «⋯» (44 pt), 4 pt apart: the «⋯» is centred on a text block of up to three lines and sits on
+/// the title line (its middle at `titleLine`) from four lines on (R1). One pass: the text is measured, then both are
+/// placed. The text's separator guide passes through.
+struct RowWithMore: Layout {
+    let threeLines: CGFloat
+    let titleLine: CGFloat
+    private let spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (text, more) = sizes(proposal, subviews)
+        return CGSize(width: text.width + spacing + more.width, height: height(text, more))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let (text, more) = sizes(ProposedViewSize(bounds.size), subviews)
+        let height = height(text, more)
+        let pins = text.height > threeLines
+        let textY = pins ? 0 : (height - text.height) / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + textY), anchor: .topLeading,
+                          proposal: ProposedViewSize(text))
+        let moreY = pins ? titleLine - more.height / 2 : (height - more.height) / 2
+        subviews[1].place(at: CGPoint(x: bounds.minX + text.width + spacing, y: bounds.minY + moreY),
+                          anchor: .topLeading, proposal: ProposedViewSize(more))
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .listRowSeparatorLeading, let text = subviews.first else { return nil }
+        let size = sizes(ProposedViewSize(bounds.size), subviews).text
+        return bounds.minX + text.dimensions(in: ProposedViewSize(size))[guide]
+    }
+
+    private func sizes(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (text: CGSize, more: CGSize) {
+        guard subviews.count == 2 else { return (.zero, .zero) }
+        let more = subviews[1].sizeThatFits(.unspecified)
+        let width = proposal.width.map { max(0, $0 - more.width - spacing) }
+        let text = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return (CGSize(width: width ?? text.width, height: text.height), more)
+    }
+
+    /// Centred: the taller of the two. On the title line: the «⋯» may reach above the text's top by up to half its
+    /// height less the title line, as the old stack's negative padding did, so only what is below counts.
+    private func height(_ text: CGSize, _ more: CGSize) -> CGFloat {
+        text.height > threeLines ? max(text.height, titleLine + more.height / 2) : max(text.height, more.height)
     }
 }
 
