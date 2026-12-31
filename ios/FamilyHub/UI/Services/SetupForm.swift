@@ -9,8 +9,9 @@ import Observation
 // reset, and halfway through it can start over. A sealed field is encrypted on the phone to the module's key
 // (`Sealed.seal`); its plaintext leaves the form as it is sent, whatever happens next, and only its sealed form goes
 // out. A `code` field shows the module's code of the step (`SetupState.codes`) and is never sent; a step of only code
-// fields waits for something outside the hub: "Check" sends no values, and the sheet reads the step again every
-// `SetupCode.waitSeconds` while it shows it (docs/CONTRACT.md "Setup codes").
+// fields waits for something outside the hub: "Check" reads the setup again (a GET, as any re-read), and the sheet reads
+// the step again every `SetupCode.waitSeconds` while it shows it (docs/CONTRACT.md "Setup codes"). Five failed reads in
+// a row stop that until the person retries.
 
 /// The step a stepped setup shows, and where it stands among the module's steps (the web's `stepOf`).
 struct SetupStepAt: Equatable {
@@ -181,32 +182,76 @@ final class SetupForm {
 
     // MARK: Reading
 
-    /// Until when a waiting step is not read again: the hub limits setup reads (429 `rate_limited`, 30 a minute with
-    /// the status reads), and asked to wait (`Retry-After`). That is still waiting, never an error.
+    /// Until when a waiting step is not read again, nor checked: the hub limits setup reads (429 `rate_limited`, 30 a
+    /// minute with the status reads), and asked to wait (`Retry-After`). That is still waiting, never an error. Nil once
+    /// the wait is over.
     private(set) var pausedUntil: Date?
+    private var pauseEnd: Task<Void, Never>?
 
-    /// The hub said "too many reads": wait as it says (else 10 s) before the next one.
+    /// The waits a 429 asks for, in seconds: its `Retry-After` within 3...60, else 10 (a proxy's huge value would freeze
+    /// the reads for days).
+    static func pauseSeconds(_ retryAfter: Int?) -> Int {
+        guard let retryAfter else { return 10 }
+        return min(max(retryAfter, 3), 60)
+    }
+
+    /// The hub said "too many reads": wait as it says before the next one.
     private func pause(_ error: any Error) -> Bool {
         guard let e = error as? HubError, e.code == .rateLimited else { return false }
-        pausedUntil = Date().addingTimeInterval(TimeInterval(e.retryAfter ?? 10))
+        let seconds = Self.pauseSeconds(e.retryAfter)
+        pausedUntil = Date().addingTimeInterval(TimeInterval(seconds))
+        pauseEnd?.cancel()
+        pauseEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.pausedUntil = nil
+        }
         return true
     }
 
-    /// A waiting step's read again (every `SetupCode.waitSeconds` while the sheet shows it): the answer replaces the
-    /// state, and the services follow once it is done. Nothing is said when it fails: the next read tries again (after
-    /// the hub's `Retry-After` when it limits the reads).
+    private var isPaused: Bool { pausedUntil.map { $0 > Date() } ?? false }
+
+    /// The failed reads of a waiting step in a row (a 429 is none).
+    private(set) var failedReads = 0
+    /// After this many failed reads in a row the step is not read again by itself.
+    static let maxFailedReads = 5
+
+    /// The waiting step stopped reading by itself: «Couldn't refresh» with «Retry» (`check`). The code stays on screen:
+    /// only an answer that names another step takes it away.
+    var readsStopped: Bool { isWaiting && failedReads >= Self.maxFailedReads }
+
+    /// When the setup was last read (or written): a waiting step shown again later is read at once.
+    private var lastRead: Date?
+
+    /// A waiting step's next read is due now (it was last read at least `waitSeconds` ago).
+    var isReadDue: Bool { lastRead.map { Date().timeIntervalSince($0) >= TimeInterval(Self.waitSeconds) } ?? true }
+
+    /// How often a waiting step is read again (`SetupCode.waitSeconds`; DEBUG: `-setupWaitSeconds <n>`).
+    static var waitSeconds: Int {
+        #if DEBUG
+        let n = UserDefaults.standard.integer(forKey: "setupWaitSeconds")
+        if n > 0 { return n }
+        #endif
+        return SetupCode.waitSeconds
+    }
+
+    /// A waiting step's read again (every `waitSeconds` while the sheet shows it): the answer replaces the state, and
+    /// the services follow once it is done. A failed read says nothing until `maxFailedReads` of them in a row; then
+    /// the reads stop (`readsStopped`). A 429 waits for the hub's `Retry-After`.
     func reread() async {
-        guard isWaiting, !saving, !clearing else { return }
-        if let pausedUntil, pausedUntil > Date() { return }
+        guard isWaiting, !saving, !clearing, !readsStopped, !isPaused else { return }
         let step = at?.step.id
         let read: SetupState
         do {
             read = try await hub.call { try await $0.setup(moduleID: card.id) }
+        } catch is CancellationError {
+            return
         } catch {
-            _ = pause(error)
+            lastRead = Date()
+            if !pause(error) { failedReads += 1 }
             return
         }
-        pausedUntil = nil
+        markRead()
         let next = read
         guard !saving, !clearing, at?.step.id == step else { return }
         let changedState = next != state
@@ -214,10 +259,19 @@ final class SetupForm {
         if changedState, next.configured || at?.step.id != step { await changed(next) }
     }
 
+    /// A good answer: the reads go on as usual.
+    private func markRead() {
+        lastRead = Date()
+        failedReads = 0
+        pausedUntil = nil
+        pauseEnd?.cancel()
+    }
+
     /// Reads the setup afresh (each time the sheet opens, and after a key problem).
     func load() async {
         do {
             apply(try await hub.call { try await $0.setup(moduleID: card.id) })
+            markRead()
             loadError = nil
         } catch is CancellationError {
         } catch {
@@ -261,27 +315,29 @@ final class SetupForm {
         return out
     }
 
-    /// "Check" of a waiting step: a PUT with no values, which asks the module again. Saved when that finished the
-    /// setup; else the sheet shows what the module answered (the same step, the next one, or a problem).
-    func check() async -> Outcome {
-        guard state != nil, !saving, isWaiting else { return .stays }
+    /// "Check" of a waiting step (and «Retry» once its reads stopped): reads the setup again now, a GET as any re-read,
+    /// so it needs no passkey. The sheet stays and shows what the module answered, as after its own re-read: the done
+    /// card, the next step, the same one or a problem. Off while the hub asks to wait.
+    var canCheck: Bool { state != nil && !saving && !clearing && isWaiting && pausedUntil == nil }
+
+    func check() async {
+        guard canCheck else { return }
         saving = true
         defer { saving = false }
         let next: SetupState
         do {
-            next = try await hub.call(stepUp: L.Services.stepUpSetup(name)) {
-                try await $0.putSetup(moduleID: card.id, values: [:])
-            }
+            next = try await hub.call { try await $0.setup(moduleID: card.id) }
         } catch is CancellationError {
-            return .stays
+            return
         } catch {
             // Too many reads: the step keeps waiting, and asks again after the hub's Retry-After.
             if !pause(error) { self.error = error }
-            return .stays
+            return
         }
+        markRead()
+        let changedState = next != state
         apply(next)
-        await changed(next)
-        return next.configured && next.error == nil ? .saved : .stays
+        if changedState { await changed(next) }
     }
 
     /// «Сохранить» / «Далее».
@@ -329,6 +385,7 @@ final class SetupForm {
         }
         // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
         values = values.filter { key, value in typed[key] != value }
+        markRead()
         apply(next)
         await changed(next)
         if next.error == "key_expired" {
@@ -353,8 +410,11 @@ final class SetupForm {
         case .startOver: L.Services.stepUpStartOver(name)
         }
         let values = state.clearValues
+        // Nothing to clear (an odd answer with no key to send): a PUT with no values clears nothing.
+        guard !values.isEmpty else { return false }
         do {
             let next = try await hub.call(stepUp: action) { try await $0.putSetup(moduleID: card.id, values: values) }
+            markRead()
             apply(next)
             await changed(next)
             return true

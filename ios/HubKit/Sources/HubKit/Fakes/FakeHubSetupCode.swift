@@ -2,15 +2,16 @@ import Foundation
 
 // FakeHub's setup codes (docs/CONTRACT.md "Setup codes"): a sample module whose personal setup links another device.
 // Its first step takes a phone number; its second shows a pairing code (a `code` field, its value in the answer's
-// `codes`) and waits, with only that field, until the other device is linked: when the person presses "Check" (a PUT
-// with no values) or, with `.afterReads`, once the app has read the step that many times. The hub's own rules are in
-// FakeHub.swift: a PUT that names a code's key is refused (400 `invalid`), and a sign-out sends every other key "".
+// `codes`) and waits, with only that field, until the other device is linked: with `.afterReads`, once the app has read
+// the step that many times (a read is a GET: the sheet's own re-read or "Check"). The hub's own rules are in
+// FakeHub.swift: a PUT that names a code's key is refused (400 `invalid`), a sign-out sends every other key "", and no
+// code is shown while the module is off for the viewer.
 
 /// How the linked-device sample finishes its waiting step.
 public enum SetupCodeLinking: Sendable, Equatable {
-    /// Only "Check" links it (the app's re-reads never do).
-    case onCheck
-    /// The step's n-th read (GET) links it; "Check" does too.
+    /// No read links it: the step waits for as long as the sheet shows it.
+    case never
+    /// The step's n-th read links it.
     case afterReads(Int)
 }
 
@@ -43,7 +44,7 @@ extension FakeData {
 
 extension FakeHub {
     /// Offers the linked-device sample to Alice's family (on for the family, nobody linked yet).
-    public func offerSetupCode(_ linking: SetupCodeLinking = .onCheck) {
+    public func offerSetupCode(_ linking: SetupCodeLinking = .never) {
         db.linking = linking
         db.setupCodes[FakeData.linkedID] = ["pairing": FakeData.linkedCode]
         guard !db.modules.contains(where: { $0.id == FakeData.linkedID }) else { return }
@@ -71,13 +72,19 @@ extension FakeHub {
         db.linkReadLimit = reads.map { ($0, retryAfter) }
     }
 
-    /// A read of the sample's waiting step (a GET, or "Check"): past the limit a 429; with `.afterReads(n)`, the n-th one
-    /// links the device.
+    /// The reads of the sample's waiting step fail with 502 `upstream` (the module does not answer), or answer again.
+    public func failCodeStepReads(_ on: Bool) {
+        db.linkReadsFail = on
+    }
+
+    /// A read of the sample's waiting step (a GET: the sheet's own or "Check"): past the limit a 429; while they fail a
+    /// 502; with `.afterReads(n)`, the n-th one links the device.
     func readCodeStep(_ v: MPerson, _ module: String) throws {
         guard module == FakeData.linkedID,
               let i = db.personal.firstIndex(where: { $0.account == v.account && $0.person == v.id && $0.module == module }),
               db.personal[i].step == "pair"
         else { return }
+        if db.linkReadsFail { throw fail(502, "upstream", "the module did not answer", module: module) }
         if let limit = db.linkReadLimit {
             guard limit.left > 0 else {
                 throw HubError(code: .rateLimited, status: 429, message: "too many setup reads",
@@ -90,7 +97,7 @@ extension FakeHub {
         if db.linkReads >= n { link(i) }
     }
 
-    /// The sample's two steps: the phone moves on to the code; on the code, a PUT with no values is "Check".
+    /// The sample's two steps: the phone moves on to the code; on the code only a read links it.
     func linkedPut(_ i: Int, setup: [ManifestSetupField], values: [String: String]) {
         if Self.signOut(setup, values) {
             db.personal[i].set = [:]
@@ -110,7 +117,6 @@ extension FakeHub {
             }
             return
         }
-        if values.isEmpty, db.linking != nil { link(i) }
     }
 
     private func link(_ i: Int) {

@@ -13,7 +13,7 @@ struct SetupCodeTests {
         var states: [SetupState] = []
     }
 
-    private func ready(_ scenario: FakeHub.Scenario = .default, linking: SetupCodeLinking? = .onCheck,
+    private func ready(_ scenario: FakeHub.Scenario = .default, linking: SetupCodeLinking? = .never,
                        stage: (FakeHub) async -> Void = { _ in })
         async throws -> (TestApp, ServicesModel, FakeHub) {
         let fake = FakeHub(scenario: scenario, stepUpFresh: true, origin: TestOrigins.main)
@@ -26,7 +26,7 @@ struct SetupCodeTests {
         return (app, model, fake)
     }
 
-    private func form(_ linking: SetupCodeLinking = .onCheck) async throws -> (SetupForm, FakeHub, StateBox) {
+    private func form(_ linking: SetupCodeLinking = .never) async throws -> (SetupForm, FakeHub, StateBox) {
         let (app, model, fake) = try await ready(linking: linking)
         let hub = try #require(app.model.active)
         let card = try #require(model.card("linked"))
@@ -37,7 +37,7 @@ struct SetupCodeTests {
     }
 
     /// The form past the phone step, on the code.
-    private func waiting(_ linking: SetupCodeLinking = .onCheck) async throws -> (SetupForm, FakeHub, StateBox) {
+    private func waiting(_ linking: SetupCodeLinking = .never) async throws -> (SetupForm, FakeHub, StateBox) {
         let (form, fake, box) = try await form(linking)
         form.values = ["phone": "+48 600 000 000"]
         #expect(await form.submit() == .stays)
@@ -68,12 +68,22 @@ struct SetupCodeTests {
         #expect(form.offersStartOver)
     }
 
-    @Test func checkSendsNoValuesAndFinishes() async throws {
-        let (form, fake, box) = try await waiting()
-        #expect(await form.check() == .saved)
+    @Test func checkIsAReadAndFinishesInPlace() async throws {
+        let (form, fake, box) = try await waiting(.afterReads(1))
+        await form.check()
+        // The done card in place, as after the sheet's own re-read: no PUT, no step-up.
         #expect(form.state?.configured == true && form.isFinishedSteps && !form.isWaiting)
-        #expect(await fake.receivedSetupPuts() == ["linked:phone", "linked:"])
+        #expect(await fake.receivedSetupPuts() == ["linked:phone"])
         #expect(box.states.last?.configured == true)
+        #expect(form.error == nil)
+    }
+
+    @Test func checkThatFindsNothingNewKeepsWaiting() async throws {
+        let (form, fake, box) = try await waiting()
+        let told = box.states.count
+        await form.check()
+        #expect(form.isWaiting && box.states.count == told)
+        #expect(await fake.receivedSetupPuts() == ["linked:phone"])
     }
 
     @Test func aReadAgainThatFindsItLinkedFinishes() async throws {
@@ -104,14 +114,75 @@ struct SetupCodeTests {
         await form.reread()
         await form.reread()
         #expect(form.isWaiting && box.states.last?.configured != true)
-        // "Check" refused the same way keeps waiting too.
-        await fake.limitCodeStepReads(0, retryAfter: 30)
-        #expect(await form.check() == .stays)
-        #expect(form.error == nil && form.isWaiting)
+        // "Check" is off until then, and refused the same way it keeps waiting too.
+        #expect(!form.canCheck)
+        await form.check()
+        #expect(form.isWaiting && box.states.last?.configured != true)
     }
 
-    @Test func readsNeverLinkWhenOnlyCheckDoes() async throws {
-        let (form, _, box) = try await waiting(.onCheck)
+    @Test func aRateLimitedCheckKeepsWaitingAndTurnsCheckOff() async throws {
+        let (form, fake, _) = try await waiting()
+        await fake.limitCodeStepReads(0, retryAfter: 30)
+        #expect(form.canCheck)
+        await form.check()
+        #expect(form.error == nil && form.isWaiting, "a 429 is still waiting, never an error")
+        #expect(!form.canCheck && form.pausedUntil != nil)
+    }
+
+    @Test func retryAfterIsHeldWithinThreeAndSixtySeconds() {
+        #expect(SetupForm.pauseSeconds(nil) == 10)
+        #expect(SetupForm.pauseSeconds(0) == 3 && SetupForm.pauseSeconds(1) == 3)
+        #expect(SetupForm.pauseSeconds(30) == 30)
+        #expect(SetupForm.pauseSeconds(61) == 60 && SetupForm.pauseSeconds(2_147_484) == 60 && SetupForm.pauseSeconds(.max) == 60)
+    }
+
+    @Test func fiveFailedReadsInARowStopTheReadsAndKeepTheCode() async throws {
+        let (form, fake, box) = try await waiting(.afterReads(1))
+        await fake.failCodeStepReads(true)
+        for _ in 0..<(SetupForm.maxFailedReads - 1) { await form.reread() }
+        #expect(!form.readsStopped, "a few failures say nothing")
+        await form.reread()
+        #expect(form.readsStopped && form.isWaiting)
+        let field = try #require(form.fields.first)
+        #expect(form.code(field) == "K7QM-2X9P", "the code stays: no answer said the step changed")
+        #expect(form.error == nil)
+        // Stopped: the step is not read again by itself, even once the module answers.
+        await fake.failCodeStepReads(false)
+        await form.reread()
+        #expect(form.readsStopped && form.isWaiting)
+        // «Retry» (Check) reads it, and the reads go on.
+        #expect(form.canCheck)
+        await form.check()
+        #expect(!form.readsStopped && form.isFinishedSteps)
+        #expect(box.states.last?.configured == true)
+    }
+
+    @Test func aGoodReadResetsTheFailures() async throws {
+        let (form, fake, _) = try await waiting(.afterReads(10))
+        await fake.failCodeStepReads(true)
+        for _ in 0..<(SetupForm.maxFailedReads - 1) { await form.reread() }
+        await fake.failCodeStepReads(false)
+        await form.reread()
+        #expect(form.failedReads == 0)
+        await fake.failCodeStepReads(true)
+        for _ in 0..<(SetupForm.maxFailedReads - 1) { await form.reread() }
+        #expect(!form.readsStopped)
+    }
+
+    @Test func aRateLimitedReadIsNoFailure() async throws {
+        let (form, fake, _) = try await waiting()
+        await fake.limitCodeStepReads(0, retryAfter: 3)
+        await form.reread()
+        #expect(form.failedReads == 0 && !form.readsStopped)
+    }
+
+    @Test func aFreshlyReadStepIsNotDueAgainAtOnce() async throws {
+        let (form, _, _) = try await waiting()
+        #expect(!form.isReadDue, "the phone step's answer is the first read of the code step")
+    }
+
+    @Test func readsThatFindNothingNewTellNobody() async throws {
+        let (form, _, box) = try await waiting(.never)
         let told = box.states.count
         for _ in 0..<3 { await form.reread() }
         #expect(form.isWaiting && box.states.count == told)
@@ -123,10 +194,12 @@ struct SetupCodeTests {
         #expect(form.at?.index == 0)
         form.values = ["phone": "1"]
         _ = await form.submit()
-        #expect(await form.check() == .saved)
+        await fake.offerSetupCode(.afterReads(1))
+        await form.check()
+        #expect(form.isFinishedSteps)
         #expect(await form.clear(.signOut))
         // Each clear is every key but the code's: FakeHub refuses a PUT that names one (400).
-        #expect(await fake.receivedSetupPuts() == ["linked:phone", "linked:phone", "linked:phone", "linked:", "linked:phone"])
+        #expect(await fake.receivedSetupPuts() == ["linked:phone", "linked:phone", "linked:phone", "linked:phone"])
         #expect(form.error == nil)
     }
 

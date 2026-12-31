@@ -155,23 +155,31 @@ vault's "Add a login".
 **Setup codes** (docs/CONTRACT.md "Setup codes"). A setup step's `code` field (`SetupFieldType.code`, setup only:
 in a module's form it is "Update the app") is drawn read-only by `SetupCodeRow`: its label, then the module's code of
 the step (`SetupState.codes`, only values of `SetupCode.isValid` are kept) large and monospaced, with a Copy button
-(a green check for 2 s, a light haptic and «Copied» for VoiceOver, as the app's capsule shows under the sheet; the
-clipboard lets the code go after 10 minutes) and Copy in its context menu; VoiceOver reads the code one character at a
-time; while the module has not given it, a spinner and «Waiting for the code». A code is never sent: `payload` skips
-it, and every clear (reset, sign out, start over, a bare card's sign out) sends `SetupState.clearValues`, every key but
-the code fields'. A step of only code fields waits (`SetupForm.isWaiting`): no ✓ and no intro line, the step's note,
-the footer «This screen checks again by itself every few seconds», and «Check» (a PUT with no values,
-`SetupForm.check`; done closes with «Settings saved»). While the sheet shows such a step in the foreground it reads the
-setup again every `SetupCode.waitSeconds` (3 s, `SetupForm.reread`, a `.task` keyed by the step and the scene phase:
-it stops in the background, on another step and when the sheet closes); a read that finds the setup done shows the
-done card and updates the services, a failed read says nothing. The hub limits setup reads (30 a minute with the
-status reads; «Check» takes one): a 429 `rate_limited` on a read or on «Check» is still waiting, never an error, and
-no read goes out until its `Retry-After` (else 10 s) has passed (`SetupForm.pausedUntil`). A module whose account entry says `has_setup: false`
+(a green check for 2 s, a light haptic and «Copied» for VoiceOver, as the app's capsule shows under the sheet) and Copy
+in its context menu, the only ways to copy it: the text is not selectable, and the clipboard keeps the code on this
+iPhone (`localOnly`, no Universal Clipboard) and lets it go after 10 minutes. VoiceOver reads the code one character
+at a time; while the module has not given it, a spinner and «Waiting for the code». A code is never sent: `payload`
+skips it, and every clear (reset, sign out, start over, a bare card's sign out) sends `SetupState.clearValues`, every
+key but the code fields' (none at all: nothing is sent). A step that is not the last says «The service checks them on
+the next step» under its fields. A step of only code fields waits (`SetupForm.isWaiting`): no ✓ and no intro line,
+the step's note, the footer «This screen checks again by itself every few seconds», and «Check» (`SetupForm.check`, a
+GET of the setup like any re-read, so no passkey). While the sheet shows such a step in the foreground it reads the
+setup again every `SetupCode.waitSeconds` (3 s, `SetupForm.reread`, a `.task` keyed by the step, the scene phase and
+whether the reads stopped: it stops in the background, on another step and when the sheet closes, and reads at once
+when the step shows again after a while). Both ways end the same: an answer that finds the setup done shows the done
+card in place (no «Settings saved») and updates the services. A failed read says nothing; five in a row
+(`SetupForm.maxFailedReads`, a 429 is none) stop the reads with «Couldn't refresh. The code may be out of date.» and
+«Retry» (the same read as «Check»); the code stays, since only an answer naming another step takes it away. The hub
+limits setup reads (30 a minute with the status reads; «Check» takes one): a 429 `rate_limited` is still waiting,
+never an error, and no read goes out and «Check» is off until its `Retry-After` has passed, held within 3 to 60 s
+(else 10 s; `SetupForm.pausedUntil`, `pauseSeconds`). A field with the `tel` hint gets the phone pad and
+`.telephoneNumber`. A module whose account entry says `has_setup: false`
 has no Setup row (`ServicesModel.hasSetupRow`), never looks «Needs setup» and adds nothing to the Services badge
 (`AccountModule.isSetUp`), and a personal one's own setup is not read; a hub that sends no `has_setup` keeps today's
-behaviour. DEBUG: `-fakeSetupCode check|auto` offers FakeHub's «Linked device» (a phone number, then a pairing code;
-`check` links on «Check» only, `auto` on the second read), `-fakeNoSetup <module>` drops a module's setup fields
-(`SetupCodeUITests`; with `-fakeTabLog <path>` the keys of each setup PUT go to `<path>.setup`).
+behaviour. DEBUG: `-fakeSetupCode check|auto|fail` offers FakeHub's «Linked device» (a phone number, then a pairing
+code; `check` links on the first read of the code step, `auto` on the second, `fail` answers every read of it with
+502), `-setupWaitSeconds <n>` reads a waiting step every n seconds, `-fakeNoSetup <module>` drops a module's setup
+fields (`SetupCodeUITests`; with `-fakeTabLog <path>` the keys of each setup PUT go to `<path>.setup`).
 
 **The scan layout.** A form whose only field is a required `text` field with `scan: qr` (`ModuleForm.scanLayoutField`)
 opens at 560 pt on a live viewfinder (`QRScannerView`, 300 pt, corner brackets) with no keyboard, under it «Наведите

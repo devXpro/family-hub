@@ -1022,9 +1022,13 @@ public actor FakeHub: HubAPI {
         let steps = man?.setupSteps ?? []
         let step = steps.first { $0.id == current } ?? steps.first
         let sealedHere = fields.contains { $0.type == .sealed && (step == nil || $0.step == step?.id) }
-        // The module's codes of this step's code fields only, as the hub passes them on.
+        // The module's codes of this step's code fields only, as the hub passes them on: only to the person doing the
+        // setup (the owner of a family's), and none while the module is hidden or off for the viewer.
         let shown = Set(fields.filter { $0.type == .code && $0.step == step?.id }.map(\.key))
-        let codes = (db.setupCodes[module] ?? [:]).filter { shown.contains($0.key) }
+        let sw = db.switches[switchIndex(v.account, module)]
+        let on = visible(to: v.account).contains { $0.id == module } && sw.enabled && Self.allows(sw.access, v)
+        let doesSetup = personal || v.role == .owner
+        let codes = on && doesSetup ? (db.setupCodes[module] ?? [:]).filter { shown.contains($0.key) } : [:]
         return SetupState(
             fields: fields.map { SetupField(key: $0.key, label: $0.label, type: $0.type, required: $0.required,
                                             set: set[$0.key] == true, step: $0.step) },
@@ -1119,8 +1123,6 @@ public actor FakeHub: HubAPI {
             // A code is the module's to show: a PUT never carries its key.
             if f.type == .code { throw fail(400, "invalid", "\(k) is a code the module shows") }
         }
-        // A PUT with no values reads the module again: it takes a read of the hub's limit.
-        if values.isEmpty { try readCodeStep(v, m.id) }
         db.setupPuts.append("\(m.id):" + values.keys.sorted().joined(separator: ","))
         if m.id == FakeData.linkedID {
             linkedPut(personalIndex(v, m.id), setup: m.manifest.setup, values: values)

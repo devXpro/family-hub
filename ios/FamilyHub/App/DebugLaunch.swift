@@ -87,9 +87,12 @@ import UserNotifications
 ///   filled (as after the background); `-fakePrefillMasks none` leaves no masking record (every value masked).
 /// - `-fakeLongForms YES`: the school module's setup and its "Portal login" form get six more text fields each, so
 ///   the form is taller than the screen with the keyboard up (keyboard-safe layout checks).
-/// - `-fakeSetupCode check|auto`: the fake hub offers "Linked device", a personal service whose setup takes a phone
+/// - `-fakeSetupCode check|auto|fail`: the fake hub offers "Linked device", a personal service whose setup takes a phone
 ///   number, then shows a pairing code and waits (a step of only a `code` field, docs/CONTRACT.md "Setup codes"):
-///   `check` links it only on "Check", `auto` on the second read of that step (the sheet's re-read after about 6 s).
+///   `check` links it on the first read of that step (the services' own read after the phone step does; with
+///   `-setupWaitSeconds 600` the sheet shows it only on "Check", a GET), `auto` on the second, and with `fail` every
+///   read of it answers 502.
+///   `-setupWaitSeconds <n>`: the sheet reads a waiting step every n seconds instead of 3.
 ///   With `-fakeTabLog <path>`, the keys of every setup PUT go to `<path>.setup`, one `<module>:key,key` line each.
 /// - `-fakeNoSetup <module>`: that module's manifest declares no setup (`has_setup: false`, as a password vault's): its
 ///   page has no Setup row and it never looks "Needs setup".
@@ -319,8 +322,11 @@ enum DebugLaunch {
             if arg("fakeLongForms") == "YES" { await addLongForms(hub) }
             if arg("fakeSealedLogin") == "YES" { await addSealedLogin(hub) }
             switch arg("fakeSetupCode") {
-            case "check": await hub.offerSetupCode(.onCheck)
+            case "check": await hub.offerSetupCode(.afterReads(1))
             case "auto": await hub.offerSetupCode(.afterReads(2))
+            case "fail":
+                await hub.offerSetupCode(.never)
+                await hub.failCodeStepReads(true)
             default: break
             }
             if let module = arg("fakeNoSetup") { await hub.dropSetup(module: module) }

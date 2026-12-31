@@ -604,8 +604,9 @@ final class ServicesModel {
         let name = ServicesFormat.quote(card.name)
         do {
             let state = try await hub.call { try await $0.setup(moduleID: card.id) }
-            // Every key but a code's (a PUT never carries one).
+            // Every key but a code's (a PUT never carries one); with none, a PUT with no values would clear nothing.
             let values = state.clearValues
+            guard !values.isEmpty else { return false }
             let after = try await hub.call(stepUp: L.Services.stepUpSignOut(name)) {
                 try await $0.putSetup(moduleID: card.id, values: values)
             }
