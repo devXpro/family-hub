@@ -202,9 +202,10 @@ private struct RowPageContent: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 24)
                 }
-                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    BlockCard(block: block)
-                        .padding(.top, block.title == nil ? 20 : 27)
+                // Keyed by kind and title, never by position: an inserted block keeps the others as they are.
+                ForEach(TabBlock.keyed(blocks)) { keyed in
+                    BlockCard(block: keyed.item)
+                        .padding(.top, keyed.item.title == nil ? 20 : 27)
                 }
                 ForEach(destructive) { action in
                     PageDangerRow(action: action, model: model)
@@ -302,8 +303,9 @@ private struct BlockCard: View {
                 .padding(.vertical, 15)
         case .facts:
             VStack(spacing: 0) {
-                ForEach(Array(block.facts.enumerated()), id: \.offset) { index, fact in
-                    if index > 0 { Divider().padding(.horizontal, 20) }
+                ForEach(block.keyedFacts) { keyed in
+                    let fact = keyed.item
+                    if keyed.index > 0 { Divider().padding(.horizontal, 20) }
                     // On one line when both fit, else the value under the label (never a word broken in two). A mono
                     // value always sits under its label on a phone.
                     if fact.mono {
