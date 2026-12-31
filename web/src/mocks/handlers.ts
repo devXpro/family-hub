@@ -7,6 +7,7 @@ import type { AdminAccount, AuditEntry, Connection, ConsentTxn, CreatedDeviceLin
 import { delay, http, HttpResponse } from 'msw'
 import { BUNDLE_ID } from '@/lib/bundle'
 import type { AccountModule, AdminModule, FHAccount, Job, JobStep, LeavingModule, ModuleAccess, ModuleRelease, PlanResponse, ReleaseRef, SetupState } from '@/lib/types'
+import type { TabPage } from '@/lib/tabs'
 import { commitOf, genericManifest, KNOWN, RELEASES, SCENARIOS, seed, type MBundleChoice, type MInvite, type MJob, type MockState, type MPerson, type Scenario } from './data'
 import { ICONS, iconBytes } from './icons'
 import { openForm, personalPut, rotateKey, sealedForm, sealingKey, signOut } from './personal'
@@ -34,6 +35,7 @@ export function configureFromUrl() {
   }
   const scenario = (SCENARIOS as readonly string[]).includes(asked ?? '') ? (asked as Scenario) : undefined
   const slow = q.has('slow') ? q.get('slow') !== '0' : (saved?.slow ?? false)
+  if (q.has('revs')) sessionStorage.setItem('fh.mock.revs', q.get('revs') ?? '1')
   if (saved && (!scenario || scenario === saved.scenario)) {
     db = { ...saved, slow }
   } else {
@@ -65,8 +67,8 @@ const auditId = () => (Date.now().toString(16) + rand(8)).padEnd(24, '0').slice(
 
 // ---------------------------------------------------------------- answers
 
-function fail(status: number, error: string, message: string, extra: Record<string, unknown> = {}) {
-  return HttpResponse.json({ error, message, ...extra }, { status })
+function fail(status: number, error: string, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  return HttpResponse.json({ error, message, ...extra }, { status, headers })
 }
 
 const noContent = () => new HttpResponse(null, { status: 204 })
@@ -626,13 +628,71 @@ function plan(repo: string, ref: string): PlanResponse {
   return { allowed: true, commit: commitOf(`${repo}@${ref}`), manifest, problems }
 }
 
+// ---------------------------------------------------------------- revisions (SPEC-API: ETag, 304, batch pages)
+
+/**
+ * revsMode is how this mock hub serves revisions, batch pages and the page in answers, from `?revs=` (kept for the tab):
+ * `1` (default) all of it, `0` none (an older hub), `limited` the batch answers 429, `nopage` actions and forms attach
+ * no page (the failed-read fallback).
+ */
+function revsMode() {
+  return sessionStorage.getItem('fh.mock.revs') ?? '1'
+}
+const revsOn = () => revsMode() !== '0'
+
+/** mockRev is a fake's rev: the first 22 characters of the base64url SHA-256 of the body (SPEC-API §5). */
+async function mockRev(text: string) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return btoa(String.fromCharCode(...d)).replace(/\+/g, '-').replace(/\//g, '_').slice(0, 22)
+}
+
+/** revised answers a document with its ETag, or 304 when If-None-Match names it (a weak one too). */
+async function revised(request: Request, body: object) {
+  if (!revsOn()) return HttpResponse.json(body as Record<string, unknown>)
+  const text = JSON.stringify(body)
+  const rev = await mockRev(text)
+  const named = (request.headers.get('If-None-Match') ?? '').split(',').map((x) => x.trim().replace(/^W\//, ''))
+  const headers = { ETag: `"${rev}"`, 'Cache-Control': 'no-store' }
+  if (named.includes(`"${rev}"`)) return new HttpResponse(null, { status: 304, headers })
+  return new HttpResponse(text, { headers: { ...headers, 'Content-Type': 'application/json' } })
+}
+
+/** chorePage is a row's page of the mock modules: the page, null when the row is gone, undefined without pages. */
+function chorePage(id: string, lang: string, row: string): TabPage | null | undefined {
+  if (id === 'browser' && db.generic) return genericPage(lang, row) ?? null
+  if (id !== 'chores' || !db.chores?.pages) return undefined
+  return pagesPage(db.chores.pages, lang, row) ?? null
+}
+
+/** withPage adds what `page=1` asks for to an action's or a form's answer: the row's page after it, or page_gone. */
+async function withPage(request: Request, id: string, lang: string, row: string, result: object | undefined) {
+  const out: Record<string, unknown> = { ...(result ?? {}) }
+  if (!revsOn()) return out
+  if (out.document) out.document_rev = await mockRev(JSON.stringify(out.document))
+  if (new URL(request.url).searchParams.get('page') !== '1' || row === '' || revsMode() === 'nopage') return out
+  const page = chorePage(id, lang, row)
+  if (page === undefined) return out
+  if (page === null) out.page_gone = true
+  else {
+    out.page = page
+    out.page_rev = await mockRev(JSON.stringify(page))
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- handlers
 
 export const handlers = [
   // ------------------------------------------------ discovery (the part the module tabs read)
   // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.
   http.get('/.well-known/family-hub', () =>
-    HttpResponse.json({ tab_pages: !!db.chores?.pages || !!db.generic, form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [], live: db.scenario !== 'tabs-old-hub' }),
+    HttpResponse.json({
+      tab_pages: !!db.chores?.pages || !!db.generic,
+      form_fields: db.chores?.pages ? ['textarea', 'emoji', 'choice', 'people'] : [],
+      live: db.scenario !== 'tabs-old-hub',
+      // Revisions, batch pages and the page in answers (SPEC-API): "tabs-old-hub" and `?revs=0` predate them.
+      ...(db.scenario !== 'tabs-old-hub' && revsOn() && { tab_etag: true, tab_pages_batch: true, tab_action_page: true }),
+    }),
   ),
 
   // ------------------------------------------------ auth
@@ -1163,15 +1223,15 @@ export const handlers = [
     const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
-    if (m.id === 'browser' && db.generic) return HttpResponse.json(genericDocument(db.generic, new URL(request.url).searchParams.get('lang') ?? 'en', new URL(request.url).origin))
-    if (m.id === 'browser') return HttpResponse.json(liveDocument(new URL(request.url).searchParams.get('lang') ?? 'en'))
-    if (m.id !== 'chores' || !db.chores) return HttpResponse.json({ version: 1, sections: [] })
+    if (m.id === 'browser' && db.generic) return revised(request, genericDocument(db.generic, new URL(request.url).searchParams.get('lang') ?? 'en', new URL(request.url).origin))
+    if (m.id === 'browser') return revised(request, liveDocument(new URL(request.url).searchParams.get('lang') ?? 'en'))
+    if (m.id !== 'chores' || !db.chores) return revised(request, { version: 1, sections: [] })
     if (db.chores.fail) {
       db.chores.fail -= 1
       save()
       return fail(502, 'upstream', 'the module chores did not answer', { module: 'chores' })
     }
-    return HttpResponse.json(choresDocument(db.chores, new URL(request.url).searchParams.get('lang') ?? 'en'))
+    return revised(request, choresDocument(db.chores, new URL(request.url).searchParams.get('lang') ?? 'en'))
   }),
 
   // A row's own page (docs/CONTRACT.md "Tabs"): 404 `gone` when the module no longer has the row.
@@ -1184,13 +1244,44 @@ export const handlers = [
     if (!m) return fail(404, 'not_found', 'no such module')
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
     const q = new URL(request.url).searchParams
-    if (m.id === 'browser' && db.generic) {
-      const gp = genericPage(q.get('lang') ?? 'en', q.get('row') ?? '')
-      return gp ? HttpResponse.json(gp) : fail(404, 'gone', 'that is gone')
+    const page = chorePage(m.id, q.get('lang') ?? 'en', q.get('row') ?? '')
+    if (page === undefined) return fail(404, 'not_found', 'no such page')
+    return page ? revised(request, page) : fail(404, 'gone', 'that is gone')
+  }),
+
+  // The pages of up to 20 rows in one read (SPEC-API §2): `row=<section>/<row>[/<rev>]`, answered in the request's order.
+  http.get('/api/account/modules/:id/tab/pages', async ({ request, params }) => {
+    await delay(ms(250))
+    const g = guard(request)
+    if (g) return g
+    if (!revsOn()) return fail(404, 'not_found', 'no such route')
+    const v = viewer() as MPerson
+    const m = visibleTo(v.account).find((x) => x.id === params.id && x.manifest.tab)
+    if (!m) return fail(404, 'not_found', 'no such module')
+    if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
+    if (revsMode() === 'limited') return fail(429, 'rate_limited', 'slow down', {}, { 'Retry-After': '2' })
+    const q = new URL(request.url).searchParams
+    const rows = q.getAll('row')
+    const seen = new Set<string>()
+    const want: { section: string; row: string; rev?: string }[] = []
+    for (const r of rows) {
+      const [section, row, rev, ...rest] = r.split('/')
+      if (!section || !row || rest.length > 0 || seen.has(`${section}/${row}`)) return fail(400, 'invalid', 'check the rows')
+      seen.add(`${section}/${row}`)
+      want.push({ section, row, rev })
     }
-    if (m.id !== 'chores' || !db.chores?.pages) return fail(404, 'not_found', 'no such page')
-    const page = pagesPage(db.chores.pages, q.get('lang') ?? 'en', q.get('row') ?? '')
-    return page ? HttpResponse.json(page) : fail(404, 'gone', 'that is gone')
+    if (want.length === 0 || want.length > 20) return fail(400, 'invalid', 'check the rows')
+    const pages = []
+    for (const w of want) {
+      const page = chorePage(m.id, q.get('lang') ?? 'en', w.row)
+      if (page === undefined) pages.push({ section: w.section, row: w.row, status: 'error', error: 'upstream' })
+      else if (page === null) pages.push({ section: w.section, row: w.row, status: 'gone' })
+      else {
+        const rev = await mockRev(JSON.stringify(page))
+        pages.push(rev === w.rev ? { section: w.section, row: w.row, status: 'same', rev } : { section: w.section, row: w.row, status: 'page', rev, page })
+      }
+    }
+    return HttpResponse.json({ pages }, { headers: { 'Cache-Control': 'no-store' } })
   }),
 
   http.post('/api/account/modules/:id/tab/action', async ({ request, params }) => {
@@ -1203,7 +1294,7 @@ export const handlers = [
     if (!switchOf(v.account, m.id).enabled) return fail(403, 'module_off', 'the module is switched off for the account')
     const b = await body<{ section?: string; row?: string; action?: string }>(request)
     const lang = new URL(request.url).searchParams.get('lang') ?? 'en'
-    if (m.id === 'browser' && db.generic) return HttpResponse.json(genericAction(lang, b.action ?? ''))
+    if (m.id === 'browser' && db.generic) return HttpResponse.json(await withPage(request, m.id, lang, b.row ?? '', genericAction(lang, b.action ?? '')))
     if (m.id === 'browser') {
       const res = liveAction(b.action ?? '')
       return res ? HttpResponse.json(res) : fail(422, 'action_refused', 'Update the app to use this.')
@@ -1211,7 +1302,7 @@ export const handlers = [
     if (m.id !== 'chores' || !db.chores) return fail(404, 'not_found', 'no such module')
     const out = choresAction(db.chores, lang, b.section ?? '', b.row ?? '', b.action ?? '')
     save()
-    return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(out.result)
+    return out.refused ? fail(422, 'action_refused', out.refused) : HttpResponse.json(await withPage(request, m.id, lang, b.row ?? '', out.result))
   }),
 
   // ------------------------------------------------ module forms (docs/CONTRACT.md "Forms", DESIGN.md §8.9)
@@ -1279,7 +1370,9 @@ export const handlers = [
     }
     const out = choresFormSend(db.chores, lang, form, opener, values, code)
     save()
-    return out.refused ? fail(422, 'form_refused', out.refused.message, { ...(out.refused.field && { field: out.refused.field }), ...(out.refused.code && { code: out.refused.code }) }) : HttpResponse.json(out.result)
+    return out.refused
+      ? fail(422, 'form_refused', out.refused.message, { ...(out.refused.field && { field: out.refused.field }), ...(out.refused.code && { code: out.refused.code }) })
+      : HttpResponse.json(await withPage(request, m.id, lang, opener.row, out.result))
   }),
 
   // ------------------------------------------------ confirmations (docs/PUSH.md "Confirmations", session routes)
