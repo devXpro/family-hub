@@ -17,6 +17,8 @@ struct ModuleFormSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var asksDiscard = false
+    /// ✓ was pressed: the fields send (they drop the keyboard first).
+    @State private var submits = 0
 
     var body: some View {
         NavigationStack {
@@ -46,6 +48,11 @@ struct ModuleFormSheet: View {
                         .minimumScaleFactor(0.85)
                         .noHyphenation()
                         .accessibilityAddTraits(.isHeader)
+                }
+                // ✓ from the first frame, off while the form is read and opened (one item: it never arrives after the
+                // fields).
+                if showsSubmit {
+                    FormSubmitItem(form: form) { submits += 1 }
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { attemptClose() }
@@ -106,6 +113,15 @@ struct ModuleFormSheet: View {
         }
     }
 
+    /// The sheet's ✓: while the fields are read or opened, and with the fields (a scan layout has its own).
+    private var showsSubmit: Bool {
+        guard form.stage == .fields else { return false }
+        let loading = (form.form == nil && form.loadError == nil) || form.sealedMode == .opening
+        if loading { return form.form?.scanLayoutField == nil }
+        return form.form != nil && form.weakened == nil && !form.pinsDropped && form.isDrawable
+            && (form.deviceGate == nil || form.deviceGate == .ready) && form.scanField == nil
+    }
+
     @ViewBuilder private var loaded: some View {
         if form.form == nil {
             if let error = form.loadError {
@@ -127,7 +143,7 @@ struct ModuleFormSheet: View {
             ScanFormView(form: form, field: field) { await submit() }
                 .errorAlert(Binding(get: { form.error }, set: { form.error = $0 }))
         } else {
-            ModuleFormFields(form: form) { await submit() }
+            ModuleFormFields(form: form, submits: submits) { await submit() }
         }
     }
 
@@ -301,6 +317,8 @@ private struct SealedCover: View {
 /// form that starts with an emoji and a text field shows them side by side. Every label is inside its card.
 private struct ModuleFormFields: View {
     let form: ModuleFormModel
+    /// Grows with each press of the sheet's ✓.
+    let submits: Int
     let submit: () async -> Void
     @State private var focus: String?
 
@@ -373,12 +391,10 @@ private struct ModuleFormFields: View {
         .accessibilityIdentifier("form.list")
         .sensoryFeedback(.error, trigger: form.problemCount)
         .errorAlert($form.error)
-        .toolbar {
-            // The keyboard goes down first: the sheet may close with the answer.
-            FormSubmitItem(form: form) {
-                focus = nil
-                Task { await submit() }
-            }
+        // The keyboard goes down first: the sheet may close with the answer.
+        .onChange(of: submits) {
+            focus = nil
+            Task { await submit() }
         }
         // An edit form opens on what it holds, with no keyboard; a new one on its first empty field.
         .onAppear { focus = form.isEdit ? nil : firstEmptyTextKey }

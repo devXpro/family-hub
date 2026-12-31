@@ -466,8 +466,11 @@ final class ModuleFormModel: Identifiable {
             }
             do {
                 let request = FormRequest(values: payload, opener: opener, bundle: bundle)
+                // A row's form: the answer carries the row's page too, so its page changes with the list in one commit.
+                let withPage = hub.document?.tabActionPage == true
                 let result = try await hub.call { [moduleID, formID, language] in
-                    try await $0.submitForm(moduleID: moduleID, formID: formID, language: language, request)
+                    try await $0.submitForm(moduleID: moduleID, formID: formID, language: language, request,
+                                            page: withPage)
                 }
                 // A receiver's code this iPhone sent: kept, so the module's pairing confirmation is checked against
                 // it (docs/CONTRACT.md "Pairing a receiver").
