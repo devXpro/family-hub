@@ -233,6 +233,14 @@ extension FakeHub {
         var tunnels: [TunnelScope: FakeTunnel] = [:]
         /// The tunnel writes that reached the hub, oldest first.
         var tunnelWrites: [String] = []
+        /// The codes the modules show at their setup steps: module → field key → code (FakeHubSetupCode.swift).
+        var setupCodes: [String: [String: String]] = [:]
+        /// How the linked-device sample finishes its waiting step; nil while it is not offered.
+        var linking: SetupCodeLinking?
+        /// The reads of its waiting step since it was reached.
+        var linkReads = 0
+        /// Every setup PUT that reached the hub, `module:key,key` each (the keys sorted, never the values).
+        var setupPuts: [String] = []
         #if !os(watchOS)
         /// The «Ресурсы» page's sample (FakeHubResources.swift); nil: an older hub, every route answers 404.
         var resources: FakeResources?

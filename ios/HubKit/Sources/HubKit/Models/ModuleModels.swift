@@ -115,6 +115,9 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
     /// Who may use it: only in the owner's account (a member's has none), and only on a hub that has per-person
     /// access. Anything this app cannot read is nil.
     public var access: ModuleAccess?
+    /// The manifest has at least one setup field (`has_setup`). false: no Setup row and never "Needs setup"; nil (a
+    /// hub that predates it): the app does as before.
+    public var hasSetup: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, enabled, configured, healthy, tab, access
@@ -122,11 +125,13 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         case setupScope = "setup_scope"
         case setupSteps = "setup_steps"
         case setupErrors = "setup_errors"
+        case hasSetup = "has_setup"
     }
 
     public init(id: String, name: String, description: String, enabled: Bool, configured: Bool, healthy: Bool,
                 mcpURL: String, setupScope: SetupScope = .account, setupSteps: [SetupStep] = [],
-                setupErrors: [String: LocalizedText] = [:], tab: ModuleTab? = nil, access: ModuleAccess? = nil) {
+                setupErrors: [String: LocalizedText] = [:], tab: ModuleTab? = nil, access: ModuleAccess? = nil,
+                hasSetup: Bool? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -139,6 +144,7 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         self.setupErrors = setupErrors
         self.tab = tab
         self.access = access
+        self.hasSetup = hasSetup
     }
 
     public init(from decoder: Decoder) throws {
@@ -157,6 +163,8 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
         tab = (try? c.decodeIfPresent(ModuleTab.self, forKey: .tab)) ?? nil
         // Likewise an access of a newer contract (an unknown mode, a bad shape) is none: the account still reads.
         access = (try? c.decodeIfPresent(ModuleAccess.self, forKey: .access)) ?? nil
+        // Not a bool: as if the hub said nothing (today's behaviour).
+        hasSetup = (try? c.decodeIfPresent(Bool.self, forKey: .hasSetup)) ?? nil
     }
 
     /// Its name as its tab shows it in `language` (ModuleTab.label), else the manifest's name.
@@ -167,6 +175,12 @@ public struct AccountModule: Sendable, Hashable, Codable, Identifiable {
 
     /// Every person of the family has their own setup of it.
     public var isPersonal: Bool { setupScope == .person }
+
+    /// The hub says the module has nothing to set up (`has_setup: false`): no Setup row, never "Needs setup".
+    public var hasNoSetup: Bool { hasSetup == false }
+
+    /// Configured as the badges and the status read it: a module with nothing to set up always is.
+    public var isSetUp: Bool { hasNoSetup || configured }
 }
 
 /// A person-scoped module switched off for the family, or hidden from it, that the viewer is still signed in to:
@@ -201,6 +215,9 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
     case choice
     /// Option ids joined by ",", in the options' order; form fields only.
     case people
+    /// A short code the module shows at a step (`SetupState.codes`), never typed and never sent; setup fields of a
+    /// stepped setup only (docs/CONTRACT.md "Setup codes").
+    case code
     /// A type this app does not know, as the hub wrote it.
     case other(String)
 
@@ -222,6 +239,7 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case "emoji": self = .emoji
         case "choice": self = .choice
         case "people": self = .people
+        case "code": self = .code
         default: self = .other(wire)
         }
     }
@@ -237,6 +255,7 @@ public enum SetupFieldType: Sendable, Hashable, Codable {
         case .emoji: "emoji"
         case .choice: "choice"
         case .people: "people"
+        case .code: "code"
         case .other(let s): s
         }
     }
@@ -314,14 +333,17 @@ public struct SetupState: Sendable, Hashable, Codable {
     public var note: LocalizedText?
     /// The manifest's text of `error`.
     public var errorText: LocalizedText?
+    /// The values of the current step's `code` fields, key → code (docs/CONTRACT.md "Setup codes"): shown, never
+    /// sent, logged or kept. A value that is not a valid code (`SetupCode.isValid`) is left out.
+    public var codes: [String: String]
 
     enum CodingKeys: String, CodingKey {
-        case fields, configured, error, step, key, note
+        case fields, configured, error, step, key, note, codes
         case errorText = "error_text"
     }
 
     public init(fields: [SetupField], configured: Bool, error: String? = nil, step: String? = nil, key: SealKey? = nil,
-                note: LocalizedText? = nil, errorText: LocalizedText? = nil) {
+                note: LocalizedText? = nil, errorText: LocalizedText? = nil, codes: [String: String] = [:]) {
         self.fields = fields
         self.configured = configured
         self.error = error
@@ -329,6 +351,7 @@ public struct SetupState: Sendable, Hashable, Codable {
         self.key = key
         self.note = note
         self.errorText = errorText
+        self.codes = codes.filter { SetupCode.isValid($0.value) }
     }
 
     public init(from decoder: Decoder) throws {
@@ -340,6 +363,32 @@ public struct SetupState: Sendable, Hashable, Codable {
         key = try c.decodeIfPresent(SealKey.self, forKey: .key)
         note = try c.decodeIfPresent(LocalizedText.self, forKey: .note)
         errorText = try c.decodeIfPresent(LocalizedText.self, forKey: .errorText)
+        // Codes the app cannot read are none: the step shows its fields without them (the hub checks them too).
+        codes = ((try? c.decodeIfPresent([String: String].self, forKey: .codes)) ?? nil)?
+            .filter { SetupCode.isValid($0.value) } ?? [:]
+    }
+
+    /// The keys a clear sends "": every field but the `code` ones (a PUT never carries a code's key).
+    public var clearValues: [String: String] {
+        Dictionary(fields.filter { $0.type != .code }.map { ($0.key, "") }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+/// A setup code's rules (`contract.ValidSetupCode`, `SetupCodeMax`, `SetupWaitSeconds`).
+public enum SetupCode {
+    /// The most characters of a code.
+    public static let maxLength = 32
+    /// How often a waiting step (only `code` fields) is read again while it is shown, in seconds.
+    public static let waitSeconds = 3
+
+    /// 1 to `maxLength` characters of A-Z, 0-9 and "-", starting and ending with a letter or digit.
+    public static func isValid(_ s: String) -> Bool {
+        let b = Array(s.utf8)
+        guard !b.isEmpty, b.count <= maxLength, b.first != UInt8(ascii: "-"), b.last != UInt8(ascii: "-") else {
+            return false
+        }
+        return b.allSatisfy { (UInt8(ascii: "A") ... UInt8(ascii: "Z")).contains($0)
+            || (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains($0) || $0 == UInt8(ascii: "-") }
     }
 }
 

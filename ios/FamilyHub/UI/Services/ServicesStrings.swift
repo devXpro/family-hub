@@ -307,6 +307,21 @@ extension L.Services {
               comment: "Under a setup form's fields.")
     }
 
+    static var setupCheck: LocalizedStringResource {
+        .init("setup.check", defaultValue: "Check", table: "Services",
+              comment: "Button of a setup step that only shows a code to type on another device: asks the service again whether that is done. Short, a verb.")
+    }
+
+    static var setupWaiting: LocalizedStringResource {
+        .init("setup.waiting", defaultValue: "This screen checks again by itself every few seconds.", table: "Services",
+              comment: "Under a code a setup step shows (to type on another device): the app asks the service again on its own while the screen is open.")
+    }
+
+    static var setupCodePending: LocalizedStringResource {
+        .init("setup.code.pending", defaultValue: "Waiting for the code", table: "Services",
+              comment: "Where a setup step's code goes, while the service has not given it yet (next to a spinner; also read by VoiceOver).")
+    }
+
     static var optional: LocalizedStringResource {
         .init("common.optional", defaultValue: "optional", table: "Services",
               comment: "A small badge next to a setup field that may stay empty. Lowercase, short.")

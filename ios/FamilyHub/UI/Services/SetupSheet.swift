@@ -1,5 +1,6 @@
 import HubKit
 import SwiftUI
+import UIKit
 
 /// C3: a service's setup sheet, the module's own form (`SetupForm`), read afresh each time it opens: the family's
 /// setup (the owner) or the person's own (a personal service).
@@ -58,6 +59,7 @@ struct SetupSheet: View {
 private struct SetupFormView: View {
     let form: SetupForm
     let close: (LocalizedStringResource?) -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var focus: String?
     @State private var asksClear: SetupForm.Clearing?
 
@@ -85,6 +87,10 @@ private struct SetupFormView: View {
             } else if !form.isDrawable {
                 // A field of a newer contract: nothing is drawn, nothing is sent.
                 UpdateAppView()
+            } else if form.isWaiting {
+                // A step of only codes: "Check" in place of ✓, and a read again every few seconds while it shows.
+                fieldsList
+                    .task(id: waitKey) { await waitLoop() }
             } else {
                 fieldsList
                     .toolbar {
@@ -102,12 +108,32 @@ private struct SetupFormView: View {
         .calmAnimation(value: form.at?.index)
     }
 
+    /// What the waiting step's reads hang on: the step, and the app in the foreground. Any change ends the loop (a new
+    /// step, the background); the sheet's closing does too, as the view goes.
+    private var waitKey: String? {
+        guard form.isWaiting, scenePhase == .active else { return nil }
+        return form.at?.step.id
+    }
+
+    /// Reads the waiting step again every `SetupCode.waitSeconds` until the task is cancelled.
+    private func waitLoop() async {
+        guard waitKey != nil else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(SetupCode.waitSeconds))
+            if Task.isCancelled { return }
+            await form.reread()
+        }
+    }
+
     /// The intro, and a stepped setup's step line and note: the header of the fields' card.
     private var intro: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L.Services.setupText)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            // About what is typed: a step of only codes has nothing to type.
+            if !form.isWaiting {
+                Text(L.Services.setupText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
             if let at = form.at {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L.Services.setupStep(at.index + 1, at.total))
@@ -140,25 +166,32 @@ private struct SetupFormView: View {
             }
             Section {
                 ForEach(form.fields) { field in
-                    FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
-                                              required: field.required, autocomplete: field.autocomplete,
-                                              isSet: field.set, help: SetupForm.help(field),
-                                              context: "setup.\(form.card.id).\(field.key)"),
-                             value: binding(field.key),
-                             error: form.missing.contains(field.key) ? Text(L.Services.required)
-                                 : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
-                             focus: $focus,
-                             returnKey: next(after: field.key) == nil ? .done : .next,
-                             onReturn: { focus = next(after: field.key) })
-                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
-                        .id(field.key)
+                    if field.type == .code {
+                        SetupCodeRow(label: SetupForm.label(field), code: form.code(field), key: field.key)
+                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                            .id(field.key)
+                    } else {
+                        FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
+                                                  required: field.required, autocomplete: field.autocomplete,
+                                                  isSet: field.set, help: SetupForm.help(field),
+                                                  context: "setup.\(form.card.id).\(field.key)"),
+                                 value: binding(field.key),
+                                 error: form.missing.contains(field.key) ? Text(L.Services.required)
+                                     : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
+                                 focus: $focus,
+                                 returnKey: next(after: field.key) == nil ? .done : .next,
+                                 onReturn: { focus = next(after: field.key) })
+                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                            .id(field.key)
+                    }
                 }
             } header: {
                 if form.problem == nil { intro }
             } footer: {
-                Text(L.Services.setupFooter)
+                Text(form.isWaiting ? L.Services.setupWaiting : L.Services.setupFooter)
             }
             .id(form.at?.step.id ?? "")
+            if form.isWaiting { checkSection }
             clearSection
         }
         .listSectionSpacing(20)
@@ -167,13 +200,31 @@ private struct SetupFormView: View {
         .scrollsFocusIntoView($focus)
         .allowsHitTesting(!form.saving)
         .accessibilityIdentifier("setup.list")
-        .onAppear { focus = form.fields.first?.key }
-        .onChange(of: form.at?.step.id) { focus = form.fields.first?.key }
+        .onAppear { focus = form.typedFields.first?.key }
+        .onChange(of: form.at?.step.id) { focus = form.typedFields.first?.key }
+    }
+
+    /// "Check" of a waiting step: asks the service again now (a PUT with no values).
+    private var checkSection: some View {
+        Section {
+            Button {
+                Task { await check() }
+            } label: {
+                HStack {
+                    Spacer()
+                    if form.saving { ProgressView() } else { Text(L.Services.setupCheck) }
+                    Spacer()
+                }
+            }
+            .disabled(form.saving || form.clearing)
+            .accessibilityLabel(Text(L.Services.setupCheck))
+            .accessibilityIdentifier("setup.check")
+        }
     }
 
     /// The field the return key moves to after `key`; nil after the last.
     private func next(after key: String) -> String? {
-        let keys = form.fields.filter { $0.type != .datetime }.map(\.key)
+        let keys = form.typedFields.filter { $0.type != .datetime }.map(\.key)
         guard let i = keys.firstIndex(of: key), i + 1 < keys.count else { return nil }
         return keys[i + 1]
     }
@@ -235,8 +286,75 @@ private struct SetupFormView: View {
         }
     }
 
+    private func check() async {
+        if await form.check() == .saved { close(L.Services.saved) }
+    }
+
     private func clear(_ how: SetupForm.Clearing) async {
         guard await form.clear(how), let words = form.clearedWords(how) else { return }
         close(words)
+    }
+}
+
+/// A `code` field of a setup step: its label, then the module's code, large and monospaced, with a Copy button (a light
+/// haptic and the `common.copied` capsule) and Copy in its context menu. VoiceOver reads the code one character at a
+/// time. While the module has not given it, a spinner says it is on its way.
+struct SetupCodeRow: View {
+    let label: String
+    let code: String?
+    let key: String
+    @Environment(AppModel.self) private var app
+    @State private var copies = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            if let code {
+                HStack(alignment: .center, spacing: 12) {
+                    Text(verbatim: code)
+                        .font(.system(.title, design: .monospaced, weight: .semibold))
+                        .kerning(2)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(Text(verbatim: label))
+                        .accessibilityValue(Text(verbatim: code).speechSpellsOutCharacters())
+                        .accessibilityIdentifier("setup.code.\(key)")
+                    Button(action: copy) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.body.weight(.medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text(L.copy))
+                    .accessibilityIdentifier("setup.code.\(key).copy")
+                }
+                .contextMenu {
+                    Button(action: copy) { Label { Text(L.copy) } icon: { Image(systemName: "doc.on.doc") } }
+                }
+                .sensoryFeedback(.impact(weight: .light), trigger: copies)
+            } else {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(L.Services.setupCodePending)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("setup.code.\(key).pending")
+            }
+        }
+    }
+
+    private func copy() {
+        guard let code else { return }
+        UIPasteboard.general.string = code
+        copies += 1
+        app.showToast(L.copied, symbol: "doc.on.doc.fill", haptic: nil)
     }
 }

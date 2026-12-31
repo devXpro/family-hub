@@ -165,7 +165,7 @@ struct ServiceView: View {
     }
 
     @ViewBuilder private func setupSection(_ card: ServiceCard) -> some View {
-        if card.isPersonal || hub.isOwner {
+        if model.hasSetupRow(card) {
             let setup = model.setupState(card)
             Section {
                 Button {
@@ -182,6 +182,7 @@ struct ServiceView: View {
                         RowChevron()
                     }
                 }
+                .accessibilityIdentifier("service.setup")
             }
         }
     }

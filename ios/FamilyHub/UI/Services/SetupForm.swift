@@ -8,7 +8,9 @@ import Observation
 // steps: it names the step to show, and only that step's filled fields are sent; once done it shows no form, only the
 // reset, and halfway through it can start over. A sealed field is encrypted on the phone to the module's key
 // (`Sealed.seal`); its plaintext leaves the form as it is sent, whatever happens next, and only its sealed form goes
-// out.
+// out. A `code` field shows the module's code of the step (`SetupState.codes`) and is never sent; a step of only code
+// fields waits for something outside the hub: "Check" sends no values, and the sheet reads the step again every
+// `SetupCode.waitSeconds` while it shows it (docs/CONTRACT.md "Setup codes").
 
 /// The step a stepped setup shows, and where it stands among the module's steps (the web's `stepOf`).
 struct SetupStepAt: Equatable {
@@ -109,10 +111,27 @@ final class SetupForm {
     /// Something is typed: closing asks first.
     var isDirty: Bool { values.values.contains { !$0.isEmpty } }
 
+    /// A step of only `code` fields: it waits for something outside the hub (the person types the code elsewhere), so
+    /// it offers "Check" instead of ✓ and is read again while it shows.
+    var isWaiting: Bool {
+        guard at != nil, state != nil, isDrawable, !isFinishedSteps else { return false }
+        let fields = self.fields
+        return !fields.isEmpty && fields.allSatisfy { $0.type == .code }
+    }
+
+    /// The module's code of a `code` field at this step; nil while it has none.
+    func code(_ field: SetupField) -> String? {
+        guard field.type == .code else { return nil }
+        return state?.codes[field.key]
+    }
+
+    /// The fields the person types into, in order (never a code, which is shown).
+    var typedFields: [SetupField] { fields.filter { $0.type != .code } }
+
     /// ✓ can be pressed: the step is drawn, something is typed, and every required field it does not keep yet has a
     /// value.
     var canSubmit: Bool {
-        guard state != nil, !saving, isDrawable else { return false }
+        guard state != nil, !saving, isDrawable, !isWaiting else { return false }
         let filled = { (f: SetupField) in !(self.values[f.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return fields.contains(where: filled) && fields.allSatisfy { !$0.required || $0.set || filled($0) }
     }
@@ -162,6 +181,18 @@ final class SetupForm {
 
     // MARK: Reading
 
+    /// A waiting step's read again (every `SetupCode.waitSeconds` while the sheet shows it): the answer replaces the
+    /// state, and the services follow once it is done. Nothing is said when it fails: the next read tries again.
+    func reread() async {
+        guard isWaiting, !saving, !clearing else { return }
+        let step = at?.step.id
+        guard let next = try? await hub.call({ try await $0.setup(moduleID: card.id) }),
+              !saving, !clearing, at?.step.id == step else { return }
+        let changedState = next != state
+        apply(next)
+        if changedState, next.configured || at?.step.id != step { await changed(next) }
+    }
+
     /// Reads the setup afresh (each time the sheet opens, and after a key problem).
     func load() async {
         do {
@@ -193,7 +224,8 @@ final class SetupForm {
     static func payload(fields: [SetupField], values: [String: String], key: SealKey?, module: String,
                         me: Me?) throws(SealError) -> [String: String] {
         var out: [String: String] = [:]
-        for f in fields {
+        // A code is the module's: it is never sent.
+        for f in fields where f.type != .code {
             guard let value = values[f.key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 continue
             }
@@ -206,6 +238,28 @@ final class SetupForm {
             }
         }
         return out
+    }
+
+    /// "Check" of a waiting step: a PUT with no values, which asks the module again. Saved when that finished the
+    /// setup; else the sheet shows what the module answered (the same step, the next one, or a problem).
+    func check() async -> Outcome {
+        guard state != nil, !saving, isWaiting else { return .stays }
+        saving = true
+        defer { saving = false }
+        let next: SetupState
+        do {
+            next = try await hub.call(stepUp: L.Services.stepUpSetup(name)) {
+                try await $0.putSetup(moduleID: card.id, values: [:])
+            }
+        } catch is CancellationError {
+            return .stays
+        } catch {
+            self.error = error
+            return .stays
+        }
+        apply(next)
+        await changed(next)
+        return next.configured && next.error == nil ? .saved : .stays
     }
 
     /// «Сохранить» / «Далее».
@@ -265,8 +319,8 @@ final class SetupForm {
 
     // MARK: Clearing
 
-    /// Sends every setup key "" (step-up): the reset, «Выйти» of a personal setup, or «Начать заново». True when it
-    /// went through; then a reset or a sign-out closes the sheet with its capsule.
+    /// Sends every setup key but the code fields' "" (step-up): the reset, «Выйти» of a personal setup, or «Начать
+    /// заново». True when it went through; then a reset or a sign-out closes the sheet with its capsule.
     func clear(_ how: Clearing) async -> Bool {
         guard let state, !clearing else { return false }
         clearing = true
@@ -276,7 +330,7 @@ final class SetupForm {
         case .signOut: L.Services.stepUpSignOut(name)
         case .startOver: L.Services.stepUpStartOver(name)
         }
-        let values = Dictionary(state.fields.map { ($0.key, "") }, uniquingKeysWith: { first, _ in first })
+        let values = state.clearValues
         do {
             let next = try await hub.call(stepUp: action) { try await $0.putSetup(moduleID: card.id, values: values) }
             apply(next)

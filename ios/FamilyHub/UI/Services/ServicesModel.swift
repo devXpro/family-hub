@@ -259,10 +259,11 @@ final class ServicesModel {
     }
 
     /// How the viewer sees a service; nil for a bare card, and while the viewer's own setup of a personal service loads.
+    /// A module with nothing to set up (`has_setup: false`) never looks "Needs setup".
     func look(_ card: ServiceCard) -> ServiceLook? {
         guard let m = card.module else { return nil }
-        guard m.isPersonal, m.enabled else {
-            return ServiceLook(enabled: m.enabled, configured: m.configured, healthy: m.healthy)
+        guard m.isPersonal, m.enabled, !m.hasNoSetup else {
+            return ServiceLook(enabled: m.enabled, configured: m.isSetUp, healthy: m.healthy)
         }
         switch ownSetup[m.id] {
         case .failed: return .down
@@ -275,6 +276,13 @@ final class ServicesModel {
     func detail(_ card: ServiceCard) -> String? {
         guard let look = look(card), look != .ok, look != .off else { return nil }
         return details[card.id]
+    }
+
+    /// The service's page has a Setup row: the owner's of a family's setup, everyone's of a personal one; never for a
+    /// module that has nothing to set up (`has_setup: false`; a hub that does not say keeps the row).
+    func hasSetupRow(_ card: ServiceCard) -> Bool {
+        guard let m = card.module, m.enabled, !m.hasNoSetup else { return false }
+        return m.isPersonal || owner
     }
 
     /// The Setup row's state: whether it is set up (nil while unknown), and whether that wants attention.
@@ -460,7 +468,7 @@ final class ServicesModel {
 
     /// The viewer's own setup of every switched-on personal service (the web's `useOwnSetup`), read side by side.
     private func loadOwnSetups() async {
-        let personal = (account?.modules ?? []).filter { $0.isPersonal && $0.enabled }.map(\.id)
+        let personal = (account?.modules ?? []).filter { $0.isPersonal && $0.enabled && !$0.hasNoSetup }.map(\.id)
         let reads = personal.map { id in (id, Task { try await hub.call { try await $0.setup(moduleID: id) } }) }
         for (id, read) in reads {
             do {
@@ -590,13 +598,14 @@ final class ServicesModel {
     }
 
     /// «Выйти» of a service the viewer can only leave (the web's card `SignOutRow`): reads the setup's keys, then
-    /// sends every one of them "" with step-up. True when it went through.
+    /// sends every one of them but the code fields' "" with step-up. True when it went through.
     @discardableResult
     func leave(_ card: ServiceCard) async -> Bool {
         let name = ServicesFormat.quote(card.name)
         do {
             let state = try await hub.call { try await $0.setup(moduleID: card.id) }
-            let values = Dictionary(state.fields.map { ($0.key, "") }, uniquingKeysWith: { first, _ in first })
+            // Every key but a code's (a PUT never carries one).
+            let values = state.clearValues
             let after = try await hub.call(stepUp: L.Services.stepUpSignOut(name)) {
                 try await $0.putSetup(moduleID: card.id, values: values)
             }
