@@ -38,9 +38,9 @@ function onPhone() {
 function view(doc: TabDocument, extra: Partial<Parameters<typeof TabView>[0]> = {}) {
   const handlers = { onOpenUrl: vi.fn(), onActions: vi.fn(), onTap: vi.fn(), onAttention: vi.fn() }
   render(
-    <MemoryRouter>
+    <QueryClientProvider client={new QueryClient()}><MemoryRouter>
       <TabView doc={doc} sectionTo={(s) => `/tab/x/section/${s}`} liveTo={(s) => `/live/x/${s}`} {...handlers} {...extra} />
-    </MemoryRouter>,
+    </MemoryRouter></QueryClientProvider>,
   )
   return handlers
 }
@@ -140,9 +140,9 @@ describe('the renderer rules', () => {
     const restore = onPhone()
     try {
       render(
-        <MemoryRouter>
+        <QueryClientProvider client={new QueryClient()}><MemoryRouter>
           <TabView doc={{ version: 1, sections: [{ ...section, id: 'v2' }] }} onOpenUrl={noop} onActions={noop} onTap={noop} />
-        </MemoryRouter>,
+        </MemoryRouter></QueryClientProvider>,
       )
       expect(screen.getByText('Copy the code.')).toBeInTheDocument()
     } finally {
@@ -154,9 +154,9 @@ describe('the renderer rules', () => {
 describe('the section page’s search', () => {
   it('is focused when asked, filters, says how many it found in place of the footer, and clears', async () => {
     render(
-      <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <SectionView s={FILES} focusSearch onOpenUrl={noop} onActions={noop} onTap={noop} />
-      </MemoryRouter>,
+      </MemoryRouter></QueryClientProvider>,
     )
     const field = screen.getByRole('searchbox', { name: 'Search files' })
     expect(field).toHaveFocus()

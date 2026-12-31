@@ -153,7 +153,8 @@ describe('the form sheet', () => {
 
   it('draws the title, description, notice and every field type, with the prefill and the autocomplete tokens', async () => {
     hub({})
-    sheet()
+    // The form read before the sheet opened (openForm): its own title from the first frame.
+    sheet({ ...opener(), early: { data: formDef(), take: () => undefined } })
     expect(await screen.findByRole('heading', { name: 'Add a login' })).toBeInTheDocument()
     expect(screen.getByText('The assistant can sign in for you.')).toBeInTheDocument()
     expect(screen.getByText('Changes reach every device.')).toBeInTheDocument()
@@ -186,7 +187,8 @@ describe('the form sheet', () => {
     const user = userEvent.setup()
     hub({ get: () => json(formDef(k1.key, { fields: fields({ site: { value: undefined } }), submit: undefined })) })
     sheet()
-    const save = await screen.findByRole('button', { name: 'Save' })
+    await screen.findByLabelText('Site')
+    const save = screen.getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
     await user.type(field('Site'), 'https://example.com')
     expect(save).toBeDisabled() // the sealed password is required too
@@ -208,7 +210,8 @@ describe('the form sheet', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith({ document: { version: 1, sections: [] }, toast: 'Added' }))
     expect(h.posts).toHaveLength(1)
     const post = h.posts[0]
-    expect(post.url).toBe(`${GET}?lang=en`)
+    // A form about a row asks for the row's page in the answer (`page=1`).
+    expect(post.url).toBe(`${GET}?lang=en&page=1`)
     expect(post.headers.get('X-Family-Hub')).toBe('1')
     expect(post.body).toMatchObject({ section: 'today', row: 'r1', action: 'edit' })
     expect(post.values).toMatchObject({ site: 'https://example.com', login: 'alice', pin: '', when: '2026-07-01T07:30:00+02:00' })
@@ -620,11 +623,25 @@ describe('the newer field types', () => {
 })
 
 describe('the sheet’s header', () => {
+  it('is final from the first frame: a late form shows the card of bars and an inactive ✓, then its fields', async () => {
+    let release: (r: Response) => void = () => undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((r) => (release = r)))
+    sheet()
+    const title = await screen.findByRole('heading', { name: 'Add' })
+    expect(within(title.parentElement as HTMLElement).getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(document.querySelectorAll('.fh-skeleton').length).toBeGreaterThan(0)
+    release(json(formDef()))
+    expect(await screen.findByLabelText('Site', {}, { timeout: 2000 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Add' })).toBeInTheDocument()
+  })
+
   it('has Cancel on the left, the title, and the submit word on the right; no close cross and no bottom button', async () => {
     const user = userEvent.setup()
     hub({})
     const { onClose } = sheet()
-    const title = await screen.findByRole('heading', { name: 'Add a login' })
+    // A form that comes after the sheet opened keeps the action's title: the bar never changes its words.
+    await screen.findByLabelText('Site')
+    const title = screen.getByRole('heading', { name: 'Add' })
     const bar = title.parentElement as HTMLElement
     expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     const add = within(bar).getByRole('button', { name: 'Add' })

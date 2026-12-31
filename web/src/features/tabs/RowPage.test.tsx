@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
-import type { TabPage } from '@/lib/tabs'
+import type { TabDocument, TabPage } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { RowModulePage, RowTabPage } from './RowPage'
 
@@ -44,7 +44,10 @@ function Where() {
   return <output aria-label="path">{useLocation().pathname}</output>
 }
 
-function screenAt(answer: (url: string, init?: RequestInit) => Response | Promise<Response>, { at = '/tab/chores/today/homework', pages = true }: { at?: string; pages?: boolean } = {}) {
+function screenAt(
+  answer: (url: string, init?: RequestInit) => Response | Promise<Response>,
+  { at = '/tab/chores/today/homework', pages = true, doc }: { at?: string; pages?: boolean; doc?: TabDocument } = {},
+) {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input)
     if (url === '/.well-known/family-hub') return json({ tab_pages: pages, form_fields: ['textarea', 'emoji', 'choice', 'people'] })
@@ -59,6 +62,7 @@ function screenAt(answer: (url: string, init?: RequestInit) => Response | Promis
     invites: [],
     modules: [{ id: 'chores', name: 'Chores', description: '', enabled: true, configured: true, healthy: true, mcp_url: 'https://hub.example.com/mcp/chores', tab: { title: { en: 'Chores' }, icon: 'checklist' } }],
   } as FHAccount)
+  if (doc) qc.setQueryData([...qk.tab('chores'), 'en'], doc)
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[at]}>
@@ -141,9 +145,59 @@ describe('the page of a row', () => {
     expect(await screen.findAllByText('Snoozed')).not.toHaveLength(0)
     expect(await screen.findByText('tomorrow', { selector: '[data-meta-line] span span' })).toBeInTheDocument()
     const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
-    expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en')
+    // `page=1` asks for the page in the answer; a hub that sends none (an older one) gets the page read again.
+    expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en&page=1')
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: 'today', row: 'homework', action: 'snooze' })
     expect(calls(fetch).filter((c) => c.startsWith('GET'))).toHaveLength(2)
+  })
+
+  it('takes the new page from the action’s answer: one request, no second read', async () => {
+    const user = userEvent.setup()
+    const fetch = screenAt((_url, init) =>
+      init?.method === 'POST'
+        ? json({ document: { version: 1, sections: [] }, document_rev: 'docrev', toast: 'Snoozed', page: { ...PAGE, subtitle: 'tomorrow' }, page_rev: 'pagerev' })
+        : json(PAGE),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Snooze' }))
+    expect(await screen.findByText('tomorrow', { selector: '[data-meta-line] span span' })).toBeInTheDocument()
+    expect(calls(fetch)).toEqual(['GET /api/account/modules/chores/tab/page?lang=en&section=today&row=homework', 'POST /api/account/modules/chores/tab/action?lang=en&page=1'])
+  })
+
+  it('goes back to the list when the answer says the row is gone', async () => {
+    const user = userEvent.setup()
+    const fetch = screenAt((_url, init) => (init?.method === 'POST' ? json({ document: { version: 1, sections: [] }, toast: 'Done', page_gone: true }) : json(PAGE)))
+    await user.click(await screen.findByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('The list')).toBeInTheDocument()
+    expect(calls(fetch).filter((c) => c.startsWith('GET'))).toHaveLength(1)
+  })
+
+  it('keeps every button at full opacity while an action runs; only the pressed one spins', async () => {
+    const user = userEvent.setup()
+    let release: (r: Response) => void = () => undefined
+    screenAt((_url, init) => (init?.method === 'POST' ? new Promise<Response>((r) => (release = r)) : json(PAGE)))
+    await user.click(await screen.findByRole('button', { name: 'Snooze' }))
+    const snooze = screen.getByRole('button', { name: 'Snooze' })
+    expect(snooze).toHaveAttribute('aria-busy', 'true')
+    for (const name of ['Done', 'Edit', 'Delete reminder']) {
+      const b = screen.getByRole('button', { name })
+      expect(b).toBeDisabled()
+      expect(b).not.toHaveAttribute('aria-busy')
+      expect(b.className).not.toMatch(/(^|\s)disabled:opacity-40/)
+    }
+    release(json({ toast: 'Snoozed', page: PAGE }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled())
+  })
+
+  it('draws the header from the list’s row while the page is on its way, never the module’s label', async () => {
+    let release: (r: Response) => void = () => undefined
+    screenAt(() => new Promise<Response>((r) => (release = r)), {
+      doc: { version: 1, sections: [{ id: 'today', title: 'Today', rows: [{ id: 'homework', title: 'Check Bella’s homework', subtitle: 'today, 21:15', emoji: '👧', page: true }] }] },
+    })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Check Bella’s homework' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
+    release(json(PAGE))
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })
 
   it('asks the question first; after the delete the module says the row is gone and the person is back at the list', async () => {
@@ -193,7 +247,8 @@ describe('the page of a row', () => {
   it('goes back to the list at once when the hub does not serve pages', async () => {
     const fetch = screenAt(() => json(PAGE), { pages: false })
     expect(await screen.findByText('The list')).toBeInTheDocument()
-    expect(calls(fetch)).toEqual([])
+    // The page is read alongside the discovery (no waterfall on a deep link): that one read, nothing else.
+    expect(calls(fetch).filter((c) => !c.includes('/tab/page?'))).toEqual([])
   })
 
   it('is its own page under /module/ for a module that is not in the tab bar', async () => {

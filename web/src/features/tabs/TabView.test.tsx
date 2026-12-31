@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { configure, i18n } from '@devxpro/mcp-gatekeeper-ui'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -20,9 +21,9 @@ function view(doc: TabDocument, pageTo?: TabViewProps['pageTo']) {
   const onActions = vi.fn()
   const onTap = vi.fn()
   const { container } = render(
-    <MemoryRouter>
+    <QueryClientProvider client={new QueryClient()}><MemoryRouter>
       <TabView doc={doc} onOpenUrl={onOpenUrl} onActions={onActions} onTap={onTap} pageTo={pageTo} sectionTo={(s) => `/tab/x/section/${s}`} />
-    </MemoryRouter>,
+    </MemoryRouter></QueryClientProvider>,
   )
   return { container, onOpenUrl, onActions, onTap }
 }

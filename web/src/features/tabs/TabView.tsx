@@ -2,7 +2,7 @@ import { cn, EmptyState, Section } from '@devxpro/mcp-gatekeeper-ui'
 import { ChevronRight, Ellipsis, ExternalLink, Inbox } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { IntentLink } from '@/components/ui/intent-link'
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
 import { MetaLine } from '@/components/ui/meta-line'
 import { PeopleChips } from '@/components/ui/people'
@@ -199,11 +199,11 @@ function ShowAllRow({ column, total, to }: { column: 0 | 30 | 42; total: number;
   const { t } = useTranslation()
   return (
     <div className={cn('fh-row flex', INSET[column])}>
-      <Link to={to} className={cn('flex min-h-[52px] min-w-0 flex-1 items-center gap-3 ps-5 pe-5 text-start outline-offset-[-2px]', PRESSED)}>
+      <IntentLink to={to} className={cn('flex min-h-[52px] min-w-0 flex-1 items-center gap-3 ps-5 pe-5 text-start outline-offset-[-2px]', PRESSED)}>
         {column > 0 && <span aria-hidden className={cn('shrink-0', SLOT[column])} />}
         <span className="min-w-0 flex-1 type-body">{t('tabpage.show_all', { total })}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-label-3 rtl:-scale-x-100" strokeWidth={2.75} />
-      </Link>
+      </IntentLink>
     </div>
   )
 }
@@ -329,9 +329,9 @@ function TabRowView({
       }
     >
       {to ? (
-        <Link to={to} className={classes}>
+        <IntentLink to={to} className={classes}>
           {inner}
-        </Link>
+        </IntentLink>
       ) : link ? (
         <button type="button" onClick={() => onOpenUrl(row)} className={classes}>
           {inner}

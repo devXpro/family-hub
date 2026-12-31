@@ -2,7 +2,7 @@
 // id its connections have in GET /api/account/connections, and the name they are shown under.
 
 import { i18n, type Connection, type ExtraCard } from '@devxpro/mcp-gatekeeper-ui'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBundle } from './queries'
 
@@ -21,11 +21,18 @@ export const bundleResourceName = (id: string) => (id === BUNDLE_ID ? i18n.t('bu
  * card, and only while that page is open. A hub without the bundle answers 404 (or fails): no card, no second try
  * before the next visit.
  */
-export function useBundleExtra(): ExtraCard | undefined {
+export function useBundleExtra(): ExtraCard | 'pending' | undefined {
   const { t } = useTranslation()
   const q = useBundle({ fetch: true })
   const card = q.isSuccess ? q.data : undefined
-  return useMemo(() => {
+  // The first read of the card holds the services page (its sub-text and the card come with the list), for 2.5 s at most (a slow network included).
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    if (!q.isPending) return
+    const id = setTimeout(() => setWaited(true), BUNDLE_HOLD_MS)
+    return () => clearTimeout(id)
+  }, [q.isPending])
+  const extra = useMemo(() => {
     if (!card || card.modules.length < 2) return undefined
     const ticked = card.modules.some((m) => m.selected)
     return {
@@ -45,7 +52,11 @@ export function useBundleExtra(): ExtraCard | undefined {
       },
     }
   }, [card, t])
+  return q.isPending && !waited ? 'pending' : extra
 }
+
+/** BUNDLE_HOLD_MS: the longest the services page waits for the person's card before it draws the list without it. */
+const BUNDLE_HOLD_MS = 2500
 
 /** useBundleDescription is the line under the title of the bundle's consent screen, in the hub's own words; any other resource keeps the server's. */
 export function useBundleDescription({ resource }: { resource: { id: string } }): string | undefined {

@@ -12,23 +12,25 @@ import {
   Page,
   Section,
   seg,
-  Skeleton,
+  Spinner,
   toast,
+  SKELETON_DELAY_MS,
   useAccount,
-  useDelayed,
   useLang,
   usePageTitleRef,
+  useSkeleton,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useNavigate, useParams } from 'react-router'
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
 import { MetaLine } from '@/components/ui/meta-line'
 import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
+import { applyAnswer, heldTooLong, openForm, readFormEarly, seedRow } from '@/lib/screen'
 import {
   actionKind,
   badgeClass,
@@ -54,13 +56,16 @@ import { isLiveSession } from '@/lib/live'
 import { FormSheet, type OpenForm } from './FormSheet'
 import { copyWithToast, usePhoneLayout } from '@/lib/tabui'
 import { QrBlock, StepsBlock } from './parts'
+import { PageBodySkeleton, PageHeaderSkeleton } from '@/components/ui/skeletons'
 
 // A row's own page (/tab/:id/:section/:row, DESIGN.md §8.9, CONTRACT.md "Tabs"): the header of the row (a 64 px tile, the
 // title, the subtitle and the badge), its buttons (the first action tinted when it is a plain one, the others neutral, every one with its
 // icon), the module's blocks (text, facts, people; one of a type this app does not know is skipped), the destructive
 // actions as their own card and "Edit". Every string
-// is a React text node. After an action the page and the list are read again; once the module says the row is gone
-// (404), the person is taken back to the list.
+// is a React text node. The screen is drawn whole («screen = one frame»): the route holds the old screen until the page
+// is in the cache (up to 300 ms); after that the header comes from the list's row and the body is a skeleton of its
+// shape until the page swaps in. An action's answer carries the new page and the list (one change on screen); a hub
+// without that reads the page again. Once the module says the row is gone, the person is taken back to the list.
 
 /** RowTabPage is /tab/:id/:section/:row: the page of a row of a module that is in the tab bar. */
 export function RowTabPage() {
@@ -81,15 +86,21 @@ function RowPageScreen() {
   const qc = useQueryClient()
   const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
   const base = m ? moduleScreenPath(m) : `/tab/${id}`
+  const navigate = useNavigate()
   const discovery = useTabDiscovery()
   const pagesOn = discovery.data?.tab_pages === true
-  const page = useTabPage(id, section, row, lang, pagesOn)
-  const showSkeleton = useDelayed(page.isPending)
+  // The page is read alongside the discovery (no waterfall on a deep link); a hub without pages sends the person back below.
+  const page = useTabPage(id, section, row, lang, discovery.isPending || pagesOn)
+  // After a hold that ran out the person has waited already: the skeleton shows at once.
+  const [delay] = useState(() => (heldTooLong() ? 0 : SKELETON_DELAY_MS))
+  const showSkeleton = useSkeleton(page.isPending, delay)
+  // The row of the cached list: its header (title, subtitle, lead, badge) is drawn while the page is on its way.
+  const seed = seedRow(qc, id, lang, section, row)
   const [asking, setAsking] = useState<{ action: TabAction }>()
   const [form, setForm] = useState<OpenForm>()
   const [opening, setOpening] = useState<string>()
   const [busy, setBusy] = useState(false)
-  // The action that is running: its button shows the spinner, and every button is off meanwhile.
+  // The action that is running: its button shows the spinner; the others take no tap meanwhile, at full opacity.
   const [running, setRunning] = useState<string>()
   const openLive = useOpenLive(m ?? { id })
   const label = m?.tab ? tabLabel(m.tab, lang) : ''
@@ -97,7 +108,7 @@ function RowPageScreen() {
 
   // A hub without pages never sent a row with one: the way here is a stale link.
   if (!discovery.isPending && !pagesOn) return <Navigate to={base} replace />
-  const err = page.error
+  const err = discovery.isPending ? null : page.error
   // The row is gone (the module says `gone`): back to the list, which reads the tab again on arrival.
   if (isApiError(err, 'gone')) return <Navigate to={base} replace />
   if (isApiError(err) && err.status === 404) return <NotFoundPage />
@@ -120,16 +131,26 @@ function RowPageScreen() {
   const reload = () => qc.invalidateQueries({ queryKey: tabPageKey(id, section, row, lang) })
   const docKey = [...qk.tab(id), lang]
 
+  /** settle applies an action's or a form's answer: the list and the page in one change; a page the hub did not attach is read again. */
+  const settle = async (res: TabActionResult | undefined) => {
+    const got = applyAnswer(qc, id, lang, { section, row }, res)
+    if (!res?.document) await qc.invalidateQueries({ queryKey: docKey, exact: true })
+    if (got === 'gone') {
+      done(res)
+      navigate(base, { replace: true })
+      return
+    }
+    if (done(res) || got === 'page') return
+    // The page is read again; a 404 then takes the person back to the list.
+    await reload()
+  }
+
   const run = async (action: TabAction) => {
     setBusy(true)
     setRunning(action.id)
     try {
-      const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang } })
-      if (res?.document) qc.setQueryData(docKey, res.document)
-      else await qc.invalidateQueries({ queryKey: docKey })
-      if (done(res)) return
-      // The page is read again; a 404 then takes the person back to the list.
-      await reload()
+      const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang, page: 1 } })
+      await settle(res)
     } catch (e) {
       toast(isApiError(e, 'action_refused') ? e.message : errorText(e, t), 'warning')
       if (isApiError(e) && (e.status === 403 || e.status === 404)) await reload()
@@ -170,29 +191,42 @@ function RowPageScreen() {
         void openLive(action.live ?? '')
         return
     }
-    if (action.form) setForm({ module: id, form: action.form, title: action.title, opener: { section, row, action: action.id } })
-    else if (action.confirm) setAsking({ action })
+    if (action.form) {
+      // The sheet opens with its fields: the form is read first (at most 300 ms), the page stays meanwhile.
+      const form = action.form
+      const opener = { section, row, action: action.id }
+      void openForm(id, form, opener, lang).then((early) => setForm({ module: id, form, title: action.title, opener, early }))
+    } else if (action.confirm) setAsking({ action })
     else void run(action)
   }
 
   const formDone = async (res: FormResult | undefined) => {
     setForm(undefined)
-    if (res?.document) qc.setQueryData(docKey, res.document)
-    else await qc.invalidateQueries({ queryKey: docKey })
-    if (done(res)) return
-    await reload()
+    await settle(res)
   }
 
-  const p = page.data
+  /** pressed starts reading a form on a press, so the sheet that opens on the tap has its fields. */
+  const pressed = (action: TabAction) => {
+    if (action.form && actionKind(action) === 'form') readFormEarly(id, action.form, { section, row, action: action.id }, lang)
+  }
+
+  // While the skeleton shows, the page waits for it to end (it never flashes); the toolbar's «Edit» comes with the body.
+  const p = showSkeleton ? undefined : page.data
   const edit = p?.edit?.form ? p.edit : undefined
   return (
     <Page
-      title={p?.title ?? label}
+      title={p?.title ?? seed?.title ?? label}
       back={back}
       largeTitle={false}
       trailing={
         edit && (
-          <button type="button" disabled={busy} onClick={() => choose(edit)} className="h-11 rounded-full bg-surface-1 px-4 text-label type-body hover:opacity-75 disabled:opacity-40">
+          <button
+            type="button"
+            disabled={busy}
+            onPointerDown={() => pressed(edit)}
+            onClick={() => choose(edit)}
+            className="h-11 rounded-full bg-surface-1 px-4 text-label type-body hover:opacity-75"
+          >
             {edit.title || t('tabpage.edit')}
           </button>
         )
@@ -201,22 +235,28 @@ function RowPageScreen() {
       {err && !p ? (
         <ErrorState text={errorText(err, t)} onRetry={() => void page.refetch()} />
       ) : !p ? (
-        showSkeleton && (
-          <div aria-busy="true" className="flex flex-col gap-4 pt-2">
-            <Skeleton className="h-16 w-full rounded-2xl" />
-            <Skeleton className="h-24 w-full rounded-lg" />
+        // The header from the list's row (the same title, subtitle, lead and badge), the body a skeleton of its shape.
+        (seed || showSkeleton) && (
+          <div aria-busy="true">
+            {seed && <PageHeader page={{ version: 1, title: seed.title, subtitle: seed.subtitle, lead: seed.lead, emoji: seed.emoji, badge: seed.badge }} rowId={row} />}
+            {showSkeleton && (
+              <>
+                {!seed && <PageHeaderSkeleton />}
+                <PageBodySkeleton />
+              </>
+            )}
           </div>
         )
       ) : (
         <div aria-busy={busy}>
           <PageHeader page={p} rowId={row} />
-          <Actions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} />
+          <Actions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} onPress={pressed} />
           {knownBlocks(p.blocks).map((b, i) => (
             <Section key={i} id={`page-block-${i}`} className="mt-6" header={b.title && <SectionTitle>{b.title}</SectionTitle>} label={b.title ? undefined : t('tabpage.section')}>
               <Block block={b} />
             </Section>
           ))}
-          <DestructiveActions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} />
+          <DestructiveActions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} onPress={pressed} />
         </div>
       )}
       <FormSheet open={form} onClose={() => setForm(undefined)} onDone={(res) => void formDone(res)} onGone={() => void reload()} />
@@ -298,12 +338,21 @@ function Block({ block }: { block: TabBlock }) {
 
 const GLASS = 'h-[50px] w-full gap-2 rounded-full text-[17px]'
 
+/** The props of the page's button groups: `busy` while an action runs (`running`), `onPress` when a press starts. */
+interface ActionProps {
+  actions: TabAction[]
+  busy: boolean
+  running: string | undefined
+  onChoose: (a: TabAction) => void
+  onPress: (a: TabAction) => void
+}
+
 /**
  * The page's buttons, stacked and full width: the first action tinted (the accent at about 22%, an accent label and
  * glyph) when it is a plain one (`tintsFirstAction`), the others neutral with a label-coloured label; each with its icon before the label. While one runs, its
- * button shows the spinner and every button is off.
+ * button shows the spinner and the others take no tap, at full opacity: nothing on the page dims.
  */
-function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; busy: boolean; running: string | undefined; onChoose: (a: TabAction) => void }) {
+function Actions({ actions, busy, running, onChoose, onPress }: ActionProps) {
   const { normal } = menuActions(actions)
   if (normal.length === 0) return null
   const tinted = tintsFirstAction(actions)
@@ -317,9 +366,10 @@ function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; b
             variant="plain"
             loading={running === a.id}
             disabled={busy}
+            onPointerDown={() => onPress(a)}
             onClick={() => onChoose(a)}
             icon={Icon && <Icon aria-hidden className="size-5" strokeWidth={2.2} />}
-            className={cn(GLASS, tinted && i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', running === a.id && 'disabled:opacity-100')}
+            className={cn(GLASS, tinted && i === 0 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent-tinted dark:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] hover:opacity-100 hover:brightness-110' : 'bg-surface-1 text-label hover:opacity-100 hover:brightness-110', 'disabled:opacity-100')}
           >
             {a.title}
           </Button>
@@ -330,7 +380,7 @@ function Actions({ actions, busy, running, onChoose }: { actions: TabAction[]; b
 }
 
 /** The destructive actions: their own card at the bottom, one 52 px row each, centred red text. */
-function DestructiveActions({ actions, busy, running, onChoose }: { actions: TabAction[]; busy: boolean; running: string | undefined; onChoose: (a: TabAction) => void }) {
+function DestructiveActions({ actions, busy, running, onChoose, onPress }: ActionProps) {
   const { destructive } = menuActions(actions)
   if (destructive.length === 0) return null
   return (
@@ -341,9 +391,11 @@ function DestructiveActions({ actions, busy, running, onChoose }: { actions: Tab
           type="button"
           disabled={busy}
           aria-busy={running === a.id || undefined}
+          onPointerDown={() => onPress(a)}
           onClick={() => onChoose(a)}
-          className="fh-row flex h-[52px] w-full items-center justify-center gap-2 text-center type-body text-danger-text transition-colors duration-75 hover:bg-[color-mix(in_srgb,var(--row-pressed)_45%,transparent)] active:bg-[var(--row-pressed)] disabled:opacity-40"
+          className="fh-row flex h-[52px] w-full items-center justify-center gap-2 text-center type-body text-danger-text transition-colors duration-75 hover:bg-[color-mix(in_srgb,var(--row-pressed)_45%,transparent)] active:bg-[var(--row-pressed)]"
         >
+          {running === a.id && <Spinner size="sm" className="text-current" />}
           {a.title}
         </button>
       ))}

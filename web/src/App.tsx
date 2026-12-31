@@ -1,8 +1,8 @@
-import { api, DEFAULT_TABS, GatekeeperApp, i18n, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
-import { useQuery } from '@tanstack/react-query'
+import { api, currentLang, DEFAULT_TABS, GatekeeperApp, i18n, makeQueryClient, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
-import { useCallback, useMemo, type ComponentType } from 'react'
-import type { RouteObject } from 'react-router'
+import { useCallback, useEffect, useMemo, type ComponentType } from 'react'
+import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
 import { InstallModule } from '@/features/connect/slots'
@@ -13,7 +13,8 @@ import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
 import { personColorOf } from '@/lib/people'
-import { qk, useAlerts, useConfirms } from '@/lib/queries'
+import { docQuery, pageQuery, qk, tabDiscovery, useAlerts, useConfirms } from '@/lib/queries'
+import { hold, warm } from '@/lib/screen'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { serviceLook } from '@/lib/status'
 import { registerTabLabels, tabDefs } from '@/lib/tabs'
@@ -34,26 +35,37 @@ const admin = (path: string, name: keyof AdminRoutes, handle: PageHandle): Route
   lazy: async () => ({ Component: (await import('@/features/admin/routes'))[name] }),
 })
 
-/** lazyPage loads one of the hub's own pages when it is first opened. */
-const lazyPage = (path: string, handle: PageHandle, load: () => Promise<ComponentType>): RouteObject => ({
+/** lazyPage loads one of the hub's own pages when it is first opened; a `loader` runs alongside (see holdDoc). */
+const lazyPage = (path: string, handle: PageHandle, load: () => Promise<ComponentType>, loader?: RouteObject['loader']): RouteObject => ({
   path,
   handle,
   lazy: async () => ({ Component: await load() }),
+  ...(loader && { loader, HydrateFallback: Splash }),
 })
+
+// The app's one query client: the route loaders read through it.
+const queryClient = makeQueryClient()
+
+// A module screen opens whole («screen = one frame»): the router keeps the old screen until the new one's data is in
+// the cache, at most 300 ms (a cached copy opens at once and is read again behind), for every way in: a row, the tab
+// bar, back and forward, a deep link.
+// The discovery (which rows have pages) is part of a list's first draw, so it is held for too.
+const holdDoc = ({ params }: LoaderFunctionArgs) => hold(queryClient, docQuery(params.id ?? '', currentLang()), tabDiscovery)
+const holdPage = ({ params }: LoaderFunctionArgs) => hold(queryClient, pageQuery(params.id ?? '', params.section ?? '', params.row ?? '', currentLang()), tabDiscovery)
 
 const tabs: TabDef[] = [...DEFAULT_TABS, { id: 'admin', root: '/admin', icon: ShieldHalf, label: 'tab.admin', superadmin: true }]
 
 const routes: RouteObject[] = [
   // A module's tab, while the viewer pins it: no `tab` in the handle, so the shell lights the dynamic tab whose root holds the path.
-  lazyPage('tab/:id', { page: 'tab', depth: 0 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleTabPage),
+  lazyPage('tab/:id', { page: 'tab', depth: 0 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleTabPage, holdDoc),
   // The same screen for a module that is not in the tab bar: reached from its service card, under "Services".
-  lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage),
+  lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage, holdDoc),
   // A section's own page ("Show all"), under its module's screen; static, so it wins over a row page named "section".
-  lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage),
-  lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage),
+  lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage, holdDoc),
+  lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage, holdDoc),
   // A row's own page, under its module's screen.
-  lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage),
-  lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage),
+  lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage, holdPage),
+  lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage, holdPage),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   lazyPage('account/confirmations', { page: 'account/confirmations', tab: 'account', depth: 1 }, async () => (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage),
   // The tunnel card (FORKS.md Part T): a family owner's «Family internet» and the superadmin's «Hub tunnel».
@@ -144,11 +156,20 @@ function useBadges(me: Me) {
 function useModuleTabs(): TabDef[] {
   const modules = useAccount<FHAccount>().data?.modules
   const lang = useLang()
-  return useMemo(() => {
+  const qc = useQueryClient()
+  const defs = useMemo(() => {
     registerTabLabels(modules ?? [], lang)
     return tabDefs(modules)
   }, [modules, lang])
+  // The pinned tabs' documents are read as soon as the account names them, so a tab opens whole (one read each).
+  useEffect(() => {
+    for (const d of defs) warm(qc, d.root, lang)
+  }, [defs, lang, qc])
+  return defs
 }
+
+/** prefetch is the shell's intent slot (a tab hovered, pressed or focused): that screen's code and data are read ahead. */
+const prefetch = (to: string) => warm(queryClient, to, currentLang())
 
 /**
  * usePersonColor is the gatekeeper's avatar slot: a person's colour from the hub's `people_colors` palette indices, the
@@ -174,6 +195,8 @@ export function App() {
       consent={consent}
       setupDoneTo="/admin"
       usePersonColor={usePersonColor}
+      prefetch={prefetch}
+      queryClient={queryClient}
       {...(appLinks && { appLinks })}
     />
   )
