@@ -515,6 +515,7 @@ describe('a setup field’s autocomplete token, and fields of a newer contract',
               { key: 'password', label: { en: 'Password' }, type: 'secret', required: true, set: false, autocomplete: 'current-password' },
               { key: 'token', label: { en: 'Token' }, type: 'sealed', required: false, set: false, autocomplete: 'one-time-code' },
               { key: 'other', label: { en: 'Other' }, type: 'sealed', required: false, set: false },
+              { key: 'phone', label: { en: 'Phone' }, type: 'text', required: false, set: false, autocomplete: 'tel' },
             ],
             k1.key,
           ),
@@ -522,6 +523,12 @@ describe('a setup field’s autocomplete token, and fields of a newer contract',
     })
     sheet(diary, 'owner')
     expect(await screen.findByLabelText('Login')).toHaveAttribute('autocomplete', 'username')
+    expect(field('Login')).toHaveAttribute('type', 'text')
+    expect(field('Login')).not.toHaveAttribute('inputmode')
+    // A phone number gets the dial pad.
+    expect(field('Phone')).toHaveAttribute('type', 'tel')
+    expect(field('Phone')).toHaveAttribute('inputmode', 'tel')
+    expect(field('Phone')).toHaveAttribute('autocomplete', 'tel')
     expect(field('Password')).toHaveAttribute('autocomplete', 'current-password')
     expect(field('Token')).toHaveAttribute('autocomplete', 'one-time-code')
     expect(field('Token')).not.toHaveAttribute('data-1p-ignore')
@@ -596,6 +603,7 @@ describe('a setup code', () => {
     expect(code.tagName).toBe('CODE')
     expect(within(group).getByText('K 7 Q D - 2 M 9 X')).toHaveClass('sr-only') // a screen reader spells it out
     expect(code).toHaveClass('font-mono')
+    expect(code).toHaveClass('select-none') // «Copy» is the one way to copy it
     expect(code).toHaveAttribute('dir', 'ltr')
     expect(screen.queryAllByRole('textbox')).toHaveLength(0)
     expect(screen.getByText('Type this code on the phone.')).toBeInTheDocument()
@@ -619,19 +627,21 @@ describe('a setup code', () => {
     expect(within(group).getByRole('button', { name: 'Copy' })).toBeDisabled()
   })
 
-  it('"Check" is a PUT with no values; the module done closes the sheet as a save', async () => {
+  it('"Check" is one more read (a GET, never a PUT); the module done shows the done line in place, with no toast', async () => {
     const user = userEvent.setup()
-    const h = hub('linked', { get: () => json(waitingState()), put: (_v, n) => json(n === 1 ? waitingState() : linkedDone()) })
-    const { onClose } = sheet(linked)
+    const h = hub('linked', { get: (n) => json(n < 3 ? waitingState() : linkedDone()), put: () => json(linkedDone()) })
+    const { qc, onClose } = sheet(linked)
     await user.click(await screen.findByRole('button', { name: 'Check' }))
-    await waitFor(() => expect(h.puts).toHaveLength(1))
-    expect(h.puts[0].raw).toBe('{"values":{}}')
-    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(h.gets()).toBe(2))
     expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    const account = vi.spyOn(qc, 'invalidateQueries')
     await user.click(screen.getByRole('button', { name: 'Check' }))
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    expect(h.puts[1].raw).toBe('{"values":{}}')
-    expect(toasts().filter((x) => x === 'Settings saved')).toHaveLength(1)
+    expect(await screen.findByText("You're signed in. To change anything, sign out and set it up again.")).toBeInTheDocument()
+    expect(h.gets()).toBe(3)
+    expect(h.puts).toHaveLength(0)
+    expect(account).toHaveBeenCalledWith({ queryKey: qk.account })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(toasts()).toEqual([])
   })
 
   it('a waiting step reads the setup every 3 s while the sheet is open, and shows the done line once the module is done', async () => {
@@ -657,11 +667,12 @@ describe('a setup code', () => {
 
   it('"Check" turned away (429) says nothing and keeps waiting', async () => {
     const user = userEvent.setup()
-    const h = hub('linked', { get: () => json(waitingState()), put: () => json({ error: 'rate_limited', message: 'slow down' }, 429) })
+    const h = hub('linked', { get: (n) => (n === 1 ? json(waitingState()) : json({ error: 'rate_limited', message: 'slow down' }, 429)) })
     const { onClose } = sheet(linked)
     await user.click(await screen.findByRole('button', { name: 'Check' }))
-    await waitFor(() => expect(h.puts).toHaveLength(1))
+    await waitFor(() => expect(h.gets()).toBe(2))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled())
+    expect(h.puts).toHaveLength(0)
     expect(toasts()).toEqual([])
     expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
@@ -681,6 +692,88 @@ describe('a setup code', () => {
     expect(h.gets()).toBe(2)
     await act(() => vi.advanceTimersByTimeAsync(4100))
     expect(h.gets()).toBe(3)
+  })
+
+  it('a Retry-After of an hour waits a minute at most', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', {
+      get: (n) => (n === 2 ? new Response(JSON.stringify({ error: 'rate_limited', message: 'slow down' }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '3600' } }) : json(waitingState())),
+    })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(2)
+    await act(() => vi.advanceTimersByTimeAsync(59_000))
+    expect(h.gets()).toBe(2)
+    await act(() => vi.advanceTimersByTimeAsync(1100))
+    expect(h.gets()).toBe(3)
+  })
+
+  it('stops reading after 5 failed reads in a row, says so with "Try again", and goes on after a good read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    let down = true
+    const h = hub('linked', { get: (n) => (n > 1 && down ? json({ error: 'upstream', message: 'the module did not answer' }, 502) : json(waitingState())) })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    for (let i = 0; i < 4; i++) await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(5) // four failed reads: still reading, nothing said
+    expect(screen.queryByText(/Couldn't refresh/)).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(6)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't refresh — the code may be out of date.")
+    // The code stays: the hub never said the step changed.
+    expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(h.gets()).toBe(6) // stopped
+    // "Try again" that fails once more says so still; one that answers starts the beat again.
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(h.gets()).toBe(7))
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't refresh")
+    down = false
+    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(h.gets()).toBe(8)
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(9)
+  })
+
+  it('a 429 does not count as a failed read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const h = hub('linked', { get: (n) => (n > 1 ? json({ error: 'rate_limited', message: 'slow down' }, 429) : json(waitingState())) })
+    sheet(linked)
+    expect(await screen.findByText('K7QD-2M9X')).toBeInTheDocument()
+    for (let i = 0; i < 7; i++) await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(h.gets()).toBe(8)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['an inherited key', { notes: 'AB12' }],
+    ['lower case', { pairing: 'k7qd-2m9x' }],
+    ['a dash at the end', { pairing: 'K7QD-' }],
+    ['too long', { pairing: 'A'.repeat(33) }],
+    ['not a string', { pairing: 7 as unknown as string }],
+  ])('a code the hub would not pass (%s) is no code', async (_why, codes) => {
+    hub('linked', { get: () => json(waitingState({ codes })) })
+    sheet(linked)
+    const group = await screen.findByRole('group', { name: 'Pairing code' })
+    expect(within(group).getByText('The code will show up here in a moment.')).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'Copy' })).toBeDisabled()
+  })
+
+  it('a code field keyed like an object property reads only the answer’s own codes', async () => {
+    const fields: SetupField[] = [
+      { key: 'phone', label: { en: 'Phone number' }, type: 'text', required: true, set: true, step: 'phone' },
+      { key: 'constructor', label: { en: 'First code' }, type: 'code', required: false, set: false, step: 'code' },
+      { key: 'pairing', label: { en: 'Second code' }, type: 'code', required: false, set: false, step: 'code' },
+    ]
+    hub('linked', { get: () => json(waitingState({ fields, codes: { pairing: 'AB12' } })) })
+    sheet(linked)
+    expect(await screen.findByText('AB12')).toBeInTheDocument()
+    const first = screen.getByRole('group', { name: 'First code' })
+    expect(within(first).getByText('The code will show up here in a moment.')).toBeInTheDocument()
   })
 
   it('stops reading once the sheet is closed, or the page is out of view', async () => {
@@ -727,6 +820,28 @@ describe('a setup code', () => {
     await act(() => vi.advanceTimersByTimeAsync(3000))
     expect(h.gets()).toBe(3)
     expect(screen.getByText('K7QD-2M9X')).toBeInTheDocument()
+  })
+
+  it('a field keyed like an object property is typed and sent as any other', async () => {
+    const user = userEvent.setup()
+    const fields: SetupField[] = [{ key: 'constructor', label: { en: 'Device name' }, type: 'text', required: true, set: false }]
+    const h = hub('diary', { get: () => json({ fields, configured: false }), put: () => json({ fields, configured: true }) })
+    sheet(diary, 'owner')
+    await user.click(await screen.findByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Fill in this field')).toBeInTheDocument()
+    expect(h.puts).toHaveLength(0)
+    await user.type(field('Device name'), 'Kitchen')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(h.puts).toHaveLength(1))
+    expect(h.puts[0].values).toEqual({ constructor: 'Kitchen' })
+  })
+
+  it('the footer of a step before the last says the service checks it on the next step, not "once you save"', async () => {
+    hub('notes', { get: () => json(atLogin()) })
+    sheet(notes)
+    expect(await screen.findByText(en['setup.footer.next'])).toBeInTheDocument()
+    expect(screen.queryByText(en['setup.footer'])).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument()
   })
 
   it('a step with a code and a field to type sends only the typed one', async () => {

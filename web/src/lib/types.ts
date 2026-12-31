@@ -207,6 +207,7 @@ export interface ManifestSetupField {
   required?: boolean
   step?: string
   help?: Record<string, string>
+  autocomplete?: string
 }
 
 /** contract.Manifest as JSON */

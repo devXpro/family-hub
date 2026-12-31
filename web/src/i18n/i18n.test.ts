@@ -112,5 +112,10 @@ describe('the 14 files of the hub’s own strings', () => {
       if (code === 'en' || code === 'ru' || !ALLOW_EMPTY_TRANSLATIONS) expect(empty).toEqual([])
       for (const [key, value] of own()) expect([key, value.includes('"')]).toEqual([key, false])
     })
+
+    it('words “needs setup” one way: the card’s badge, its setup row and the bundle’s row', () => {
+      const f = files[`./${code}.json`] ?? {}
+      expect([f['connect.setup.needed'], f['bundle.setup']]).toEqual([f['service.setup'], f['service.setup']])
+    })
   })
 })

@@ -56,3 +56,13 @@
     }
   }
 }
+
+/* Toasts on a phone sit over the tab bar, as the iPhone app's capsule does, so one never covers a page's large title
+   (the package puts them right under the navigation row, on the title). From 1024 px they stay bottom-right. The
+   package's Toaster is the app's only manual popover. Unlayered, so it wins over the package's utility classes. */
+@media (width < 1024px) {
+  [popover='manual'][aria-hidden='true'] {
+    top: auto;
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px);
+  }
+}

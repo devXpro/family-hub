@@ -434,7 +434,7 @@ export const PAIRING: Manifest = {
     { id: 'code', note: { en: 'On the phone, open the app, then Linked devices → Link with a code, and type this code.' } },
   ],
   setup: [
-    { key: 'phone', label: { en: 'Phone number' }, type: 'text', required: true, step: 'phone' },
+    { key: 'phone', label: { en: 'Phone number' }, type: 'text', required: true, step: 'phone', autocomplete: 'tel' },
     { key: 'pairing_code', label: { en: 'Pairing code' }, type: 'code', step: 'code', help: { en: 'It works for a few minutes. For a new one, start over.' } },
   ],
 }

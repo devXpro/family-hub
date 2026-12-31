@@ -1,7 +1,6 @@
 import {
   ActionSheet,
   api,
-  ApiError,
   Badge,
   Button,
   CardDivider,
@@ -33,7 +32,7 @@ import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
 import { setupFieldKnown } from '@/lib/forms'
 import { qk, useSetup } from '@/lib/queries'
 import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
-import { clearKeys, isCode, isPersonal, setupErrorText, stepFields, stepOf, waiting, waitMs, type StepAt } from '@/lib/setup'
+import { clearKeys, codeOf, isCode, isPersonal, SETUP_WAIT_FAILS, setupErrorText, stepFields, stepOf, turnedAway, waiting, waitMs, type StepAt } from '@/lib/setup'
 import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/types'
 
 // The setup form of one service (docs/SECURITY.md §4 "Setup"; DESIGN.md §8.4): the module's own fields, e.g. the
@@ -44,7 +43,8 @@ import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/typ
 // start over. A sealed field is encrypted here to the module's key; its plaintext leaves the form as soon as it is sent.
 // A code field is the module's short code, shown read-only with «Copy» and never sent; a step of only code fields waits
 // for something outside the hub (the code typed on another device): while the sheet is open it reads the setup again
-// every few seconds and offers "Check" (a PUT with no values); a read that finds it done shows the done line in place.
+// every few seconds and offers "Check" (one more read, a GET); a read that finds it done shows the done line in place,
+// whichever read it was. After SETUP_WAIT_FAILS failed reads in a row it stops and says so, with "Try again".
 
 export function SetupSheet({ module: m, open, onClose }: { module: AccountModule; open: boolean; onClose: () => void }) {
   const { t } = useTranslation()
@@ -73,8 +73,13 @@ function saved(qc: QueryClient, m: SetupTarget, state: SetupState) {
 function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: boolean; onDone: () => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  // Reads that failed in a row (a 429 aside, which only waits), counted once per read; a good read starts again at 0.
+  const [reads, setReads] = useState({ failures: 0, error: 0, data: 0 })
+  const failures = reads.failures
   // A waiting step is read again while the sheet is open and the page in view; any other step, or a done setup, is not.
-  const setup = useSetup(m.id, true, (s, err) => open && waitMs(m, s, err))
+  const setup = useSetup(m.id, true, (s, err) => open && waitMs(m, s, err, failures))
+  if (setup.dataUpdatedAt !== reads.data) setReads({ failures: 0, error: setup.errorUpdatedAt, data: setup.dataUpdatedAt })
+  else if (setup.errorUpdatedAt !== reads.error) setReads({ ...reads, error: setup.errorUpdatedAt, failures: failures + (turnedAway(setup.error) ? 0 : 1) })
   const at = setup.data && stepOf(m, setup.data)
   // A read that finds a waiting step done keeps the account in step, as a save does; the sheet shows the done line.
   const wasWaiting = useRef(false)
@@ -120,14 +125,42 @@ function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: b
   }
   return (
     <>
-      <StepForm key={at?.step.id ?? ''} module={m} state={state} at={at} slide={slide} onDone={onDone} />
+      <StepForm
+        key={at?.step.id ?? ''}
+        module={m}
+        state={state}
+        at={at}
+        slide={slide}
+        stalled={failures >= SETUP_WAIT_FAILS && waiting(m, state) ? setup.error : null}
+        onDone={onDone}
+      />
       {state.configured ? <Reset module={m} fields={fields} onDone={onDone} /> : at && at.index > 0 && <StartOver module={m} fields={fields} />}
     </>
   )
 }
 
-/** StepForm is the form of one step (or of the whole setup, without steps); a new step is a new form. */
-function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModule; state: SetupState; at?: StepAt; slide: number; onDone: () => void }) {
+/** own is a typed value of the form: its own entry only, never one an object inherits (a field keyed `constructor`). */
+const own = (values: Record<string, string>, key: string) => (Object.hasOwn(values, key) ? values[key] : undefined)
+
+/**
+ * StepForm is the form of one step (or of the whole setup, without steps); a new step is a new form. `stalled` is the
+ * last error once a waiting step stopped reading by itself.
+ */
+function StepForm({
+  module: m,
+  state,
+  at,
+  slide,
+  stalled,
+  onDone,
+}: {
+  module: AccountModule
+  state: SetupState
+  at?: StepAt
+  slide: number
+  stalled: Error | null
+  onDone: () => void
+}) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
@@ -139,7 +172,8 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
   // What the form itself has to say: the module's key changed under a sealed value, or it cannot be encrypted to.
   const [notice, setNotice] = useState<'key_expired' | 'bad_key'>()
   const fields = stepFields(m, state)
-  // A step of only code fields has nothing to type: its button is "Check", a PUT with no values (the module looks again).
+  // A step of only code fields has nothing to type: its button is "Check", one more read of the setup (a GET). Its answer
+  // lands where the sheet's own reads do, so a finished setup shows the same done line either way.
   const wait = waiting(m, state)
   const nameOf = (f: SetupField) => label(f.label, lang) || f.key
 
@@ -160,19 +194,23 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
         onDone()
       }
     },
-    // "Check" turned away (429 rate_limited) is no error: the step goes on waiting, and its reads go on.
-    onError: (err) => (wait && err instanceof ApiError && err.status === 429 ? undefined : toast(errorText(err, t), 'warning')),
+    onError: (err) => toast(errorText(err, t), 'warning'),
+  })
+  const check = useMutation({
+    mutationFn: () => qc.refetchQueries({ queryKey: qk.setup(m.id), exact: true }, { throwOnError: true }),
+    // Turned away (429 rate_limited) is no error: the step goes on waiting, and its reads go on.
+    onError: (err) => (turnedAway(err) ? undefined : toast(errorText(err, t), 'warning')),
   })
 
   const submit = async () => {
-    const need = fields.filter((f) => f.required && !f.set && !values[f.key]?.trim()).map((f) => f.key)
-    const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(values[f.key] ?? '') > MAX_SEALED_BYTES).map((f) => f.key)
+    const need = fields.filter((f) => f.required && !f.set && !own(values, f.key)?.trim()).map((f) => f.key)
+    const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(own(values, f.key) ?? '') > MAX_SEALED_BYTES).map((f) => f.key)
     setMissing(need)
     setTooLong(long)
     if (need.length > 0 || long.length > 0) return
     // Only this step's fields are sent, and of them only the filled ones; a code field never.
-    const v = Object.fromEntries(fields.filter((f) => !isCode(f) && values[f.key]?.trim()).map((f) => [f.key, values[f.key]]))
-    if (wait) return save.mutate({})
+    const v = Object.fromEntries(fields.filter((f) => !isCode(f) && own(values, f.key)?.trim()).map((f) => [f.key, values[f.key]]))
+    if (wait) return check.mutate()
     if (Object.keys(v).length === 0) return onDone()
     setNotice(undefined)
     const sealed = fields.filter((f) => f.type === 'sealed' && f.key in v).map((f) => f.key)
@@ -229,6 +267,19 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
             <p className="type-subheadline">{problem}</p>
           </div>
         )}
+        {stalled && (
+          <div role="alert" className="mb-5 flex gap-3 rounded-lg bg-fill p-3.5">
+            <CircleAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-warning" />
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-3">
+              <p className="type-subheadline">
+                {t('setup.wait.stalled')} {errorText(stalled, t)}
+              </p>
+              <Button variant="tinted" size="md" className="min-h-11" loading={check.isPending} onClick={() => check.mutate()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-col gap-5">
           {fields.map((f, i) => {
             if (isCode(f)) {
@@ -236,7 +287,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
                 <CodeField
                   key={f.key}
                   label={nameOf(f)}
-                  value={state.codes?.[f.key] || undefined}
+                  value={codeOf(state, f.key)}
                   hint={f.help ? label(f.help, lang) : undefined}
                   autoFocus={slide !== 0 && i === 0}
                 />
@@ -249,7 +300,7 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
                 field={f}
                 label={nameOf(f)}
                 badge={!f.required ? <Badge>{t('common.optional')}</Badge> : undefined}
-                value={values[f.key] ?? ''}
+                value={own(values, f.key) ?? ''}
                 onChange={(value) => setValues((v) => ({ ...v, [f.key]: value }))}
                 placeholder={f.set ? t('setup.placeholder.set') : undefined}
                 error={missing.includes(f.key) ? t('form.required') : tooLong.includes(f.key) ? t('setup.sealed.long') : undefined}
@@ -269,9 +320,9 @@ function StepForm({ module: m, state, at, slide, onDone }: { module: AccountModu
           })}
         </div>
       </motion.div>
-      <p className="mt-5 px-1 type-footnote text-label-2">{t(wait ? 'setup.footer.wait' : 'setup.footer')}</p>
+      <p className="mt-5 px-1 type-footnote text-label-2">{t(wait ? 'setup.footer.wait' : last ? 'setup.footer' : 'setup.footer.next')}</p>
       <SheetFooter>
-        <Button type="submit" form="setup-form" variant="filled" size="lg" loading={save.isPending}>
+        <Button type="submit" form="setup-form" variant="filled" size="lg" loading={save.isPending || check.isPending}>
           {t(wait ? 'setup.check' : last ? 'common.save' : 'common.next')}
         </Button>
       </SheetFooter>

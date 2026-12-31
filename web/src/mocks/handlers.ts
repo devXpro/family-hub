@@ -1572,7 +1572,9 @@ export const handlers = [
     const v = viewer() as MPerson
     const m = writable(v, params.id as string)
     if (!m) return fail(404, 'not_found', 'no such module')
-    // The linked phone's waiting step: each read is a look whether the code was typed on the phone.
+    // The linked phone's waiting step: each read is a look whether the code was typed on the phone. localStorage
+    // `fh.mock.setup-down` (a test hook) makes the module not answer while it waits.
+    if (m.id === 'pairing' && window.localStorage.getItem('fh.mock.setup-down') && personalOf(v, m.id).step === 'code') return fail(502, 'upstream', 'the module did not answer')
     if (m.id === 'pairing') {
       pairingRead(personalOf(v, m.id))
       save()
@@ -2038,7 +2040,7 @@ async function setupState(v: MPerson, moduleId: string): Promise<SetupState> {
   const key = fields.some((f) => f.type === 'sealed' && (!step || f.step === step.id)) ? await sealingKey() : undefined
   const errorText = s.error ? man?.setup_errors?.[s.error] : undefined
   return {
-    fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key], ...(f.step ? { step: f.step } : {}), ...(f.help ? { help: f.help } : {}) })),
+    fields: fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: !!f.required, set: !!s.set[f.key], ...(f.step ? { step: f.step } : {}), ...(f.help ? { help: f.help } : {}), ...(f.autocomplete ? { autocomplete: f.autocomplete } : {}) })),
     configured: own ? own.configured : configured(v.account, moduleId),
     ...(s.error ? { error: s.error } : {}),
     ...(step ? { step: step.id } : {}),

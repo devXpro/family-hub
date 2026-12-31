@@ -128,8 +128,11 @@ export const formReady = (fields: readonly { type: string; seal?: string }[] | n
 export function inputAttrs(field: { type: string; autocomplete?: string }) {
   const sealed = field.type === 'sealed'
   const token = field.autocomplete
+  // A phone number gets the phone's dial pad.
+  const tel = token === 'tel'
   return {
-    type: field.type === 'datetime' ? 'datetime-local' : undefined,
+    type: field.type === 'datetime' ? 'datetime-local' : tel ? 'tel' : undefined,
+    inputMode: tel ? 'tel' : undefined,
     secret: field.type === 'secret' || sealed,
     // Without a token the browser is told to keep out; a secret asks for a new password, never the hub's own.
     autoComplete: token ?? (field.type === 'secret' ? 'new-password' : 'off'),

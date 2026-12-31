@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next'
 
 // A short code the person reads and types somewhere else (a setup field of type `code`, CONTRACT.md "Setup codes"):
 // its label, the code large and monospaced, read-only (never an input, never sent), «Copy» that turns into «Copied»
-// for a moment, and the field's help under it. A screen reader hears the code spelled out, and a new one as it comes.
+// for a moment, and the field's help under it. The code itself cannot be selected: «Copy» is the one way to copy it.
+// A screen reader hears the code spelled out, and a new one as it comes.
 // Without a value yet (the module has not made one) it says so and «Copy» is off.
 
 export interface CodeFieldProps {
@@ -35,7 +36,7 @@ export function CodeField({ label, value, hint, autoFocus }: CodeFieldProps) {
         <div aria-live="polite" className="flex justify-center">
           {value ? (
             <>
-              <code aria-hidden dir="ltr" className="text-center font-mono text-[28px] leading-9 font-semibold tracking-[0.12em] [overflow-wrap:anywhere] text-label select-all">
+              <code aria-hidden dir="ltr" className="text-center font-mono text-[28px] leading-9 font-semibold tracking-[0.12em] [overflow-wrap:anywhere] text-label select-none">
                 {value}
               </code>
               <span className="sr-only">{[...value].join(' ')}</span>
