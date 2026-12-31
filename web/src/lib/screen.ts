@@ -65,12 +65,18 @@ export function targetOf(to: string): Target | undefined {
 export function warm(qc: QueryClient, to: string, lang: string) {
   const t = targetOf(to)
   if (!t) return
+  void (t.kind === 'page' ? import('@/features/tabs/RowPage') : import('@/features/tabs/ModuleTab'))
+  // A read that just failed is not repeated behind the person's back: the screen shows its error and its Retry.
+  const failed = (key: readonly unknown[], fresh: number) => {
+    const st = qc.getQueryState(key)
+    return st?.status === 'error' && Date.now() - st.errorUpdatedAt < fresh
+  }
   if (t.kind === 'page') {
-    void import('@/features/tabs/RowPage')
-    void qc.prefetchQuery(pageQuery(t.id, t.section, t.row, lang))
+    const q = pageQuery(t.id, t.section, t.row, lang)
+    if (!failed(q.queryKey, q.staleTime)) void qc.prefetchQuery(q)
   } else {
-    void import('@/features/tabs/ModuleTab')
-    void qc.prefetchQuery(docQuery(t.id, lang))
+    const q = docQuery(t.id, lang)
+    if (!failed(q.queryKey, q.staleTime)) void qc.prefetchQuery(q)
   }
 }
 

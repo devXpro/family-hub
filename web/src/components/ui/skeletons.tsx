@@ -1,4 +1,4 @@
-// The skeletons of the module screens (the owner's pick, 31.12: variant A, still bars; family-hub-flicker/mockups 05,
+// The skeletons of the module screens (the owner's pick, 31.12: variant A, still bars, as in the web mock-ups 05,
 // 06, 07). Each one has the exact shape of the screen it stands in for: the real cards, capsules and rows, with bars in
 // place of the words. A skeleton shows only after 150 ms and then for 300 ms at least (useSkeleton).
 

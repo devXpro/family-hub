@@ -211,6 +211,8 @@ export function docQuery(id: string, lang: string) {
     queryKey,
     queryFn: ({ client }: { client: QueryClient }) => readRevised<TabDocument>(client, queryKey, `/account/modules/${seg(id)}/tab`, { query: { lang } }),
     staleTime: DOC_FRESH_MS,
+    // The route's loader made the screen's read (lib/screen.ts hold): its answer, an error too, is the one the screen shows.
+    retryOnMount: false,
     structuralSharing: keepRev,
   }
 }
@@ -234,6 +236,7 @@ export function pageQuery(id: string, section: string, row: string, lang: string
     queryFn: ({ client }: { client: QueryClient }) =>
       readRevised<TabPage>(client, queryKey, `/account/modules/${seg(id)}/tab/page`, { query: { lang, section, row } }),
     staleTime: PAGE_FRESH_MS,
+    retryOnMount: false,
     structuralSharing: keepRev,
   }
 }

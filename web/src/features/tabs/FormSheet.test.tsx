@@ -623,7 +623,7 @@ describe('the newer field types', () => {
 })
 
 describe('the sheet’s header', () => {
-  it('is final from the first frame: a late form shows the card of bars and an inactive ✓, then its fields', async () => {
+  it('a late form shows the card of bars under the action’s title with an inactive ✓, then its title and fields in one step', async () => {
     let release: (r: Response) => void = () => undefined
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((r) => (release = r)))
     sheet()
@@ -632,16 +632,15 @@ describe('the sheet’s header', () => {
     expect(document.querySelectorAll('.fh-skeleton').length).toBeGreaterThan(0)
     release(json(formDef()))
     expect(await screen.findByLabelText('Site', {}, { timeout: 2000 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Add' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Add a login' })).toBeInTheDocument()
   })
 
   it('has Cancel on the left, the title, and the submit word on the right; no close cross and no bottom button', async () => {
     const user = userEvent.setup()
     hub({})
     const { onClose } = sheet()
-    // A form that comes after the sheet opened keeps the action's title: the bar never changes its words.
     await screen.findByLabelText('Site')
-    const title = screen.getByRole('heading', { name: 'Add' })
+    const title = screen.getByRole('heading', { name: 'Add a login' })
     const bar = title.parentElement as HTMLElement
     expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     const add = within(bar).getByRole('button', { name: 'Add' })

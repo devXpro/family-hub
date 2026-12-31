@@ -56,9 +56,9 @@ export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
   // The page held the form's read up to 300 ms before the sheet opened: a placeholder now shows at once, and for 300 ms
   // at least. The form's own title comes with its fields, in the same commit.
   const showSkeleton = useSkeleton(!!open && form.isPending, 0)
-  // The sheet's bar is final from its first frame: the form's own title when the form came before the sheet opened,
-  // else the action's title for as long as the sheet is open (never one word, then another).
-  const title = (shown?.early?.data && label(shown.early.data.title, lang)) || shown?.title || ''
+  // The form's own title comes with its fields, in one commit: while the card of bars stands in (a form that came after
+  // the 300 ms hold), the bar has the action's title.
+  const title = (!showSkeleton && form.data && label(form.data.title, lang)) || shown?.title || ''
   return (
     <ModalSheet open={!!open} onClose={onClose} title={title}>
       {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} skeleton={showSkeleton} onClose={onClose} onDone={onDone} onGone={onGone} />}
