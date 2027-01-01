@@ -1728,8 +1728,10 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
 - `GET /hub/v1/tab` (scope `tab`, `clt` `hub`, `acc`, `sub`, `name` and `role` of the person who looks) answers a
   `contract.TabDocument`, at most 256 KiB. `Accept-Language` carries one language tag, the language the person reads
   the hub in: write the texts in it, or in English. The hub asks when the person opens the tab, pulls to refresh,
-  comes back to it, or `refresh_after` seconds later while it is on screen. A person's reads are limited to 60 a
-  minute (burst 20); past that the hub answers its own 429 and does not ask you.
+  comes back to it, or `refresh_after` seconds later while it is on screen, and ahead of that: when an app starts or comes
+  back to the front it reads the tabs the person has, so that each is whole when it is opened. So a read does not mean that
+  the person looked: it has no side effect (marks nothing as seen). A person's reads are limited to 60 a minute (burst
+  20); past that the hub answers its own 429 and does not ask you.
 - `POST /hub/v1/tab/action` (scope `tab`, the same identity and `Accept-Language`, body `contract.TabActionRequest`) runs an action of a
   row of that document, as the person chose it, or an action of the whole document: then `section` and `row` are
   both `""` (`contract.ValidTabActionRequest` is the shape the hub lets through). The hub checks only the shape of the three ids and does not bind

@@ -147,21 +147,36 @@ Hub specifics:
 
 ### 4.1 Screen = one frame
 
-A person sees the old screen or the new one, whole. `web/tests/flicker.spec.ts` films every screen and checks it, in a
-phone's browser, on a fast and a slow network.
+A person sees the old screen or the new one, whole. Nothing of a screen comes in on its own: no row, no count, no badge, no
+icon, no button, no line of a header. It holds for every screen of the web app and of the iPhone app, and a screen does not
+see to it by itself: each app has one mechanism that draws them all.
 
-- **A tap** keeps the old screen, the pressed row lit, until the new screen's data and code are here: at most 300 ms (the
-  routes' loaders). Past that the new screen opens with a placeholder of its own shape.
-- **A placeholder** is still bars in the place of the text. It shows after 150 ms, at once when the old screen was held
-  already, and then stays at least 300 ms.
-- **Ahead of the tap:** the pages of the rows on screen in one batch, a tab on hover or press, and once the first screen
-  has settled the services page and the code of the module screens. A hover over a row reads nothing.
+**A screen names what it needs**, in one list: everything it draws and everything that decides whether something of it is
+drawn. "The hub has none of it" (a 404 of an older hub, a feature that is off) is an answer like any other. The screen is
+drawn when all of it is known, and a read of a screen changes it once, with all of it together.
+
+- **A tap** keeps the old screen, the pressed row lit, until the new screen can be drawn: at most 300 ms on the web, 150 ms
+  in the app, where the page then slides in. Past that the new screen comes with a placeholder of its own shape.
+- **A placeholder** is still bars in the screen's own shape (its sections, rows and tiles). It shows after 150 ms, at once
+  when the old screen was held already, and then stays at least 300 ms. No spinner stands in the place of a screen.
+- **Title, buttons and rows** hang on one value: they come together, also out of the placeholder.
+- **Ahead of the tap:** the app reads what the other tabs draw, and the pages right behind them, once the first screen is
+  there and when it comes back to the front; the pages of the rows on screen come in one batch. Nothing it reads ahead asks
+  the person to sign in again.
+- **The launch of the app** draws the last answers it kept, which hold the whole shape of a screen. It waits up to 600 ms
+  for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced.
 - **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
 - **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, the pressed control spins; the
   screen stays. A form that cannot be read opens as the reason and "Retry".
-- **Icons** of the tiles come together, in one frame.
-- **An action** changes the list and the page in one step. Only its button spins; the others wait without dimming.
-- **A refresh** never moves what is on screen.
+- **Newer data** that came by itself (a poll, the window in front again) changes a screen on show once, and as one picture:
+  the old one fades into the new one, no row slides. Nothing happens when nothing changed.
+- **What the person does** changes the screen once: the control moves at once, and everything that follows from it comes with
+  the hub's answer. A page or a sheet closes before the thing it shows is gone. Only the pressed button spins; the others
+  wait without dimming, and the spinner takes no room that was not there.
+
+The web: `web/src/lib/screen.ts`, filmed on every page by `web/tests/flicker.spec.ts`. The app:
+`ios/HubKit/Sources/HubKit/Screens` and `ios/FamilyHub/UI/Common/ScreenView.swift`, checked for every screen by
+`ScreensTests` and filmed by the `ios-film` workflow. A new screen is added to those lists first.
 
 ## 5. Layout
 
