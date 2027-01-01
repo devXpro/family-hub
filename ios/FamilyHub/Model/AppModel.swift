@@ -190,6 +190,12 @@ final class AppModel {
                               personName: signedIn.person.name, lastUsedAt: env.now())
         env.savedHubs.save(record)
         reloadHubs()
+        if let active, active.origin == origin, active.showsSignIn {
+            // Its sign-in page is the screen: the same hub goes on, so the page stays until the tabs can be drawn.
+            landOnLeftmost()
+            await active.signedIn(signedIn, as: record, document: document, api: api, showsNotice: showsNotice)
+            return
+        }
         let hub = ActiveHub(saved: record, model: self, document: document, api: api)
         active = hub
         landOnLeftmost()

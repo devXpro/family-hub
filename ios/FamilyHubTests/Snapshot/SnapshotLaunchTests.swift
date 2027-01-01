@@ -245,6 +245,22 @@ struct SnapshotLaunchTests {
         #expect(hub.data.isWhole(.bar) && hub.moduleTabs?.isEmpty == false)
     }
 
+    /// The hub's own website signs the person in (`AppConnectFlow`): the page that opened it stays too.
+    @Test func aSignInElsewhereGoesOnWithTheHubWhosePageIsTheScreen() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let app = await TestApp.make([fake])
+        let hub = try #require(app.model.active)
+        let (document, api, me) = (try #require(hub.document), try #require(hub.api), try #require(hub.me))
+        await hub.endSession(expired: false)
+        let shell = hub.shell
+        fake.nextSignIn(as: me.person.id)
+        let signedIn = try await fake.loginFinish(credential: Data())
+        await app.model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: false)
+        #expect(app.model.active === hub && hub.shell == shell, "the same page all the way")
+        #expect(hub.state == .ready && !hub.showsSignIn)
+        #expect(hub.saved.lastUsedAt == app.model.hubs.first?.lastUsedAt)
+    }
+
     @Test func whatIsNotTheHubsIsKnownAheadOfItsPages() async throws {
         let app = await TestApp.make([FakeHub(scenario: .default, stepUpFresh: true, origin: origin)])
         #expect(app.model.hubsWithSession == [origin], "the Hub page slides in whole")

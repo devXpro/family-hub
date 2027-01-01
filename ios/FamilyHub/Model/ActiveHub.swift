@@ -407,6 +407,9 @@ final class ActiveHub: Identifiable {
     /// - Parameter quiet: a retry of the full-screen "hub offline": the screen stays until there is an answer.
     func connect(quiet: Bool = false) async {
         guard let model else { return }
+        // Started while the iPhone is locked (a call's push): neither the session nor the snapshot can be read, and neither
+        // is gone because of that.
+        while !UIApplication.shared.isProtectedDataAvailable, !retired { try? await Task.sleep(for: .milliseconds(300)) }
         if !quiet, state == .starting, await startFromSnapshot() {
             async let checked: Void = revalidate()
             await open(within: Self.launchHold)
@@ -453,10 +456,12 @@ final class ActiveHub: Identifiable {
     /// After a sign-in or a registration on this hub's client: the person, the tabs, then the recovery notice.
     ///
     /// - Parameters:
+    ///   - record: the switcher's record when it was saved already.
     ///   - document: what the sign-in page read of the hub in this run, when this hub did not.
     ///   - api: the client the person signed in with.
-    func signedIn(_ signedIn: SignedIn, document: DiscoveryDocument? = nil, api: (any HubAPI)? = nil,
-                  showsNotice: Bool = true) async {
+    func signedIn(_ signedIn: SignedIn, as record: SavedHub? = nil, document: DiscoveryDocument? = nil,
+                  api: (any HubAPI)? = nil, showsNotice: Bool = true) async {
+        if let record { saved = record }
         if let document {
             self.document = document
             documentVerified = true
