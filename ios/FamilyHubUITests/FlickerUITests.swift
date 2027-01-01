@@ -77,7 +77,8 @@ final class FlickerUITests: XCTestCase {
         row.tap()
         let title = app.staticTexts.matching(identifier: "page.title").firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10), "the page opens")
-        XCTAssertTrue(app.buttons["page.edit"].exists, "«Edit» is there with the title")
+        // A cold page has its row's title over still bars, and «Edit» with the rest.
+        XCTAssertTrue(app.buttons["page.edit"].waitForExistence(timeout: 5), "«Edit» is there")
         XCTAssertTrue(app.buttons["page.edit"].isEnabled, "and works")
         // The probe's last lines (the skeleton's end) may land a moment after the title.
         UITestLaunch.pause(0.5)
@@ -111,8 +112,8 @@ final class FlickerUITests: XCTestCase {
         if let skeleton, let ready, let from = time(skeleton), let to = time(ready) {
             XCTAssertGreaterThanOrEqual(to - from, 295, "the skeleton stays at least 300 ms: \(lines)")
         }
-        XCTAssertEqual(phases(lines), ["preview", "skeleton", "ready"],
-                       "the row's header, the skeleton, the page: nothing in between: \(lines)")
+        XCTAssertEqual(phases(lines), ["skeleton", "ready"],
+                       "the push waited, so the page comes with its bars, then whole: nothing in between: \(lines)")
         assertNoFlash(probe(app))
     }
 

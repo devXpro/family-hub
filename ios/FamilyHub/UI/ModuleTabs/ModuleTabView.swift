@@ -252,6 +252,13 @@ private struct ModuleTabScreen: View {
     }
 }
 
+extension TabAction.Kind {
+    /// The live session of a tap on its way to the viewer (`AppModel.openingLive`): the tapped control spins in place.
+    func opens(_ target: LiveTarget?) -> Bool {
+        if case .live(let session) = self { session == target?.session } else { false }
+    }
+}
+
 /// One of the document's own actions, a button in the header: its form, or its question first, or sent at once. The
 /// question comes from the button itself, so that its popover points at it.
 private struct DocumentActionButton: View {
@@ -259,7 +266,9 @@ private struct DocumentActionButton: View {
     let model: ModuleTabModel
     /// The button's place, before the document.
     var isBar = false
+    @Environment(AppModel.self) private var app
 
+    private var opens: Bool { action.kind?.opens(app.openingLive) == true }
     private var asks: Bool { !isBar && model.confirmingDocument?.id == action.id }
 
     var body: some View {
@@ -273,9 +282,10 @@ private struct DocumentActionButton: View {
                 // The glyph is the label colour on the glass circle; only a sheet's enabled ✓ uses the accent.
                 Image(systemName: symbol)
                     .foregroundStyle(Color(.label))
+                    .spins(opens)
                     .accessibilityLabel(Text(verbatim: action.title))
             } else {
-                Text(verbatim: action.title)
+                Text(verbatim: action.title).spins(opens)
             }
         }
         .disabled(action.isHeld)
@@ -324,6 +334,12 @@ struct TabRowView: View {
     let model: ModuleTabModel
     let column: LeadColumn?
     @Environment(\.openScreen) private var openScreen
+    @Environment(AppModel.self) private var app
+
+    /// The live session of one of its actions is on its way: its «⋯» spins, without one its tile.
+    private var opensLive: Bool {
+        app.openingLive != nil && row.actions.contains { $0.kind?.opens(app.openingLive) == true }
+    }
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -351,7 +367,7 @@ struct TabRowView: View {
     private var key: String { "\(row.section).\(row.id)" }
 
     private var look: some View {
-        RowLook(row: row, column: column)
+        RowLook(row: row, column: column, spins: opensLive && !row.showsMore)
             // The list may move around it (an action's answer): its own words change at once, never through an ellipsis.
             .transaction(value: row) { $0.animation = nil }
             .accessibilityIdentifier("row.\(key)")
@@ -401,7 +417,7 @@ struct TabRowView: View {
             // pass that measures the text, so the «⋯» never moves in a second one.
             RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 content
-                RowMoreMenu(row: row, model: model)
+                RowMoreMenu(row: row, model: model, spins: opensLive)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -492,6 +508,7 @@ struct TitledRowActions: View {
 private struct RowMoreMenu: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
+    let spins: Bool
 
     private var key: String { "\(row.section).\(row.id)" }
 
@@ -502,6 +519,7 @@ private struct RowMoreMenu: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Color.label2)
+                .spins(spins)
                 // The glyph stops growing at the first accessibility size: the 44 pt target is enough there.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(minWidth: 44, minHeight: 44)
@@ -564,8 +582,9 @@ struct ShowAllRow: View {
 private struct RowLook: View {
     let row: TabScreen.Row
     let column: LeadColumn?
+    var spins = false
 
-    var body: some View { WholePointHeight { RowContent(row: row, column: column) } }
+    var body: some View { WholePointHeight { RowContent(row: row, column: column, spins: spins) } }
 }
 
 /// Its content, with the height rounded up to a whole point. A row of two text lines has a fractional height, and the
@@ -660,6 +679,8 @@ extension VerticalAlignment {
 struct RowContent: View {
     let row: TabScreen.Row
     let column: LeadColumn?
+    /// A spinner in the tile's place.
+    var spins = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.drawsBars) private var drawsBars
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
@@ -680,6 +701,7 @@ struct RowContent: View {
         AdaptiveHStack(alignment: .rowLead, spacing: 12) {
             if let column, row.lead != nil || row.emoji != nil || !typeSize.isAccessibilitySize {
                 RowLead(lead: row.lead, emoji: row.emoji, rowID: row.id, column: column)
+                    .spins(spins)
                     // Stacked above the title (accessibility sizes), the tile gets 8 pt more room under the card's top
                     // edge.
                     .padding(.top, typeSize.isAccessibilitySize ? 8 : 0)

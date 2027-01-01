@@ -12,6 +12,7 @@ struct AttentionCard: View {
     /// Nil for the card's place (`TabBars`).
     var model: ModuleTabModel?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @Environment(AppModel.self) private var app: AppModel?
 
     private var asks: Bool { model?.confirmingDocument?.id == attention.action.id }
 
@@ -54,6 +55,7 @@ struct AttentionCard: View {
                 }
                 .font(.body.weight(.semibold))
                 .skeletonLines(attention.isPlaceholder)
+                .spins(attention.action.kind?.opens(app?.openingLive) == true)
             }
             .buttonStyle(HubTintedButtonStyle(fill: true, height: 50))
             .accessibilityIdentifier("attention.action")
