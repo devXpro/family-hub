@@ -275,6 +275,14 @@ final class RowKeeper {
         if holds { seen.insert(key) }
         return seen.contains(key)
     }
+
+    /// The container's row has the line of its level's words: it is near its limit, or was since the page opened.
+    func keepsLevel(of c: ResourceContainer) -> Bool { once("level.\(c.name)", ResLevel(share: c.limitShare) != .ok) }
+
+    /// What the row's peak line says; nil: no line, the peak was never clearly above the moment's memory.
+    func peak(of c: ResourceContainer) -> Int? {
+        once("peak.\(c.name)", c.shownPeak != nil) ? c.peakMem1h ?? c.mem : nil
+    }
 }
 
 // MARK: Bars
