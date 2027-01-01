@@ -1,6 +1,7 @@
 // «Screen = one frame» for the module screens (SPEC.md): the person sees the old screen or the new one, whole.
 // - hold(): a route's loader keeps the old screen until the new one's data is in the cache, at most HOLD_MS;
-// - warm(): on intent (hover, press, focus) the screen's code and data are loaded ahead;
+// - warm(): on a press (and on a tab's hover or focus) the screen's code and data are loaded ahead; warmCode() is its
+//   code alone;
 // - prefetchPages(): right after a list, the pages of its visible rows come in one batch read (SPEC-API §2);
 // - applyAnswer(): an action's or a form's answer carries the new list and the row's new page (SPEC-API §3), so a tap
 //   is one request and one change on screen;
@@ -8,7 +9,7 @@
 
 import { api, seg } from '@devxpro/mcp-gatekeeper-ui'
 import type { QueryClient } from '@tanstack/react-query'
-import { docQuery, PAGE_FRESH_MS, pageQuery, tabDiscovery, tabDocKey, tabPageKey } from './queries'
+import { docQuery, PAGE_FRESH_MS, pageQuery, qk, tabDiscovery, tabDocKey, tabPageKey } from './queries'
 import { formsPath, type FormDef, type FormOpener } from './forms'
 import { revOfCopy, store } from './revs'
 import { previewOf, sectionsOf, type TabActionResult, type TabDocument, type TabPage, type TabPagesEntry, type TabRow } from './tabs'
@@ -28,6 +29,20 @@ let heldTooLongAt = -Infinity
  */
 export function heldTooLong() {
   return performance.now() - heldTooLongAt < 100
+}
+
+/** personOf is the person whose answers the cache holds: undefined after a sign-out or a lost session, which clear it. */
+const personOf = (qc: QueryClient) => qc.getQueryData<{ person?: { id?: string } }>(qk.me)?.person?.id
+
+/**
+ * samePerson is taken before a request whose answer this app puts into the cache (or on screen) by hand. Afterwards it
+ * says whether the person who asked is still the one signed in: a sign-out clears the cache without a reload, so an
+ * answer that arrives after it would show one person's page to the next. A query needs none of this: its late answer
+ * goes to a query the cache no longer has.
+ */
+export function samePerson(qc: QueryClient): () => boolean {
+  const who = personOf(qc)
+  return () => who !== undefined && personOf(qc) === who
 }
 
 type Query = Parameters<QueryClient['ensureQueryData']>[0]
@@ -59,13 +74,23 @@ export function targetOf(to: string): Target | undefined {
 }
 
 /**
+ * warmCode loads the code of the screen at `to`, and reads nothing: for the pointer over a row or the keyboard on it.
+ * Moving over a list must not spend the person's read limit, which all their devices share.
+ */
+export function warmCode(to: string) {
+  const t = targetOf(to)
+  if (!t) return
+  void (t.kind === 'page' ? import('@/features/tabs/RowPage') : import('@/features/tabs/ModuleTab'))
+}
+
+/**
  * warm loads what the screen at `to` needs before it opens: its code and its data (a copy read a moment ago is not
- * read again). For intent: the pointer over a link, a press starting, the keyboard on it.
+ * read again). For a press that starts, and for the few tabs of the bar also on hover and focus.
  */
 export function warm(qc: QueryClient, to: string, lang: string) {
   const t = targetOf(to)
   if (!t) return
-  void (t.kind === 'page' ? import('@/features/tabs/RowPage') : import('@/features/tabs/ModuleTab'))
+  warmCode(to)
   // A read that just failed is not repeated behind the person's back: the screen shows its error and its Retry.
   const failed = (key: readonly unknown[], fresh: number) => {
     const st = qc.getQueryState(key)
@@ -82,18 +107,24 @@ export function warm(qc: QueryClient, to: string, lang: string) {
 
 const early = new Map<string, { at: number; read: Promise<FormDef> }>()
 const EARLY_MS = 3_000
+/** A form read early belongs to the person who pressed: the next one on this page never gets it, or its prefill. */
+const earlyKey = (qc: QueryClient, id: string, form: string, o: FormOpener, lang: string) => JSON.stringify([personOf(qc), id, form, o.section, o.row, o.action, lang])
 
 /**
  * readFormEarly starts reading a form on a press (never on hover: each opening is a fresh form with its own key). The
- * read stays outside the query cache, so a closed form is never shown again; openForm takes it.
+ * read stays outside the query cache, so a closed form is never shown again; openForm takes it, and a form nobody
+ * opened is forgotten after EARLY_MS.
  */
-export function readFormEarly(id: string, form: string, opener: FormOpener, lang: string) {
-  const key = JSON.stringify([id, form, opener.section, opener.row, opener.action, lang])
+export function readFormEarly(qc: QueryClient, id: string, form: string, opener: FormOpener, lang: string) {
+  const key = earlyKey(qc, id, form, opener, lang)
   const held = early.get(key)
   if (held && performance.now() - held.at < EARLY_MS) return
   const read = api.get<FormDef>(formsPath(id, form), { query: { lang, ...opener } })
   read.catch(() => undefined)
   early.set(key, { at: performance.now(), read })
+  setTimeout(() => {
+    if (early.get(key)?.read === read) early.delete(key)
+  }, EARLY_MS)
 }
 
 /** EarlyForm is what openForm hands the sheet: the form itself when it came in time, else the read still on its way. */
@@ -108,9 +139,9 @@ export interface EarlyForm {
  * most HOLD_MS (the screen stays meanwhile): the sheet then opens with its fields and its ✓ from its first frame, and
  * nothing is read twice.
  */
-export async function openForm(id: string, form: string, opener: FormOpener, lang: string): Promise<EarlyForm> {
-  const key = JSON.stringify([id, form, opener.section, opener.row, opener.action, lang])
-  readFormEarly(id, form, opener, lang)
+export async function openForm(qc: QueryClient, id: string, form: string, opener: FormOpener, lang: string): Promise<EarlyForm> {
+  const key = earlyKey(qc, id, form, opener, lang)
+  readFormEarly(qc, id, form, opener, lang)
   const read = early.get(key)?.read
   early.delete(key)
   let data: FormDef | undefined
@@ -147,7 +178,8 @@ export function visibleRows(doc: TabDocument, section: string | undefined, hasPa
 /**
  * prefetchPages reads the pages of `rows` of module id in one batch read (a hub with `tab_pages_batch`): a page the
  * cache holds fresh is skipped, one it holds goes with its rev (`same` keeps it, refreshed). Gone rows leave the cache;
- * an entry that failed is left as it is (no second read now). Never throws.
+ * an entry that failed is left as it is (no second read now). An answer that comes after the person signed out is
+ * dropped, and so is the entry of a page that changed here meanwhile: this read began before that. Never throws.
  */
 export async function prefetchPages(qc: QueryClient, id: string, lang: string, rows: { section: string; row: string }[]) {
   const discovery = qc.getQueryData<{ tab_pages_batch?: boolean }>(tabDiscovery.queryKey)
@@ -159,9 +191,13 @@ export async function prefetchPages(qc: QueryClient, id: string, lang: string, r
     return !s?.data || s.isInvalidated || now - s.dataUpdatedAt > PAGE_FRESH_MS
   })
   if (want.length === 0) return
+  const still = samePerson(qc)
   const q = new URLSearchParams({ lang })
+  const asked = new Map<string, unknown>()
   for (const { section, row } of want.slice(0, BATCH_MAX)) {
-    const rev = revOfCopy(qc.getQueryData(tabPageKey(id, section, row, lang)))
+    const held = qc.getQueryData(tabPageKey(id, section, row, lang))
+    asked.set(`${section}/${row}`, held)
+    const rev = revOfCopy(held)
     q.append('row', rev ? `${section}/${row}/${rev}` : `${section}/${row}`)
   }
   let res: { pages?: TabPagesEntry[] } | undefined
@@ -171,8 +207,10 @@ export async function prefetchPages(qc: QueryClient, id: string, lang: string, r
     // A limit, an older module set-up, the module down: the pages are read when opened, as before.
     return
   }
+  if (!still()) return
   for (const e of res?.pages ?? []) {
     const key = tabPageKey(id, e.section, e.row, lang)
+    if (qc.getQueryData(key) !== asked.get(`${e.section}/${e.row}`)) continue
     if (e.status === 'page' && e.page) store(qc, key, e.page, e.rev)
     else if (e.status === 'same') {
       const held = qc.getQueryData<TabPage>(key)
@@ -184,7 +222,8 @@ export async function prefetchPages(qc: QueryClient, id: string, lang: string, r
 /**
  * applyAnswer puts an action's or a form's answer into the cache in one go: the new list (with its rev) and, for a row,
  * its new page (with its rev). It says what came for the row: its page, `gone`, or nothing (an older hub, or the hub's
- * read of the page failed: the caller reads it itself).
+ * read of the page failed: the caller reads it itself). The caller checks samePerson first: the answer may come after a
+ * sign-out.
  */
 export function applyAnswer(qc: QueryClient, id: string, lang: string, opener: { section: string; row: string }, res: TabActionResult | undefined): 'page' | 'gone' | 'none' {
   if (res?.document) store(qc, tabDocKey(id, lang), res.document, res.document_rev)

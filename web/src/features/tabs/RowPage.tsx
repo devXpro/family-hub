@@ -30,7 +30,7 @@ import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { applyAnswer, heldTooLong, openForm, readFormEarly, seedRow } from '@/lib/screen'
+import { applyAnswer, heldTooLong, openForm, readFormEarly, samePerson, seedRow } from '@/lib/screen'
 import {
   actionKind,
   badgeClass,
@@ -146,12 +146,14 @@ function RowPageScreen() {
   }
 
   const run = async (action: TabAction) => {
+    const still = samePerson(qc)
     setBusy(true)
     setRunning(action.id)
     try {
       const res = await api.post<TabActionResult | undefined>(`/account/modules/${seg(id)}/tab/action`, { section, row, action: action.id }, { query: { lang, page: 1 } })
-      await settle(res)
+      if (still()) await settle(res)
     } catch (e) {
+      if (!still()) return
       toast(isApiError(e, 'action_refused') ? e.message : errorText(e, t), 'warning')
       if (isApiError(e) && (e.status === 403 || e.status === 404)) await reload()
     } finally {
@@ -195,7 +197,7 @@ function RowPageScreen() {
       // The sheet opens with its fields: the form is read first (at most 300 ms), the page stays meanwhile.
       const form = action.form
       const opener = { section, row, action: action.id }
-      void openForm(id, form, opener, lang).then((early) => setForm({ module: id, form, title: action.title, opener, early }))
+      void openForm(qc, id, form, opener, lang).then((early) => setForm({ module: id, form, title: action.title, opener, early }))
     } else if (action.confirm) setAsking({ action })
     else void run(action)
   }
@@ -207,7 +209,7 @@ function RowPageScreen() {
 
   /** pressed starts reading a form on a press, so the sheet that opens on the tap has its fields. */
   const pressed = (action: TabAction) => {
-    if (action.form && actionKind(action) === 'form') readFormEarly(id, action.form, { section, row, action: action.id }, lang)
+    if (action.form && actionKind(action) === 'form') readFormEarly(qc, id, action.form, { section, row, action: action.id }, lang)
   }
 
   // While the skeleton shows, the page waits for it to end (it never flashes); the toolbar's «Edit» comes with the body.

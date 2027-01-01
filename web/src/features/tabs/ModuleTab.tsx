@@ -28,7 +28,7 @@ import { Navigate, useParams, useSearchParams } from 'react-router'
 import { InlineTitle, PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
-import { applyAnswer, heldTooLong, openForm, prefetchPages, visibleRows } from '@/lib/screen'
+import { applyAnswer, heldTooLong, openForm, prefetchPages, samePerson, visibleRows } from '@/lib/screen'
 import {
   actionKind,
   hasAnyPage,
@@ -146,6 +146,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   }, [data, pagesHere, section, qc, id, lang])
 
   const run = async ({ section: sectionId, row, action }: Pick) => {
+    const still = samePerson(qc)
     setBusy(true)
     try {
       // `page=1`: a row's action brings the row's page back too, so the page is ready when it is opened next.
@@ -154,10 +155,12 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
         { section: sectionId, row, action: action.id },
         { query: { lang, ...(row && { page: 1 }) } },
       )
+      if (!still()) return
       applyAnswer(qc, id, lang, { section: sectionId, row }, res)
       if (!res?.document) await qc.invalidateQueries({ queryKey: key })
       done(res)
     } catch (err) {
+      if (!still()) return
       // A refusal carries the module's own sentence; anything else the hub's words.
       toast(isApiError(err, 'action_refused') ? err.message : errorText(err, t), 'warning')
       // The row or the tab may be gone meanwhile: read it again.
@@ -195,7 +198,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
       // The sheet opens with its fields: the form is read first (at most 300 ms), the screen stays meanwhile.
       const form = pick.action.form
       const opener = { section: pick.section, row: pick.row, action: pick.action.id }
-      void openForm(id, form, opener, lang).then((early) => setForm({ module: id, form, title: pick.action.title, opener, early }))
+      void openForm(qc, id, form, opener, lang).then((early) => setForm({ module: id, form, title: pick.action.title, opener, early }))
     } else if (pick.action.confirm) setAsking(pick)
     else void run(pick)
   }

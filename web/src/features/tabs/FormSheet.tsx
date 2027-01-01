@@ -20,7 +20,7 @@ import { FormSkeleton } from '@/components/ui/skeletons'
 import { ChoiceField, EmojiField, FormCard, HeaderRow, PeopleField, TextareaField, TextRow } from '@/components/ui/form-fields'
 import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
-import type { EarlyForm } from '@/lib/screen'
+import { samePerson, type EarlyForm } from '@/lib/screen'
 import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
 
 // A module's form in a sheet (docs/CONTRACT.md "Forms", DESIGN.md §8.9): the fields of the manifest's form with the
@@ -164,6 +164,7 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
     if (long.length > 0) return focusField(long[0])
     setProblem(undefined)
     setPending(true)
+    const still = samePerson(qc)
     // A sealed value's plaintext leaves the form here, whatever happens next. It lives on in this call only, so that a
     // key the module has replaced meanwhile (key_expired) is answered once with a fresh key, without typing it again.
     const typed = values
@@ -172,7 +173,8 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
       let key = form.key
       for (let attempt = 0; ; attempt++) {
         try {
-          return onDone(await post(await prepare(typed, key)))
+          const res = await post(await prepare(typed, key))
+          return still() ? onDone(res) : undefined
         } catch (err) {
           const expired = isApiError(err, 'form_refused') && err.details.code === 'key_expired'
           if (!expired || attempt > 0) throw err
@@ -181,6 +183,8 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
         }
       }
     } catch (err) {
+      // Signed out meanwhile: the answer is not the next person's to see.
+      if (!still()) return
       if (err instanceof SealError) {
         // No key, or one a browser must not encrypt to: nothing was sent. A fresh form may bring a good one.
         setProblem({ text: t('setup.sealed.bad_key') })

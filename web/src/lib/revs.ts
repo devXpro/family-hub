@@ -32,11 +32,15 @@ export function keepRev(old: unknown, next: unknown): unknown {
 
 /**
  * readRevised reads a document with the rev of the copy cached under `key`: on 304 the cached copy itself comes back
- * (the same object, so nothing on screen changes), else the new one with its rev.
+ * (the same object, so nothing on screen changes), else the new one with its rev. A copy that came into the cache
+ * meanwhile wins over this answer.
  */
 export async function readRevised<T>(client: QueryClient, key: QueryKey, path: string, opts: RequestOptions): Promise<T> {
   const held = client.getQueryData<T>(key)
   const r = await api.getRevised<T>(path, revOfCopy(held), opts)
+  // An action's answer, or a batch, put a copy here while this read was on its way: this read began before it.
+  const now = client.getQueryData<T>(key)
+  if (now !== undefined && now !== held) return now
   if (!r.same) return remember(r.data, r.rev)
   if (held !== undefined) return held
   // The copy left the cache while the answer was on its way: one ordinary read.

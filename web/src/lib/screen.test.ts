@@ -6,7 +6,7 @@ import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { docQuery, pageQuery, tabDiscovery, tabDocKey, tabPageKey } from './queries'
 import { revOfCopy } from './revs'
-import { applyAnswer, hold, heldTooLong, prefetchPages, seedRow, targetOf, visibleRows } from './screen'
+import { applyAnswer, hold, heldTooLong, openForm, prefetchPages, readFormEarly, samePerson, seedRow, targetOf, visibleRows, warm, warmCode } from './screen'
 import type { TabDocument, TabPage } from './tabs'
 
 // The data side of «screen = one frame»: revisions (304 keeps the copy), batch pages, the page in answers, the hold.
@@ -31,7 +31,21 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** A cache with somebody signed in (the shell has read /api/me before any module screen is drawn). */
+const client = (who = 'alice') => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  signIn(qc, who)
+  return qc
+}
+const signIn = (qc: QueryClient, who: string) => qc.setQueryData(['me'], { person: { id: who } })
+/** An answer that comes when the test says so. */
+const later = () => {
+  let go!: (r: Response) => void
+  const answer = new Promise<Response>((r) => {
+    go = r
+  })
+  return { answer, go }
+}
 const header = (n: number, name: string) => (fetchMock.mock.calls[n][1]?.headers as Record<string, string>)[name]
 
 describe('revisions', () => {
@@ -125,6 +139,106 @@ describe('batch pages', () => {
     expect(visibleRows(DOC, 'logins', has).map((r) => r.row)).toEqual(['l1', 'l2', 'l3', 'l4'])
     const many: TabDocument = { version: 1, sections: [{ id: 's', title: 'S', rows: Array.from({ length: 30 }, (_, i) => ({ id: `r${i}`, title: 'r', page: true })) }] }
     expect(visibleRows(many, undefined, has)).toHaveLength(20)
+  })
+})
+
+describe('an answer that comes too late', () => {
+  const L1 = { section: 'logins', row: 'l1' }
+  const KEY = tabPageKey('vault', 'logins', 'l1', 'en')
+  const entry = (title: string, rev: string) => json({ pages: [{ ...L1, status: 'page', rev, page: { version: 1, title } }] })
+  const on = (qc: QueryClient) => qc.setQueryData(tabDiscovery.queryKey, { tab_pages: true, tab_pages_batch: true })
+
+  it('a batch answered after the sign-out never reaches the next person', async () => {
+    const qc = client('alice')
+    on(qc)
+    const slow = later()
+    fetchMock.mockReturnValueOnce(slow.answer)
+    const batch = prefetchPages(qc, 'vault', 'en', [L1])
+    qc.clear() // the sign-out clears the cache, without a reload
+    signIn(qc, 'bella')
+    slow.go(entry('Alice’s page', 'a1'))
+    await batch
+    expect(qc.getQueryData(KEY)).toBeUndefined()
+  })
+
+  it('samePerson: true while the one who asked is signed in, false after a sign-out and for the next person', () => {
+    const qc = client('alice')
+    const still = samePerson(qc)
+    expect(still()).toBe(true)
+    signIn(qc, 'alice')
+    expect(still()).toBe(true)
+    qc.clear()
+    expect(still()).toBe(false)
+    signIn(qc, 'bella')
+    expect(still()).toBe(false)
+    expect(samePerson(new QueryClient())()).toBe(false)
+  })
+
+  it('a batch that began before an action keeps the page of its answer, for `page`, `same` and `gone`', async () => {
+    for (const old of [entry('before', 'r1'), json({ pages: [{ ...L1, status: 'same', rev: 'r1' }] }), json({ pages: [{ ...L1, status: 'gone' }] })]) {
+      const qc = client()
+      on(qc)
+      applyAnswer(qc, 'vault', 'en', L1, { page: { version: 1, title: 'before' }, page_rev: 'r1' })
+      await qc.invalidateQueries({ queryKey: KEY })
+      const slow = later()
+      fetchMock.mockReturnValueOnce(slow.answer)
+      const batch = prefetchPages(qc, 'vault', 'en', [L1])
+      applyAnswer(qc, 'vault', 'en', L1, { page: { version: 1, title: 'after' }, page_rev: 'r2' })
+      slow.go(old)
+      await batch
+      const held = qc.getQueryData<TabPage>(KEY)
+      expect(held?.title).toBe('after')
+      expect(revOfCopy(held)).toBe('r2')
+    }
+  })
+
+  it('a page read that began before an action keeps the page of its answer', async () => {
+    const qc = client()
+    const slow = later()
+    fetchMock.mockReturnValueOnce(slow.answer)
+    const read = qc.fetchQuery(pageQuery('vault', 'logins', 'l1', 'en'))
+    applyAnswer(qc, 'vault', 'en', L1, { page: { version: 1, title: 'after' }, page_rev: 'r2' })
+    slow.go(json({ version: 1, title: 'before' }, { ETag: '"r1"' }))
+    expect((await read).title).toBe('after')
+    const held = qc.getQueryData<TabPage>(KEY)
+    expect(held?.title).toBe('after')
+    expect(revOfCopy(held)).toBe('r2')
+  })
+
+  it('a form read on a press is the presser’s alone, and is forgotten when nobody opens it', async () => {
+    vi.useFakeTimers()
+    try {
+      const opener = { section: 'logins', row: 'l1', action: 'edit' }
+      const form = (value: string) => json({ id: 'edit', fields: [{ key: 'u', value }] })
+      fetchMock.mockResolvedValueOnce(form('Alice’s prefill')).mockResolvedValueOnce(form('Bella’s')).mockResolvedValueOnce(form('fresh'))
+      readFormEarly(client('alice'), 'vault', 'edit', opener, 'en')
+      const bella = client('bella')
+      expect((await openForm(bella, 'vault', 'edit', opener, 'en')).data?.fields?.[0].value).toBe('Bella’s')
+      const alice = client('alice')
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect((await openForm(alice, 'vault', 'edit', opener, 'en')).data?.fields?.[0].value).toBe('fresh')
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('intent', () => {
+  const old = (qc: QueryClient, row: string) => qc.setQueryData(tabPageKey('vault', 'logins', row, 'en'), PAGE, { updatedAt: Date.now() - 11_000 })
+
+  it('the pointer over a whole list reads nothing; a press reads the one page', async () => {
+    const qc = client()
+    fetchMock.mockImplementation(() => Promise.resolve(json(PAGE, { ETag: '"r"' })))
+    for (let i = 0; i < 25; i++) {
+      old(qc, `l${i}`)
+      warmCode(`/tab/vault/logins/l${i}`)
+    }
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetchMock).not.toHaveBeenCalled()
+    warm(qc, '/tab/vault/logins/l7', 'en')
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(String(fetchMock.mock.calls[0][0])).toContain('row=l7')
   })
 })
 
