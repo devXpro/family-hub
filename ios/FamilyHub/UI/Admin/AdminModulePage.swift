@@ -76,6 +76,7 @@ struct ModuleView: View {
     }
 
     private func confirm(_ action: AdminStore.Action) {
+        guard nav.starting == nil else { return }
         confirming = store.module(id).map { Confirming(action: action, module: $0) }
     }
 
@@ -121,9 +122,9 @@ struct ModuleView: View {
         if store.resources != nil { ModuleResourcesSection(moduleID: module.id, keeper: keeper) }
         manageSection(module)
         Section {
-            Button(role: .destructive) { nav.sheet = .remove(module) } label: {
+            Button(role: .destructive) { if nav.starting == nil { nav.sheet = .remove(module) } } label: {
                 AdaptiveHStack(spacing: 12) {
-                    IconTile(symbol: "trash.fill", color: .red)
+                    IconTile(symbol: "trash.fill", color: .red).spins(nav.starts(.remove, on: id))
                     Text(L.Admin.moduleRemove(module.shownName))
                 }
             }
@@ -153,7 +154,7 @@ struct ModuleView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L.Admin.moduleFailedTitle(name)).font(.headline)
                 Text(L.Admin.moduleFailedText).font(.subheadline).foregroundStyle(Color.secondary)
-                Button { confirm(.start) } label: { Text(L.Admin.moduleStart) }
+                Button { confirm(.start) } label: { Text(L.Admin.moduleStart).spins(nav.starts(.start, on: id)) }
                     .buttonStyle(.glass).tint(.accentColor).controlSize(.small).padding(.top, 4)
             }
         }
@@ -250,16 +251,22 @@ struct ModuleView: View {
             }
             if module.state.isRunning {
                 Button { confirm(.stop) } label: {
-                    HStack(spacing: 12) { IconTile(symbol: "stop.fill", color: Color(tile: .gray)); Text(L.Admin.moduleStop).foregroundStyle(Color.primary) }
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "stop.fill", color: Color(tile: .gray)).spins(nav.starts(.stop, on: id))
+                        Text(L.Admin.moduleStop).foregroundStyle(Color.primary)
+                    }
                 }
             } else {
                 Button { confirm(.start) } label: {
-                    HStack(spacing: 12) { IconTile(symbol: "play.fill", color: Color(tile: .green)); Text(L.Admin.moduleStart).foregroundStyle(Color.primary) }
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "play.fill", color: Color(tile: .green)).spins(nav.starts(.start, on: id))
+                        Text(L.Admin.moduleStart).foregroundStyle(Color.primary)
+                    }
                 }
             }
             Button { confirm(.rollback) } label: {
                 AdaptiveHStack(spacing: 12) {
-                    IconTile(symbol: "arrow.counterclockwise", color: Color(tile: .purple))
+                    IconTile(symbol: "arrow.counterclockwise", color: Color(tile: .purple)).spins(nav.starts(.rollback, on: id))
                     Text(L.Admin.moduleRollback).foregroundStyle(Color.primary)
                 }
             }

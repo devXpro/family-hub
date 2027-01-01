@@ -110,6 +110,15 @@ struct AdminLogicTests {
         #expect(rows.map(\.look) == [.done, .running, .pending])
     }
 
+    @Test func aJobThatWaitsInLineSaysSoInItsFirstStepAndHasNoOtherRow() {
+        let steps: [(String, JobState)] = [("fetch", .queued), ("build", .queued)]
+        let waiting = job(.queued, steps).stepRows
+        #expect(waiting.map(\.waitsInLine) == [true, false])
+        let running = job(.running, steps).stepRows
+        #expect(!running.contains { $0.waitsInLine } && running.map(\.id) == waiting.map(\.id))
+        #expect(job(.queued, []).stepRows.isEmpty)
+    }
+
     @Test func aFailedJobFailsAtItsFirstUnfinishedStepAndLeavesTheRestPending() {
         let rows = job(.failed, [("fetch", .succeeded), ("build", .queued), ("swap", .queued)]).stepRows
         #expect(rows.map(\.look) == [.done, .failed, .pending])

@@ -35,23 +35,31 @@ final class JobModel {
 
     /// Reads the job until it ends; stops on an error (the screen offers «Повторить») and when its task is cancelled.
     func run(on hub: ActiveHub) async {
-        error = nil
         while outcome == nil, !Task.isCancelled {
-            do {
-                let fresh = try await hub.call { try await $0.job(id: id) }
-                if fresh.isDone {
-                    await onEnd?(fresh)
-                    withAnimation(.calmChange) { job = fresh }
-                    return
-                }
-                if fresh != job { job = fresh }
-            } catch is CancellationError {
-                return
-            } catch {
-                self.error = error
-                return
-            }
+            guard await read(on: hub) else { return }
             try? await Task.sleep(for: interval)
+        }
+    }
+
+    /// Reads the job once; false when there is nothing to wait for: it ended, or the read failed. What is shown stays until
+    /// the answer.
+    @discardableResult
+    func read(on hub: ActiveHub) async -> Bool {
+        do {
+            let fresh = try await hub.call { try await $0.job(id: id) }
+            if fresh.isDone { await onEnd?(fresh) }
+            error = nil
+            if fresh.isDone {
+                withAnimation(.calmChange) { job = fresh }
+            } else if fresh != job {
+                job = fresh
+            }
+            return !fresh.isDone
+        } catch is CancellationError {
+            return false
+        } catch {
+            self.error = error
+            return false
         }
     }
 }
@@ -109,13 +117,12 @@ struct JobProgressView: View {
             }
             .listRowBackground(Color.clear)
         }
-        if job.state == .queued {
-            Section { Text(L.Admin.jobQueued).foregroundStyle(Color.secondary) }
-        }
         let rows = job.stepRows
         if rows.isEmpty {
             if job.state != .succeeded {
-                Section { Text(L.Admin.jobWaiting).foregroundStyle(Color.secondary) }
+                Section {
+                    Text(job.state == .queued ? L.Admin.jobQueued : L.Admin.jobWaiting).foregroundStyle(Color.secondary)
+                }
             }
         } else {
             Section {
@@ -175,6 +182,13 @@ private struct StepRowView: View {
                 } else if let detail = row.step.detail, !detail.isEmpty, row.look != .pending {
                     Text(verbatim: detail).font(.footnote).foregroundStyle(Color.secondary)
                 }
+            }
+            // The name keeps its line: the words beside it give way.
+            .layoutPriority(1)
+            if row.waitsInLine {
+                Spacer(minLength: 8)
+                Text(L.Admin.jobQueued).font(.footnote).foregroundStyle(Color.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .accessibilityElement(children: .combine)

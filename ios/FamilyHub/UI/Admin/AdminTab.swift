@@ -62,8 +62,13 @@ final class AdminNav {
     var sheet: AdminSheet?
     /// An action's error, for `errorAlert`.
     var error: (any Error)?
+    /// The action that waits for the hub to take it, from the tap to its job's sheet, and its module: one at a time.
+    private(set) var starting: (kind: JobKind, moduleID: String)?
 
     init(store: AdminStore) { self.store = store }
+
+    /// The row of this action spins.
+    func starts(_ kind: JobKind, on id: String) -> Bool { starting?.kind == kind && starting?.moduleID == id }
 
     /// Replaces the page on top (a finished install gives way to the module it made).
     func replaceTop(with route: AdminRoute) {
@@ -77,13 +82,16 @@ final class AdminNav {
 
     /// A6: starts, stops or rolls back a module, with its job in the sheet.
     func run(_ action: AdminStore.Action, _ module: AdminModule) async {
+        guard starting == nil else { return }
+        let kind: JobKind = switch action {
+        case .start: .start
+        case .stop: .stop
+        case .rollback: .rollback
+        }
+        starting = (kind, module.id)
+        defer { starting = nil }
         do {
             let started = try await store.run(action, on: module)
-            let kind: JobKind = switch action {
-            case .start: .start
-            case .stop: .stop
-            case .rollback: .rollback
-            }
             sheet = .job(JobRun(job: started, kind: kind, moduleID: module.id, moduleName: module.shownName))
         } catch is CancellationError {
         } catch {
@@ -93,10 +101,14 @@ final class AdminNav {
 
     /// A9: removes a module, with its job in the sheet when there is something to do.
     func remove(_ module: AdminModule, wipe: Bool) async {
+        guard starting == nil else { return }
+        starting = (.remove, module.id)
+        defer { starting = nil }
         do {
             if let started = try await store.remove(module, wipe: wipe) {
                 sheet = .job(JobRun(job: started, kind: .remove, moduleID: module.id, moduleName: module.shownName))
             } else {
+                starting = nil
                 await removed(module.id)
             }
         } catch is CancellationError {
