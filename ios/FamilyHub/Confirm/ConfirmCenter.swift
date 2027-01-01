@@ -18,6 +18,10 @@ final class ConfirmCenter {
     private(set) var pending: [PendingConfirm] = []
     /// The hub `pending` is of.
     private(set) var pendingOrigin: HubOrigin?
+    /// What the banner shows of them: not the one on screen in a form's sheet, nor what a form's sheet may take itself.
+    private(set) var banner: [PendingConfirm] = []
+    /// A pairing form's sheet that was sent: its module's confirmations wait for it, but those that waited before.
+    @ObservationIgnored private var asking: (form: UUID, module: String, prior: Set<String>)?
 
     /// Takes a confirmation off the banner when its time is up.
     @ObservationIgnored private var expiry: Task<Void, Never>?
@@ -165,13 +169,30 @@ final class ConfirmCenter {
     private(set) var shownInPlace: String?
 
     /// A form's sheet shows this confirmation.
-    func showInPlace(_ id: String) { shownInPlace = id }
+    func showInPlace(_ id: String) {
+        shownInPlace = id
+        drawBanner()
+    }
+
+    /// A pairing form is sent: until its sheet is gone (`formGone`) no banner comes for its module, as the sheet may show
+    /// the confirmation itself. What the banner says already stays, and pushes keep their own rule (`arrivedInFront`).
+    func formAsks(_ form: UUID, module: String) {
+        asking = (form, module, Set(pending.filter { $0.module == module }.map(\.id)))
+    }
+
+    /// The form was not taken, or its sheet is gone: what it left open comes to the banner.
+    func formGone(_ form: UUID) {
+        guard asking?.form == form else { return }
+        asking = nil
+        drawBanner()
+    }
 
     /// A form's sheet closed with its confirmation: its pushes show again, and the screens read again.
     func endInPlace(_ id: String) {
         guard shownInPlace == id else { return }
         shownInPlace = nil
         closedCount += 1
+        drawBanner()
     }
 
     /// A confirmation's push arrived while the app is in front: true when it shows no banner, only because this very
@@ -198,7 +219,8 @@ final class ConfirmCenter {
 
     private func decided(_ ref: PushConfirmRef) {
         // What the person did: the banner moves away.
-        withAnimation(.calmChange) { pending.removeAll { $0.id == ref.id && pendingOrigin == ref.origin } }
+        pending.removeAll { $0.id == ref.id && pendingOrigin == ref.origin }
+        drawBanner { withAnimation(.calmChange, $0) }
     }
 
     // MARK: The banner
@@ -220,6 +242,8 @@ final class ConfirmCenter {
         expiry?.cancel()
         pending = []
         pendingOrigin = nil
+        asking = nil
+        banner = []
     }
 
     private func show(_ open: [PendingConfirm], of hub: ActiveHub) {
@@ -232,12 +256,19 @@ final class ConfirmCenter {
                 show(pending.filter(isOpen), of: hub)
             }
         }
-        guard open != pending || pendingOrigin != hub.origin else { return }
-        let change = {
-            self.pending = open
-            self.pendingOrigin = hub.origin
+        if open != pending { pending = open }
+        if pendingOrigin != hub.origin { pendingOrigin = hub.origin }
+        drawBanner { hub.isOpening ? $0() : Dissolve.run($0) }
+    }
+
+    /// The banner follows what waits; by default as one picture that fades into the next.
+    private func drawBanner(_ run: (() -> Void) -> Void = { Dissolve.run($0) }) {
+        let next = pending.filter { item in
+            if item.id == shownInPlace { return false }
+            guard let asking else { return true }
+            return item.module != asking.module || asking.prior.contains(item.id)
         }
-        if hub.isOpening { change() } else { Dissolve.run(change) }
+        if next != banner { run { banner = next } }
     }
 
     /// Its time is not up by this iPhone's clock.

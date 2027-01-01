@@ -210,6 +210,50 @@ struct FormPolishAppTests {
         #expect(form.closingAnswer(toast: true)?.toast == "Confirm on your iPhone.")
     }
 
+    /// The sheet may take the confirmation itself: no banner for it, from the submit until the sheet is gone.
+    @Test func noBannerComesForWhatTheSheetTakes() async throws {
+        let app = try await PairingTests.make()
+        let form = await PairingTests.form(app)
+        form.waitSleep = { _ in }
+        form.values["code"] = FakeHub.pairingCode
+        app.center.formAsks(form.id, module: form.moduleID)
+        guard case .done(let result) = await form.submit() else { throw FormTestError.notTaken }
+        #expect(app.center.pending.map(\.id) == [result.confirm], "the hub lists it before the sheet has it")
+        #expect(app.center.banner.isEmpty)
+        #expect(await form.take(result) && form.stage == .confirming)
+        #expect(app.center.banner.isEmpty)
+        // Closed undecided: it waits in the banner once the sheet is gone.
+        form.closed()
+        #expect(app.center.banner.isEmpty, "the sheet still goes down")
+        app.center.formGone(form.id)
+        #expect(app.center.banner.map(\.id) == [result.confirm])
+    }
+
+    /// The wait ends with nothing of the sheet's own: what the module did ask comes to the banner then. What the banner
+    /// said before stays all along, and a push keeps its own rule.
+    @Test func theBannerComesAfterAWaitThatFoundNothing() async throws {
+        let app = try await PairingTests.make()
+        let earlier = try #require(await app.hub.askConfirm(.plain))
+        await app.center.refreshPending(app.active)
+        #expect(app.center.banner.map(\.id) == [earlier])
+        await app.hub.withholdConfirmIDs()
+        await app.hub.pairAnyCode()
+        let form = await PairingTests.form(app)
+        form.waitSleep = { _ in }
+        form.values["code"] = FakeHub.pairingCode
+        app.center.formAsks(form.id, module: form.moduleID)
+        guard case .done(let result) = await form.submit() else { throw FormTestError.notTaken }
+        #expect(await form.take(result))
+        #expect(await eventually { form.waitedOut })
+        #expect(app.center.pending.count == 2 && app.center.banner.map(\.id) == [earlier])
+        let stranger = try #require(app.center.pending.first { $0.id != earlier })
+        #expect(!app.center.arrivedInFront(PushConfirmRef(origin: app.hub.origin, id: stranger.id, device: "d", cap: "c",
+                                                          module: stranger.module)), "R9: its push shows")
+        form.closed()
+        app.center.formGone(form.id)
+        #expect(Set(app.center.banner.map(\.id)) == [earlier, stranger.id])
+    }
+
     @Test func aNamedIDThatDoesNotOpenFallsBackToTheWaitForThisSheetsPairing() async throws {
         let app = try await PairingTests.make()
         await app.hub.withholdConfirmIDs()
