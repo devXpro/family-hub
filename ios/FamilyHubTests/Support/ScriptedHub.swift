@@ -257,6 +257,7 @@ actor ScriptedHub: HubAPI {
         -> ModuleForm {
         intercept("form")
         formLanguages.append(language)
+        await gate("form")
         try check("form")
         return try await base.form(moduleID: moduleID, formID: formID, language: language, opener: opener)
     }

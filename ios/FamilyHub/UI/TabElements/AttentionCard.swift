@@ -55,7 +55,8 @@ struct AttentionCard: View {
                 }
                 .font(.body.weight(.semibold))
                 .skeletonLines(attention.isPlaceholder)
-                .spins(attention.action.kind?.opens(app?.openingLive) == true)
+                .spins(attention.action.kind?.opens(app?.openingLive) == true
+                    || model?.spins(.document(attention.action.id)) == true)
             }
             .buttonStyle(HubTintedButtonStyle(fill: true, height: 50))
             .accessibilityIdentifier("attention.action")

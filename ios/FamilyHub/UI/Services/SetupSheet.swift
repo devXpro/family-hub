@@ -269,7 +269,7 @@ private struct SetupFormView: View {
             } label: {
                 HStack {
                     Spacer()
-                    Text(title).spins(form.saving)
+                    Text(title).spins(form.checking)
                     Spacer()
                 }
             }

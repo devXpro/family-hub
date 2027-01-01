@@ -74,6 +74,8 @@ final class SetupForm {
     private(set) var tooLong: Set<String> = []
     private(set) var notice: Notice?
     private(set) var saving = false
+    /// «Check» was pressed.
+    private(set) var checking = false
     private(set) var clearing = false
     /// An error of the form's own action, for `errorAlert`.
     var error: (any Error)?
@@ -246,7 +248,7 @@ final class SetupForm {
     /// the services follow once it is done. A failed read says nothing until `maxFailedReads` of them in a row; then
     /// the reads stop (`readsStopped`). A 429 waits for the hub's `Retry-After`.
     func reread() async {
-        guard isWaiting, !saving, !clearing, !readsStopped, !isPaused else { return }
+        guard isWaiting, !saving, !checking, !clearing, !readsStopped, !isPaused else { return }
         let step = at?.step.id
         let read: SetupState
         do {
@@ -260,7 +262,7 @@ final class SetupForm {
         }
         markRead()
         let next = read
-        guard !saving, !clearing, at?.step.id == step else { return }
+        guard !saving, !checking, !clearing, at?.step.id == step else { return }
         let changedState = next != state
         apply(next)
         if changedState, next.configured || at?.step.id != step { await changed(next) }
@@ -330,14 +332,15 @@ final class SetupForm {
     /// "Check" of a waiting step (and «Retry» once its reads stopped): reads the setup again now, a GET as any re-read,
     /// so it needs no passkey. The sheet stays and shows what the module answered, as after its own re-read: the done
     /// card, the next step, the same one or a problem. Off while the hub asks to wait.
-    var canCheck: Bool { state != nil && !saving && !clearing && isWaiting && pausedUntil == nil }
+    var canCheck: Bool { state != nil && !saving && !checking && !clearing && isWaiting && pausedUntil == nil }
 
     func check() async {
         guard canCheck else { return }
-        saving = true
-        defer { saving = false }
+        checking = true
         let next: SetupState
         do {
+            // Over with the answer: the step it may bring was not pressed for.
+            defer { checking = false }
             next = try await hub.call { try await $0.setup(moduleID: card.id) }
         } catch is CancellationError {
             return
@@ -382,7 +385,6 @@ final class SetupForm {
             return .stays
         }
         saving = true
-        defer { saving = false }
         let next: SetupState
         do {
             next = try await hub.call(stepUp: L.Services.stepUpSetup(name)) {
@@ -390,22 +392,34 @@ final class SetupForm {
             }
         } catch is CancellationError {
             // The confirmation was cancelled: the form keeps what was typed (sealed values are gone already).
+            saving = false
             return .stays
         } catch {
+            saving = false
             self.error = error
             return .stays
         }
-        // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
-        values = values.filter { key, value in typed[key] != value }
         markRead()
+        // What was sent is forgotten (values are never shown back); anything typed while the module was checking stays.
+        func forgetSent() { values = values.filter { key, value in typed[key] != value } }
+        if next.configured && next.error == nil {
+            // The services follow, then the sheet closes: it stays as it was sent until then.
+            await changed(next)
+            forgetSent()
+            apply(next)
+            saving = false
+            return .saved
+        }
+        // The sheet goes on, with another step or a problem: nothing of it waits for the services behind.
+        forgetSent()
         apply(next)
+        saving = false
         await changed(next)
         if next.error == "key_expired" {
             notice = .keyExpired
             await load()
-            return .stays
         }
-        return next.configured && next.error == nil ? .saved : .stays
+        return .stays
     }
 
     // MARK: Clearing

@@ -39,7 +39,7 @@ struct RowPreview: Equatable {
 
 @Observable
 @MainActor
-final class RowPageModel {
+final class RowPageModel: FormHost {
     let moduleID: String
     let route: RowPageRoute
     /// The list behind: it takes each answer's document, keeps the pages and makes the forms.
@@ -64,6 +64,7 @@ final class RowPageModel {
     var confirming: TabScreen.Action? { didSet { applyHeldIfIdle() } }
     /// The form "Edit" or an action opened.
     var openForm: ModuleFormModel? { didSet { applyHeldIfIdle() } }
+    var formWait: FormWait?
     /// The action being sent: its button spins, and the others wait.
     private(set) var running: String? { didSet { applyHeldIfIdle() } }
     /// A page read again whose structure changed while the person was busy: shown once they are not.
@@ -169,22 +170,31 @@ final class RowPageModel {
     /// "Edit" at the top right: the page's `edit` form.
     func edit() {
         guard let edit = page?.edit, let form = edit.form else { return }
-        openForm = list.makeForm(form, title: edit.title,
-                                 opener: TabActionRequest(section: route.section, row: route.row, action: edit.id))
+        open(form, title: edit.title, opener: opener(edit.id))
     }
+
+    private func opener(_ action: String) -> TabActionRequest {
+        TabActionRequest(section: route.section, row: route.row, action: action)
+    }
+
+    private func open(_ form: String, title: String, opener: TabActionRequest) {
+        guard takesTap(opener), openForm == nil else { return }
+        openForm = list.makeForm(form, title: title, opener: opener)
+    }
+
+    /// The button waits: its action runs, or its form takes longer than a moment.
+    func waits(_ action: String) -> Bool { running == action || spins(opener(action)) }
 
     /// The person chose a button: what the app does itself (copy, a link, a live session), else its form, else its
     /// question first when it has one, else it is sent.
     func choose(_ action: TabAction) {
         // While one runs the others wait, without dimming: only the pressed button changes.
-        guard running == nil, !action.held else { return }
+        guard running == nil, !action.held, takesTap(opener(action.id)) else { return }
         let screen = TabScreen.Action(action)
         if let kind = screen.kind {
-            list.run(kind, title: screen.title,
-                     opener: TabActionRequest(section: route.section, row: route.row, action: action.id))
+            list.run(kind, title: screen.title, opener: opener(action.id))
         } else if let form = screen.form {
-            openForm = list.makeForm(form, title: screen.title,
-                                     opener: TabActionRequest(section: route.section, row: route.row, action: action.id))
+            open(form, title: screen.title, opener: opener(action.id))
         } else if screen.confirm != nil {
             confirming = screen
         } else {
@@ -287,7 +297,7 @@ struct RowPageView: View {
                 if let edit {
                     ToolbarItem(placement: .primaryAction) {
                         Button { model.edit() } label: {
-                            if isWhole { Text(verbatim: edit) } else { SkeletonBar(width: 36) }
+                            if isWhole { Text(verbatim: edit).spins(model.page?.edit.map { model.waits($0.id) } ?? false) } else { SkeletonBar(width: 36) }
                         }
                         .disabled(!isWhole)
                         .accessibilityHidden(!isWhole)
@@ -304,7 +314,7 @@ struct RowPageView: View {
         .onHubRefresh { await model.load() }
         .onChange(of: model.gone) { _, gone in if gone { dismiss() } }
         .errorAlert($model.error)
-        .formSheet($model.openForm, finish: { await model.finish($0) })
+        .formSheet(model, finish: { await model.finish($0) })
         // A link (R9) and its host's question are the tab's: the list behind presents them.
         #if DEBUG
         .task { await ModuleTabDebug.stagePage(model) }
@@ -562,7 +572,7 @@ private struct PageButton: View {
     @Environment(AppModel.self) private var app
 
     private var screen: TabScreen.Action { TabScreen.Action(action) }
-    private var spins: Bool { model.running == action.id || action.kind?.opens(app.openingLive) == true }
+    private var spins: Bool { model.waits(action.id) || action.kind?.opens(app.openingLive) == true }
 
     var body: some View {
         Button { model.choose(action) } label: {
@@ -597,7 +607,7 @@ private struct PageDangerRow: View {
                 .font(.body)
                 .foregroundStyle(Color(.systemRed))
                 .multilineTextAlignment(.center)
-                .spins(model.running == action.id)
+                .spins(model.waits(action.id))
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .padding(.horizontal, 20)
                 .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))

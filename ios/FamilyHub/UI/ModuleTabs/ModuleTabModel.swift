@@ -10,7 +10,7 @@ import SwiftUI
 /// (`ModuleFormModel`); the document's own actions are the header's buttons, sent with no section and no row.
 @Observable
 @MainActor
-final class ModuleTabModel {
+final class ModuleTabModel: FormHost {
     let moduleID: String
     let hub: ActiveHub
     private weak var app: AppModel?
@@ -34,6 +34,7 @@ final class ModuleTabModel {
     var confirmingDocument: TabScreen.Action?
     /// The form an action opened, shown in a sheet.
     var openForm: ModuleFormModel?
+    var formWait: FormWait?
     /// Hands a tab's link to the system (Safari, or the app that claims it): the app has no embedded browser.
     @ObservationIgnored var opener: any URLOpener = SystemURLOpener()
     /// The checklist of a document export action, shown in a sheet.
@@ -169,7 +170,7 @@ final class ModuleTabModel {
     /// The person tapped a row with a page: a page in memory opens at once, whole; otherwise its read starts and the
     /// push waits for it, at most `ScreenTiming.pushHold`, and then goes with the row's header over the page's still bars.
     func openPage(_ row: TabScreen.Row, push: (RowPageRoute) -> Void) async {
-        guard !opening else { return }
+        guard !opening, takesTap(nil) else { return }
         opening = true
         defer { opening = false }
         let key = PageStore.Key(section: row.section, row: row.id)
@@ -199,12 +200,12 @@ final class ModuleTabModel {
     /// session), else its form, else the question first when it has one.
     func choose(_ action: TabScreen.Action, on row: TabScreen.Row) {
         // The snapshot's copy of an action the app runs itself: nothing until the fresh document brings it whole.
-        guard !action.isHeld else { return }
+        let opener = TabActionRequest(section: row.section, row: row.id, action: action.id)
+        guard !action.isHeld, takesTap(opener) else { return }
         if let kind = action.kind {
-            run(kind, title: action.title,
-                opener: TabActionRequest(section: row.section, row: row.id, action: action.id))
+            run(kind, title: action.title, opener: opener)
         } else if let form = action.form {
-            open(form, title: action.title, opener: TabActionRequest(section: row.section, row: row.id, action: action.id))
+            open(form, title: action.title, opener: opener)
         } else if action.confirm != nil {
             confirming = PendingAction(row: row, action: action)
         } else {
@@ -215,7 +216,7 @@ final class ModuleTabModel {
     /// The person chose one of the document's own actions (a header button): its form, else the question first when
     /// it has one, else it is sent with no section and no row.
     func chooseDocument(_ action: TabScreen.Action) {
-        guard !action.isHeld else { return }
+        guard !action.isHeld, takesTap(.document(action.id)) else { return }
         if let kind = action.kind {
             run(kind, title: action.title, opener: .document(action.id))
         } else if let form = action.form {
@@ -422,7 +423,6 @@ final class ModuleTabModel {
 
     /// Opens a form of the module in a sheet, for the action that names it.
     func open(_ form: String, title: String, opener: TabActionRequest) {
-        // The tap before this one is still waiting for its sheet.
         guard openForm == nil else { return }
         openForm = makeForm(form, title: title, opener: opener)
     }
@@ -454,7 +454,7 @@ final class ModuleTabModel {
 
     /// A row with a link was tapped: its host is shown, and the person decides (R9).
     func tap(_ row: TabScreen.Row) {
-        guard let url = row.url else { return }
+        guard let url = row.url, takesTap(nil) else { return }
         open(url)
     }
 

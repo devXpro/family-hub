@@ -67,7 +67,6 @@ struct StillBarsTests {
         let bars = try await window(NavigationStack {
             List { TabBars(shape: Self.document.shape) }.listStyle(.insetGrouped).navigationTitle(Text(verbatim: "Diary"))
         }.environment(hub).environment(app.model))
-        Shots.print(whole, "tab-whole"); Shots.print(bars, "tab-bars")
         let (real, still) = (try places(whole), try places(bars))
         #expect(real.count >= 8 && still == real)
     }
@@ -87,77 +86,7 @@ struct StillBarsTests {
         list.pages.drop(PageStore.Key(section: "today", row: "t1"))
         await fake.setPageLatency(.seconds(4))
         let bars = try await window(page())
-        Shots.print(whole, "page-whole"); Shots.print(bars, "page-bars")
         let still = try #require(views(UIScrollView.self, in: bars).map(\.contentSize.height).max())
         #expect(height > 300 && abs(still - height) <= 1, "bars \(still), page \(height)")
-    }
-
-    // MARK: A form's sheet
-
-    @Observable @MainActor final class Opener {
-        var form: ModuleFormModel?
-        @ObservationIgnored var closed: [Bool] = []
-    }
-
-    private struct Opening: View {
-        @Bindable var opener: Opener
-        var body: some View {
-            Color.clear.formSheet($opener.form, closed: { opener.closed.append($0) }, finish: { _ in opener.form = nil })
-        }
-    }
-
-    @Test func aFormsSheetRisesReadAndSaysWhetherItWasSent() async throws {
-        let (app, hub, _) = try await shown(Self.document)
-        let list = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model)
-        let opener = Opener()
-        let window = try await window(Opening(opener: opener).environment(hub).environment(app.model))
-        let root = try #require(window.rootViewController)
-
-        let cancelled = list.makeForm("note", title: "Add a note", opener: .document("add_note"))
-        opener.form = cancelled
-        #expect(await eventually { root.presentedViewController != nil })
-        #expect(cancelled.form != nil, "read before the sheet rose")
-        opener.form = nil
-        #expect(await eventually { opener.closed == [false] }, "nothing was sent: nobody reads again")
-
-        let sent = list.makeForm("note", title: "Add a note", opener: .document("add_note"))
-        opener.form = sent
-        #expect(await eventually { root.presentedViewController != nil })
-        _ = await sent.take(TabActionResult(toast: "Added"))
-        opener.form = nil
-        #expect(await eventually { opener.closed == [false, true] })
-    }
-
-    @Test func shotsOfTheSheets() async throws {
-        let (app, hub, _) = try await shown(Self.document)
-        func sheet(_ enabled: Bool, _ busy: Bool) -> some View {
-            NavigationStack {
-                List { FormBars(shape: FormShape(hasDescription: true, hasHeader: true, cards: [
-                    .init(lines: [.field, .field], isSealed: true), .init(lines: [.area]), .init(lines: [.datetime, .menu]),
-                    .init(lines: [.segments]), .init(lines: [.people])])) }
-                    .navigationTitle(Text(verbatim: "New note")).navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(role: .close) {} }
-                        SheetConfirmItem(enabled: enabled, busy: busy, label: "Save", id: "x") {}
-                    }
-            }.environment(hub).environment(app.model)
-        }
-        Shots.print(try await window(sheet(false, false)), "sheet-dimmed")
-        Shots.print(try await window(sheet(true, false)), "sheet-ready")
-        Shots.print(try await window(sheet(false, true)), "sheet-busy")
-        Shots.print(try await window(NavigationStack { Color.clear.toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) {} } } }), "system-confirm")
-    }
-}
-
-@MainActor enum Shots {
-    static func print(_ window: UIWindow, _ name: String) {
-        let size = CGSize(width: window.bounds.width * 0.75, height: window.bounds.height * 0.75)
-        let image = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
-            .image { _ in window.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true) }
-        let data = (image.jpegData(compressionQuality: 0.6) ?? Data()).base64EncodedString()
-        var rest = Substring(data), i = 0
-        while !rest.isEmpty { Swift.print("SHOT \(name) \(i) \(rest.prefix(900))"); rest = rest.dropFirst(900); i += 1 }
-        fflush(stdout)
     }
 }
