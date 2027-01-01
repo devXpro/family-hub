@@ -6,7 +6,7 @@ import UIKit
 // A module's tile (IA §1.1 `ModuleTile`, the web's `components/ui/tile.tsx`), for every screen that shows a module:
 // its own icon.png, rounded to the tile's radius with a hairline edge; blocks on the module's colour
 // (`TilePalette.color(for:)`) for a module without an icon, or with a refused one; a plain fill tile of the same size
-// while the list of icons loads. Управление (A4) uses the same view.
+// while nothing is known of it. Управление (A4) uses the same view.
 
 /// The tile sizes of the web: 30 pt in rows, 44 pt in lists, 64 pt in headers.
 enum TileSize {
@@ -38,15 +38,12 @@ enum TileSize {
     }
 }
 
-/// The module icons of one hub: the list of hashes (`GET /api/account/icons`), then each PNG, checked and cached by
-/// HubKit (`ModuleIcons`, `IconCache`), read through the hub's call helper. One store per active hub, shared by every
-/// tab (`ModuleIconStore.for(_:)`).
-@Observable
+/// What a module's tile shows, from the hub's data (`HubRead.icons`, `HubRead.icon`): a screen names the icons of its
+/// modules among its needs, so its tiles come with everything else on it.
 @MainActor
-final class ModuleIconStore {
-    /// What a tile shows.
+enum ModuleIcon {
     enum Tile: Equatable {
-        /// The list of icons is loading: a plain tile.
+        /// Not known yet: a plain tile.
         case loading
         /// The module's icon.
         case icon(UIImage)
@@ -54,90 +51,22 @@ final class ModuleIconStore {
         case fallback
     }
 
-    /// Module id → icon hash; nil until the list is read (or while it can't be).
-    private(set) var hashes: [String: String]?
-    private var images: [String: UIImage] = [:]
-    private var failed: Set<String> = []
-    private var fetching: Set<String> = []
-    private var listFailed = false
-    private weak var hub: ActiveHub?
+    /// Decoded once: a tile is drawn with its pixels ready.
+    private static let images = NSCache<NSString, UIImage>()
 
-    /// The app's icon cache: on disk in Caches, shared by every hub (entries are checked by their hash).
-    static let cache = IconCache(directory: IconCache.defaultDirectory())
-
-    private static var stores: [HubOrigin: (hub: ObjectIdentifier, store: ModuleIconStore)] = [:]
-
-    /// The store of the active hub (a new one when the hub was switched, or connected again).
-    static func `for`(_ hub: ActiveHub) -> ModuleIconStore {
-        if let kept = stores[hub.origin], kept.hub == ObjectIdentifier(hub) { return kept.store }
-        let store = ModuleIconStore(hub: hub)
-        stores[hub.origin] = (ObjectIdentifier(hub), store)
-        return store
+    static func tile(_ id: String, in data: HubData) -> Tile {
+        guard let hashes = data[.icons] else { return data.isSettled(.icons) ? .fallback : .loading }
+        guard let hash = hashes[id] else { return .fallback }
+        if let png = data[.icon(id, hash: hash)], let image = image(hash, png) { return .icon(image) }
+        return data.isSettled(.icon(id, hash: hash)) ? .fallback : .loading
     }
 
-    init(hub: ActiveHub) {
-        self.hub = hub
-    }
-
-    /// What the tile of module `id` shows now.
-    func tile(_ id: String) -> Tile {
-        guard let hashes else { return listFailed ? .fallback : .loading }
-        guard let hash = hashes[id], !failed.contains(hash) else { return .fallback }
-        if let image = images[hash] { return .icon(image) }
-        // The icon is on its way: the plain tile, so the blocks do not flash before it.
-        return .loading
-    }
-
-    /// Reads the list of icons once (again with `force`, e.g. on pull to refresh); tiles asking at the same time share
-    /// one read. A list from the snapshot is read again once, quietly.
-    func loadList(force: Bool = false) async {
-        if let listTask { return await listTask.value }
-        guard let hub, force || !listRead else { return }
-        let task = Task {
-            do {
-                let fresh = try await hub.call { try await $0.moduleIcons() }.filter { IconCache.isHash($0.value) }
-                if fresh != hashes { hashes = fresh }
-                listRead = true
-                listFailed = false
-                hub.keep { $0.icons = fresh }
-            } catch {
-                if hashes == nil { listFailed = true }
-            }
-        }
-        listTask = task
-        await task.value
-        listTask = nil
-    }
-
-    private var listTask: Task<Void, Never>?
-    /// The list was read from the hub (not only taken from the snapshot).
-    private var listRead = false
-
-    /// The list from the snapshot, and the icons the disk cache holds put in memory, so the tiles draw at once (the
-    /// launch from the snapshot does this before the tabs show). Nothing when the list is known already.
-    func seed(_ list: [String: String]?) async {
-        guard hashes == nil, let list else { return }
-        let valid = list.filter { IconCache.isHash($0.value) }
-        for hash in Set(valid.values) where images[hash] == nil {
-            if let data = await Self.cache.icon(hash: hash), let image = UIImage(data: data) { images[hash] = image }
-        }
-        if hashes == nil { hashes = valid }
-    }
-
-    /// Fetches module `id`'s icon when the list names one that is not here yet.
-    func loadIcon(_ id: String) async {
-        guard let hub, let hash = hashes?[id], images[hash] == nil, !failed.contains(hash), !fetching.contains(hash)
-        else { return }
-        fetching.insert(hash)
-        defer { fetching.remove(hash) }
-        let data = try? await hub.call { api in
-            try await ModuleIcons(api: api, cache: Self.cache).icon(moduleID: id, hash: hash)
-        }
-        if let data, let image = UIImage(data: data) {
-            images[hash] = image
-        } else {
-            failed.insert(hash)
-        }
+    private static func image(_ hash: String, _ png: Data) -> UIImage? {
+        if let known = images.object(forKey: hash as NSString) { return known }
+        guard let image = UIImage(data: png) else { return nil }
+        let ready = image.preparingForDisplay() ?? image
+        images.setObject(ready, forKey: hash as NSString)
+        return ready
     }
 }
 
@@ -153,10 +82,9 @@ struct ModuleTileView: View {
     @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
 
     var body: some View {
-        let store = ModuleIconStore.for(hub)
         let shape = RoundedRectangle(cornerRadius: size.radius * tileScale.tileFactor, style: .continuous)
         Group {
-            switch store.tile(id) {
+            switch ModuleIcon.tile(id, in: hub.data) {
             case .loading:
                 shape.fill(Color(.tertiarySystemFill))
             case .icon(let image):
@@ -177,10 +105,8 @@ struct ModuleTileView: View {
         .frame(width: size.side * tileScale.tileFactor, height: size.side * tileScale.tileFactor)
         .opacity(dimmed ? 0.5 : 1)
         .accessibilityHidden(true)
-        .task(id: store.hashes?[id]) {
-            await store.loadList()
-            await store.loadIcon(id)
-        }
+        // A screen that did not name this module's icon among its needs: it comes, but on its own.
+        .task(id: id) { if !hub.data.isWhole(.tile(id)) { await hub.data.refresh(.tile(id)) } }
     }
 }
 

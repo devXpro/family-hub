@@ -85,13 +85,14 @@ struct ActiveHubView: View {
     var body: some View {
         Group {
             switch hub.state {
-            case .starting:
-                // A moment while the snapshot is read: the background only, no spinner.
-                Color.clear
-            case .connecting:
-                VStack(spacing: 16) {
-                    ProgressView().controlSize(.large)
-                    HubAddressLine(origin: hub.origin)
+            case .starting, .connecting, .ready:
+                // The launch's background, still bars when that takes longer, then the tabs with their first screen.
+                Gate(isWhole: hub.state == .ready && !hub.isOpening) { phase in
+                    switch phase {
+                    case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
+                    case .bars: OpeningBars()
+                    case .whole: ShellView()
+                    }
                 }
             case .unreachable(let error):
                 problem(.offline(error))
@@ -101,8 +102,6 @@ struct ActiveHubView: View {
                 problem(.failed(error))
             case .signedOut:
                 ActiveSignInView(hub: hub)
-            case .ready:
-                ShellView()
             }
         }
         .environment(hub)
@@ -128,6 +127,25 @@ struct ActiveHubView: View {
         return HubProblemView(problem: problem, origin: hub.origin, document: document,
                               retry: { await hub.connect(quiet: true) },
                               otherHub: others ? { choosesHub = true } : nil)
+    }
+}
+
+/// The first screen of a hub nothing is known of yet, in the shape of a tab: its title and its rows as still bars.
+private struct OpeningBars: View {
+    var body: some View {
+        NavigationStack {
+            List { TabBars() }
+                .listStyle(.insetGrouped)
+                .scrollDisabled(true)
+                .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
+                    SkeletonBar(width: 170, height: 22)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .accessibilityIdentifier("opening.skeleton")
     }
 }
 

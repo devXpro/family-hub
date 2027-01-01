@@ -127,7 +127,7 @@ struct TunnelCardTests {
     }
 
     @Test func theEntryRowNamesEveryPhase() {
-        func entry(_ s: TunnelState) -> TunnelEntry { TunnelEntry(s) }
+        func entry(_ s: TunnelState) -> TunnelEntry { TunnelEntry(s.phase) }
         #expect(entry(TunnelState(scope: .family, available: false)) == TunnelEntry(text: Self.s(L.Tunnel.entryUnavailable), tone: nil))
         #expect(entry(TunnelState(scope: .family)) == TunnelEntry(text: Self.s(L.Tunnel.entryNone), tone: nil))
         #expect(entry(TunnelState(scope: .family, profile: Self.profile)).tone == .neutral)

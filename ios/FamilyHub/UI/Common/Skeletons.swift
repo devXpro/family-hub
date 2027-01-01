@@ -40,35 +40,26 @@ enum SkeletonWidths {
     static func header(_ i: Int) -> CGFloat { [86, 58, 102][i % 3] }
 }
 
-/// A module tab's list before its first document (`mockups/01`): two inset sections, a header bar each, rows with the
-/// 30 pt tile and a title and meta bar, the last section closing with a «Show all» bar.
-struct TabListSkeleton: View {
-    /// Off for the first 150 ms: the list's background only.
-    let shows: Bool
+/// A module tab's rows before its first document (`mockups/01`), inside the tab's own list: two sections, a header bar
+/// each, rows with the 30 pt tile and a title and meta bar, the last section closing with a «Show all» bar.
+struct TabBars: View {
     private let sections = [2, 4]
 
     var body: some View {
-        List {
-            if shows {
-                ForEach(Array(sections.enumerated()), id: \.offset) { s, count in
-                    Section {
-                        ForEach(0..<count, id: \.self) { r in row(s * 4 + r) }
-                        if s == sections.count - 1 {
-                            SkeletonBar(width: 40)
-                                .padding(.leading, 42)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                    } header: {
-                        SkeletonBar(width: SkeletonWidths.header(s))
-                    }
+        ForEach(Array(sections.enumerated()), id: \.offset) { s, count in
+            Section {
+                ForEach(0..<count, id: \.self) { r in row(s * 4 + r) }
+                if s == sections.count - 1 {
+                    SkeletonBar(width: 40)
+                        .padding(.leading, 42)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
+            } header: {
+                SkeletonBar(width: SkeletonWidths.header(s))
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollDisabled(true)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(L.loading))
-        .accessibilityIdentifier("tab.skeleton")
     }
 
     private func row(_ i: Int) -> some View {
@@ -81,8 +72,7 @@ struct TabListSkeleton: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
-        .frame(minHeight: SkeletonWidths.meta(i) > 0 ? 62 : 32)
-        .padding(.vertical, 4)
+        .frame(minHeight: SkeletonWidths.meta(i) > 0 ? 44 : 32)
     }
 }
 

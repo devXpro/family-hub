@@ -7,26 +7,12 @@ import SwiftUI
 @MainActor
 final class SessionsModel {
     let hub: ActiveHub
-    private(set) var sessions: [SessionInfo]?
-    private(set) var loadError: (any Error)?
 
-    /// Starts from the hub's snapshot, read again by `load`.
-    init(hub: ActiveHub) {
-        self.hub = hub
-        sessions = hub.snapshot?.sessions
-    }
+    init(hub: ActiveHub) { self.hub = hub }
 
-    func load() async {
-        do {
-            let fresh = try await hub.call { try await $0.sessions() }
-            if fresh != sessions { sessions = fresh }
-            loadError = nil
-            hub.keep { $0.sessions = fresh }
-        } catch is CancellationError {
-        } catch {
-            if sessions == nil { loadError = error }
-        }
-    }
+    var sessions: [SessionInfo]? { hub.data[.sessions] }
+
+    func load() async { await hub.data.refresh(.sessions, maxAge: .zero) }
 
     /// There is a session besides this one to sign out.
     var hasOthers: Bool { sessions?.contains { !$0.current } ?? false }
@@ -35,9 +21,7 @@ final class SessionsModel {
     func signOut(_ session: SessionInfo) async throws {
         do {
             try await hub.call(stepUp: L.Family.stepUpSessionRevoke) { try await $0.deleteSession(id: session.id) }
-            sessions?.removeAll { $0.id == session.id }
-            let left = sessions
-            hub.keep { $0.sessions = left }
+            hub.data.change(.sessions) { $0.removeAll { $0.id == session.id } }
         } catch let error as HubError where error.code == .notFound {
             await load()
             throw error
@@ -75,7 +59,6 @@ final class SessionsModel {
 /// F8 «Где выполнен вход»: this device first, then the others by recent use, each with «Выйти».
 struct SessionsView: View {
     let hub: ActiveHub
-    let onChange: () -> Void
     @Environment(AppModel.self) private var appModel
     @State private var model: SessionsModel
     @State private var ending: SessionInfo?
@@ -83,50 +66,30 @@ struct SessionsView: View {
     @State private var busy = false
     @State private var error: (any Error)?
 
-    init(hub: ActiveHub, onChange: @escaping () -> Void) {
+    init(hub: ActiveHub) {
         self.hub = hub
-        self.onChange = onChange
         _model = State(initialValue: SessionsModel(hub: hub))
     }
 
     var body: some View {
-        List {
-            if let sessions = model.sessions {
-                Section {
-                    ForEach(sessions) { session in
-                        row(session)
-                    }
-                } footer: {
-                    Text(L.Family.sessionsFooter)
+        WholeScreen(screen: .sessions) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: Section { BarRows(count: 3, lines: 2) }
+                case .whole: rows
                 }
-                if model.hasOthers {
-                    Section {
-                        Button(role: .destructive) { confirmsOthers = true } label: {
-                            HStack {
-                                Spacer()
-                                if busy { ProgressView() } else { Text(L.Family.sessionsRevoke) }
-                                Spacer()
-                            }
-                        }
-                        .disabled(busy)
-                    } footer: {
-                        Text(L.Family.sessionsRevokeFooter)
-                    }
-                }
-            } else if let error = model.loadError {
-                Section { CompactError(error: error) { Task { await model.load() } } }
-            } else {
-                Section { PlaceholderRows(count: 2) }
             }
         }
         .navigationTitle(Text(L.Family.sessions))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
-        .onHubRefresh { await model.load() }
+        #if DEBUG
         .task {
+            guard FamilyDebug.has("session-signout") else { return }
             await model.load()
-            if FamilyDebug.has("session-signout") { ending = model.sessions?.first { !$0.current } }
+            ending = model.sessions?.first { !$0.current }
         }
+        #endif
         .confirmationDialog(Text(L.Family.sessionSignOutConfirm(ending.map(SessionsModel.title) ?? "")),
                             isPresented: endingShown, titleVisibility: .visible, presenting: ending) { session in
             Button(role: .destructive) { Task { await signOut(session) } } label: { Text(L.Family.sessionSignOut) }
@@ -139,6 +102,32 @@ struct SessionsView: View {
             Text(L.Family.sessionsConfirmText)
         }
         .errorAlert($error)
+    }
+
+    @ViewBuilder private var rows: some View {
+        if let sessions = model.sessions {
+            Section {
+                ForEach(sessions) { session in
+                    row(session)
+                }
+            } footer: {
+                Text(L.Family.sessionsFooter)
+            }
+            if model.hasOthers {
+                Section {
+                    Button(role: .destructive) { confirmsOthers = true } label: {
+                        HStack {
+                            Spacer()
+                            if busy { ProgressView() } else { Text(L.Family.sessionsRevoke) }
+                            Spacer()
+                        }
+                    }
+                    .disabled(busy)
+                } footer: {
+                    Text(L.Family.sessionsRevokeFooter)
+                }
+            }
+        }
     }
 
     private var endingShown: Binding<Bool> {
@@ -195,7 +184,6 @@ struct SessionsView: View {
         do {
             try await model.signOut(session)
             appModel.showToast(L.Family.sessionSignOutDone(title), haptic: .warning)
-            onChange()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {
             // ended meanwhile: the list was read again
@@ -210,7 +198,6 @@ struct SessionsView: View {
         do {
             try await model.signOutOthers()
             appModel.showToast(L.Family.sessionsDone, haptic: .warning)
-            onChange()
         } catch is CancellationError {
         } catch {
             self.error = error

@@ -183,10 +183,7 @@ struct AdminHome: View {
             keptSection
             systemSection
         }
-        .refreshable {
-            await store.refreshAll()
-            await ModuleIconStore.for(hub).loadList(force: true)
-        }
+        .refreshable { await store.refreshAll() }
     }
 
     // MARK: Семьи
@@ -334,9 +331,9 @@ struct AdminHome: View {
                 }
             }
             // The hub's tunnel, once the hub answered it (a hub without tunnels answers 404: no row).
-            if !tunnel.unsupported, tunnel.state != nil {
+            if !tunnel.unsupported, let state = tunnel.state {
                 NavigationLink(value: AdminRoute.tunnel) {
-                    TunnelEntryRow(scope: .hub, state: tunnel.state)
+                    TunnelEntryRow(scope: .hub, phase: state.phase)
                 }
             }
             NavigationLink(value: AdminRoute.audit) {

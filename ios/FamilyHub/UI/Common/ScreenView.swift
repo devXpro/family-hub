@@ -1,0 +1,247 @@
+import HubKit
+import SwiftUI
+
+// How every screen of the app is drawn («Screen = one frame», docs/DESIGN.md §4.1). A screen never shows a part of
+// itself and never asks the hub:
+//
+// - `Screen` (HubKit, `Screens.swift`) names everything it draws; `ActiveHub.data` reads that and shows it in one change.
+// - `WholeScreen` reads the screen when it is shown, when the app comes back and every `poll`, and says how much of it
+//   there is to draw (`ScreenPhase`). The title, the toolbar and the rows all hang on that one value.
+// - `ScreenLink` opens a screen: the push waits for it a moment, then goes with its still bars, never with an empty page.
+//
+// A screen of rows is one `List` in every phase: its rows change, the list stays (a list that is swapped for another
+// starts again with its large title and its scroll position).
+
+extension Animation {
+    /// How a screen on show takes new data: one calm move, a short fade with Reduce Motion.
+    @MainActor static var calmChange: Animation {
+        UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .smooth(duration: 0.3)
+    }
+}
+
+/// How much of a screen there is to draw.
+enum ScreenPhase: Equatable {
+    /// Not all of it is known yet: nothing, for the first 150 ms.
+    case blank
+    /// Still bars in the screen's own shape, for at least 300 ms.
+    case bars
+    /// Everything.
+    case whole
+}
+
+/// The timing of a screen's first frame (`ScreenTiming`): nothing for 150 ms, then still bars for at least 300 ms, then
+/// the whole screen, and never back. A screen that only the snapshot knows waits for the hub's answer for the same 150 ms,
+/// so that a launch does not draw yesterday for a moment.
+struct Gate<Content: View>: View {
+    /// Everything the screen draws is known.
+    let isWhole: Bool
+    /// The hub said so in this run.
+    var isConfirmed = true
+    /// When somebody began to wait for it: a push that waited already comes with the bars.
+    var waitingSince: ContinuousClock.Instant?
+    @ViewBuilder let content: (ScreenPhase) -> Content
+    @State private var barsSince: ContinuousClock.Instant?
+    @State private var isDrawn = false
+
+    private struct Known: Equatable {
+        var whole: Bool
+        var confirmed: Bool
+    }
+
+    private var phase: ScreenPhase {
+        if isDrawn { return .whole }
+        if barsSince != nil { return .bars }
+        if isWhole && isConfirmed { return .whole }
+        return !isWhole && blankLeft <= .zero ? .bars : .blank
+    }
+
+    private var blankLeft: Duration {
+        ScreenTiming.threshold - (waitingSince?.duration(to: .now) ?? .zero)
+    }
+
+    var body: some View {
+        content(phase)
+            .task(id: Known(whole: isWhole, confirmed: isConfirmed)) { await settle() }
+    }
+
+    private func settle() async {
+        guard !isDrawn else { return }
+        if isWhole && isConfirmed {
+            if let barsSince {
+                let hold = ScreenTiming.remainingHold(shownFor: barsSince.duration(to: .now))
+                if hold > .zero { try? await Task.sleep(for: hold) }
+                guard !Task.isCancelled else { return }
+                FlickerProbe.placeholder(shown: false, after: barsSince.duration(to: .now))
+            }
+            isDrawn = true
+            barsSince = nil
+            return
+        }
+        guard barsSince == nil else { return }
+        if blankLeft > .zero { try? await Task.sleep(for: blankLeft) }
+        guard !Task.isCancelled else { return }
+        if isWhole {
+            isDrawn = true
+        } else {
+            barsSince = .now
+            FlickerProbe.placeholder(shown: true)
+        }
+    }
+}
+
+/// A screen made of the hub's answers. `content` draws it for a phase; in `.whole` everything `screen` names is there.
+struct WholeScreen<Content: View>: View {
+    let screen: Screen
+    /// How often it is read while it shows and the app is in front.
+    var poll: Duration?
+    /// What it draws that is not the hub's (a permission, the Keychain): waited for with the first frame, and looked at
+    /// again with every read.
+    var also: (@MainActor () async -> Void)?
+    @ViewBuilder let content: (ScreenPhase) -> Content
+
+    @Environment(ActiveHub.self) private var hub
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var hasAlso = false
+    /// A read failed for another reason than the connection while the screen shows what it had: said once.
+    @State private var told = false
+    @State private var error: (any Error)?
+
+    var body: some View {
+        let data = hub.data
+        Gate(isWhole: data.isWhole(screen) && (also == nil || hasAlso), isConfirmed: data.isConfirmed(screen),
+             waitingSince: data.waitingSince(screen)) { phase in
+            if phase == .whole, let failure = data.failure(of: screen) {
+                ErrorStateView(error: failure) { Task { await read(.zero) } }
+            } else {
+                content(phase)
+            }
+        }
+        .refreshable { await read(.zero) }
+        // Shown, or the app came back (the hub answers again): read, unless that was a moment ago.
+        .task(id: hub.refreshEpoch) {
+            await read(.seconds(10))
+            guard let poll else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: poll)
+                guard !Task.isCancelled, scenePhase == .active else { continue }
+                await read(.zero)
+            }
+        }
+        .errorAlert($error)
+    }
+
+    private func read(_ maxAge: Duration) async {
+        let local = also.map { also in
+            Task {
+                await also()
+                hasAlso = true
+            }
+        }
+        let errors = await hub.data.refresh(screen, maxAge: maxAge)
+        await local?.value
+        if errors.isEmpty {
+            told = false
+        } else if !told, let refusal = errors.first(where: { ($0 as? HubError)?.isConnectivity != true }) {
+            told = true
+            error = refusal
+        }
+    }
+}
+
+// MARK: Opening a screen
+
+/// Puts a page on the stack around a screen. Equal for the same stack: a bare closure is never equal to the last one, so
+/// every change of the stack's view would draw all its rows again.
+struct OpenScreen: Equatable {
+    let stack: UUID
+    let push: @MainActor (any Hashable) -> Void
+
+    static func == (a: OpenScreen, b: OpenScreen) -> Bool { a.stack == b.stack }
+}
+
+extension EnvironmentValues {
+    /// How a page is put on the stack a view is in.
+    @Entry var openScreen: OpenScreen?
+}
+
+/// A row that opens a page of its stack. The push waits until the page is whole, at most `ScreenTiming.pushHold`.
+struct ScreenLink<Label: View>: View {
+    /// The page's value on the stack.
+    let value: any Hashable
+    /// What the page draws; nil: nothing of the hub's.
+    let screen: Screen?
+    @ViewBuilder let label: Label
+    @Environment(\.openScreen) private var openScreen
+    @Environment(ActiveHub.self) private var hub
+    @State private var opening = false
+
+    init(_ value: any Hashable, screen: Screen?, @ViewBuilder label: () -> Label) {
+        self.value = value
+        self.screen = screen
+        self.label = label()
+    }
+
+    var body: some View {
+        Button {
+            guard !opening else { return }
+            Task { await open() }
+        } label: {
+            HStack(spacing: 8) {
+                label.frame(maxWidth: .infinity, alignment: .leading)
+                RowChevron()
+            }
+            .contentShape(.rect)
+        }
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(.isLink)
+    }
+
+    private func open() async {
+        opening = true
+        defer { opening = false }
+        if let screen { await hub.data.wait(for: screen, atMost: ScreenTiming.pushHold) }
+        openScreen?.push(value)
+    }
+}
+
+// MARK: The still bars of a list
+
+/// Rows of still bars for a list: a tile, one or two bars, and a short one at the end.
+struct BarRows: View {
+    var count = 3
+    /// The side of the tile; nil: none.
+    var tile: CGFloat? = 30
+    var lines = 1
+    /// A short bar at the row's end (a value, a status).
+    var ends = false
+    /// Where the widths start: two sections of a screen do not look the same.
+    var seed = 0
+
+    var body: some View {
+        ForEach(0..<count, id: \.self) { i in
+            HStack(spacing: 12) {
+                if let tile {
+                    RoundedRectangle(cornerRadius: tile * 0.26, style: .continuous).fill(Color(.systemFill))
+                        .frame(width: tile, height: tile)
+                }
+                VStack(alignment: .leading, spacing: 9) {
+                    SkeletonBar(width: SkeletonWidths.title(i + seed))
+                    if lines > 1 { SkeletonBar(width: [196, 148, 216][(i + seed) % 3], height: 10) }
+                }
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                Spacer(minLength: 0)
+                if ends { SkeletonBar(width: 44) }
+            }
+            .frame(minHeight: max(tile ?? 0, lines > 1 ? 38 : 22))
+            .padding(.vertical, 4)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A section's header as a still bar.
+struct BarHeader: View {
+    var seed = 0
+
+    var body: some View { SkeletonBar(width: SkeletonWidths.header(seed), height: 10).accessibilityHidden(true) }
+}

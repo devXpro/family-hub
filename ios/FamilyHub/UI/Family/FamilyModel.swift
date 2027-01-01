@@ -3,25 +3,23 @@ import HubKit
 import Observation
 
 /// What F1 shows and does: the family's people and invites, and the counts behind «Ключи входа» and «Где выполнен
-/// вход». Every read goes through the active hub's call helper.
+/// вход». Everything it draws is `Screen.family` (`hub.data`).
 @Observable
 @MainActor
 final class FamilyModel {
     let hub: ActiveHub
-    private(set) var account: Account?
-    /// The people read failed and there is nothing to show yet.
-    private(set) var accountError: (any Error)?
-    private(set) var passkeyCount: Int?
-    private(set) var sessionCount: Int?
-    private(set) var isLoading = false
 
-    /// Starts from the hub's snapshot: the people and the counts, drawn at once and read again by `load`.
-    init(hub: ActiveHub) {
-        self.hub = hub
-        account = hub.snapshot?.account
-        passkeyCount = hub.snapshot?.passkeys?.count
-        sessionCount = hub.snapshot?.sessions?.count
-    }
+    init(hub: ActiveHub) { self.hub = hub }
+
+    private var data: HubData { hub.data }
+
+    var account: Account? { data[.account] }
+    /// The people could not be read and there is nothing to show of them yet.
+    var accountError: (any Error)? { data.failure(.account) }
+    var passkeyCount: Int? { data[.passkeys]?.count }
+    var sessionCount: Int? { data[.sessions]?.count }
+    /// What the «Интернет семьи» row says; nil: no row (only the owner has one, and only on a hub with tunnels).
+    var tunnel: TunnelPhase? { hub.isOwner ? data[.tunnelPhase(.family)] : nil }
 
     /// The family's name: the account's, else the person's, else the saved hub's.
     var title: String { account?.name ?? hub.me?.account.name ?? hub.saved.name }
@@ -29,39 +27,8 @@ final class FamilyModel {
     /// The hub's discovery says the hub restores access (IA §1.5).
     var recoveryOn: Bool { hub.document?.gatekeeper.recovery ?? false }
 
-    /// Reads everything F1 shows: the person (the pending-recovery banner), the people, the two counts. A failed
-    /// counts read leaves the old value; a failed people read shows its error only while there is nothing yet.
-    func load() async {
-        isLoading = true
-        defer { isLoading = false }
-        async let me: Void = hub.refreshMe()
-        async let account: Void = loadAccount()
-        async let counts: Void = loadCounts()
-        _ = await (me, account, counts)
-    }
-
-    private func loadAccount() async {
-        do {
-            let fresh = try await hub.call { try await $0.account() }
-            if fresh != account { account = fresh }
-            accountError = nil
-            hub.keep { $0.setAccount(fresh) }
-        } catch is CancellationError {
-        } catch {
-            if account == nil { accountError = error }
-        }
-    }
-
-    private func loadCounts() async {
-        if let passkeys = try? await hub.call({ try await $0.passkeys() }) {
-            if passkeys.count != passkeyCount { passkeyCount = passkeys.count }
-            hub.keep { $0.passkeys = passkeys }
-        }
-        if let sessions = try? await hub.call({ try await $0.sessions() }) {
-            if sessions.count != sessionCount { sessionCount = sessions.count }
-            hub.keep { $0.sessions = sessions }
-        }
-    }
+    /// Reads everything F1 shows again, in one change.
+    func load() async { await data.refresh(.family, maxAge: .zero) }
 
     // MARK: Who may be tapped
 
@@ -82,7 +49,7 @@ final class FamilyModel {
     /// Revokes an open invite (an owner's step-up if the hub asks), then reads the people again.
     func revokeInvite(_ invite: InviteRow) async throws {
         try await hub.call(stepUp: L.Family.stepUpInviteRevoke) { try await $0.deleteInvite(id: invite.id) }
-        account?.invites.removeAll { $0.id == invite.id }
-        await loadAccount()
+        data.change(.account) { $0.invites.removeAll { $0.id == invite.id } }
+        await load()
     }
 }

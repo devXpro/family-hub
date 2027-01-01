@@ -116,7 +116,7 @@ public struct TunnelState: Sendable, Hashable, Decodable {
 }
 
 /// What the status row shows.
-public enum TunnelPhase: Sendable, Hashable {
+public enum TunnelPhase: String, Sendable, Hashable, Codable {
     /// The server runs no tunnels.
     case unavailable
     /// No profile yet.
@@ -128,7 +128,7 @@ public enum TunnelPhase: Sendable, Hashable {
     /// The server could not set the tunnel up (`status.error_code`).
     case error
     /// The stored profile is left out (`profile_error`).
-    case profileError
+    case profileError = "profile_error"
 }
 
 /// The profile's facts (no keys ever).

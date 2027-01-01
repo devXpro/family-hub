@@ -216,8 +216,8 @@ struct TunnelEntry: Equatable {
         self.tone = tone
     }
 
-    init(_ s: TunnelState) {
-        switch s.phase {
+    init(_ phase: TunnelPhase) {
+        switch phase {
         case .unavailable: self.init(text: String(localized: L.Tunnel.entryUnavailable), tone: nil)
         case .empty: self.init(text: String(localized: L.Tunnel.entryNone), tone: nil)
         case .applying: self.init(text: String(localized: L.Tunnel.connecting), tone: .neutral)

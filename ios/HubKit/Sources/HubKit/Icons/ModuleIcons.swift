@@ -24,6 +24,9 @@ public actor IconCache {
             .appendingPathComponent("HubKit/icons", isDirectory: true)
     }
 
+    /// The app's one cache (every entry is checked by its hash, so the hubs share it).
+    public static let shared = IconCache(directory: defaultDirectory())
+
     /// True for a hash the hub could have made: 16 lowercase hex characters.
     public static func isHash(_ s: String) -> Bool {
         s.utf8.count == 16 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }

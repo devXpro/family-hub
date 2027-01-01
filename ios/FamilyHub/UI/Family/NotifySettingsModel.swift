@@ -10,49 +10,25 @@ import Observation
 final class NotifySettingsModel {
     let hub: ActiveHub
     let push: PushCenter
-    private(set) var settings: NotifySettings?
-    private(set) var loadError: (any Error)?
+    /// The services' switches and the person's devices (`Screen.notify`).
+    var settings: NotifySettings? { hub.data[.notify] }
     /// A write the hub refused: `errorAlert` shows it.
     var error: (any Error)?
     /// A test or «Получать на этом iPhone» is running.
     private(set) var busy = false
 
-    /// A read again failed while the page showed what it had: said once, until a read succeeds.
-    private var toldRevalidation = false
-
-    /// Starts from the hub's snapshot, read again by `load`.
     init(hub: ActiveHub, push: PushCenter) {
         self.hub = hub
         self.push = push
-        settings = hub.snapshot?.notify
     }
 
     func load() async {
         async let permission: Void = push.refreshPermission()
-        do {
-            let fresh = try await hub.call { try await $0.notifySettings() }
-            if fresh != settings { settings = fresh }
-            loadError = nil
-            toldRevalidation = false
-            keep()
-        } catch is CancellationError {
-        } catch {
-            if settings == nil {
-                loadError = error
-            } else if !((error as? HubError)?.isConnectivity ?? false), !toldRevalidation {
-                // The page stays; the actions' alert says it once (the banner says a connectivity problem).
-                toldRevalidation = true
-                self.error = error
-            }
-        }
+        await hub.data.refresh(.notify, maxAge: .zero)
         await permission
     }
 
-    /// The page as it is now, into the hub's snapshot.
-    private func keep() {
-        let settings = settings
-        hub.keep { $0.notify = settings }
-    }
+    private func change(_ change: (inout NotifySettings) -> Void) { hub.data.change(.notify, change) }
 
     // MARK: What the page shows
 
@@ -119,24 +95,28 @@ final class NotifySettingsModel {
 
     /// A service's switch for one kind, optimistic.
     func set(_ module: NotifyModule, _ kind: NotifyKind, on: Bool) async {
-        guard let i = settings?.modules.firstIndex(where: { $0.id == module.id }) else { return }
-        let before = settings?.modules[i]
+        guard let before = settings?.modules.first(where: { $0.id == module.id }) else { return }
+        var after = before
         switch kind {
-        case .alert: settings?.modules[i].alert = on
-        case .call: settings?.modules[i].call = on
-        case .confirm: settings?.modules[i].confirm = on
+        case .alert: after.alert = on
+        case .call: after.call = on
+        case .confirm: after.confirm = on
         }
+        replace(after)
         do {
             try await hub.call(stepUp: L.Push.stepUpSwitches) {
                 try await $0.setNotify(moduleID: module.id, alert: kind == .alert ? on : nil,
                                        call: kind == .call ? on : nil, confirm: kind == .confirm ? on : nil)
             }
-            keep()
         } catch {
-            if let before, let j = settings?.modules.firstIndex(where: { $0.id == module.id }) {
-                settings?.modules[j] = before
-            }
+            replace(before)
             if !(error is CancellationError) { self.error = error }
+        }
+    }
+
+    private func replace(_ module: NotifyModule) {
+        change { settings in
+            if let i = settings.modules.firstIndex(where: { $0.id == module.id }) { settings.modules[i] = module }
         }
     }
 
@@ -146,7 +126,6 @@ final class NotifySettingsModel {
         do {
             let fresh = try await hub.call(stepUp: L.Push.stepUpDevices) { try await $0.setDeviceRing(id: device.id, ring: on) }
             replace(device.id) { $0 = fresh }
-            keep()
         } catch {
             replace(device.id) { $0.ring = device.ring }
             if !(error is CancellationError) { self.error = error }
@@ -165,8 +144,7 @@ final class NotifySettingsModel {
         } else if isMyWatch(device) {
             push.turnOffWatch(hub.origin)
         }
-        settings?.devices.removeAll { $0.id == device.id }
-        keep()
+        change { $0.devices.removeAll { $0.id == device.id } }
     }
 
     /// «Тестовый звонок» or «Тестовое уведомление» to this iPhone (or `device`: its watch, another app's device).
@@ -195,8 +173,8 @@ final class NotifySettingsModel {
     }
 
     private func replace(_ id: String, _ change: (inout PushDevice) -> Void) {
-        guard let i = settings?.devices.firstIndex(where: { $0.id == id }), var d = settings?.devices[i] else { return }
-        change(&d)
-        settings?.devices[i] = d
+        self.change { settings in
+            if let i = settings.devices.firstIndex(where: { $0.id == id }) { change(&settings.devices[i]) }
+        }
     }
 }

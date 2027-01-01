@@ -803,21 +803,19 @@ struct TunnelBrokenSection: View {
 /// настроен» and «Недоступен»). Before the first read it shows no value.
 struct TunnelEntryRow: View {
     let scope: TunnelScope
-    let state: TunnelState?
+    let phase: TunnelPhase
 
     var body: some View {
         AdaptiveHStack(spacing: 12) {
             IconTile(symbol: "wifi.router.fill", color: Color(tile: .pink))
             Text(scope == .family ? L.Tunnel.familyTitle : L.Tunnel.hubTitle)
             Spacer(minLength: 8)
-            if let state {
-                let entry = TunnelEntry(state)
-                HStack(spacing: 6) {
-                    if let tone = entry.tone {
-                        Circle().fill(tone.tileColor).frame(width: 8, height: 8).accessibilityHidden(true)
-                    }
-                    Text(verbatim: entry.text).foregroundStyle(Color.secondary)
+            let entry = TunnelEntry(phase)
+            HStack(spacing: 6) {
+                if let tone = entry.tone {
+                    Circle().fill(tone.tileColor).frame(width: 8, height: 8).accessibilityHidden(true)
                 }
+                Text(verbatim: entry.text).foregroundStyle(Color.secondary)
             }
         }
         .contentShape(.rect)

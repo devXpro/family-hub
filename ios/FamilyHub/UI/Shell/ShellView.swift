@@ -62,8 +62,8 @@ struct ShellView: View {
             }
         }
         .task(id: hub.origin) {
-            // The badges: now, then every 60 s for the superadmin while the app is in front (IA §1.2).
-            await hub.refreshBadges()
+            // The badges: read with the first screen, then every 60 s for the superadmin while the app is in front
+            // (IA §1.2).
             while hub.isSuperadmin, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard scenePhase == .active else { continue }
@@ -80,8 +80,9 @@ struct ShellView: View {
                 let away = Duration.seconds(Date().timeIntervalSince(left))
                 leftAt = nil
                 Task {
-                    await hub.sceneBecameActive(awayFor: away)
+                    async let back: Void = hub.sceneBecameActive(awayFor: away)
                     await hub.refreshBadges()
+                    await back
                 }
             default:
                 break

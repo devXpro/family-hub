@@ -36,9 +36,9 @@ struct FamilyRoot: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.openURL) private var openURL
     @State private var family: FamilyModel
-    /// The family's tunnel for the «Интернет семьи» row (the owner's); the page reads its own.
-    @State private var tunnel: TunnelModel
     @State private var path: [FamilyRoute]
+    /// This stack, for `OpenScreen`.
+    @State private var stack = UUID()
     @State private var inviting: Bool
     @State private var person: Member?
     @State private var revoking: InviteRow?
@@ -50,7 +50,6 @@ struct FamilyRoot: View {
     init(hub: ActiveHub) {
         self.hub = hub
         _family = State(initialValue: FamilyModel(hub: hub))
-        _tunnel = State(initialValue: TunnelModel(scope: .family, hub: hub, app: nil))
         _path = State(initialValue: FamilyDebug.path)
         _inviting = State(initialValue: FamilyDebug.sheet == .invite)
         _leaving = State(initialValue: FamilyDebug.has("leave") || FamilyDebug.has("leave-typed"))
@@ -58,114 +57,26 @@ struct FamilyRoot: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
-                List {
-                    if let pending = hub.livePendingRecovery {
-                        Section { PendingRecoveryBanner(pending: pending) }
-                    }
-                    Section {
-                        if let me = hub.me {
-                            PersonRow(me: me, colorIndex: family.account?.peopleColors?[me.person.id])
-                        }
-                        NavigationLink(value: FamilyRoute.hub) {
-                            HubRow(name: hub.document?.name ?? hub.saved.name, origin: hub.origin)
+            WholeScreen(screen: .family) { phase in
+                ScrollViewReader { proxy in
+                    List {
+                        switch phase {
+                        case .blank: EmptyView()
+                        case .bars: bars
+                        case .whole: rows
                         }
                     }
-                    peopleSection
-                    if hub.document?.push == true || showsTunnel {
-                        Section {
-                            if hub.document?.push == true {
-                                NavigationLink(value: FamilyRoute.notify) {
-                                    TileRow(symbol: "bell.badge.fill", color: .red, title: L.Push.title)
-                                }
-                            }
-                            // TA1★, T15: the family's tunnel, the second row of the card.
-                            if showsTunnel {
-                                NavigationLink(value: FamilyRoute.internet) {
-                                    TunnelEntryRow(scope: .family, state: tunnel.state)
-                                }
-                            }
-                        }
-                    }
-                    Section {
-                        NavigationLink(value: FamilyRoute.passkeys) {
-                            TileRow(symbol: "key.fill", title: L.Family.passkeys, value: family.passkeyCount.map(String.init))
-                        }
-                        NavigationLink(value: FamilyRoute.sessions) {
-                            TileRow(symbol: "iphone.and.arrow.forward", color: Color(tile: .blue), title: L.Family.sessions,
-                                    value: family.sessionCount.map(String.init))
-                        }
-                    } header: {
-                        Text(L.Family.security)
-                    }
-                    Section {
-                        Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
-                            HStack {
-                                TileRow(symbol: "globe", color: Color(tile: .indigo), title: L.Family.language,
-                                        value: Self.languageName)
-                                RowChevron()
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                        NavigationLink(value: FamilyRoute.appearance) {
-                            TileRow(symbol: "paintpalette.fill", color: Color(tile: .purple), title: L.Family.appearance,
-                                    value: String(localized: AppearanceSetting(rawValue: appearance)?.title ?? L.Family.appearanceSystem))
-                        }
-                    } header: {
-                        Text(L.Family.languageAndAppearance)
-                    } footer: {
-                        Text(L.Family.languageFooter)
-                    }
-                    Section {
-                        NavigationLink(value: FamilyRoute.audit) {
-                            TileRow(symbol: "clock.arrow.circlepath", color: Color(tile: .teal),
-                                    title: hub.isOwner ? L.Family.auditFamilyTitle : L.Family.auditMineTitle)
-                        }
-                    }
-                    aboutSection.id("about")
-                    Section {
-                        SignOutRow()
-                    }
-                    .id(hub.isOwner || selfDelete != nil ? "signout" : "bottom")
-                    // «Delete my account», only while the hub offers it (`self_delete` on the account).
-                    if let selfDelete {
-                        Section {
-                            Button { leaving = true } label: {
-                                TileRow(symbol: "person.crop.circle.badge.minus", color: .red, title: L.Family.leaveRow,
-                                        titleColor: .dangerText)
-                            }
-                            .accessibilityIdentifier("leave.row")
-                        } footer: {
-                            if selfDelete == .allowed {
-                                Text(L.Family.leaveFooter(family.title))
-                            }
-                        }
-                        .id(hub.isOwner ? "leave" : "bottom")
-                    }
-                    if hub.isOwner {
-                        Section {
-                            NavigationLink(value: FamilyRoute.delete) {
-                                TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .dangerText)
-                            }
-                        } footer: {
-                            Text(L.Family.deleteFooter(family.title))
-                        }
-                        .id("bottom")
-                    }
-                }
-                .task(id: family.account?.id) {
-                    if FamilyDebug.has("f1-bottom") || FamilyDebug.has("f1-about"), family.account != nil {
+                    #if DEBUG
+                    .task(id: phase) {
+                        guard phase == .whole, FamilyDebug.has("f1-bottom") || FamilyDebug.has("f1-about") else { return }
                         try? await Task.sleep(for: .milliseconds(600))
                         proxy.scrollTo(FamilyDebug.has("f1-about") ? "about" : "bottom", anchor: .bottom)
                     }
+                    #endif
                 }
             }
             .navigationTitle(Text(verbatim: family.title))
             .toolbar { DemoBadgeItem() }
-            .refreshable {
-                await family.load()
-                await loadTunnel()
-            }
             .confirmationDialog(Text(L.Family.inviteRevokeConfirm(revoking?.name ?? "")), isPresented: revokingShown,
                                 titleVisibility: .visible, presenting: revoking) { invite in
                 Button(role: .destructive) {
@@ -179,8 +90,8 @@ struct FamilyRoot: View {
             .navigationDestination(for: FamilyRoute.self) { route in
                 switch route {
                 case .hub: HubSettingsView()
-                case .passkeys: PasskeysView(hub: hub, appModel: appModel, onChange: { Task { await family.load() } })
-                case .sessions: SessionsView(hub: hub, onChange: { Task { await family.load() } })
+                case .passkeys: PasskeysView(hub: hub, appModel: appModel)
+                case .sessions: SessionsView(hub: hub)
                 case .appearance: AppearanceView()
                 case .audit: AuditView(hub: hub, scope: .family)
                 case .delete: DeleteView(hub: hub, family: family)
@@ -189,18 +100,14 @@ struct FamilyRoot: View {
                 }
             }
         }
+        .environment(\.openScreen, OpenScreen(stack: stack) { if let route = $0 as? FamilyRoute { path.append(route) } })
+        #if DEBUG
         .task {
             await FamilyDebug.prepare(hub: hub)
             await family.load()
-            await loadTunnel()
             await stageForDebug()
         }
-        .onHubRefresh {
-            await family.load()
-            await loadTunnel()
-        }
-        // Back from «Интернет семьи»: its row shows what the page left.
-        .onChange(of: path) { _, now in if now.isEmpty { Task { await loadTunnel() } } }
+        #endif
         .sheet(isPresented: $inviting) {
             InviteSheet(hub: hub) { Task { await family.load() } }
                 .closesOnLink($inviting)
@@ -237,16 +144,114 @@ struct FamilyRoot: View {
         #endif
     }
 
+    @ViewBuilder private var rows: some View {
+        if let pending = hub.livePendingRecovery {
+            Section { PendingRecoveryBanner(pending: pending) }
+        }
+        Section {
+            if let me = hub.me {
+                PersonRow(me: me, colorIndex: family.account?.peopleColors?[me.person.id])
+            }
+            ScreenLink(FamilyRoute.hub, screen: nil) {
+                HubRow(name: hub.document?.name ?? hub.saved.name, origin: hub.origin)
+            }
+        }
+        peopleSection
+        if hub.document?.push == true || family.tunnel != nil {
+            Section {
+                if hub.document?.push == true {
+                    ScreenLink(FamilyRoute.notify, screen: .notify) {
+                        TileRow(symbol: "bell.badge.fill", color: .red, title: L.Push.title)
+                    }
+                }
+                // TA1★, T15: the family's tunnel, the second row of the card.
+                if let tunnel = family.tunnel {
+                    ScreenLink(FamilyRoute.internet, screen: .tunnel(.family)) {
+                        TunnelEntryRow(scope: .family, phase: tunnel)
+                    }
+                }
+            }
+        }
+        Section {
+            ScreenLink(FamilyRoute.passkeys, screen: .passkeys) {
+                TileRow(symbol: "key.fill", title: L.Family.passkeys, value: family.passkeyCount.map(String.init))
+            }
+            ScreenLink(FamilyRoute.sessions, screen: .sessions) {
+                TileRow(symbol: "iphone.and.arrow.forward", color: Color(tile: .blue), title: L.Family.sessions,
+                        value: family.sessionCount.map(String.init))
+            }
+        } header: {
+            Text(L.Family.security)
+        }
+        Section {
+            Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
+                HStack {
+                    TileRow(symbol: "globe", color: Color(tile: .indigo), title: L.Family.language,
+                            value: Self.languageName)
+                    RowChevron()
+                }
+            }
+            .foregroundStyle(.primary)
+            ScreenLink(FamilyRoute.appearance, screen: nil) {
+                TileRow(symbol: "paintpalette.fill", color: Color(tile: .purple), title: L.Family.appearance,
+                        value: String(localized: AppearanceSetting(rawValue: appearance)?.title ?? L.Family.appearanceSystem))
+            }
+        } header: {
+            Text(L.Family.languageAndAppearance)
+        } footer: {
+            Text(L.Family.languageFooter)
+        }
+        Section {
+            ScreenLink(FamilyRoute.audit, screen: .audit(hub: false)) {
+                TileRow(symbol: "clock.arrow.circlepath", color: Color(tile: .teal),
+                        title: hub.isOwner ? L.Family.auditFamilyTitle : L.Family.auditMineTitle)
+            }
+        }
+        aboutSection.id("about")
+        Section {
+            SignOutRow()
+        }
+        .id(hub.isOwner || selfDelete != nil ? "signout" : "bottom")
+        // «Delete my account», only while the hub offers it (`self_delete` on the account).
+        if let selfDelete {
+            Section {
+                Button { leaving = true } label: {
+                    TileRow(symbol: "person.crop.circle.badge.minus", color: .red, title: L.Family.leaveRow,
+                            titleColor: .dangerText)
+                }
+                .accessibilityIdentifier("leave.row")
+            } footer: {
+                if selfDelete == .allowed {
+                    Text(L.Family.leaveFooter(family.title))
+                }
+            }
+            .id(hub.isOwner ? "leave" : "bottom")
+        }
+        if hub.isOwner {
+            Section {
+                ScreenLink(FamilyRoute.delete, screen: nil) {
+                    TileRow(symbol: "trash.fill", color: .red, title: L.Family.delete, titleColor: .dangerText)
+                }
+            } footer: {
+                Text(L.Family.deleteFooter(family.title))
+            }
+            .id("bottom")
+        }
+    }
+
+    /// The tab's shape: the person and the hub, the people, then the cards of settings.
+    @ViewBuilder private var bars: some View {
+        Section {
+            BarRows(count: 1, tile: 44, lines: 2)
+            BarRows(count: 1, lines: 2, seed: 1)
+        }
+        Section { BarRows(count: 3, lines: 2, seed: 2) } header: { BarHeader() }
+        Section { BarRows(count: 2, seed: 3) }
+        Section { BarRows(count: 2, ends: true, seed: 1) } header: { BarHeader(seed: 1) }
+    }
+
     /// The hub's word on the person deleting their own account; nil while it does not offer it.
     private var selfDelete: SelfDelete? { family.account?.selfDelete }
-
-    /// The owner sees «Интернет семьи» once the hub answered its tunnel (a hub without tunnels answers 404: no row).
-    private var showsTunnel: Bool { hub.isOwner && !tunnel.unsupported && tunnel.state != nil }
-
-    private func loadTunnel() async {
-        guard hub.isOwner else { return }
-        await tunnel.load()
-    }
 
     // MARK: About
 
@@ -305,8 +310,6 @@ struct FamilyRoot: View {
                 }
             } else if let error = family.accountError {
                 CompactError(error: error) { Task { await family.load() } }
-            } else {
-                PlaceholderRows()
             }
         } header: {
             Text(L.Family.people)

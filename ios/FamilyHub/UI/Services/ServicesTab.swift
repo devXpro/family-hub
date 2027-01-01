@@ -20,14 +20,14 @@ enum ServicesRoute: Hashable {
     case bundle
 }
 
-/// The tab's stack. Its model is made with the view, so the first frame already draws the hub's snapshot.
+/// The tab's stack.
 private struct ServicesRoot: View {
     let app: AppModel
     @State private var model: ServicesModel
     /// Any route, not only `ServicesRoute`: a module's screen pushed here pushes its own rows' and sections' pages
     /// (`RowPageRoute`, `SectionPageRoute`), as in its tab. A typed path would swallow those links.
     @State private var path = NavigationPath(ServicesDebug.path)
-    /// This stack, for `PushRowPage`.
+    /// This stack, for `OpenScreen`.
     @State private var stack = UUID()
 
     init(hub: ActiveHub, app: AppModel) {
@@ -48,10 +48,7 @@ private struct ServicesRoot: View {
                     }
                 }
         }
-        .environment(\.pushRowPage, PushRowPage(stack: stack) { path.append($0) })
-        .task {
-            await model.load()
-        }
+        .environment(\.openScreen, OpenScreen(stack: stack) { path.append($0) })
         // `AppModel.openModule` for a module without a tab: its card.
         .onChange(of: app.opensService, initial: true) { _, id in
             guard let id else { return }
@@ -70,67 +67,71 @@ private struct ServicesRoot: View {
 /// C1's content.
 private struct ServicesList: View {
     let model: ServicesModel
-    @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
 
     var body: some View {
         @Bindable var model = model
-        content
-            .refreshable { await refresh() }
-            .onHubRefresh { await model.load() }
-            .errorAlert($model.error)
-    }
-
-    private var content: some View {
-        LoadingGate(isLoading: model.account == nil && model.loadError == nil) { loaded }
-    }
-
-    @ViewBuilder private var loaded: some View {
-        if model.account == nil {
-            if let error = model.loadError {
-                ErrorStateView(error: error) { Task { await model.load(force: true) } }
+        WholeScreen(screen: .services) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: bars
+                case .whole: rows
+                }
             }
-        } else if model.cards.isEmpty {
-            ScrollView {
+        }
+        .errorAlert($model.error)
+    }
+
+    @ViewBuilder private var rows: some View {
+        let cards = model.cards
+        if cards.isEmpty {
+            Section {
                 ServicesEmptyView(empty: model.empty) {
                     app.opensInstall = true
                     app.tab = .admin
                 }
-                    .padding(.top, 80)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 48)
+                .listRowBackground(Color.clear)
             }
         } else {
-            List {
-                Section {
-                    ForEach(model.cards) { card in
-                        NavigationLink(value: ServicesRoute.service(card.id)) {
-                            ServiceRow(card: card, model: model)
-                        }
+            Section {
+                ForEach(cards) { card in
+                    NavigationLink(value: ServicesRoute.service(card.id)) {
+                        ServiceRow(card: card, model: model)
                     }
-                } header: {
-                    UnhyphenatedText(text: model.bundleCard == nil
-                        ? String(localized: L.Services.intro)
-                        : String(localized: L.Services.bundleIntro(Self.unbreakable(L.Services.bundleTitle))),
-                                     color: .secondaryLabel)
-                        .textCase(nil)
-                        .padding(.bottom, 4)
                 }
-                if model.bundleCard != nil {
-                    BundleListSection()
-                }
+            } header: {
+                UnhyphenatedText(text: model.bundleCard == nil
+                    ? String(localized: L.Services.intro)
+                    : String(localized: L.Services.bundleIntro(Self.unbreakable(L.Services.bundleTitle))),
+                                 color: .secondaryLabel)
+                    .textCase(nil)
+                    .padding(.bottom, 4)
             }
+            if model.bundleCard != nil {
+                BundleListSection()
+            }
+        }
+    }
+
+    /// Two lines of words, then the services.
+    @ViewBuilder private var bars: some View {
+        Section {
+            BarRows(count: 5, tile: TileSize.list.side, lines: 2, ends: true)
+        } header: {
+            VStack(alignment: .leading, spacing: 10) {
+                SkeletonBar(width: 300, height: 10)
+                SkeletonBar(width: 210, height: 10)
+            }
+            .padding(.bottom, 8)
         }
     }
 
     /// A name that never breaks across lines: its spaces are non-breaking.
     private static func unbreakable(_ name: LocalizedStringResource) -> String {
         String(localized: name).replacingOccurrences(of: " ", with: "\u{00A0}")
-    }
-
-    private func refresh() async {
-        async let services: Void = model.load(force: true)
-        async let icons: Void = ModuleIconStore.for(hub).loadList(force: true)
-        _ = await (services, icons)
-        await hub.refreshBadges()
     }
 }
 

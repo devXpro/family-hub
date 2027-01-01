@@ -18,85 +18,41 @@ extension PasskeysModel {
 /// F5 «Ключи входа»: the person's passkeys, adding one, «Подключить устройство» and the device links that wait.
 struct PasskeysView: View {
     let hub: ActiveHub
-    /// Told when the count changed (F1 shows it).
-    let onChange: () -> Void
     @Environment(AppModel.self) private var appModel
     @State private var model: PasskeysModel
     @State private var opened: Passkey?
     @State private var linking = false
     @State private var linksShown = false
 
-    init(hub: ActiveHub, appModel: AppModel, onChange: @escaping () -> Void) {
+    init(hub: ActiveHub, appModel: AppModel) {
         self.hub = hub
-        self.onChange = onChange
         _model = State(initialValue: PasskeysModel(hub: hub, appModel: appModel))
     }
 
     var body: some View {
-        List {
-            if let pending = hub.livePendingRecovery {
-                Section { PendingRecoveryBanner(pending: pending) }
-            }
-            if let passkeys = model.passkeys {
-                Section {
-                    ForEach(passkeys) { passkey in
-                        Button { opened = passkey } label: { row(passkey) }
-                            .foregroundStyle(.primary)
-                    }
-                } footer: {
-                    Text(L.Family.passkeysFooter)
+        WholeScreen(screen: .passkeys) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars:
+                    Section { BarRows(count: 2, lines: 2) }
+                    Section { BarRows(count: 2, tile: nil, seed: 2) }
+                case .whole: rows
                 }
-                Section {
-                    Button { Task { await add() } } label: {
-                        HStack(spacing: 10) {
-                            if model.adding { ProgressView() } else { Image(systemName: "plus.circle.fill") }
-                            Text(L.Family.passkeyAdd)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .disabled(model.adding)
-                    if model.offersDeviceLinks {
-                        Button { linking = true } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "qrcode")
-                                Text(L.Family.deviceLinkTitle)
-                                Spacer(minLength: 0)
-                            }
-                            .contentShape(.rect)
-                        }
-                    }
-                } footer: {
-                    if model.offersDeviceLinks { Text(L.Family.deviceLinkFooter) }
-                }
-                if model.offersDeviceLinks, !liveLinks.isEmpty {
-                    Section {
-                        ForEach(liveLinks) { link in
-                            linkRow(link)
-                        }
-                    } header: {
-                        Text(L.Family.deviceLinkPending)
-                    } footer: {
-                        Text(L.Family.deviceLinkPendingFooter)
-                    }
-                }
-            } else if let error = model.loadError {
-                Section { CompactError(error: error) { Task { await model.load() } } }
-            } else {
-                Section { PlaceholderRows(count: 2) }
             }
         }
         .navigationTitle(Text(L.Family.passkeys))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
-        .onHubRefresh { await model.load() }
+        #if DEBUG
         .task {
+            guard FamilyDebug.has("passkey") || FamilyDebug.has("device-link") || FamilyDebug.has("device-link-expired") else { return }
             await model.load()
             if FamilyDebug.has("passkey") { opened = model.passkeys?.first }
             if FamilyDebug.has("device-link") || FamilyDebug.has("device-link-expired") { linking = true }
         }
+        #endif
         .sheet(item: $opened) { passkey in
-            PasskeySheet(model: model, passkey: passkey, only: (model.passkeys?.count ?? 0) <= 1, onChange: onChange)
+            PasskeySheet(model: model, passkey: passkey, only: (model.passkeys?.count ?? 0) <= 1)
         }
         .sheet(isPresented: $linking, onDismiss: { Task { await model.load() } }) {
             DeviceLinkSheet(hub: hub)
@@ -109,12 +65,61 @@ struct PasskeysView: View {
         }
     }
 
+    @ViewBuilder private var rows: some View {
+        if let pending = hub.livePendingRecovery {
+            Section { PendingRecoveryBanner(pending: pending) }
+        }
+        if let passkeys = model.passkeys {
+            Section {
+                ForEach(passkeys) { passkey in
+                    Button { opened = passkey } label: { row(passkey) }
+                        .foregroundStyle(.primary)
+                }
+            } footer: {
+                Text(L.Family.passkeysFooter)
+            }
+            Section {
+                Button { Task { await add() } } label: {
+                    HStack(spacing: 10) {
+                        if model.adding { ProgressView() } else { Image(systemName: "plus.circle.fill") }
+                        Text(L.Family.passkeyAdd)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .disabled(model.adding)
+                if model.offersDeviceLinks {
+                    Button { linking = true } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "qrcode")
+                            Text(L.Family.deviceLinkTitle)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(.rect)
+                    }
+                }
+            } footer: {
+                if model.offersDeviceLinks { Text(L.Family.deviceLinkFooter) }
+            }
+            if model.offersDeviceLinks, !liveLinks.isEmpty {
+                Section {
+                    ForEach(liveLinks) { link in
+                        linkRow(link)
+                    }
+                } header: {
+                    Text(L.Family.deviceLinkPending)
+                } footer: {
+                    Text(L.Family.deviceLinkPendingFooter)
+                }
+            }
+        }
+    }
+
     private var liveLinks: [DeviceLink] { model.deviceLinks.filter { $0.expiresAt > .now } }
 
     private func add() async {
         if await model.add() {
             appModel.showToast(L.Family.passkeyAdded)
-            onChange()
         }
     }
 
@@ -192,7 +197,6 @@ struct PasskeySheet: View {
     let model: PasskeysModel
     let passkey: Passkey
     let only: Bool
-    let onChange: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var appModel
     @State private var name: String
@@ -200,11 +204,10 @@ struct PasskeySheet: View {
     @State private var busy = false
     @State private var error: (any Error)?
 
-    init(model: PasskeysModel, passkey: Passkey, only: Bool, onChange: @escaping () -> Void) {
+    init(model: PasskeysModel, passkey: Passkey, only: Bool) {
         self.model = model
         self.passkey = passkey
         self.only = only
-        self.onChange = onChange
         _name = State(initialValue: passkey.name)
     }
 
@@ -267,7 +270,6 @@ struct PasskeySheet: View {
             try await model.rename(passkey, to: trimmed)
             dismiss()
             appModel.showToast(L.Family.saved)
-            onChange()
         } catch is CancellationError {
         } catch {
             self.error = error
@@ -281,7 +283,6 @@ struct PasskeySheet: View {
             try await model.remove(passkey)
             dismiss()
             appModel.showToast(L.Family.passkeyRemoved, haptic: .warning)
-            onChange()
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {
             await model.load()

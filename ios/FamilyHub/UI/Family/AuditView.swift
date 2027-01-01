@@ -8,26 +8,37 @@ enum AuditScope: Sendable {
     case family, hub
 }
 
-/// F11's logic: the log, newest first, 50 at a time, paged by the last entry's id.
+/// F11's logic: the log, newest first, 50 at a time, paged by the last entry's id. The newest page and the people's names
+/// are `Screen.audit` (`hub.data`); the older pages the person asked for are this view's own.
 @Observable
 @MainActor
 final class AuditModel {
-    static let pageSize = 50
-
     let hub: ActiveHub
     let scope: AuditScope
-    private(set) var entries: [AuditEntry]?
-    private(set) var loadError: (any Error)?
-    private(set) var hasMore = false
+    /// The pages «Show more» brought, after the newest one.
+    private var older: [AuditEntry] = []
+    /// Whether there are more after `older`; nil: nothing was asked for yet.
+    private var olderHasMore: Bool?
     private(set) var loadingMore = false
     private(set) var moreError: (any Error)?
-    /// The family's people, to name an actor the entry carries only as an id.
-    private var names: [String: String] = [:]
 
     init(hub: ActiveHub, scope: AuditScope) {
         self.hub = hub
         self.scope = scope
     }
+
+    var screen: Screen { .audit(hub: scope == .hub) }
+
+    private var newest: [AuditEntry]? { hub.data[.audit(hub: scope == .hub)] }
+
+    /// The newest page, then the older ones; an entry the newest page took over meanwhile is there once.
+    var entries: [AuditEntry]? {
+        guard let newest else { return nil }
+        let known = Set(newest.map(\.id))
+        return newest + older.filter { !known.contains($0.id) }
+    }
+
+    var hasMore: Bool { olderHasMore ?? ((newest?.count ?? 0) >= HubRead<[AuditEntry]>.auditPage) }
 
     /// A member's own entries (what they did or what concerned them).
     var isMine: Bool { scope == .family && hub.me?.person.role == .member }
@@ -46,21 +57,7 @@ final class AuditModel {
         }
     }
 
-    func load() async {
-        do {
-            let page = try await fetch(before: nil)
-            entries = page
-            hasMore = page.count >= Self.pageSize
-            loadError = nil
-            moreError = nil
-        } catch is CancellationError {
-        } catch {
-            if entries == nil { loadError = error }
-        }
-        if scope == .family, names.isEmpty, let account = try? await hub.call({ try await $0.account() }) {
-            names = Dictionary(account.members.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        }
-    }
+    func load() async { await hub.data.refresh(screen, maxAge: .zero) }
 
     /// «Показать ещё»: the entries before the last one.
     func loadMore() async {
@@ -68,21 +65,17 @@ final class AuditModel {
         loadingMore = true
         moreError = nil
         defer { loadingMore = false }
+        let size = HubRead<[AuditEntry]>.auditPage
         do {
-            let page = try await fetch(before: last.id)
-            entries?.append(contentsOf: page)
-            hasMore = page.count >= Self.pageSize
+            let page = switch scope {
+            case .family: try await hub.call { try await $0.accountAudit(before: last.id, limit: size) }
+            case .hub: try await hub.call { try await $0.adminAudit(before: last.id, limit: size) }
+            }
+            older += page
+            olderHasMore = page.count >= size
         } catch is CancellationError {
         } catch {
             moreError = error
-        }
-    }
-
-    private func fetch(before: String?) async throws -> [AuditEntry] {
-        let size = Self.pageSize
-        switch scope {
-        case .family: return try await hub.call { try await $0.accountAudit(before: before, limit: size) }
-        case .hub: return try await hub.call { try await $0.adminAudit(before: before, limit: size) }
         }
     }
 
@@ -91,7 +84,9 @@ final class AuditModel {
     /// Who did it: the entry's actor, a person of the family by id, or «Система».
     func who(_ entry: AuditEntry) -> String {
         if let name = entry.actorName, !name.isEmpty { return name }
-        if let id = entry.actorID, !id.isEmpty { return names[id] ?? id }
+        if let id = entry.actorID, !id.isEmpty {
+            return hub.data[.account]?.members.first { $0.id == id }?.name ?? id
+        }
         return String(localized: L.Family.auditSystem)
     }
 
@@ -146,67 +141,74 @@ struct AuditView: View {
     }
 
     var body: some View {
-        List {
-            if model.isMine {
-                Section {} header: {
-                    Text(L.Family.auditMineIntro)
-                        .font(.subheadline)
-                        .textCase(nil)
-                        .foregroundStyle(.secondary)
+        WholeScreen(screen: model.screen) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: Section { BarRows(count: 8, lines: 2) } header: { BarHeader(seed: 1) }
+                case .whole: rows
                 }
-            }
-            if let entries = model.entries {
-                if entries.isEmpty {
-                    Section {
-                        ContentUnavailableView {
-                            Label { Text(L.Family.auditEmptyTitle) } icon: { Image(systemName: "clock.arrow.circlepath") }
-                        } description: {
-                            Text(model.emptyText)
-                        }
-                        .listRowBackground(Color.clear)
-                    }
-                } else {
-                    ForEach(model.groups(), id: \.day) { group in
-                        Section {
-                            ForEach(group.entries) { entry in
-                                Button { opened = entry } label: { row(entry) }
-                                    .foregroundStyle(.primary)
-                            }
-                        } header: {
-                            Text(verbatim: group.day)
-                        }
-                    }
-                    if model.hasMore {
-                        Section {
-                            Button { Task { await model.loadMore() } } label: {
-                                HStack {
-                                    Spacer()
-                                    if model.loadingMore { ProgressView() } else { Text(L.Family.auditMore) }
-                                    Spacer()
-                                }
-                            }
-                            .disabled(model.loadingMore)
-                        } footer: {
-                            if let error = model.moreError { Text(verbatim: ErrorWords.text(for: error)).foregroundStyle(Color.dangerText) }
-                        }
-                    }
-                }
-            } else if let error = model.loadError {
-                Section { CompactError(error: error) { Task { await model.load() } } }
-            } else {
-                Section { PlaceholderRows(count: 6) }
             }
         }
         .navigationTitle(Text(model.title))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
-        .onHubRefresh { await model.load() }
+        #if DEBUG
         .task {
+            guard FamilyDebug.has("audit-entry") else { return }
             await model.load()
-            if FamilyDebug.has("audit-entry") { opened = model.entries?.first }
+            opened = model.entries?.first
         }
+        #endif
         .sheet(item: $opened) { entry in
             AuditEntrySheet(entry: entry, who: model.who(entry))
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if model.isMine {
+            Section {} header: {
+                Text(L.Family.auditMineIntro)
+                    .font(.subheadline)
+                    .textCase(nil)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if let entries = model.entries {
+            if entries.isEmpty {
+                Section {
+                    ContentUnavailableView {
+                        Label { Text(L.Family.auditEmptyTitle) } icon: { Image(systemName: "clock.arrow.circlepath") }
+                    } description: {
+                        Text(model.emptyText)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+            } else {
+                ForEach(model.groups(), id: \.day) { group in
+                    Section {
+                        ForEach(group.entries) { entry in
+                            Button { opened = entry } label: { row(entry) }
+                                .foregroundStyle(.primary)
+                        }
+                    } header: {
+                        Text(verbatim: group.day)
+                    }
+                }
+                if model.hasMore {
+                    Section {
+                        Button { Task { await model.loadMore() } } label: {
+                            HStack {
+                                Spacer()
+                                if model.loadingMore { ProgressView() } else { Text(L.Family.auditMore) }
+                                Spacer()
+                            }
+                        }
+                        .disabled(model.loadingMore)
+                    } footer: {
+                        if let error = model.moreError { Text(verbatim: ErrorWords.text(for: error)).foregroundStyle(Color.dangerText) }
+                    }
+                }
+            }
         }
     }
 

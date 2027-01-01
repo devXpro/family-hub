@@ -27,8 +27,10 @@ struct ServiceView: View {
 
     var body: some View {
         @Bindable var model = model
-        LoadingGate(isLoading: model.account == nil && !model.cards.contains { $0.id == id }) {
-            if let card = model.cards.first(where: { $0.id == id }) {
+        WholeScreen(screen: .services) { phase in
+            if phase != .whole {
+                List { if phase == .bars { bars } }
+            } else if let card = model.cards.first(where: { $0.id == id }) {
                 page(card)
             } else {
                 ContentUnavailableView {
@@ -52,10 +54,7 @@ struct ServiceView: View {
         }
         .task {
             if connector == nil {
-                connector = AssistantConnector(hub: hub, app: app, refresh: { [model, hub] in
-                    await model.load(force: true)
-                    await hub.refreshBadges()
-                })
+                connector = AssistantConnector(hub: hub, app: app, refresh: { [model] in await model.load(force: true) })
                 #if DEBUG
                 if ServicesDebug.opensConnect(id) { connectOpen = true }
                 await ServicesDebug.stage(model: model, id: id, connector: connector, openSetup: { setupOpen = true },
@@ -85,10 +84,6 @@ struct ServiceView: View {
         }
         .navigationTitle(Text(verbatim: card.name))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await model.load(force: true)
-            await hub.refreshBadges()
-        }
         .sheet(isPresented: $setupOpen) {
             SetupSheet(card: card, model: model)
         }
@@ -104,6 +99,22 @@ struct ServiceView: View {
             ChatGPTSheet(model: sheet)
         }
         .errorAlert(connectorError)
+    }
+
+    /// The page's shape: its tile and name, then its first sections.
+    @ViewBuilder private var bars: some View {
+        Section {
+            VStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: TileSize.header.radius, style: .continuous).fill(Color(.systemFill))
+                    .frame(width: TileSize.header.side, height: TileSize.header.side)
+                SkeletonBar(width: 140, height: 16)
+                SkeletonBar(width: 210)
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+        Section { BarRows(count: 2, tile: nil) }
+        Section { BarRows(count: 1, tile: nil, lines: 2, seed: 2) }
     }
 
     // MARK: Sections
@@ -187,10 +198,10 @@ struct ServiceView: View {
 
     private func switchSection(_ card: ServiceCard) -> some View {
         Section {
-            Toggle(isOn: Binding(get: { card.enabled }, set: { on in Task { await model.setEnabled(card, on) } })) {
+            Toggle(isOn: Binding(get: { model.isOn(card) }, set: { on in Task { await model.setEnabled(card, on) } })) {
                 Text(L.Services.enabled)
             }
-            .disabled(model.switching.contains(card.id))
+            .disabled(model.switching[card.id] != nil)
         } footer: {
             if !card.enabled { Text(L.Services.enabledOff) }
         }
@@ -232,10 +243,9 @@ struct ServiceView: View {
                 Button(role: .destructive) {
                     Task {
                         leaving = true
-                        let left = await model.leave(card)
+                        // A bare card is gone once the person signed out: back to the list before it is.
+                        await model.leave(card) { if card.isBare { dismiss() } }
                         leaving = false
-                        // A bare card is gone once the person signed out: back to the list.
-                        if left, model.cards.first(where: { $0.id == card.id }) == nil { dismiss() }
                     }
                 } label: { Text(L.Services.signOut) }
                 Button(role: .cancel) {} label: { Text(L.cancel) }

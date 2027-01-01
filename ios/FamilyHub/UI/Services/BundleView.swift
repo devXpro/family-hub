@@ -77,40 +77,29 @@ private struct BundleTickRow: View {
 
     var body: some View {
         let waiting = model.bundlePending.contains(module.id)
-        let label = HStack(spacing: 12) {
-            ModuleTileView(id: module.id, size: .row)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(verbatim: model.bundleName(module))
-                        .nameText()
-                    if module.new, !module.selected { NewBadge() }
+        Toggle(isOn: Binding(get: { module.selected }, set: { on in Task { await model.setBundle(module.id, on: on) } })) {
+            HStack(spacing: 12) {
+                ModuleTileView(id: module.id, size: .row)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: model.bundleName(module))
+                            .nameText()
+                        if module.new, !module.selected { NewBadge() }
+                    }
+                    if module.needsSetup {
+                        Text(L.Services.statusSetup)
+                            .font(.footnote)
+                            .foregroundStyle(Color.warningText)
+                    }
                 }
-                if module.needsSetup {
-                    Text(L.Services.statusSetup)
-                        .font(.footnote)
-                        .foregroundStyle(Color.warningText)
-                }
+                Spacer(minLength: 8)
+                // Its place is kept: the row is the same with it and without it.
+                ProgressView().controlSize(.small).tint(.secondary).opacity(waiting ? 1 : 0)
             }
-            Spacer(minLength: 8)
         }
-        if waiting {
-            HStack(spacing: 10) {
-                label
-                ProgressView().controlSize(.small).tint(.secondary)
-                Toggle(isOn: .constant(module.selected)) { EmptyView() }
-                    .labelsHidden()
-                    .disabled(true)
-                    .opacity(0.6)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(Text(L.Services.bundlePending))
-            .accessibilityIdentifier("bundle.tick.\(module.id)")
-        } else {
-            Toggle(isOn: Binding(get: { module.selected }, set: { on in Task { await model.setBundle(module.id, on: on) } })) {
-                label
-            }
-            .accessibilityIdentifier("bundle.tick.\(module.id)")
-        }
+        .disabled(waiting)
+        .accessibilityValue(waiting ? Text(L.Services.bundlePending) : Text(verbatim: module.selected ? "1" : "0"))
+        .accessibilityIdentifier("bundle.tick.\(module.id)")
     }
 }
 
@@ -143,8 +132,10 @@ struct BundleView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
-            if let bundle = model.bundle, let card = model.bundleServiceCard {
+        WholeScreen(screen: .services) { phase in
+            if phase != .whole {
+                List {}
+            } else if let bundle = model.bundle, let card = model.bundleServiceCard {
                 page(bundle, card)
             } else {
                 // The card went away (a read found the hub without it): nothing to show.
@@ -165,10 +156,7 @@ struct BundleView: View {
         }
         .task {
             if connector == nil {
-                connector = AssistantConnector(hub: hub, app: app, refresh: { [model, hub] in
-                    await model.load(force: true)
-                    await hub.refreshBadges()
-                })
+                connector = AssistantConnector(hub: hub, app: app, refresh: { [model] in await model.load(force: true) })
                 #if DEBUG
                 if ServicesDebug.opensBundleConnect { connectOpen = true }
                 if ServicesDebug.opensBundleSheet {
@@ -183,8 +171,7 @@ struct BundleView: View {
 
     private func page(_ bundle: BundleCard, _ card: ServiceCard) -> some View {
         let duplicates = model.bundleDuplicates
-        return ScrollViewReader { reader in
-        List {
+        return List {
             Section {
                 VStack(spacing: 10) {
                     BundleTile(size: .header)
@@ -217,29 +204,11 @@ struct BundleView: View {
                 Text(L.Services.bundleHint)
             }
             connectSection(bundle, card)
-            if app.toast != nil {
-                // While the “Copied” toast shows at the bottom, the page leaves room under its last row and scrolls to it:
-                // the toast covers no text.
-                Section {
-                    Color.clear
-                        .frame(height: 70)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .accessibilityHidden(true)
-                        .id("toast-room")
-                }
-            }
         }
-        .onChange(of: app.toast != nil) { _, shown in
-            guard shown else { return }
-            withAnimation(.smooth(duration: 0.3)) { reader.scrollTo("toast-room", anchor: .bottom) }
-        }
+        // Room under the last row for the «Copied» capsule: it covers no text at the end of the page.
+        .contentMargins(.bottom, 80, for: .scrollContent)
         .navigationTitle(Text(L.Services.bundleTitle))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await model.load(force: true)
-            await hub.refreshBadges()
-        }
         .sheet(item: pendingBinding) { _ in
             if let connector { BrowserKeySheet(connector: connector) }
         }
@@ -247,7 +216,6 @@ struct BundleView: View {
             ChatGPTSheet(model: sheet)
         }
         .errorAlert(connectorError)
-        }
     }
 
     /// The address, the name it carries, the Connect buttons and the connections: collapsed, as on a service's page.

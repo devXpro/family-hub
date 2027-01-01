@@ -19,7 +19,7 @@ private struct ModuleTabStack: View {
     @State private var model: ModuleTabModel
     /// Rows' pages and sections' pages.
     @State private var path = NavigationPath()
-    /// This stack, for `PushRowPage`.
+    /// This stack, for `OpenScreen`.
     @State private var stack = UUID()
 
     init(item: ModuleTabItem, hub: ActiveHub, app: AppModel) {
@@ -32,7 +32,7 @@ private struct ModuleTabStack: View {
             ModuleTabScreen(model: model, item: item)
                 .toolbar { DemoBadgeItem() }
         }
-        .environment(\.pushRowPage, PushRowPage(stack: stack) { path.append($0) })
+        .environment(\.openScreen, OpenScreen(stack: stack) { path.append($0) })
         #if DEBUG
         .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
         .task { await ModuleTabDebug.openSection(model) { if path.isEmpty { path.append($0) } } }
@@ -49,8 +49,10 @@ struct ModuleScreenPage: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        LoadingGate(isLoading: hub.moduleScreens == nil) {
-            if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
+        WholeScreen(screen: .bar) { phase in
+            if phase != .whole {
+                List { if phase == .bars { TabBars() } }
+            } else if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
                 ModuleScreenContent(item: item, hub: hub, app: app)
             } else {
                 ContentUnavailableView {
@@ -100,8 +102,22 @@ private struct ModuleTabScreen: View {
 
     var body: some View {
         @Bindable var model = model
-        content
-            .navigationTitle(Text(verbatim: model.screen?.title ?? item.label))
+        // The title, the buttons and the rows come together (`ScreenPhase`).
+        Gate(isWhole: model.screen != nil || model.loadError != nil,
+             isConfirmed: model.source.isConfirmed || model.loadError != nil) { phase in
+            let screen = phase == .whole ? model.screen : nil
+            content(phase)
+                .navigationTitle(Text(verbatim: screen?.title ?? item.label))
+                .toolbar {
+                    if let actions = screen?.actions, !actions.isEmpty {
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            ForEach(actions) { action in
+                                DocumentActionButton(action: action, model: model)
+                            }
+                        }
+                    }
+                }
+        }
             .navigationBarTitleDisplayMode(.large)
             .onChange(of: item.label) { _, label in model.label = label }
             .refreshable { await model.load(force: true) }
@@ -127,15 +143,6 @@ private struct ModuleTabScreen: View {
             }
             .navigationDestination(for: RowPageRoute.self) { route in RowPageView(route: route, list: model) }
             .navigationDestination(for: SectionPageRoute.self) { route in SectionPageView(route: route, model: model) }
-            .toolbar {
-                if let actions = model.screen?.actions, !actions.isEmpty {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        ForEach(actions) { action in
-                            DocumentActionButton(action: action, model: model)
-                        }
-                    }
-                }
-            }
             .sheet(item: $model.openForm, onDismiss: {
                 // A form closed, sent or not: read the document again, and twice more shortly after (the module may
                 // change it a moment later).
@@ -174,72 +181,67 @@ private struct ModuleTabScreen: View {
         }
     }
 
-    private var content: some View {
-        LoadingGate(isLoading: model.screen == nil && model.loadError == nil) { loaded } placeholder: {
-            TabListSkeleton(shows: $0)
+    /// One list in every phase: what is in it changes, the list stays.
+    private func content(_ phase: ScreenPhase) -> some View {
+        ScrollViewReader { proxy in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: TabBars()
+                case .whole: loaded
+                }
+            }
+            .listStyle(.insetGrouped)
+            .accessibilityIdentifier(phase == .bars ? "tab.skeleton" : "tab.list")
+            #if DEBUG
+            .task { await ModuleTabDebug.scroll(model) { proxy.scrollTo("section.\($0)", anchor: .top) } }
+            #endif
         }
     }
 
     @ViewBuilder private var loaded: some View {
         if let screen = model.screen {
-            if screen.isEmpty, let attention = screen.attention {
-                // With no rows at all, the attention card is drawn above the empty state.
-                List {
-                    Section {
-                        AttentionCard(attention: attention, model: model)
-                    } header: {
-                        Text(L.Tabs.attentionHeader)
-                    }
-                    Section {
-                        TabEmptyView(empty: screen.empty, symbol: item.symbol)
-                            .listRowBackground(Color.clear)
-                    }
+            // What waits for the person: the module's card under the hub's own header, on the tab's list only.
+            if let attention = screen.attention {
+                Section {
+                    AttentionCard(attention: attention, model: model)
+                } header: {
+                    Text(L.Tabs.attentionHeader)
                 }
-                .listStyle(.insetGrouped)
-            } else if screen.isEmpty {
-                ScrollView {
+            }
+            if screen.isEmpty {
+                Section {
                     TabEmptyView(empty: screen.empty, symbol: item.symbol)
-                        .padding(.top, 80)
+                        .padding(.top, screen.attention == nil ? 48 : 0)
+                        .listRowBackground(Color.clear)
                 }
             } else {
-                ScrollViewReader { proxy in
-                List {
-                    // What waits for the person: the module's card under the hub's own header, on the tab's list only.
-                    if let attention = screen.attention {
-                        Section {
-                            AttentionCard(attention: attention, model: model)
-                        } header: {
-                            Text(L.Tabs.attentionHeader)
+                ForEach(screen.sections) { section in
+                    Section {
+                        // The leading column is there when any row of the section has a lead or an emoji, so the titles
+                        // align.
+                        let column = LeadColumn(section)
+                        ForEach(section.shownRows) { row in
+                            TabRowView(row: row, model: model, column: column)
                         }
-                    }
-                    ForEach(screen.sections) { section in
-                        Section {
-                            // The leading column is there when any row of the section has a lead or an emoji, so the
-                            // titles align.
-                            let column = LeadColumn(section)
-                            ForEach(section.shownRows) { row in
-                                TabRowView(row: row, model: model, column: column)
-                            }
-                            if section.foldsRows {
-                                ShowAllRow(section: section, column: column)
-                            }
-                        } header: {
-                            SectionHeader(section: section)
-                        } footer: {
-                            // A footer explains a state: it wraps in full and never hyphenates (R5).
-                            if let footer = section.footer { Text(verbatim: footer).noHyphenation() }
+                        if section.foldsRows {
+                            ShowAllRow(section: section, column: column)
                         }
-                        .id("section.\(section.id)")
+                    } header: {
+                        SectionHeader(section: section)
+                    } footer: {
+                        // A footer explains a state: it wraps in full and never hyphenates (R5).
+                        if let footer = section.footer { Text(verbatim: footer).noHyphenation() }
                     }
-                }
-                .listStyle(.insetGrouped)
-                #if DEBUG
-                .task { await ModuleTabDebug.scroll(model) { proxy.scrollTo("section.\($0)", anchor: .top) } }
-                #endif
+                    .id("section.\(section.id)")
                 }
             }
         } else if let error = model.loadError {
-            ErrorStateView(error: error) { Task { await model.load(force: true) } }
+            Section {
+                ErrorStateView(error: error) { Task { await model.load(force: true) } }
+                    .padding(.top, 48)
+                    .listRowBackground(Color.clear)
+            }
         }
     }
 }
@@ -310,7 +312,7 @@ struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
     let column: LeadColumn?
-    @Environment(\.pushRowPage) private var pushRowPage
+    @Environment(\.openScreen) private var openScreen
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -350,9 +352,9 @@ struct TabRowView: View {
     @ViewBuilder private var content: some View {
         switch row.routing {
         case .page:
-            if let push = pushRowPage {
-                // The push waits for the page (in memory: at once; else up to 120 ms), so it opens whole.
-                Button { Task { await model.openPage(row, push: push.push) } } label: { look }
+            if let openScreen {
+                // The push waits a moment for the page (in memory: not at all), so it opens whole.
+                Button { Task { await model.openPage(row) { openScreen.push($0) } } } label: { look }
                     .accessibilityHint(Text(L.Tabs.rowPageHint))
             } else {
                 NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
@@ -420,20 +422,6 @@ struct TabRowView: View {
         }
         .disabled(action.isHeld)
     }
-}
-
-/// Pushes a row's page onto the stack around a module's screen (its tab's, or Services'). Equal for the same stack: a
-/// bare closure is never equal to the last one, so every change of the stack's view would draw all the rows again.
-struct PushRowPage: Equatable {
-    let stack: UUID
-    let push: (RowPageRoute) -> Void
-
-    static func == (a: PushRowPage, b: PushRowPage) -> Bool { a.stack == b.stack }
-}
-
-extension EnvironmentValues {
-    /// How a row's page is pushed; nil: the row is a plain `NavigationLink`.
-    @Entry var pushRowPage: PushRowPage?
 }
 
 /// An action's title with its icon when it has one (menus, swipes, page buttons).

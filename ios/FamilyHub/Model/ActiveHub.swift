@@ -1,10 +1,12 @@
 import Foundation
 import HubKit
 import Observation
+import SwiftUI
 import UIKit
 
-/// The hub in use: its discovery document, the signed-in person, the client, and **the one helper every screen calls
-/// the hub through** (`call`), which steps up and signs in again as IA §1.4 and G5 say.
+/// The hub in use: its discovery document, the signed-in person, the client, **everything the screens draw** (`data`, and
+/// each module's tab, `document(of:)`) and **the one helper every write goes through** (`call`), which steps up and signs
+/// in again as IA §1.4 and G5 say.
 ///
 /// Screens read it from the environment (`@Environment(ActiveHub.self)`); it exists while the shell shows.
 @Observable
@@ -81,6 +83,13 @@ final class ActiveHub: Identifiable {
     /// quietly (`keep` stores what they read). Nil while nobody is signed in here, and when snapshots are off.
     @ObservationIgnored private(set) var snapshot: HubSnapshot?
 
+    /// What the screens draw, and the only one that reads it («Screen = one frame»: `Screen`, `WholeScreen`).
+    @ObservationIgnored private(set) lazy var data = makeData()
+    /// The modules' tabs, one document per module, for the tab and for the module's screen opened from Services.
+    @ObservationIgnored private var documents: [String: ModuleDocument] = [:]
+    /// The screen the person lands on is read before it is drawn: until then the launch's background, then still bars.
+    private(set) var isOpening = false
+
     nonisolated var id: HubOrigin { origin }
 
     /// The person is the family's owner.
@@ -142,8 +151,10 @@ final class ActiveHub: Identifiable {
     ///
     /// - Parameters:
     ///   - action: the `stepup.action.*` words of a write that may need a step-up ("invite someone"); nil for reads.
+    ///   - asks: a session that ended asks the person to sign in again. Off for what the app reads ahead by itself: it is
+    ///     dropped then, and the screen asks when it is opened.
     ///   - body: the call, on the hub's client.
-    func call<T>(stepUp action: LocalizedStringResource? = nil,
+    func call<T>(stepUp action: LocalizedStringResource? = nil, asks: Bool = true,
                  _ body: (any HubAPI) async throws -> T) async throws -> T {
         // An answer belongs to this hub instance and person: one that lands after a sign-out, another person, or a
         // switch to another hub is dropped (and never reaches the snapshot).
@@ -167,6 +178,7 @@ final class ActiveHub: Identifiable {
                 steppedUp = true
                 try await stepUp(action)
             } catch let error as HubError where error.code == .noSession && !signedInAgain {
+                guard asks else { throw CancellationError() }
                 signedInAgain = true
                 guard await signInAgain() else { throw CancellationError() }
             }
@@ -174,33 +186,38 @@ final class ActiveHub: Identifiable {
     }
 
     /// Reads the person again (after a change of name or role).
-    func refreshMe() async {
-        if let fresh = try? await call({ try await $0.me() }) {
-            if fresh != me { me = fresh }
-            keep { $0.setMe(fresh) }
-        }
+    func refreshMe() async { await data.refresh(.person, maxAge: .zero) }
+
+    /// Reads the tab bar again: after a write that changes it, and every 60 s for the superadmin (the shell does that).
+    func refreshBadges() async {
+        guard state == .ready else { return }
+        await data.refresh(.bar, maxAge: .zero)
     }
 
-    /// Reads the tab badges again: after a write that changes them, on foreground, and every 60 s for the
-    /// superadmin (the shell does that).
-    func refreshBadges() async {
-        guard state == .ready, let me else { return }
-        if let account = try? await call({ try await $0.account() }) {
-            keep { $0.setAccount(account) }
-            apply(account)
-        }
-        guard me.person.superadmin else {
-            badges.admin = 0
-            return
-        }
-        if let modules = try? await call({ try await $0.adminModules() }),
-           let alerts = try? await call({ try await $0.alerts() }) {
-            keep {
-                $0.admin.modules = modules
-                $0.admin.alerts = alerts
-            }
-            badges.admin = Badges.admin(modules, alerts: alerts)
-        }
+    // MARK: What the screens draw
+
+    private func makeData() -> HubData {
+        HubData(host: HubData.Host(
+            call: { [weak self] asks, body in
+                guard let self else { throw CancellationError() }
+                return try await call(asks: asks, body)
+            },
+            document: { [weak self] in self?.document },
+            snapshot: { [weak self] in self?.snapshot },
+            keep: { [weak self] change in self?.keep(change) },
+            // The first frame of a screen is drawn as it is; a change of one on show moves calmly, once.
+            show: { change, apply in
+                if change.isFirst { withTransaction(Transaction(animation: nil), apply) } else { withAnimation(.calmChange, apply) }
+            },
+            changed: { [weak self] keys in self?.took(keys) }))
+    }
+
+    /// The answers the shell draws too: the person, the tabs and their badges, in the same turn as the screens' change.
+    private func took(_ keys: Set<String>) {
+        if keys.contains(HubRead<Me>.me.key), let fresh = data[.me], fresh != me { me = fresh }
+        if keys.contains(HubRead<Account>.account.key), let account = data[.account] { apply(account) }
+        let admin = isSuperadmin ? Badges.admin(data[.adminModules] ?? [], alerts: data[.alerts] ?? []) : 0
+        if admin != badges.admin { badges.admin = admin }
     }
 
     /// The Services badge and the module tabs of an account.
@@ -210,9 +227,67 @@ final class ActiveHub: Identifiable {
         setTabs(ModuleTabItem.list(account.modules, language: AppLanguage.tag, pins: hasTabPins))
     }
 
-    /// The Services tab read the account: the tab bar follows it (a module's tab pinned on another device, a module
-    /// switched on), as it does after `refreshBadges`.
-    func accountRead(_ account: Account) { apply(account) }
+    /// A module's tab, as its tab and its screen in Services both draw it.
+    func document(of moduleID: String) -> ModuleDocument {
+        if let known = documents[moduleID] { return known }
+        let document = ModuleDocument(moduleID: moduleID, hub: self)
+        documents[moduleID] = document
+        return document
+    }
+
+    /// Reads what a tab draws.
+    private func read(_ tab: AppTab, asks: Bool) async {
+        switch tab {
+        case .module(let id): await document(of: id).read(asks: asks)
+        case .services: await data.refresh(.services, asks: asks)
+        case .family: await data.refresh(.family, asks: asks)
+        case .admin: if isSuperadmin { await data.refresh(.admin, asks: asks) }
+        }
+    }
+
+    /// The first frame: the tab bar and the tab the person lands on are read before they are drawn, when that takes no
+    /// longer than `limit`; what the snapshot has is drawn else, and changes once when the answers come. Then the other
+    /// tabs are read.
+    private func open(within limit: Duration) async {
+        isOpening = true
+        let first = Task {
+            async let bar: Void = { await data.refresh(.bar) }()
+            async let waiting: Void = { await model?.push.confirms.refreshPending(self) }()
+            // From the snapshot the tab is known already; else the account names it.
+            if data[.account] == nil { await bar }
+            await read(model?.tab ?? .services, asks: true)
+            _ = await (bar, waiting)
+        }
+        await Self.wait(for: first, atMost: limit)
+        isOpening = false
+        Task {
+            await first.value
+            await readAhead()
+        }
+    }
+
+    /// Waits until `task` ends, at most `limit` (it goes on).
+    private static func wait(for task: Task<Void, Never>, atMost limit: Duration) async {
+        let waiting = Task { try? await Task.sleep(for: limit) }
+        Task {
+            await task.value
+            waiting.cancel()
+        }
+        await waiting.value
+    }
+
+    /// Reads what the tabs and the pages right behind them draw, so that each is whole when it is opened: after the
+    /// launch, and when the app comes back. Quietly: a session that ended asks nobody here.
+    func readAhead() async {
+        guard state == .ready, !retired, connection.problem == nil else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for tab in (moduleTabs ?? []).map({ AppTab.module($0.id) }) + [.services, .family, .admin] {
+                group.addTask { await self.read(tab, asks: false) }
+            }
+        }
+        guard !retired else { return }
+        for screen in [Screen.passkeys, .notify, .audit(hub: false)] { await data.refresh(screen, asks: false) }
+    }
 
     private func setTabs(_ screens: [ModuleTabItem]) {
         if screens != moduleScreens { moduleScreens = screens }
@@ -245,6 +320,7 @@ final class ActiveHub: Identifiable {
         connection.retryNow()
         refreshEpoch += 1
         await model?.push.refreshPermission()
+        Task { await readAhead() }
         guard away >= Self.revalidateAfter, state == .ready, let model else { return }
         do {
             let verdict = try await model.discover(origin)
@@ -260,6 +336,11 @@ final class ActiveHub: Identifiable {
 
     /// How long away the app is before discovery is read again.
     static let revalidateAfter: Duration = .seconds(300)
+    /// How long a launch from the snapshot waits for the hub's answers before it draws the snapshot: about what the
+    /// system's own launch animation takes.
+    static let launchHold: Duration = .milliseconds(600)
+    /// The same with nothing to draw yet: then the screens draw their still bars.
+    static let firstHold: Duration = .seconds(8)
 
     /// Discovery, then the first read of the person. Ends in `ready`, `signedOut`, or a state the root shows.
     ///
@@ -267,7 +348,9 @@ final class ActiveHub: Identifiable {
     func connect(quiet: Bool = false) async {
         guard let model else { return }
         if !quiet, state == .starting, await startFromSnapshot() {
-            await revalidate()
+            async let checked: Void = revalidate()
+            await open(within: Self.launchHold)
+            await checked
             return
         }
         if !quiet { state = .connecting }
@@ -308,9 +391,13 @@ final class ActiveHub: Identifiable {
 
     private func loadMe(showsNotice: Bool = true) async {
         do {
-            me = try await call { try await $0.me() }
+            let person = try await call { try await $0.me() }
+            me = person
+            isOpening = true
             state = .ready
             await beginSnapshot()
+            data.set(.me, person)
+            await open(within: Self.firstHold)
             if showsNotice { await showRecoveryNotice() }
             model?.push.hubReady(self)
         } catch is CancellationError {
@@ -330,6 +417,7 @@ final class ActiveHub: Identifiable {
         await wipeSnapshot()
         await api?.forgetSession()
         me = nil
+        isOpening = false
         badges = Badges()
         moduleTabs = nil
         moduleScreens = nil
@@ -375,11 +463,9 @@ final class ActiveHub: Identifiable {
         self.document = document
         self.me = me
         snapshot = stored
-        if let account = stored.account { apply(account) }
-        if me.person.superadmin, let modules = stored.admin.modules, let alerts = stored.admin.alerts {
-            badges.admin = Badges.admin(modules, alerts: alerts)
-        }
-        await ModuleIconStore.for(self).seed(stored.icons)
+        took([HubRead<Account>.account.key])
+        isOpening = true
+        for screen in Screen.roots(superadmin: me.person.superadmin) { await data.prime(screen) }
         needsRevalidation = true
         state = .ready
         return true
@@ -397,8 +483,7 @@ final class ActiveHub: Identifiable {
         do {
             let person = try await call { try await $0.me() }
             needsRevalidation = false
-            if person != me { me = person }
-            keep { $0.setMe(person) }
+            data.set(.me, person)
             await showRecoveryNotice()
             model.push.hubReady(self)
         } catch let error as HubError where error.code == .accessEnded || error.code == .forbidden {
@@ -549,6 +634,8 @@ final class ActiveHub: Identifiable {
         snapshot = nil
         snapshotEpoch += 1
         needsRevalidation = false
+        data.reset()
+        documents = [:]
         guard let store = model?.env.snapshots else { return }
         let origin = origin
         enqueue { await store.deleteAll(origin: origin) }
@@ -630,9 +717,11 @@ final class ActiveHub: Identifiable {
             saved.personName = signedIn.person.name
             saved.name = signedIn.account.name
             model.remember(saved)
-            me = try await api.me()
+            let person = try await api.me()
+            me = person
             state = .ready
             await beginSnapshot()
+            data.set(.me, person)
             await showRecoveryNotice()
             model.push.hubReady(self)
             return true

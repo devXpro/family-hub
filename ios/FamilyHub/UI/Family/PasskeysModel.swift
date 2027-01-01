@@ -12,13 +12,13 @@ final class PasskeysModel {
     private let makeCeremony: @MainActor () throws(PasskeyError) -> any PasskeyCeremony
     private let forgetKeys: @MainActor () -> Void
 
-    private(set) var passkeys: [Passkey]?
-    private(set) var deviceLinks: [DeviceLink] = []
+    private var data: HubData { hub.data }
+    var passkeys: [Passkey]? { data[.passkeys] }
+    /// The links that wait (`Screen.passkeys` reads them with the keys).
+    var deviceLinks: [DeviceLink] { data[.deviceLinks] ?? [] }
     private(set) var error: (any Error)?
     /// A failure of the ceremony in the person's words (not a hub error): «На этом устройстве уже есть ключ.»
     var message: LocalizedStringResource?
-    /// A failure of the screen's first read, shown in place of the list.
-    private(set) var loadError: (any Error)?
     private(set) var adding = false
 
     /// - Parameters:
@@ -29,40 +29,12 @@ final class PasskeysModel {
         self.hub = hub
         self.makeCeremony = makeCeremony
         self.forgetKeys = forgetKeys
-        // The hub's snapshot first, read again by `load`.
-        passkeys = hub.snapshot?.passkeys
-        deviceLinks = hub.snapshot?.deviceLinks ?? []
     }
 
     /// The hub offers «Подключить устройство».
     var offersDeviceLinks: Bool { hub.document?.gatekeeper.deviceLinks ?? false }
 
-    func load() async {
-        do {
-            let fresh = try await hub.call { try await $0.passkeys() }
-            if fresh != passkeys { passkeys = fresh }
-            loadError = nil
-            keep()
-        } catch is CancellationError {
-        } catch {
-            if passkeys == nil { loadError = error }
-        }
-        guard offersDeviceLinks else { return }
-        if let links = try? await hub.call({ try await $0.deviceLinks() }) {
-            if links != deviceLinks { deviceLinks = links }
-            keep()
-        }
-    }
-
-    /// The lists as they are now, into the hub's snapshot.
-    private func keep() {
-        let passkeys = passkeys
-        let links = deviceLinks
-        hub.keep {
-            $0.passkeys = passkeys
-            $0.deviceLinks = links
-        }
-    }
+    func load() async { await data.refresh(.passkeys, maxAge: .zero) }
 
     func clearError() { error = nil }
 
@@ -110,8 +82,9 @@ final class PasskeysModel {
     /// Renames a passkey (a step-up is not asked).
     func rename(_ passkey: Passkey, to name: String) async throws {
         let renamed = try await hub.call { try await $0.renamePasskey(id: passkey.id, name: name) }
-        if let index = passkeys?.firstIndex(where: { $0.id == passkey.id }) { passkeys?[index] = renamed }
-        keep()
+        data.change(.passkeys) { keys in
+            if let i = keys.firstIndex(where: { $0.id == passkey.id }) { keys[i] = renamed }
+        }
     }
 
     /// Removes a passkey (step-up). The hub ends every other session and answers this one's new token, which HubKit
@@ -119,9 +92,9 @@ final class PasskeysModel {
     func remove(_ passkey: Passkey) async throws {
         try await hub.call(stepUp: L.Family.stepUpPasskeyRemove) { try await $0.deletePasskey(id: passkey.id) }
         if passkey.app != nil { forgetKeys() }
-        passkeys?.removeAll { $0.id == passkey.id }
-        keep()
-        await load()
+        data.change(.passkeys) { $0.removeAll { $0.id == passkey.id } }
+        // The hub ended the other sessions with it.
+        await data.refresh(.family, maxAge: .zero)
     }
 
     // MARK: Device links
@@ -142,9 +115,8 @@ final class PasskeysModel {
             self.error = error
             gone = false
         }
-        if gone { deviceLinks.removeAll { $0.id == link.id } }
-        if let links = try? await hub.call({ try await $0.deviceLinks() }) { deviceLinks = links }
-        keep()
+        if gone { data.change(.deviceLinks) { $0.removeAll { $0.id == link.id } } }
+        await load()
         return gone
     }
 }

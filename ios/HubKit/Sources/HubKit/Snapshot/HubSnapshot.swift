@@ -23,6 +23,8 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         public var alerts: [ModuleAlert]?
         public var accounts: [AdminAccount]?
         public var allowlist: Allowlist?
+        /// The «Resources» row's two numbers.
+        public var resources: ResourcesGlance?
 
         public init() {}
     }
@@ -53,6 +55,12 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     public var sessions: [SessionInfo]?
     /// «Notifications and calls»: the switches and the person's devices.
     public var notify: NotifySettings?
+    /// `GET /api/account/bundle`: the «all in one» card (its name and address, the services and their ticks).
+    public var bundle: BundleCard?
+    /// The one word each tunnel's row shows, by scope: never the profile, the exit address or an event.
+    public var tunnelPhases: [String: TunnelPhase]?
+    /// The reads the hub has none of (`HubRead.key`): the first frame is drawn without them, not waiting for them.
+    public var none: Set<String>?
     public var admin = Admin()
 
     public init(origin: HubOrigin, personID: String) {

@@ -7,8 +7,9 @@ public enum ScreenTiming {
     public static let threshold: Duration = .milliseconds(150)
     /// A placeholder, once shown, stays this long at least.
     public static let minimumVisible: Duration = .milliseconds(300)
-    /// How long a push waits for its page before it goes with the row's header and a skeleton.
-    public static let pushHold: Duration = .milliseconds(120)
+    /// How long a push waits for its page before it goes with the page's still bars: the time a screen may be blank is
+    /// spent before the page moves in.
+    public static let pushHold: Duration = threshold
 
     /// How much longer a placeholder shown for `shownFor` stays before the content replaces it.
     public static func remainingHold(shownFor: Duration) -> Duration {

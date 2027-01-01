@@ -17,24 +17,25 @@ struct NotifySettingsView: View {
 
     var body: some View {
         @Bindable var model = model
-        List {
-            if model.settings != nil {
-                if model.hubSends {
-                    content
-                } else {
-                    Section { Text(L.Push.hubOff).foregroundStyle(.secondary) }
+        // The system's permission decides whether a card stands on top: looked at with the hub's answer.
+        WholeScreen(screen: .notify, also: { [push = model.push] in await push.refreshPermission() }) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars:
+                    Section { BarRows(count: 3, seed: 1) } header: { BarHeader() }
+                    Section { BarRows(count: 2, seed: 3) }
+                case .whole:
+                    if model.hubSends {
+                        content
+                    } else {
+                        Section { Text(L.Push.hubOff).foregroundStyle(.secondary) }
+                    }
                 }
-            } else if let error = model.loadError {
-                Section { CompactError(error: error) { Task { await model.load() } } }
-            } else {
-                Section { PlaceholderRows(count: 3) }
             }
         }
         .navigationTitle(Text(L.Push.title))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
-        .onHubRefresh { await model.load() }
-        .task { await model.load() }
         .confirmationDialog(Text(L.Push.removeConfirm), isPresented: removingShown, titleVisibility: .visible,
                             presenting: removing) { device in
             Button(role: .destructive) { Task { await remove(device) } } label: { Text(L.Push.remove) }
