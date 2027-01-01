@@ -588,9 +588,7 @@ private struct ScanBars: View {
         .padding(.horizontal, 20)
         .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L.loading))
-        .accessibilityIdentifier("form.skeleton")
+        .accessibilityHidden(true)
     }
 }
 

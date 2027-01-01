@@ -274,7 +274,7 @@ struct ModuleTabModelTests {
         #expect(model.screen != nil && model.loadError == nil)
     }
 
-    @Test func theHubsErrorReplacesAShownDocumentButANetworkErrorDoesNot() async throws {
+    @Test func aDocumentTheAppCannotReadReplacesTheShownOneButAnErrorOfTheWayDoesNot() async throws {
         let fake = FakeHub(scenario: .default, stepUpFresh: true)
         let scripted = ScriptedHub(fake)
         let (_, model, _) = try await ready(fake, scripted: scripted)
@@ -283,6 +283,9 @@ struct ModuleTabModelTests {
         await model.load(force: true)
         #expect(model.screen != nil && model.loadError == nil)
         await scripted.fail("tab", with: HubError(code: .upstream, status: 502, message: "slow"))
+        await model.load(force: true)
+        #expect(model.screen != nil && model.loadError == nil)
+        await scripted.fail("tab", with: HubError.badAnswer(status: 200, "TabDocument"))
         await model.load(force: true)
         #expect(model.screen == nil && model.loadError != nil)
     }

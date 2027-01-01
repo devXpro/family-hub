@@ -53,6 +53,7 @@ struct TabShapeTests {
         s.setTab("x", language: "en", nil)
         s.setPageShape("x", section: "logins", page.shape)
         #expect(s.tab("x", language: "en") == nil && s.tabShape("x") != nil, "the shape outlives the document")
+        #expect(s.pageShapes?["x"]?.keys.contains("logins") == false, "a section's id is the module's word: only its hash")
         let file = try #require(try JSONSerialization.jsonObject(with: HubJSON.encoder().encode(s)) as? [String: Any])
         // The contract's own names of kinds and icons, and the numbers that are the ids.
         let names: Set<String> = ["facts", "text", "people", "qr", "steps", "destructive", "warning", "danger", "neutral",
@@ -68,6 +69,17 @@ struct TabShapeTests {
             }
         }
         #expect(try HubJSON.decoder().decode(HubSnapshot.self, from: HubJSON.encoder().encode(s)) == s)
+    }
+
+    @Test func whoMayNotSeeATabKeepsNoShapeOfIt() {
+        var s = HubSnapshot(origin: HubOrigin("https://hub.example.org")!, personID: "per_alice")
+        for module in ["x", "y"] {
+            s.setTab(module, language: "en", Self.tab)
+            s.setPageShape(module, section: "logins", page.shape)
+        }
+        s.forgetTabs("x")
+        #expect(s.tabShape("x") == nil && s.pageShapes?["x"] == nil)
+        #expect(s.tabShape("y") != nil && s.pageShapes?["y"] != nil)
     }
 
     @Test func theTabsShapeTakesItsRoom() throws {
@@ -96,6 +108,8 @@ struct TabShapeTests {
         #expect(shape.emoji != nil && shape.subtitle?.count == page.subtitle?.count && shape.badge != nil && shape.edit != nil)
         #expect(shape.blocks.map(\.type) == ["facts", "text", "people", "qr", "steps"], "what the app does not draw has no bars")
         #expect(shape.blocks[0].facts.map(\.mono) == [false, true])
+        #expect(shape.blocks[0].facts[1].value == StandIn.code && shape.blocks[3].text == StandIn.code
+            && shape.blocks[3].caption == StandIn.code, "not even how long a key or a code is")
         #expect(shape.blocks[1].text == "xxxxx xxxx\nxxxxxx")
         #expect(shape.blocks[4].steps.count == 2, "the phone's steps")
         #expect(shape.actions.map(\.style) == [.default, .destructive] && shape.actions.allSatisfy { $0.held && $0.confirm == nil })

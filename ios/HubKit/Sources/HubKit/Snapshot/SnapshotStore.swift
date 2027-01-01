@@ -12,7 +12,7 @@ import Foundation
 ///   no words): it is replaced by a file of them, so the first launch of an update has its still bars in their places. One
 ///   that does not decode (a damaged file), or one that names another hub or person, is deleted and ignored. A file that cannot be read (the device is
 ///   locked, or there is none) is ignored and kept. `sweep` does the same with the files of other versions, and deletes those of no saved hub.
-/// - Bounds: a snapshot over `maxBytes` loses tab documents (the largest first) until it fits, else it is not written
+/// - Bounds: a snapshot over `maxBytes` loses tab documents (the largest first), then the shapes, until it fits, else it is not written
 ///   and the old file goes; at most `maxFiles` files are kept (the least recently written go first).
 public actor SnapshotStore {
     /// The version of the file's layout. A change of `HubSnapshot` that an older file would not decode into bumps it, and
@@ -128,7 +128,7 @@ public actor SnapshotStore {
     // MARK: Writing
 
     /// Writes a snapshot over the one of its hub and person. False when it was not written (too large even without
-    /// its tab documents, or the disk refused it: a locked device, no space).
+    /// its tabs, or the disk refused it: a locked device, no space).
     @discardableResult
     public func write(_ snapshot: HubSnapshot) -> Bool {
         let url = fileURL(origin: snapshot.origin, personID: snapshot.personID)

@@ -20,9 +20,9 @@ final class ModuleTabModel {
     let source: ModuleDocument
     /// The tab's label (the title until a document brings its own); the shell updates it.
     var label: String
-    /// The last document the module wrote; nil before the first answer, and after the hub's error state.
+    /// The last document the module wrote; nil before the first answer, and once the person may not see it.
     var document: TabDocument? { source.document }
-    /// The first read failed, or the hub says the module cannot show its tab now (`502 upstream`, ...).
+    /// Why there is no document.
     var loadError: (any Error)? { source.loadError }
     /// An action's error, for `errorAlert`; a module's refusal is its own sentence.
     var error: (any Error)?
@@ -102,6 +102,16 @@ final class ModuleTabModel {
         // A newer read (a pull, a tick, an action's answer) supersedes the follow-ups still to come.
         if force { cancelFollowUps() }
         await read(force: force)
+    }
+
+    /// The person asked for a read (a pull, «Retry»): one that failed is said, unless the connection banner or the screen
+    /// itself says it already.
+    func reload() async {
+        let hadDocument = document != nil
+        await load(force: true)
+        guard let error = source.readError, (error as? HubError)?.isConnectivity != true,
+              document != nil || !hadDocument else { return }
+        app?.showToast(verbatim: ErrorWords.text(for: error), symbol: "exclamationmark.triangle.fill", haptic: .error)
     }
 
     /// An event that may have changed the document happened (a confirmation or a form closed): reads now, again

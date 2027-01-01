@@ -132,7 +132,7 @@ private struct ModuleTabScreen: View {
         }
             .navigationBarTitleDisplayMode(.large)
             .onChange(of: item.label) { _, label in model.label = label }
-            .refreshable { await model.load(force: true) }
+            .refreshable { await model.reload() }
             .task(id: Plan(selected: isSelected, seconds: model.refreshAfter)) { await read() }
             // The app came back to the foreground (or the hub answers again): read at once, whatever the last read's age.
             .onHubRefresh { if isSelected { await model.load(force: true) } }
@@ -244,7 +244,7 @@ private struct ModuleTabScreen: View {
             }
         } else if let error = model.loadError {
             Section {
-                ErrorStateView(error: error) { Task { await model.load(force: true) } }
+                ErrorStateView(error: error) { Task { await model.reload() } }
                     .padding(.top, 48)
                     .listRowBackground(Color.clear)
             }
@@ -538,10 +538,12 @@ struct TabRowBars: View {
     /// A row of stand-ins.
     let row: TabScreen.Row
     let column: LeadColumn?
+    @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
+    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
     var body: some View {
         if row.showsMore {
-            RowWithMore(threeLines: RowGrid.threeLines, titleLine: RowGrid.titleLine) {
+            RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 RowLook(row: row, column: column)
                 Color.clear.frame(width: 44, height: 44).padding(.trailing, -12)
             }

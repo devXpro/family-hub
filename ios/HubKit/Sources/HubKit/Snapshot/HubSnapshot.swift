@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The last good answer of every read the app shows, for one hub (origin) and one person: what the screens draw at
@@ -64,7 +65,7 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     /// The last shape of each module's tab, by module id: its sections and rows without their words (`TabDocument.shape`),
     /// which the still bars are drawn in. It outlives the document: a module that failed, a file of another version.
     public private(set) var tabShapes: [String: TabDocument]?
-    /// The last shape of a row's page, by module id, then by the row's section.
+    /// The last shape of a row's page, by module id, then by the row's section (`sectionKey`).
     public private(set) var pageShapes: [String: [String: TabPage]]?
     public var admin = Admin()
 
@@ -122,9 +123,11 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         if tabs[moduleID]?.isEmpty == true { tabs[moduleID] = nil }
     }
 
-    /// Forgets every tab document of a module.
+    /// Forgets everything of a module's tab, its shapes too: the person may not see it, or it is gone.
     public mutating func forgetTabs(_ moduleID: String) {
         tabs[moduleID] = nil
+        tabShapes?[moduleID] = nil
+        pageShapes?[moduleID] = nil
     }
 
     /// The shape of a module's tab; of its document in a file that has no shapes yet.
@@ -137,10 +140,16 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
 
     /// Keeps the shape of a row's page for the next page of its section.
     public mutating func setPageShape(_ moduleID: String, section: String, _ shape: TabPage) {
+        let section = Self.sectionKey(section)
         var shapes = pageShapes?[moduleID] ?? [:]
         if shapes[section] == nil, shapes.count >= Self.maxPageShapes { shapes = [:] }
         shapes[section] = shape
         pageShapes = (pageShapes ?? [:]).merging([moduleID: shapes]) { $1 }
+    }
+
+    /// A section's id as a key of `pageShapes`: the id is the module's own word, so it is hashed.
+    public static func sectionKey(_ section: String) -> String {
+        SHA256.hash(data: Data(section.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// What is left of a snapshot this app does not read (another version's file): the shapes, without a word.
@@ -161,14 +170,23 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         let pageShapes: [String: [String: TabPage]]?
     }
 
-    /// Drops tab documents, the largest first, until about `excess` bytes are gone: each document is encoded once. False
-    /// when there was none to drop.
+    /// Drops what the next launch can best do without: tab documents, the largest first, until about `excess` bytes are
+    /// gone (each document is encoded once); then the pages' shapes, then the tabs'. False when there was none to drop.
     mutating func dropTabs(atLeast excess: Int) -> Bool {
         let encoder = HubJSON.encoder()
         let sized = tabs.flatMap { module, languages in
             languages.map { (module: module, language: $0.key, size: (try? encoder.encode($0.value).count) ?? 0) }
         }.sorted { $0.size > $1.size }
-        guard !sized.isEmpty else { return false }
+        guard !sized.isEmpty else {
+            if pageShapes != nil {
+                pageShapes = nil
+            } else if tabShapes != nil {
+                tabShapes = nil
+            } else {
+                return false
+            }
+            return true
+        }
         var dropped = 0
         for tab in sized {
             tabs[tab.module]?[tab.language] = nil

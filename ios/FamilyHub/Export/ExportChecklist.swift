@@ -47,8 +47,6 @@ struct ExportChecklistSheet: View {
                 EmptyView()
             case .bars:
                 Section { BarRows(count: 6, tile: 22, lines: 2) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(L.loading))
             case .whole where model.items.isEmpty:
                 ContentUnavailableView { Text(L.Export.empty) }
                     .listRowBackground(Color.clear)

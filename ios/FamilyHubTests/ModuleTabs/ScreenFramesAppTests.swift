@@ -91,16 +91,67 @@ final class ScreenFramesAppTests {
         #expect(second.shape == shown.shape && second.shape.edit != nil, "«Edit» has its place too")
         #expect(second.editTitle == nil)
         let kept = try #require(app.model.active?.snapshot)
-        #expect(kept.pageShapes?["school"]?["today"] == shown.shape)
+        #expect(kept.pageShapes?["school"]?[HubSnapshot.sectionKey("today")] == shown.shape)
     }
 
-    @Test func theTabsShapeOutlivesItsDocument() async throws {
+    /// A read that says nothing about the tab: the hub's limit, a module that is down or slow, the hub's own fault.
+    @Test(arguments: [HubError(code: .rateLimited, status: 429, message: "slow down"),
+                      HubError(code: .upstream, status: 502, message: "down", module: "school"),
+                      HubError(code: .internal, status: 500, message: "oops"), .offline])
+    func aReadThatFailsLeavesTheTabOnScreenAndOnDisk(_ error: HubError) async throws {
+        let (app, list, _) = try await ready()
+        let hub = try #require(app.model.active)
+        let row = try #require(list.screen?.row(section: "today", row: "t1"))
+        list.rowShown(row, true)
+        await until { list.pages.isFresh(key) }
+        let (document, kept) = (list.document, hub.snapshot?.tab("school", language: "en"))
+        for asks in [false, true] {
+            await scripted?.fail("tab", with: error)
+            await list.source.read(force: true, asks: asks)
+            #expect(list.source.readError != nil)
+            #expect(list.document == document && list.loadError == nil)
+            #expect(list.pages.entry(key) != nil, "its pages too")
+            #expect(kept != nil && hub.snapshot?.tab("school", language: "en") == kept)
+        }
+        #expect(app.model.toast == nil, "nobody asked for these reads")
+        await scripted?.fail("tab", with: error)
+        await list.reload()
+        #expect(list.document == document)
+        #expect((app.model.toast == nil) == error.isConnectivity, "a pull that failed is said, by the toast or the banner")
+    }
+
+    @Test(arguments: [HubErrorCode.moduleOff, .notFound, .forbidden, .accessEnded])
+    func aTabThePersonMayNotSeeLeavesNothing(_ code: HubErrorCode) async throws {
+        let (app, list, _) = try await ready()
+        let hub = try #require(app.model.active)
+        list.source.remember(TabPage(title: "A page"), section: "today")
+        await scripted?.fail("tab", with: HubError(code: code, status: 403, message: "no"))
+        await list.source.read(force: true, asks: false)
+        #expect(list.document == nil && list.loadError != nil)
+        #expect(list.source.shape == .anyShape && list.pageShape("today") == .anyShape)
+        #expect(hub.snapshot?.tab("school", language: "en") == nil && hub.snapshot?.tabShape("school") == nil)
+        #expect(hub.snapshot?.pageShapes?["school"] == nil)
+    }
+
+    @Test func aReadAheadThatFailsWithNothingToShowLeavesItToTheTab() async throws {
+        let (app, _, _) = try await ready()
+        let hub = try #require(app.model.active)
+        hub.keep { $0.forgetTabs("school") }
+        let cold = ModuleDocument(moduleID: "school", language: "en", hub: hub)
+        await scripted?.fail("tab", with: HubError(code: .rateLimited, status: 429, message: "slow down"))
+        await cold.read(asks: false)
+        #expect(cold.document == nil && cold.loadError == nil, "no error flashes when the tab is opened")
+        await cold.read()
+        #expect(cold.document != nil)
+    }
+
+    @Test func theTabsShapeOutlivesADocumentTheAppCannotRead() async throws {
         let (app, list, _) = try await ready()
         let shape = list.source.shape
         #expect(shape == list.document?.shape && shape != .anyShape)
-        await scripted?.fail("tab", with: HubError(code: .upstream, status: 502, message: "down", module: "school"))
+        await scripted?.fail("tab", with: HubError.badAnswer(status: 200, "TabDocument"))
         await list.load(force: true)
-        #expect(list.document == nil && list.loadError != nil, "the module may refuse this person now")
+        #expect(list.document == nil && list.loadError != nil)
         #expect(list.source.shape == shape)
         let hub = try #require(app.model.active)
         #expect(hub.snapshot?.tab("school", language: "en") == nil)
