@@ -95,16 +95,16 @@ final class FilmUITests: XCTestCase {
                 all += [arguments[i], arguments[i + 1]]
             }
         }
-        app.launchArguments = all + ["-filmLog", log, "-appearance", "light", "-AppleLanguages", "(en)",
+        app.launchArguments = all + ["-filmLog", log, "-appearance", "dark", "-AppleLanguages", "(en)",
                                            "-AppleLocale", "en_US"]
         app.launch()
     }
 
     /// Starts the app: a step of its own when it has a name.
-    private func launch(_ name: String? = nil, _ arguments: [String], least: TimeInterval = 2.5) {
+    private func launch(_ name: String? = nil, _ arguments: [String], least: TimeInterval = 4) {
         note("\(name == nil ? "skip launch" : "launch \(name!)")")
         launchApp(arguments)
-        settle(least: least, most: 12)
+        settle(least: least, quiet: name == nil ? 1.1 : 2.5, most: 14)
     }
 
     private func id(_ id: String) -> XCUIElement {
@@ -115,6 +115,12 @@ final class FilmUITests: XCTestCase {
     private func button(_ words: String, has: Bool = false) -> XCUIElement {
         let match = NSPredicate(format: has ? "label CONTAINS %@" : "label BEGINSWITH %@", words)
         let all = app.buttons.matching(match)
+        return all.allElementsBoundByIndex.last { $0.isHittable } ?? all.firstMatch
+    }
+
+    /// A row of the list on screen (never the tab bar's button of the same name).
+    private func row(_ words: String) -> XCUIElement {
+        let all = app.collectionViews.buttons.matching(NSPredicate(format: "label CONTAINS %@", words))
         return all.allElementsBoundByIndex.last { $0.isHittable } ?? all.firstMatch
     }
 
@@ -131,7 +137,7 @@ final class FilmUITests: XCTestCase {
     private func reach(_ find: () -> XCUIElement) -> XCUIElement? {
         let first = find()
         if reachable(first) || (first.waitForExistence(timeout: 1.5) && first.isHittable) { return first }
-        for swipe in 0..<14 {
+        for swipe in 0..<12 {
             if swipe < 6 { app.swipeUp(velocity: 900) } else { app.swipeDown(velocity: 900) }
             UITestLaunch.pause(0.4)
             let e = find()
@@ -172,6 +178,14 @@ final class FilmUITests: XCTestCase {
         settle(least: 2.5)
     }
 
+    /// What the launch's arguments open by themselves (a push, the viewer) opens now, over the screen that shows.
+    private func cue(_ name: String, least: TimeInterval = 3) {
+        note("cue-step \(name)")
+        FileManager.default.createFile(atPath: log + ".cue", contents: nil)
+        wait(for: "cue", timeout: 15)
+        settle(least: least)
+    }
+
     private func tab(_ name: String, _ label: String) { step(name, app.tabBars.buttons[label]) }
 
     /// Back to the screen before (a step too: the list under a page must not change while it comes back).
@@ -198,24 +212,56 @@ final class FilmUITests: XCTestCase {
             id(name).tap()
             return settle(least: 1.5)
         }
+        // The big button at the bottom of a sheet that is done.
+        for words in ["Done", "Close", "OK"] {
+            let b = app.buttons.matching(NSPredicate(format: "label == %@", words)).allElementsBoundByIndex.last { $0.isHittable }
+            if let b {
+                b.tap()
+                return settle(least: 1.5)
+            }
+        }
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
         top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         settle(least: 1.5)
     }
 
-    // MARK: Part 1: the three kinds of launch, Services and the module's tab
+    // MARK: Part 1: the kinds of launch, the first opening of every root, and coming back to the app
 
     func testFilm1() {
         launch(nil, Self.full + ["-fakeUneven", "NO"])
         roots("first", ["-fakeNoSnapshot", "YES"])
         roots("snapshot", [])
         roots("changed", ["-fakeFilm", "changed"])
+        // The update from 1.5.0: its snapshot lacks the newer fields.
+        roots("old", ["-fakeOldSnapshot", "YES", "-fakeFilm", "changed"])
         // Nothing pinned: the app opens on Services.
         launch(nil, Self.full + ["-fakeUneven", "NO", "-fakeTabPins", "empty"])
         launch("launch.services.first", Self.full + ["-fakeTabPins", "empty", "-fakeNoSnapshot", "YES"])
         launch("launch.services.snapshot", Self.full + ["-fakeTabPins", "empty"])
+        launch("launch.services.changed", Self.full + ["-fakeTabPins", "empty", "-fakeFilm", "changed"])
+        // Away for a moment, then for ten minutes: the screen on show reads the hub again, which changed meanwhile.
+        for (kind, more) in [("away", "0"), ("long-away", "600")] {
+            launch(nil, Self.full + ["-fakeFilm", "away", "-fakeAway", more])
+            for (name, label) in Self.tabs {
+                tab("\(name).before-\(kind)", label)
+                away("\(name).\(kind)")
+            }
+        }
+    }
 
-        if step("services.diary", button("Diary")) {
+    private static let tabs = [("module", "Diary"), ("services", "Services"), ("family", "Family"), ("admin", "Admin")]
+
+    /// The app started one of the ways, then the first opening of every root.
+    private func roots(_ kind: String, _ extra: [String]) {
+        launch("launch.\(kind)", Self.full + extra)
+        for (name, label) in Self.tabs.dropFirst() { tab("\(name).\(kind)", label) }
+    }
+
+    // MARK: Part 2: Services, a module's tab with its pages and forms, the elements
+
+    func testFilm2() {
+        launch(nil, Self.full + ["-fakeTabPins", "empty"])
+        if step("services.diary", row("Diary")) {
             step("services.diary.connect", id("service.connect"))
             if step("services.diary.chatgpt", button("Connect in ChatGPT", has: true)) { close("services.diary.chatgpt") }
             if step("services.diary.setup", id("service.setup")) { close("services.diary.setup") }
@@ -226,214 +272,204 @@ final class FilmUITests: XCTestCase {
             }
             back("services.diary")
         }
-        if step("services.photos", button("Фотоальбом", has: true)) { back("services.photos") }
-        if step("services.bundle", any("All in one")) {
+        if step("services.photos", row("Фотоальбом")) { back("services.photos") }
+        if step("services.bundle", id("bundle.row")) {
             step("services.bundle.connect", id("bundle.connect"))
             if step("services.bundle.chatgpt", button("Connect in ChatGPT", has: true)) { close("services.bundle.chatgpt") }
             back("services.bundle")
         }
 
-        // Away and back: the screen on display reads the hub again, which has changed meanwhile.
-        launch(nil, Self.full + ["-fakeFilm", "away"])
-        for (name, label) in [("module", "Diary"), ("services", "Services"), ("family", "Family"), ("admin", "Admin")] {
-            tab("\(name).before-away", label)
-            away("\(name).away")
-        }
-
-        launch(nil, Self.full)
-        tab("module.tab.again", "Diary")
+        launch(nil, Self.full + ["-fakeNoSnapshot", "YES"])
         if step("module.page", id("row.today.t1")) {
             if step("module.page.edit", id("page.edit")) { close("module.page.edit") }
             step("module.page.action", least: 3.5, id("pageAction.snooze"))
             back("module.page")
         }
         if step("module.add", id("docAction.add")) { close("module.add") }
-        step("module.row.done", id("rowActions.today.t3"))
         // An older hub: nothing is read ahead, the page is cold.
         launch(nil, Self.full + ["-fakeFrames", "off"])
         if step("module.page.cold", id("row.today.t1")) { back("module.page.cold") }
+
+        // The plain diary: its two forms.
+        launch(nil, Self.base + ["-fakeNoSnapshot", "YES"])
+        if step("diary.note", id("docAction.add_note")) { close("diary.note") }
+        if step("diary.login", id("docAction.portal_login")) { close("diary.login") }
+
+        // The generic elements («Browser»): a section's page, its search, a page with facts.
+        launch(nil, Self.base + ["-fakeTabElements", "handoff"])
+        if step("elements.section", id("showAll.files")) { back("elements.section") }
+        if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
+        if step("elements.page", id("row.vault.connected")) { back("elements.page") }
+
+        // Forms sealed to this iPhone, a pairing by the camera, the checklist of an export.
+        launch(nil, Self.base + ["-fakeSavedLogins", "vault", "-fakeConfirmKeys", "YES"], least: 6)
+        if step("sealed.form", id("docAction.save_login")) { close("sealed.form") }
+        launch(nil, Self.base + ["-fakePairing", "YES", "-fakeScan", FakeHub.pairingCode], least: 6)
+        if step("pairing.form", button("Pair a Mac")) { step("pairing.scan", least: 4, id("scan.viewfinder")) }
+        launch(nil, Self.base + ["-fakePrefill", "real", "-fakeFilm", "export"], least: 6)
+        if step("export.list", id("docAction.export")) { close("export.list") }
+        // The saved login is there once the tab was read again.
+        away("sealed.away")
+        if step("sealed.menu", id("rowActions.logins.k1")) { step("sealed.edit", least: 3, button("Edit")) }
     }
 
-    /// The app started one of the three ways, then the first opening of every root.
-    private func roots(_ kind: String, _ extra: [String]) {
-        launch("launch.\(kind)", Self.full + extra)
-        tab("services.\(kind)", "Services")
-        tab("family.\(kind)", "Family")
-        tab("admin.\(kind)", "Admin")
-    }
+    // MARK: Part 3: Family with every page and sheet, the ways in, the states that stop a hub
 
-    // MARK: Part 2: Family with every page and sheet, the forms, the elements
-
-    func testFilm2() {
+    func testFilm3() {
         launch(nil, Self.full + ["-fakeConfirmKeys", "YES"], least: 5)
         tab("family.keys", "Family")
-        if step("family.hub", button("Family Hub")) {
+        if step("family.hub", row("hub.example.org")) {
             if step("family.hub.add", button("Add a hub")) { close("family.hub.add") }
             back("family.hub")
         }
-        if step("family.person", button("Боб")) {
+        if step("family.person", row("Боб")) {
             if step("family.person.recovery", button("Restore access")) {
                 step("family.person.recovery.link", button("Create a recovery link"))
             }
             close("family.person")
         }
-        if step("family.invite", button("Invite to the family")) {
-            let name = app.textFields.firstMatch
-            if name.waitForExistence(timeout: 3) {
-                name.tap()
-                name.typeText("Carlos")
-                UITestLaunch.pause(1)
-            }
+        if step("family.invite", row("Invite to the family")) {
+            fill(app.textFields.firstMatch, "Carlos")
             step("family.invite.link", button("Create invite"))
             close("family.invite")
         }
-        if step("family.notify", button("Notifications and calls")) {
+        if step("family.notify", row("Notifications and calls")) {
             if step("family.notify.receivers", id("confirm.settings.receivers")) { back("family.notify.receivers") }
             back("family.notify")
         }
         if step("family.internet", id("tunnel.entry.family")) {
             if step("family.internet.module", id("tunnel.more.browser")) { close("family.internet.module") }
             if step("family.internet.profile", id("tunnel.profile")) { close("family.internet.profile") }
-            if step("family.internet.check", id("tunnel.check")) {}
+            step("family.internet.check", id("tunnel.check"))
             if step("family.internet.events", id("tunnel.events.all")) { close("family.internet.events") }
             back("family.internet")
         }
-        if step("family.passkeys", button("Passkeys")) {
-            if step("family.passkeys.key", button("MacBook Pro")) { close("family.passkeys.key") }
-            if step("family.passkeys.device", button("Connect a device")) { close("family.passkeys.device") }
+        if step("family.passkeys", row("Passkeys")) {
+            if step("family.passkeys.key", row("MacBook Pro")) { close("family.passkeys.key") }
+            if step("family.passkeys.device", row("Connect a device")) { close("family.passkeys.device") }
             back("family.passkeys")
         }
-        if step("family.sessions", button("Where you're signed in")) { back("family.sessions") }
-        if step("family.appearance", button("Appearance")) { back("family.appearance") }
-        if step("family.log", button("Family log")) {
-            if step("family.log.entry", button("Signed in")) { close("family.log.entry") }
+        if step("family.sessions", row("Where you're signed in")) { back("family.sessions") }
+        if step("family.appearance", row("Appearance")) { back("family.appearance") }
+        if step("family.log", row("Family log")) {
+            if step("family.log.entry", row("Signed in")) { close("family.log.entry") }
             back("family.log")
         }
         if step("family.leave", id("leave.row")) { close("family.leave") }
-        if step("family.delete", button("Delete everything")) { back("family.delete") }
+        if step("family.delete", row("Delete everything")) { back("family.delete") }
 
-        // The plain diary: its two forms, a row's menu.
-        launch(nil, Self.base + ["-fakeNoSnapshot", "YES"])
-        tab("diary.tab", "Diary")
-        if step("diary.note", id("docAction.add_note")) { close("diary.note") }
-        if step("diary.login", id("docAction.portal_login")) { close("diary.login") }
-        step("diary.row.menu", id("rowActions.messages.m2"))
+        // No hub yet: the welcome and the ways in.
+        let none = ["-fakeUneven", "YES", "-fakeFresh", "YES", "-fakeHub"]
+        launch("onboarding.welcome", none + ["signed-out"])
+        if step("onboarding.scan", button("Scan QR Code")) { close("onboarding.scan") }
+        if step("onboarding.address", button("I already have an account")) { back("onboarding.address") }
+        step("demo.start", least: 4, button("Try the demo"))
+        launch("onboarding.link", none + ["default", "-fakeLink", "invite"])
+        step("onboarding.link.start", button("Get started"))
+        step("onboarding.link.name", button("Next"))
+        step("onboarding.link.passkey", least: 3, button("Create passkey"))
+        step("onboarding.link.done", least: 4, button("Open services"))
+        launch("onboarding.link.device", none + ["default", "-fakeLink", "device"])
+        launch("onboarding.link.dead", none + ["default", "-fakeLink", "dead"])
+        launch("onboarding.paste", none + ["default", "-fakeLink", "paste-invite"])
 
-        // The generic elements («Browser»): the card, a section's page, its search, a page with facts, one with a QR code.
-        launch(nil, Self.base + ["-fakeTabElements", "handoff"])
-        tab("elements.tab", "Browser")
-        if step("elements.section", id("showAll.files")) { back("elements.section") }
-        if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
-        if step("elements.page", id("row.vault.connected")) { back("elements.page") }
-        launch(nil, Self.base + ["-fakeTabElements", "empty"])
-        tab("elements.empty", "Browser")
-
-        // Forms sealed to this iPhone, a pairing by the camera, the checklist of an export.
-        launch(nil, Self.base + ["-fakeSavedLogins", "vault", "-fakeConfirmKeys", "YES"], least: 6)
-        tab("sealed.tab", "Diary")
-        if step("sealed.form", id("docAction.save_login")) { close("sealed.form") }
-        launch(nil, Self.base + ["-fakePairing", "YES", "-fakeScan", FakeHub.pairingCode], least: 6)
-        tab("pairing.tab", "Diary")
-        if step("pairing.form", button("Pair a Mac")) { step("pairing.scan", least: 4, id("scan.viewfinder")) }
-        launch(nil, Self.base + ["-fakePrefill", "real", "-fakeFilm", "export"], least: 6)
-        tab("export.tab", "Diary")
-        if step("export.list", id("docAction.export")) { close("export.list") }
-        launch("sealed.edit", Self.base + ["-fakePrefill", "real", "-fakeTabConfirm", "school:logins:k1:edit"], least: 8)
+        // The saved hub signed out, and the states that stop it.
+        launch(nil, Self.base + ["-fakeUneven", "NO"])
+        launch("state.signed-out", Self.base + ["-fakeSaved", "signed-out"])
+        step("state.signed-out.in", least: 4, button("Sign in"))
+        launch("state.unreachable", Self.base + ["-fakeState", "unreachable", "-fakeNoSnapshot", "YES"])
+        launch("state.too-old", Self.base + ["-fakeState", "hub-too-old", "-fakeNoSnapshot", "YES"])
+        launch("state.permission", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakePush", "prompt"])
     }
 
-    // MARK: Part 3: Admin, the onboarding, the states, the viewer, the confirmation, the demo
+    // MARK: Part 4: Admin with every page and sheet, a confirmation from a push, the viewer, a setup with a code
 
-    func testFilm3() {
+    func testFilm4() {
         launch(nil, Self.full)
         tab("admin.tab", "Admin")
-        if step("admin.family", button("Ковальские")) { close("admin.family") }
-        if step("admin.create", button("Create a family")) { close("admin.create") }
-        if step("admin.module", button("Diary")) || step("admin.module", button("Школьный")) {
-            if step("admin.module.visibility", button("Who can use it")) { close("admin.module.visibility") }
+        if step("admin.family", row("Ковальские")) {
+            if step("admin.family.recovery", button("Restore access", has: true)) { close("admin.family.recovery") }
+            close("admin.family")
+        }
+        if step("admin.create", row("Create a family")) {
+            fill(app.textFields.element(boundBy: 0), "Rivera")
+            fill(app.textFields.element(boundBy: 1), "Dana")
+            step("admin.create.link", button("Create and get the link"))
+            close("admin.create")
+        }
+        if step("admin.module", row("Школьный")) {
+            if step("admin.module.visibility", row("Who can use it")) { close("admin.module.visibility") }
             if step("admin.module.limit", id("workers.limit")) { close("admin.module.limit") }
-            if step("admin.module.secrets", button("Secrets")) { close("admin.module.secrets") }
-            if step("admin.module.stop", button("Stop")) {
+            if step("admin.module.secrets", row("Secrets")) { close("admin.module.secrets") }
+            if step("admin.module.stop", row("Stop")) {
                 step("admin.module.job", least: 8, button("Stop"))
                 close("admin.module.job")
             }
-            if step("admin.module.remove", button("Remove")) { close("admin.module.remove") }
+            if step("admin.module.remove", row("Remove")) { close("admin.module.remove") }
             back("admin.module")
         }
-        if step("admin.deploy", button("Install a module")) {
-            let repo = app.textFields.firstMatch
-            if repo.waitForExistence(timeout: 3) {
-                repo.tap()
-                repo.typeText("example/weather-mcp")
-                UITestLaunch.pause(1)
-                step("admin.deploy.plan", button("Check"))
+        if step("admin.deploy", row("Install a module")) {
+            fill(app.textFields.firstMatch, "example/weather-mcp")
+            if step("admin.deploy.plan", button("Check")) {
+                step("admin.deploy.job", least: 9, button("Install"))
             }
             back("admin.deploy")
         }
-        if step("admin.kept", button("weather")) { close("admin.kept") }
-        if step("admin.alerts", button("Alerts")) {
-            if step("admin.alerts.telegram", button("Telegram")) { close("admin.alerts.telegram") }
+        if step("admin.kept", row("weather")) { close("admin.kept") }
+        if step("admin.alerts", row("Alerts")) {
+            if step("admin.alerts.telegram", row("Telegram")) { close("admin.alerts.telegram") }
             back("admin.alerts")
         }
         if step("admin.resources", id("admin.resources")) {
             step("admin.resources.modules", id("res.tab.modules"))
+            step("admin.resources.families", id("res.tab.families"))
             step("admin.resources.disk", id("res.tab.disk"))
             if step("admin.resources.clean", id("res.reclaim")) {
                 step("admin.resources.cleaning", least: 6, id("res.clean.go"))
                 close("admin.resources.clean")
             }
-            step("admin.resources.families", id("res.tab.families"))
             back("admin.resources")
         }
-        if step("admin.repos", button("Allowed repositories")) { back("admin.repos") }
+        if step("admin.repos", row("Allowed repositories")) { back("admin.repos") }
         if step("admin.tunnel", id("tunnel.entry.hub")) { back("admin.tunnel") }
-        if step("admin.log", button("Hub log")) { back("admin.log") }
+        if step("admin.log", row("Hub log")) { back("admin.log") }
 
-        // No hub yet: the welcome and the ways in.
-        launch("onboarding.welcome", ["-fakeHub", "signed-out", "-fakeUneven", "YES", "-fakeFresh", "YES"])
-        if step("onboarding.scan", button("Scan QR Code")) { close("onboarding.scan") }
-        if step("onboarding.address", button("I already have an account")) { back("onboarding.address") }
-        step("demo.start", least: 4, button("Try the demo"))
-        launch("onboarding.link", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakeLink", "invite"])
-        step("onboarding.link.start", button("Get started"))
-        step("onboarding.link.name", button("Next"))
-        step("onboarding.link.passkey", least: 3, button("Create passkey"))
-        step("onboarding.link.done", least: 4, button("Open services"))
-        launch("onboarding.link.device", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakeLink", "device"])
-        launch("onboarding.link.dead", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakeLink", "dead"])
-        launch("onboarding.paste", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakeLink", "paste-invite"])
-
-        // The saved hub signed out, and the states that stop it.
-        launch("state.signed-out", Self.base + ["-fakeSaved", "signed-out"])
-        step("state.signed-out.in", least: 4, button("Sign in"))
-        launch("state.unreachable", Self.base + ["-fakeState", "unreachable", "-fakeNoSnapshot", "YES"])
-        launch("state.banner", Self.base + ["-fakeBreak", "unreachable", "-fakeBreakAfter", "3", "-fakeHealAfter", "4"], least: 9)
-        launch("state.empty", ["-fakeHub", "fresh", "-fakeUneven", "YES", "-fakeNoSnapshot", "YES"])
-        launch("state.too-old", Self.base + ["-fakeState", "hub-too-old", "-fakeNoSnapshot", "YES"])
-        launch("state.permission", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakePush", "prompt"])
-
-        // A confirmation from a push, and the banner over the tabs.
-        launch("confirm.sheet", Self.base + ["-fakeConfirm", "login"], least: 6)
+        // A confirmation from a push over the tab on show, and one that waits in the banner.
+        launch(nil, Self.base + ["-fakeConfirm", "login", "-filmCue", "YES"], least: 5)
+        cue("confirm.push")
         if step("confirm.trust", id("confirm.approve")) { step("confirm.done", least: 3, id("confirm.trust")) }
-        launch("confirm.banner", Self.base + ["-fakeConfirm", "banner"], least: 7)
+        launch(nil, Self.base + ["-fakeConfirm", "banner", "-filmCue", "YES"], least: 5)
+        cue("confirm.banner", least: 6)
+        step("confirm.banner.open", id("confirm.banner"))
 
-        // The screen viewer.
-        launch("live.open", Self.base + ["-fakeLive", "live"], least: 6)
-        launch("live.watch", Self.base + ["-fakeLive", "watch"], least: 6)
-        step("live.take", button("Take control"))
+        // The screen viewer: in control, and watched, then taken.
+        launch(nil, Self.base + ["-fakeLive", "live", "-filmCue", "YES"], least: 4)
+        cue("live.open", least: 5)
+        launch(nil, Self.base + ["-fakeLive", "watch", "-filmCue", "YES"], least: 4)
+        cue("live.watch", least: 5)
+        if step("live.take", button("Take control")) { step("live.done", button("Done")) }
 
-        // The setup of a service in two steps, and the browser-key step.
-        launch("setup.sheet", Self.base + ["-fakeTabPins", "empty", "-fakeSetupCode", "auto", "-servicesOpen", "linked",
-                                           "-servicesSheet", "setup"], least: 4)
-        let phone = id("field.phone")
-        if phone.waitForExistence(timeout: 3) {
-            phone.tap()
-            phone.typeText("+48600000000")
-            UITestLaunch.pause(1)
+        // A setup in two steps, the second with a code; the key for the browser.
+        launch(nil, Self.base + ["-fakeTabPins", "empty", "-fakeSetupCode", "auto"])
+        if step("setup.service", row("Linked device")), step("setup.sheet", id("service.setup")) {
+            fill(id("field.phone"), "+48600000000")
             step("setup.code", least: 6, id("setup.submit"))
         }
-        launch("connect.browser-key", Self.base + ["-fakeTabPins", "empty", "-fakeAppKeyOnly", "YES", "-servicesOpen",
-                                                   "school", "-servicesSheet", "browser-key"], least: 4)
-        launch("family.notice", Self.base + ["-screen", "family", "-familyScreen", "notice"], least: 4)
-        launch("family.farewell", Self.base + ["-screen", "family", "-familyScreen", "farewell"], least: 4)
+        launch(nil, Self.base + ["-fakeTabPins", "empty", "-fakeAppKeyOnly", "YES"])
+        if step("key.service", row("Diary")), step("key.connect", id("service.connect")) {
+            step("key.browser", button("Connect in Claude", has: true))
+        }
+        launch(nil, Self.base + ["-screen", "family", "-familyScreen", "notice", "-filmCue", "YES"], least: 4)
+        cue("family.notice")
+        launch(nil, Self.base + ["-screen", "family", "-familyScreen", "farewell", "-filmCue", "YES"], least: 4)
+        cue("family.farewell")
+    }
+
+    /// Types into a field between two steps.
+    private func fill(_ field: XCUIElement, _ text: String) {
+        guard field.waitForExistence(timeout: 3) else { return }
+        field.tap()
+        field.typeText(text)
+        UITestLaunch.pause(1)
     }
 }

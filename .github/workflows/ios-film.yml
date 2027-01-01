@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   film:
-    # testFilm1: the launches, Services, the module's tab; 2: Family and the forms; 3: Admin, the onboarding, the rest.
+    # testFilm1: the launches and coming back; 2: Services, a module's tab, the forms; 3: Family, the ways in, the
+    # states; 4: Admin, the confirmation, the viewer, the setup.
     name: film-${{ matrix.part }}
     # The standard arm64 runner, free on a public repository: never a `-large` or `-xlarge` label.
     runs-on: xcode-27
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1] # the app as 1.5.0 was: only its launches and first openings
     defaults:
       run:
         shell: bash
@@ -109,9 +110,13 @@ jobs:
         run: |
           mkdir -p build
           swiftc -O -suppress-warnings scripts/film/film.swift -o build/film-verdict
+          # The keyboard's own lesson («slide your finger») is not the app's.
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" defaults write com.apple.keyboard.preferences \
+            DidShowContinuousPathIntroduction -bool true
           xcodebuild build-for-testing -project FamilyHub.xcodeproj -scheme FamilyHub \
             -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
-            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO \
+            -only-testing:FamilyHubUITests COMPILER_INDEX_STORE_ENABLE=NO DEBUG_INFORMATION_FORMAT=dwarf -quiet
 
       # The recording runs in simctl, beside the app. The walk never fails on a screen it did not reach (it says so).
       - name: Film
@@ -132,4 +137,8 @@ jobs:
           ls -la build/film.mp4 build/film.log
 
       - name: Verdict
-        run: ./build/film-verdict build/film.mp4 build/film.log build/sheets --print
+        run: |
+          echo "::group::The walk's log"
+          cat build/film.log
+          echo "::endgroup::"
+          ./build/film-verdict build/film.mp4 build/film.log build/sheets --print

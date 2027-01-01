@@ -12,11 +12,15 @@
 // while the screen slides is not seen on its own. The states after the tap:
 //   whole     the old screen, the move, the new screen;
 //   skeleton  the same with one still skeleton of 300 ms or more in between;
-//   refresh   a screen drawn whole, then one change, where the walk changed the family's data (`.changed`, `.away`);
+//   whole + fade    a screen on show, then one fade of the whole picture into newer data (`Dissolve`);
+//   whole + cut     the same without a fade, allowed only where the walk changed the family's data (`changed`, `old`, `away`);
 //   PIECES    anything else, with what came when and which answers of the hub had just come.
+// `+ passing`: while the screen moved, something showed that is neither the old screen nor the new one (the sheet has the
+// picture, marked `moving`; to be looked at by eye: bars that slide in are there too, and another screen that passes by).
 // `+ keyboard` after any of them: the keyboard rose on its own beat. Not counted as states: the capsule of an action
 // (the app says when it shows), the pressed look of the control under the finger, and a picture the slow runner held for
-// a moment in the middle of a move.
+// a moment in the middle of a move, a number or a mark that changes in its own place on a page that says how things go
+// now («Resources», a job), and the lines of the viewer.
 
 import AVFoundation
 import CoreText
@@ -152,8 +156,10 @@ final class Film {
             if box.w <= 2, box.h <= 6 { continue }
             if box.w <= 3, box.h <= 1 { continue }
             // The rounded corners of a page that slides away.
-            let edge = Int(48 / points * Double(W) / Double(cell)), low = rows - Int(56 / points * Double(W) / Double(cell))
+            let edge = Int(62 / points * Double(W) / Double(cell)), low = rows - Int(56 / points * Double(W) / Double(cell))
             if box.y0 >= low, box.x1 <= edge || box.x0 >= cols - edge { continue }
+            // The home indicator, which hides by itself.
+            if box.y0 >= rows - Int(22 / points * Double(W) / Double(cell)), box.h <= 4, box.x0 > cols / 4, box.x1 < cols * 3 / 4 { continue }
             if box.x1 <= 0 || box.x0 >= cols - 3 { continue }
             boxes.append(box)
         }
@@ -194,14 +200,93 @@ final class Film {
         return best
     }
 
+    /// How much of `p` is made of the two screens of a move: one of them moved up, down or sideways, or both of them through
+    /// each other, or the old one dimmed. A screen that only passes by between them is not.
+    func explained(_ p: Picture, _ a: Picture, _ b: Picture) -> Double {
+        var spots: [(x: Int, y: Int)] = []
+        for r in top..<rows { for c in 0..<(cols - 2) {
+            let x = c * cell, y = r * cell
+            var low: UInt8 = 255, high: UInt8 = 0
+            for yy in y..<(y + cell) { for xx in x..<(x + cell) {
+                low = min(low, p.y[yy * W + xx])
+                high = max(high, p.y[yy * W + xx])
+            } }
+            if high - low > 30 { spots.append((x, y)) }
+        } }
+        guard spots.count > 12 else { return isBlank(b) ? 1 : 0 } // an empty moment
+        var known = [Bool](repeating: false, count: spots.count)
+        for (i, s) in spots.enumerated() {
+            var outside = 0
+            // The old screen may be dimmed: only where it had something of its own.
+            var low = 255, high = 0
+            for j in 0..<cell { for k in 0..<cell {
+                let v = Int(a.y[(s.y + j) * W + s.x + k])
+                low = min(low, v)
+                high = max(high, v)
+            } }
+            let dims = high - low > 20
+            for j in 0..<cell { for k in 0..<cell {
+                let n = (s.y + j) * W + s.x + k
+                let v = Int(p.y[n]), va = Int(a.y[n]), vb = Int(b.y[n])
+                if v > max(va, vb) + 14 || v < min(dims ? va * 2 / 5 : va, vb) - 14 { outside += 1 }
+            } }
+            known[i] = outside <= 2
+        }
+        for other in [a, b] {
+            var best: [Int] = []
+            func look(_ dx: Int, _ dy: Int) {
+                var hits: [Int] = []
+                for (i, s) in spots.enumerated() {
+                    let x = s.x + dx, y = s.y + dy
+                    guard x >= 0, x + cell <= W, y >= 0, y + cell <= H else { continue }
+                    var d = 0
+                    for j in 0..<cell { for k in 0..<cell { d += abs(Int(p.y[(s.y + j) * W + s.x + k]) - Int(other.y[(y + j) * W + x + k])) } }
+                    if d < 24 * cell * cell { hits.append(i) }
+                }
+                if hits.count > best.count { best = hits }
+            }
+            for d in (-H * 3 / 4)...(H * 3 / 4) { look(0, d) }
+            for d in -W...W { look(d, 0) }
+            for i in best { known[i] = true }
+        }
+        return Double(known.filter { $0 }.count) / Double(spots.count)
+    }
+
+    /// `b` is `a` a few pixels further: the end of a move, where a spring settles.
+    func settles(_ a: Picture, _ b: Picture, _ boxes: [Box]) -> Bool {
+        var spots = 0, hits = 0
+        for box in boxes {
+            for r in box.y0...box.y1 { for c in box.x0...box.x1 {
+                let x = c * cell, y = r * cell
+                guard x >= 4, y >= 4, x + cell + 4 <= W, y + cell + 4 <= H else { continue }
+                var low: UInt8 = 255, high: UInt8 = 0
+                for yy in y..<(y + cell) { for xx in x..<(x + cell) {
+                    low = min(low, b.y[yy * W + xx])
+                    high = max(high, b.y[yy * W + xx])
+                } }
+                guard high - low > 30 else { continue }
+                spots += 1
+                var best = Int.max
+                for dy in -4...4 { for dx in -10...10 where (dx == 0 || dy == 0) && x + dx >= 0 && x + dx + cell <= W {
+                    var d = 0
+                    for j in 0..<cell { for i in 0..<cell { d += abs(Int(b.y[(y + j) * W + x + i]) - Int(a.y[(y + dy + j) * W + x + dx + i])) } }
+                    best = min(best, d)
+                } }
+                if best < 26 * cell * cell { hits += 1 }
+            } }
+        }
+        return spots > 0 && hits * 100 >= spots * 88
+    }
+
     /// Nearly one colour: the launch screen, an empty page.
     func isBlank(_ p: Picture) -> Bool {
         var counts = [Int](repeating: 0, count: 256)
         let from = top * cell * W
-        for i in from..<p.y.count { counts[Int(p.y[i])] += 1 }
+        let to = p.y.count - Int(24 / points * Double(W)) * W // without the home indicator
+        for i in from..<to { counts[Int(p.y[i])] += 1 }
         var best = 0
-        for n in 0..<254 { best = max(best, counts[n] + counts[n + 1] + counts[n + 2]) }
-        return Double(best) > 0.985 * Double(p.y.count - from)
+        for n in 0..<252 { best = max(best, counts[n...(n + 4)].reduce(0, +)) }
+        return Double(best) > 0.999 * Double(to - from)
     }
 
     func isMagenta(_ p: Picture) -> Bool {
@@ -222,6 +307,8 @@ struct Step {
     var launch: Bool
     /// The app left and came back to the front: the step starts when it is active again.
     var back = false
+    /// Opened by the walk's word, not by a finger.
+    var cued = false
     var line: Double // ms, wall clock: the walk's own line
     var start: Double // ms: the finger down, or the app's start
     var lift: Double?
@@ -262,6 +349,10 @@ struct Log {
                 shut(&steps, ms)
                 open = Step(name: p[1], launch: false, back: true, line: ms, start: ms)
             case "active": if open?.back == true { open?.start = ms }
+            case "cue-step":
+                shut(&steps, ms)
+                open = Step(name: p[1], launch: false, cued: true, line: ms, start: ms)
+            case "cue": if open?.cued == true { open?.start = ms }
             case "still": shut(&steps, ms)
             case "toast": toasts.append(ms)
             case "keyboard": keyboards.append(ms)
@@ -272,7 +363,7 @@ struct Log {
                 if let s = skeleton { skeletons.append((s, ms)) }
                 skeleton = nil
             case "touch" where p.count > 2:
-                if open?.launch == false, open?.back == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
+                if open?.launch == false, open?.back == false, open?.cued == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
                     open?.touch = (x, y)
                     open?.start = ms
                 }
@@ -307,6 +398,8 @@ struct Look {
     var skeleton = false
     var blank = false
     var keyboard = false
+    /// Not a state: a moment of a move that shows neither screen of it.
+    var passing = false
 }
 
 struct Verdict {
@@ -322,16 +415,17 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     // What moved within the last 100 ms, tick by tick.
     var moved = [[Box]](repeating: [], count: shots.count)
     for i in gap..<shots.count { moved[i] = film.changes(shots[i - gap].p, shots[i].p) }
-    // A spinner: a small part that keeps changing in its place for 600 ms and more.
-    var spin = [[Box]](repeating: [], count: shots.count)
-    for i in moved.indices {
-        for b in moved[i] where b.w <= 11 && b.h <= 11 {
-            var hits = 0
-            for j in max(0, i - 20)...min(shots.count - 1, i + 20) where moved[j].contains(where: { $0.w <= 11 && $0.h <= 11 && $0.meets(b) }) { hits += 1 }
-            if hits >= 20 { spin[i].append(b.grown(1)) }
+    // A spinner: a small part that keeps changing in its place for 600 ms and more. Its place is known for the whole step.
+    func small(_ b: Box) -> Bool { b.w <= 11 && b.h <= 11 }
+    var places: [Box] = []
+    for i in stride(from: 0, to: shots.count, by: 5) {
+        for b in moved[i] where small(b) && !places.contains(where: { $0.meets(b) }) {
+            let near = max(0, i - 20)...min(shots.count - 1, i + 20)
+            if near.filter({ j in moved[j].contains { small($0) && $0.meets(b.grown(1)) } }).count >= 20 { places.append(b.grown(3)) }
         }
     }
-    func still(_ i: Int) -> Bool { moved[i].allSatisfy { b in spin[i].contains { $0.meets(b) && b.w <= 11 && b.h <= 11 } } }
+    let spin = moved.map { boxes in places.filter { p in boxes.contains { small($0) && $0.meets(p) } } }
+    func still(_ i: Int) -> Bool { moved[i].allSatisfy { b in small(b) && places.contains { $0.meets(b) } } }
 
     var looks: [Look] = []
     var i = gap
@@ -358,6 +452,13 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         // The capsule of an action comes and goes over the tab bar.
         let k = Double(W) / film.points / Double(cell)
         let capsule = Box(x0: 4, y0: film.rows - Int(150 * k), x1: film.cols - 5, y1: film.rows - Int(80 * k))
+        let boxes0 = film.changes(before.picture, look.picture, without: before.spinners + look.spinners)
+        // The glass of the tab bar settles for a moment after the finger.
+        if look.from < 1800, !boxes0.isEmpty, boxes0.allSatisfy({ $0.y0 >= film.rows - Int(96 * k) }) {
+            states[states.count - 1].to = look.to
+            states[states.count - 1].picture = look.picture
+            continue
+        }
         let hides = log.toasts.contains { $0 > step.start - 4000 && $0 < step.start + look.to } ? [capsule] : []
         let boxes = film.changes(before.picture, look.picture, without: before.spinners + look.spinners + hides)
         if boxes.isEmpty {
@@ -373,9 +474,26 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     while n + 1 < states.count {
         let short = states[n].to - states[n].from <= 170
         let move = states[n + 1].from - states[n].to
-        if short, move > 200 || film.shifted(states[n].picture, states[n + 1].picture, film.changes(states[n].picture, states[n + 1].picture)) > 0.6 {
+        let boxes = film.changes(states[n].picture, states[n + 1].picture)
+        // The glass of the navigation bar's buttons comes to rest last.
+        let inBar = boxes.allSatisfy { $0.y1 <= Int(112 * Double(W) / film.points / Double(cell)) }
+        let passes = { film.explained(states[n].picture, states[n - 1].picture, states[n + 1].picture) < 0.6 }
+        if short, move > 200 || inBar || film.settles(states[n].picture, states[n + 1].picture, boxes)
+            || film.shifted(states[n].picture, states[n + 1].picture, boxes) > 0.6, !passes() {
             states.remove(at: n)
+            n = max(1, n - 1) // the one before may be held in the same move
         } else { n += 1 }
+    }
+    // What goes on in its own place.
+    if ["resources", "job", "cleaning"].contains(where: step.name.contains) || step.name.hasPrefix("live") {
+        let line = 36 * Double(W) / film.points / Double(cell)
+        n = 2
+        while n < states.count {
+            let boxes = film.changes(states[n - 1].picture, states[n].picture, without: states[n - 1].spinners + states[n].spinners)
+            guard boxes.allSatisfy({ Double($0.h) <= line }) else { n += 1; continue }
+            states[n].from = states[n - 1].from
+            states.remove(at: n - 1)
+        }
     }
     // The launch: the home screen and the empty launch screen are the old screen.
     if step.launch { while states.count > 2, states[1].blank { states.remove(at: 0) } }
@@ -400,15 +518,23 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         let at = step.start + states[n].from
         states[n].came = log.answers.filter { $0.ms > step.start + states[n - 1].from && $0.ms > at - 400 && $0.ms <= at + 40 }.map(\.name)
         let middle = step.start + (states[n].from + states[n].to) / 2
-        states[n].skeleton = log.skeletons.contains { $0.from - 40 <= middle && middle <= $0.to + 40 }
+        // A slow runner shows a picture up to a second after the app has made it.
+        let end = step.start + states[n].to
+        states[n].skeleton = log.skeletons.contains {
+            ($0.from - 40 <= middle && middle <= $0.to + 40)
+                || (n + 1 < states.count && (-40...1200).contains(at - $0.from) && (-40...1200).contains(end - $0.to))
+        }
         // The keyboard: the lower part changed soon after the app was told it rises.
         states[n].keyboard = log.keyboards.contains { $0 > step.start + states[n - 1].from && $0 - 50 < at && $0 > at - 900 }
-            && states[n].changed.contains { $0.w > film.cols * 4 / 5 && $0.y1 >= film.rows - 8 }
+            && states[n].changed.contains { $0.w > film.cols * 4 / 5 && $0.y0 > film.rows / 2 && $0.y1 > film.rows * 4 / 5 }
     }
     var after = Array(states.dropFirst())
     // The keyboard on its own beat is said apart.
-    let keyboard = after.count > 1 && after.last?.keyboard == true
-    if keyboard { after.removeLast() }
+    var keyboard = false
+    while after.count > 1, after.last?.keyboard == true {
+        after.removeLast()
+        keyboard = true
+    }
     /// How long the skeleton was up: as the app says, its first moments may pass while the page slides in.
     func up(_ look: Look) -> Double {
         let middle = step.start + (look.from + look.to) / 2
@@ -424,13 +550,32 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         word = after[0].skeleton ? "skeleton only" : "whole"
     } else if after.count == 2, after[0].skeleton {
         word = up(after[0]) >= 290 ? "skeleton" : "PIECES"
-    } else if after.count == 2, step.name.contains("changed") || step.back {
-        word = "refresh"
+    } else if after.count == 2, !after[0].blank, after[1].from - after[0].to > 130 {
+        word = "whole + fade"
+    } else if after.count == 2, step.back || ["changed", "old"].contains(where: step.name.contains) {
+        word = "whole + cut"
     } else {
         word = "PIECES"
     }
     if keyboard { word += " + keyboard" }
-    return Verdict(step: step, word: word, looks: states)
+    // What passes by while the screen moves, and is neither the old screen nor the new one.
+    var shown = [states[0]]
+    for n in states.indices.dropFirst() {
+        defer { shown.append(states[n]) }
+        // The system's own zoom of the app from the home screen and back.
+        if (step.launch || step.back) && n == 1 { continue }
+        let from = step.start + states[n - 1].to, to = step.start + states[n].from
+        var run: [(ms: Double, part: Double, p: Picture)] = [], longest = run
+        for (i, shot) in shots.enumerated() where i % 2 == 0 && shot.ms > from + 20 && shot.ms < to - 20 {
+            let part = film.explained(shot.p, states[n - 1].picture, states[n].picture)
+            if part < 0.5 { run.append((shot.ms, part, shot.p)) } else { run = [] }
+            if run.count > longest.count { longest = run }
+        }
+        guard longest.count >= 2 else { continue }
+        shown.append(Look(from: longest[0].ms - step.start, to: longest[longest.count - 1].ms - step.start + 67, picture: longest[longest.count / 2].p, passing: true))
+        if !word.hasSuffix("passing") { word += " + passing" }
+    }
+    return Verdict(step: step, word: word, looks: shown)
 }
 
 // MARK: The sheet
@@ -468,7 +613,7 @@ func sheet(_ v: Verdict, film: Film) -> Data? {
                                   width: CGFloat(b.w) * k, height: CGFloat(b.h) * k))
             }
         }
-        let words = n == 0 ? "before" : "+\(Int(look.from)) ms, \(Int(look.to - look.from)) ms\(look.skeleton ? " sk" : "")"
+        let words = n == 0 ? "before" : "+\(Int(look.from)) ms, \(Int(look.to - look.from)) ms\(look.skeleton ? " sk" : "")\(look.passing ? " moving" : "")"
         text(words, x, 10, 13, white)
     }
     guard let image = ctx.makeImage() else { return nil }
@@ -491,6 +636,28 @@ func rgb(_ p: Picture, _ H: Int) -> CGImage? {
                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                 provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+}
+
+/// Where a picture's things are, from top to bottom, in points: the lines and the cards, for the bars against the screen
+/// they stand for.
+func measure(_ p: Picture, film: Film) -> String {
+    let k = film.points / Double(W)
+    let back = Int(p.y[(film.H / 2) * W + 2])
+    var runs: [(y0: Int, y1: Int, x0: Int, x1: Int)] = []
+    for y in (film.top * cell)..<film.H {
+        var x0 = W, x1 = -1
+        for x in 4..<(W - 8) where abs(Int(p.y[y * W + x]) - back) > 9 {
+            x0 = min(x0, x)
+            x1 = x
+        }
+        guard x1 >= 0 else { continue }
+        if let last = runs.last, last.y1 >= y - 1, abs(last.x0 - x0) < 12 || last.x0 < x0 {
+            runs[runs.count - 1] = (last.y0, y, min(last.x0, x0), max(last.x1, x1))
+        } else { runs.append((y, y, x0, x1)) }
+    }
+    return runs.filter { $0.y1 > $0.y0 }.map {
+        "y \(Int(Double($0.y0) * k))-\(Int(Double($0.y1 + 1) * k)) x \(Int(Double($0.x0) * k))-\(Int(Double($0.x1 + 1) * k))"
+    }.joined(separator: "; ")
 }
 
 /// Where on the screen, in words: the thirds of the height, in points.
@@ -563,11 +730,15 @@ if edges.count >= 6, log.flashes.count >= 6 {
 
 var table = "| step | verdict | states after the tap | what came when |\n|---|---|---|---|\n"
 for v in verdicts {
-    let times = v.after.map { "+\(Int($0.from))\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
+    let times = v.after.map { "+\(Int($0.from))\($0.passing ? "m" : "")\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
     let came = !v.word.hasPrefix("PIECES") ? "" : v.after.map { look in
         "+\(Int(look.from)): \(place(look.changed, film: film))\(look.came.isEmpty ? "" : " [\(look.came.joined(separator: " "))]")"
     }.joined(separator: "<br>")
     table += "| \(v.step.name) | \(v.word) | \(times) | \(came) |\n"
+    if let n = v.looks.lastIndex(where: \.skeleton), n > 0, n + 1 < v.looks.count {
+        print("FILM bars   \(v.step.name): \(measure(v.looks[n].picture, film: film))")
+        print("FILM screen \(v.step.name): \(measure(v.looks[n + 1].picture, film: film))")
+    }
     if let jpeg = sheet(v, film: film) {
         try jpeg.write(to: out.appending(path: "\(v.step.name).jpg"))
         if prints {
