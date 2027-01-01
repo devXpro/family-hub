@@ -4,8 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.26.0] - 2027-01-01
+
 Now every screen of the web app and of the iPhone app opens whole. 1.25.0 said so, but it was true only of the modules'
 screens, the forms and Services: Family, Admin, their pages and the rest still filled in, one answer after another.
+
+### Upgrade notes
+
+- **Rebuild the hub only**: `docker compose build hub`, then `docker compose up -d --no-deps hub`. No module restarts, no
+  `.env` change, no data step; going back to 1.25.0 needs nothing but the older image. The deployer's conformance suite
+  has one new warning, which can wait for the next full release.
+- **A web page that is open over this update must be reloaded once.** From 1.26.0 on the app does that by itself.
+- MCP Gatekeeper v0.15.0. An application of your own on it: its routes need `reads` (its changelog).
 
 ### Changed
 
