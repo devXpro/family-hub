@@ -71,9 +71,8 @@ extension FakeHub {
         db.switches.append(MSwitch(account: "acc_family", module: "notes", enabled: true, set: [:], healthy: true))
     }
 
-    /// The school diary's header also offers «Export» (the action kind `export`), for the checklist's sheet.
+    /// The school diary's header offers «Export» (the action kind `export`), for the checklist's sheet.
     public func offerExport() {
-        db.push.docActions["school", default: FakeData.docActions["school"] ?? []]
-            .append(TabAction(id: "export", title: "Move logins", icon: "share", export: "logins"))
+        db.push.docActions["school"] = [TabAction(id: "export", title: "Move logins", icon: "share", export: "logins")]
     }
 }

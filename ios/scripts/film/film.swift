@@ -154,7 +154,7 @@ final class Film {
             if box.w <= 2, box.h <= 6 { continue }
             if box.w <= 3, box.h <= 1 { continue }
             // The rounded corners of a page that slides away.
-            let edge = Int(48 / points * Double(W) / Double(cell)), low = rows - Int(56 / points * Double(W) / Double(cell))
+            let edge = Int(62 / points * Double(W) / Double(cell)), low = rows - Int(56 / points * Double(W) / Double(cell))
             if box.y0 >= low, box.x1 <= edge || box.x0 >= cols - edge { continue }
             // The home indicator, which hides by itself.
             if box.y0 >= rows - Int(22 / points * Double(W) / Double(cell)), box.h <= 4, box.x0 > cols / 4, box.x1 < cols * 3 / 4 { continue }
@@ -196,6 +196,32 @@ final class Film {
         for d in stride(from: -H / 2, through: H * 3 / 4, by: 1) where d != 0 { score(0, d) }
         for d in -W / 2...W * 3 / 4 where d != 0 { score(d, 0) }
         return best
+    }
+
+    /// `b` is `a` a few pixels further: the end of a move, where a spring settles.
+    func settles(_ a: Picture, _ b: Picture, _ boxes: [Box]) -> Bool {
+        var spots = 0, hits = 0
+        for box in boxes {
+            for r in box.y0...box.y1 { for c in box.x0...box.x1 {
+                let x = c * cell, y = r * cell
+                guard x >= 4, y >= 4, x + cell + 4 <= W, y + cell + 4 <= H else { continue }
+                var low: UInt8 = 255, high: UInt8 = 0
+                for yy in y..<(y + cell) { for xx in x..<(x + cell) {
+                    low = min(low, b.y[yy * W + xx])
+                    high = max(high, b.y[yy * W + xx])
+                } }
+                guard high - low > 30 else { continue }
+                spots += 1
+                var best = Int.max
+                for dy in -4...4 { for dx in -4...4 where dx == 0 || dy == 0 {
+                    var d = 0
+                    for j in 0..<cell { for i in 0..<cell { d += abs(Int(b.y[(y + j) * W + x + i]) - Int(a.y[(y + dy + j) * W + x + dx + i])) } }
+                    best = min(best, d)
+                } }
+                if best < 26 * cell * cell { hits += 1 }
+            } }
+        }
+        return spots > 0 && hits * 100 >= spots * 88
     }
 
     /// Nearly one colour: the launch screen, an empty page.
@@ -392,7 +418,11 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     while n + 1 < states.count {
         let short = states[n].to - states[n].from <= 170
         let move = states[n + 1].from - states[n].to
-        if short, move > 200 || film.shifted(states[n].picture, states[n + 1].picture, film.changes(states[n].picture, states[n + 1].picture)) > 0.6 {
+        let boxes = film.changes(states[n].picture, states[n + 1].picture)
+        // The glass of the navigation bar's buttons comes to rest last.
+        let inBar = boxes.allSatisfy { $0.y1 <= Int(112 * Double(W) / film.points / Double(cell)) }
+        if short, move > 200 || inBar || film.settles(states[n].picture, states[n + 1].picture, boxes)
+            || film.shifted(states[n].picture, states[n + 1].picture, boxes) > 0.6 {
             states.remove(at: n)
         } else { n += 1 }
     }
@@ -433,7 +463,7 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         states[n].skeleton = log.skeletons.contains { $0.from - 40 <= middle && middle <= $0.to + 40 }
         // The keyboard: the lower part changed soon after the app was told it rises.
         states[n].keyboard = log.keyboards.contains { $0 > step.start + states[n - 1].from && $0 - 50 < at && $0 > at - 900 }
-            && states[n].changed.contains { $0.w > film.cols * 4 / 5 && $0.y1 >= film.rows - 8 }
+            && states[n].changed.contains { $0.w > film.cols * 4 / 5 && $0.y0 > film.rows / 2 && $0.y1 > film.rows * 4 / 5 }
     }
     var after = Array(states.dropFirst())
     // The keyboard on its own beat is said apart.

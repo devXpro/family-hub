@@ -270,7 +270,7 @@ final class FilmUITests: XCTestCase {
             back("services.bundle")
         }
 
-        launch(nil, Self.full)
+        launch(nil, Self.full + ["-fakeNoSnapshot", "YES"])
         if step("module.page", id("row.today.t1")) {
             if step("module.page.edit", id("page.edit")) { close("module.page.edit") }
             step("module.page.action", least: 3.5, id("pageAction.snooze"))
@@ -299,6 +299,8 @@ final class FilmUITests: XCTestCase {
         if step("pairing.form", button("Pair a Mac")) { step("pairing.scan", least: 4, id("scan.viewfinder")) }
         launch(nil, Self.base + ["-fakePrefill", "real", "-fakeFilm", "export"], least: 6)
         if step("export.list", id("docAction.export")) { close("export.list") }
+        // The saved login is there once the tab was read again.
+        away("sealed.away")
         if step("sealed.menu", id("rowActions.logins.k1")) { step("sealed.edit", least: 3, button("Edit")) }
     }
 
