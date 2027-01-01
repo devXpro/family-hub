@@ -181,20 +181,19 @@ private struct CompactPairingView: View {
     }
 }
 
-/// The time left, only in the last minute, in the danger colour; at zero an undecided request ends.
+/// The time left, only in the last minute, in the danger colour (its line is there from the start, so the text above does
+/// not move when it shows); at zero an undecided request ends.
 private struct LastMinute: View {
     let model: ConfirmSheetModel
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let left = Int(model.remaining(at: context.date).rounded(.up))
-            Group {
-                if left <= 60 {
-                    Text(L.Confirm.expiresIn(String(format: "%d:%02d", left / 60, left % 60)))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(Color.dangerText)
-                }
-            }
+            Text(L.Confirm.expiresIn(String(format: "%d:%02d", left / 60, left % 60)))
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Color.dangerText)
+                .opacity(left <= 60 ? 1 : 0)
+                .accessibilityHidden(left > 60)
             .onChange(of: left) { _, now in if now == 0 { model.tick() } }
         }
     }

@@ -1,6 +1,7 @@
 import Foundation
 import HubKit
 import Observation
+import SwiftUI
 
 /// The app's confirmations (docs/PUSH.md, "Confirmations"; docs/CONTRACT.md, "Confirmations"): the sheet a tapped push
 /// or the pending banner opens, the active hub's pending list, this iPhone's device keys per hub (made with one Face
@@ -18,6 +19,8 @@ final class ConfirmCenter {
     /// The hub `pending` is of.
     private(set) var pendingOrigin: HubOrigin?
 
+    /// Takes a confirmation off the banner when its time is up.
+    @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored let parts: PushParts
     /// The receiver codes this iPhone sent with a form (`pins: receiver`), which a pairing's key is checked against.
     @ObservationIgnored let kept: KeptReceiverCodes
@@ -194,25 +197,43 @@ final class ConfirmCenter {
     }
 
     private func decided(_ ref: PushConfirmRef) {
-        pending.removeAll { $0.id == ref.id && pendingOrigin == ref.origin }
+        // What the person did: the banner moves away.
+        withAnimation(.calmChange) { pending.removeAll { $0.id == ref.id && pendingOrigin == ref.origin } }
     }
 
     // MARK: The banner
 
-    /// Reads the active hub's open confirmations (a hub whose discovery says `confirm`); silence on any failure.
+    /// Reads the active hub's open confirmations (a hub whose discovery says `confirm`); silence on any failure. The
+    /// launch reads them before the tabs are drawn (`ActiveHub.open`); later ones come as one new picture.
     func refreshPending(_ hub: ActiveHub) async {
         guard hub.document?.confirm == true, hub.state == .ready else {
-            if pendingOrigin == hub.origin { pending = [] }
+            if pendingOrigin == hub.origin { show([], of: hub) }
             return
         }
         guard let list = try? await hub.call({ try await $0.pendingConfirms() }) else { return }
-        let at = now()
-        let open = list.filter { ($0.expiresDate ?? .distantFuture) > at }
-        if open != pending || pendingOrigin != hub.origin {
-            pending = open
-            pendingOrigin = hub.origin
-        }
+        show(list.filter(isOpen), of: hub)
     }
+
+    private func show(_ open: [PendingConfirm], of hub: ActiveHub) {
+        expiry?.cancel()
+        if let next = open.compactMap(\.expiresDate).min() {
+            let wait = max(0, next.timeIntervalSince(now()))
+            expiry = Task { [weak self, weak hub] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self, let hub, pendingOrigin == hub.origin else { return }
+                show(pending.filter(isOpen), of: hub)
+            }
+        }
+        guard open != pending || pendingOrigin != hub.origin else { return }
+        let change = {
+            self.pending = open
+            self.pendingOrigin = hub.origin
+        }
+        if hub.isOpening { change() } else { Dissolve.run(change) }
+    }
+
+    /// Its time is not up by this iPhone's clock.
+    private func isOpen(_ pending: PendingConfirm) -> Bool { (pending.expiresDate ?? .distantFuture) > now() }
 
     // MARK: Device keys
 

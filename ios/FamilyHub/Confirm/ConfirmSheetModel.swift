@@ -82,7 +82,13 @@ final class ConfirmSheetModel: Identifiable {
 
     let id = UUID()
     let ref: PushConfirmRef
-    private(set) var phase: Phase = .loading
+    private(set) var phase: Phase = .loading {
+        didSet {
+            if phase == .trusting { onTrustStep = true } else if phase == .ready { onTrustStep = false }
+        }
+    }
+    /// The trust step is the one on screen: while it waits for the person, and while its answer is on its way.
+    private(set) var onTrustStep = false
     private(set) var request: ConfirmRequest?
     private(set) var status: ReceiverStatus = .none
     /// A mint's "To save" facts: what this iPhone will make and save. Nil for any other request, and for a mint this
@@ -178,6 +184,8 @@ final class ConfirmSheetModel: Identifiable {
     var isDeciding: Bool {
         switch phase {
         case .ready, .trusting, .working, .showing: true
+        // A refusal on its way: the person is told how it ended.
+        case .loading: request != nil
         default: false
         }
     }
@@ -258,7 +266,6 @@ final class ConfirmSheetModel: Identifiable {
     // MARK: Loading
 
     func load() async {
-        phase = .loading
         do {
             loaded(try await api.confirmation(ref))
         } catch {
@@ -296,25 +303,25 @@ final class ConfirmSheetModel: Identifiable {
             phase = .done(.expired)
             return
         }
-        phase = .ready
-        guard canApprove, let record else { return }
-        // A mint this iPhone cannot make (its rules or its shape): refused before Face ID and before any trust step.
-        if r.mint != nil, mintFacts == nil {
-            Task { await refuse(.rules) }
-            return
+        if let (reason, outcome) = refusal(of: r) {
+            // From loading straight to its outcome: it never looks like a request that waits for a yes.
+            Task { await refuse(reason, as: outcome) }
+        } else {
+            phase = .ready
         }
-        // A bundle this iPhone did not sign was not saved here: refused before Face ID and before any trust step.
-        guard engine.bundleSigned(r, by: record.bundlePublic) else {
-            Task { await refuse(.open, as: .forged) }
-            return
-        }
+    }
+
+    /// What this iPhone refuses by itself, before Face ID and before any trust step.
+    private func refusal(of r: ConfirmRequest) -> (ConfirmReason, Outcome?)? {
+        guard canApprove, let record else { return nil }
+        // A mint this iPhone cannot make (its rules or its shape).
+        if r.mint != nil, mintFacts == nil { return (.rules, nil) }
+        // A bundle this iPhone did not sign was not saved here.
+        guard engine.bundleSigned(r, by: record.bundlePublic) else { return (.open, .forged) }
         switch status {
-        case .changed:
-            Task { await refuse(.receiverChanged) }
-        case .badKey:
-            Task { await refuse(.receiverKey) }
-        default:
-            break
+        case .changed: return (.receiverChanged, nil)
+        case .badKey: return (.receiverKey, nil)
+        default: return nil
         }
     }
 
@@ -326,7 +333,7 @@ final class ConfirmSheetModel: Identifiable {
     /// the reason's).
     private func refuse(_ reason: ConfirmReason, as outcome: Outcome? = nil) async {
         guard let r = request else { return }
-        phase = .working
+        if phase != .loading { phase = .working }
         if await send(engine.unsigned(r, .failed, reason: reason)) { finish(outcome ?? .failed(reason)) }
     }
 

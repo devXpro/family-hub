@@ -5,7 +5,8 @@ import SwiftUI
 /// sender (`ConfirmRequest.moduleLabel`), the module's title and lines as plain text (never a link), the code large, a
 /// countdown; with a bundle its expected
 /// values and its receiver (name, fingerprint, whether trusted and since when), or that the values will show here.
-/// «Approve» and «Deny», nothing that approves several at once. Every text of the module is drawn verbatim.
+/// «Approve» and «Deny», nothing that approves several at once. Every text of the module is drawn verbatim. From a push
+/// the request is still on its way: nothing for a moment, then still bars in its shape, then all of it.
 struct ConfirmSheet: View {
     let model: ConfirmSheetModel
     let close: () -> Void
@@ -13,23 +14,35 @@ struct ConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            ConfirmContent(model: model, close: close)
-                .navigationTitle(Text(L.Confirm.title))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    // While it loads or waits for a decision; an outcome or a problem has its own «Close».
-                    if model.phase == .loading || model.phase == .ready {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(role: .cancel) { close() } label: { Text(L.Confirm.close) }
-                                .accessibilityIdentifier("confirm.close")
+            Gate(isWhole: model.phase != .loading) { phase in
+                ConfirmContent(model: model, screen: phase, close: close)
+                    .navigationTitle(Text(L.Confirm.title))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // While it loads, waits for a decision or sends it; an outcome or a problem has its own «Close».
+                        if phase != .whole || isRequest {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(role: .cancel) { close() } label: { Text(L.Confirm.close) }
+                                    .disabled(model.phase == .working)
+                                    .accessibilityIdentifier("confirm.close")
+                            }
                         }
                     }
-                }
+            }
         }
         .interactiveDismissDisabled(model.phase == .working || model.phase == .trusting)
         // The values never stay up behind the app switcher or another app.
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.hideShown() }
+        }
+    }
+
+    /// The request itself is on screen, not the trust step or how it ended.
+    private var isRequest: Bool {
+        switch model.phase {
+        case .loading, .ready: true
+        case .working: !model.onTrustStep
+        default: false
         }
     }
 }
@@ -39,16 +52,17 @@ struct ConfirmSheet: View {
 /// compact look (`ConfirmInPlaceView`).
 struct ConfirmContent: View {
     let model: ConfirmSheetModel
+    /// How much of it there is to draw (the sheet of a push opens before the request is here).
+    var screen = ScreenPhase.whole
     let close: () -> Void
 
     var body: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .ready, .working:
-            if let request = model.request { RequestView(model: model, request: request) }
-        case .trusting:
+        switch screen == .whole ? model.phase : .loading {
+        case .working where model.onTrustStep, .trusting:
             if let request = model.request { TrustView(model: model, request: request) }
+        case .loading, .ready, .working:
+            RequestView(model: model, request: screen == .whole && model.phase != .loading ? model.request : nil,
+                        bars: screen != .blank)
         case .showing(let until):
             ShownView(model: model, until: until)
         case .done(let outcome):
@@ -58,22 +72,72 @@ struct ConfirmContent: View {
         }
     }
 
-    private func retry(_ problem: ConfirmSheetModel.Problem) -> (() -> Void)? {
+    private func retry(_ problem: ConfirmSheetModel.Problem) -> (() async -> Void)? {
         switch problem {
-        case .loadFailed: { Task { await model.load() } }
+        case .loadFailed: { await model.load() }
         case .notSent: { model.tryAgain() }
         default: nil
         }
     }
 }
 
-/// Step 2: the request and its decision.
+/// Step 2: the request and its decision, or still bars in its shape while it is on its way.
 private struct RequestView: View {
+    let model: ConfirmSheetModel
+    let request: ConfirmRequest?
+    let bars: Bool
+
+    var body: some View {
+        List {
+            if let request {
+                RequestRows(model: model, request: request)
+            } else if bars {
+                RequestBars()
+            }
+        }
+        .listStyle(.insetGrouped)
+        // The buttons sit in a bottom bar with the system's scroll edge under it: the last section («Получатель»)
+        // scrolls fully clear of them and is never left half under a translucent strip.
+        .safeAreaBar(edge: .bottom) {
+            RequestButtons(model: model, request: request).opacity(request != nil || bars ? 1 : 0)
+        }
+    }
+}
+
+/// A request before it is here: the module's title card and the code card as still bars.
+private struct RequestBars: View {
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                SkeletonBar(width: 124, height: 10)
+                SkeletonBar(width: 232, height: 18)
+                SkeletonBar(width: 176)
+            }
+            .padding(.vertical, 8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L.loading))
+        Section {
+            VStack(spacing: 14) {
+                SkeletonBar(width: 44, height: 10)
+                SkeletonBar(width: 148, height: 36)
+                SkeletonBar(width: 220, height: 10)
+                SkeletonBar(width: 92, height: 10)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The request's rows.
+private struct RequestRows: View {
     let model: ConfirmSheetModel
     let request: ConfirmRequest
 
     var body: some View {
-        List {
+        Group {
             // A mint's facts lead, the bound site first, above the module's own title: what this iPhone saves is the
             // phone's word, the title only the module's.
             if let facts = model.mintFacts {
@@ -163,10 +227,6 @@ private struct RequestView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        // The buttons sit in a bottom bar with the system's scroll edge under it: the last section («Получатель»)
-        // scrolls fully clear of them and is never left half under a translucent strip.
-        .safeAreaBar(edge: .bottom) { buttons }
     }
 
     /// The label of a checked field as this iPhone last read the bundle's form, else its key.
@@ -184,46 +244,73 @@ private struct RequestView: View {
         }
         return isWebsite ? String(localized: L.Confirm.mintWebsite) : MintFacts.plainKey(key)
     }
+}
+
+/// «Approve» and «Deny»: the pressed one spins while its answer is on its way, and the bar keeps its height. Before the
+/// request is here both are still shapes without a word.
+private struct RequestButtons: View {
+    let model: ConfirmSheetModel
+    let request: ConfirmRequest?
+    @State private var denying = false
 
     /// A pairing under a warning: «Deny» comes first and «Approve» is not the filled default, as in the trust step.
-    private var warns: Bool { request.trust != nil && model.trustWarning != nil }
+    private var warns: Bool { request?.trust != nil && model.trustWarning != nil }
+    private var working: Bool { model.phase == .working }
 
-    private var buttons: some View {
+    var body: some View {
         VStack(spacing: 10) {
-            if model.phase == .working {
-                ProgressView().controlSize(.large).padding(.vertical, 8)
-            } else {
-                if warns { deny }
-                if model.canApprove {
-                    if warns {
-                        approve.buttonStyle(.bordered).controlSize(.large)
-                    } else {
-                        approve.accentFilledButton()
-                    }
+            if warns { deny }
+            if model.canApprove {
+                if warns || request == nil {
+                    approve.buttonStyle(.bordered).controlSize(.large)
+                } else {
+                    approve.accentFilledButton()
                 }
-                if !warns { deny }
             }
+            if !warns { deny }
         }
+        .disabled(working || request == nil)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 
     private var approve: some View {
-        Button { Task { await model.approve() } } label: {
-            Label { Text(L.Confirm.approve) } icon: { Image(systemName: "faceid") }
-                .frame(maxWidth: .infinity)
+        Button {
+            denying = false
+            Task { await model.approve() }
+        } label: {
+            Label { Text(L.Confirm.approve) } icon: {
+                Image(systemName: "faceid").busy(working && !denying)
+            }
+            .opacity(request == nil ? 0 : 1)
+            .frame(maxWidth: .infinity)
         }
         .disabled(!model.isApprovable)
+        .accessibilityHidden(request == nil)
         .accessibilityIdentifier("confirm.approve")
     }
 
     private var deny: some View {
-        Button(role: .destructive) { Task { await model.deny() } } label: {
-            Text(L.Confirm.deny).frame(maxWidth: .infinity)
+        Button(role: .destructive) {
+            denying = true
+            Task { await model.deny() }
+        } label: {
+            Text(L.Confirm.deny)
+                .busy(working && denying)
+                .opacity(request == nil ? 0 : 1)
+                .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
+        .accessibilityHidden(request == nil)
         .accessibilityIdentifier("confirm.deny")
+    }
+}
+
+private extension View {
+    /// A spinner in this view's own place: what it is in does not change its size.
+    func busy(_ on: Bool) -> some View {
+        opacity(on ? 0 : 1).overlay { if on { ProgressView() } }
     }
 }
 
@@ -437,6 +524,9 @@ private struct Countdown: View {
 private struct TrustView: View {
     let model: ConfirmSheetModel
     let request: ConfirmRequest
+    @State private var distrusting = false
+
+    private var working: Bool { model.phase == .working }
 
     var body: some View {
         let warning = model.trustWarning
@@ -480,21 +570,29 @@ private struct TrustView: View {
             }
             if !warning { distrust }
         }
+        .disabled(working)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .background(.bar)
     }
 
     private var trust: some View {
-        Button { Task { await model.trust() } } label: {
-            Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid") }.frame(maxWidth: .infinity)
+        Button {
+            distrusting = false
+            Task { await model.trust() }
+        } label: {
+            Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid").busy(working && !distrusting) }
+                .frame(maxWidth: .infinity)
         }
         .accessibilityIdentifier("confirm.trust")
     }
 
     private var distrust: some View {
-        Button(role: .destructive) { Task { await model.distrust() } } label: {
-            Text(L.Confirm.distrust).frame(maxWidth: .infinity)
+        Button(role: .destructive) {
+            distrusting = true
+            Task { await model.distrust() }
+        } label: {
+            Text(L.Confirm.distrust).busy(working && distrusting).frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -703,8 +801,9 @@ private struct OutcomeView: View {
 /// Loading or answering failed, or the keys are gone.
 private struct ProblemView: View {
     let problem: ConfirmSheetModel.Problem
-    let retry: (() -> Void)?
+    let retry: (() async -> Void)?
     let close: () -> Void
+    @State private var retrying = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -716,9 +815,18 @@ private struct ProblemView: View {
                 .accessibilityIdentifier("confirm.problem")
             Spacer(minLength: 0)
             if let retry {
-                Button { retry() } label: { Text(L.Confirm.retry).frame(maxWidth: .infinity) }
-                    .accentFilledButton()
-                    .accessibilityIdentifier("confirm.retry")
+                Button {
+                    retrying = true
+                    Task {
+                        await retry()
+                        retrying = false
+                    }
+                } label: {
+                    Text(L.Confirm.retry).busy(retrying).frame(maxWidth: .infinity)
+                }
+                .accentFilledButton()
+                .disabled(retrying)
+                .accessibilityIdentifier("confirm.retry")
             }
             Button { close() } label: { Text(L.Confirm.close).frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered)
