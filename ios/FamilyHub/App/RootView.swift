@@ -9,7 +9,11 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         ZStack {
-            if let root = model.rootOnboarding {
+            if model.showsFarewell {
+                // In the place of the tabs, so that they fade into it: nothing is left to draw under a cover.
+                FarewellView()
+                    .transition(.opacity)
+            } else if let root = model.rootOnboarding {
                 OnboardingStack(onboarding: root)
                     .transition(.opacity)
             } else if let hub = model.active {
@@ -19,6 +23,7 @@ struct RootView: View {
             }
         }
         .calmAnimation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
+        .calmAnimation(.smooth(duration: 0.35), value: model.showsFarewell)
         .overlay { ToastOverlay() }
         // A tapped alert's link outside its hub: its host first, as a tab's links (PushCenter.openNotification).
         .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.push.linking != nil },
@@ -36,10 +41,6 @@ struct RootView: View {
         }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
-                .environment(model)
-        }
-        .fullScreenCover(isPresented: $model.showsFarewell) {
-            FarewellView()
                 .environment(model)
         }
         .fullScreenCover(item: presented(sheet: false)) { onboarding in

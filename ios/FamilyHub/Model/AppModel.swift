@@ -264,9 +264,9 @@ final class AppModel {
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)
         reloadHubs()
-        active = nil
         farewellIsPerson = person
         showsFarewell = true
+        active = nil
     }
 
     /// «Закрыть» on the farewell: the next saved hub's sign-in, else the welcome (O1).

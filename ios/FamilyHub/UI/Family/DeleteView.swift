@@ -187,6 +187,5 @@ struct FarewellView: View {
         .frame(maxWidth: 420)
         .frame(maxWidth: .infinity)
         .background(Color(.systemBackground))
-        .interactiveDismissDisabled()
     }
 }
