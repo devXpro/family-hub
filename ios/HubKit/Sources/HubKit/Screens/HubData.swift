@@ -105,8 +105,6 @@ public final class HubData {
         /// What it is an answer to.
         @ObservationIgnored let read: AnyHubRead
         var content: Content
-        /// The hub answered in this run.
-        var isConfirmed = false
         /// When the answer shown was asked for, or when the person changed it here; nil for the snapshot's.
         @ObservationIgnored var asOf: ContinuousClock.Instant?
         /// The read on its way, and whether it may ask the person to sign in again.
@@ -194,6 +192,8 @@ public final class HubData {
     private var slots: [String: Slot] = [:]
     /// The screens with nothing to draw that are being read, and since when.
     private var waiting: [String: ContinuousClock.Instant] = [:]
+    /// The screens in front of the person, or about to be.
+    private var shown: [Screen] = []
     /// Whose answers these are: grows with `reset`. What a read that began before it brings belongs to somebody else.
     private var epoch = 0
 
@@ -225,11 +225,6 @@ public final class HubData {
     /// Everything the screen draws is known: it can be drawn whole.
     public func isWhole(_ screen: Screen) -> Bool {
         needs(of: screen, draft: nil).reads.allSatisfy { slot($0).content.isSettled }
-    }
-
-    /// The hub said everything the screen draws in this run: it is not only the snapshot's.
-    public func isConfirmed(_ screen: Screen) -> Bool {
-        needs(of: screen, draft: nil).reads.allSatisfy { slot($0).isConfirmed }
     }
 
     /// When the read began that a screen with nothing to draw waits for; nil when none does.
@@ -264,8 +259,18 @@ public final class HubData {
     /// The keys of everything the screen draws, as far as it is known.
     func keys(of screen: Screen) -> Set<String> { Set(needs(of: screen, draft: nil).reads.map(\.key)) }
 
-    /// The screen draws something of `keys`.
-    public func draws(_ screen: Screen, _ keys: Set<String>) -> Bool { !self.keys(of: screen).isDisjoint(with: keys) }
+    /// A screen is in front of the person now (or about to be), or not any more. What another screen's read changes of it
+    /// comes with everything it needs then.
+    public func shows(_ screen: Screen, _ on: Bool) {
+        if on {
+            shown.append(screen)
+        } else if let i = shown.firstIndex(of: screen) {
+            shown.remove(at: i)
+        }
+    }
+
+    /// Something of `keys` is in front of the person.
+    public func isShown(_ keys: Set<String>) -> Bool { shown.contains { !self.keys(of: $0).isDisjoint(with: keys) } }
 
     private func needs(of screen: Screen, draft: Draft?) -> Needs {
         let needs = Needs()
@@ -339,8 +344,15 @@ public final class HubData {
         -> [Late] {
         var late: [Late] = []
         while order.epoch == epoch {
-            let wanted = needs(of: screen, draft: draft).reads.filter { read in
+            var wanted = needs(of: screen, draft: draft).reads.filter { read in
                 draft.outcomes[read.key] == nil && !asked.contains(read.key) && !isFresh(read, order)
+            }
+            // A screen on show that is whole stays whole: what these answers add to it is read before they are shown.
+            for other in shown where other != screen && isWhole(other) {
+                wanted += needs(of: other, draft: draft).reads.filter { read in
+                    draft.outcomes[read.key] == nil && !asked.contains(read.key) && !slot(read).content.isSettled
+                        && !wanted.contains { $0.key == read.key }
+                }
             }
             guard !wanted.isEmpty else { break }
             let running = wanted.map { read in
@@ -477,12 +489,6 @@ public final class HubData {
             }
         }
         show(changes, screen: screen.name, isFirst: !isWhole(screen))
-        // In the same turn: what stayed as it was is confirmed too.
-        for (read, outcome) in draft.outcomes.values {
-            if case .dropped = outcome.result { continue }
-            let slot = slot(read)
-            if !slot.isConfirmed { slot.isConfirmed = true }
-        }
         return errors
     }
 
@@ -531,7 +537,6 @@ public final class HubData {
         let erased = read.erased
         let slot = slot(erased)
         slot.asOf = now()
-        if !slot.isConfirmed { slot.isConfirmed = true }
         guard !isSame(slot.content, .value(value), erased) else { return }
         show([(erased, .value(value))], screen: "", isFirst: false)
     }

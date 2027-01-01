@@ -93,6 +93,15 @@ final class LiveViewerUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// Taps a button of the row on the keyboard where it is on screen. XCTest's own `tap()` at times finds no hit point
+    /// for a view that lies in the keyboard's window («Computed hit point {-1, -1}» in the runner's log) and touches
+    /// nothing.
+    private func tapOnKeyboardRow(_ app: XCUIApplication, _ id: String) {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(id) shows")
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     /// The keys and texts the module received after the first `skip` messages, as `text:…` and `down:Key`/`up:Key`.
     private func typed(_ log: URL, after skip: Int) -> [String] {
         received(log).dropFirst(skip).compactMap { m in
@@ -142,11 +151,11 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertEqual(got.filter { !$0.hasPrefix("text:") }, ["down:Backspace", "up:Backspace", "down:Enter", "up:Enter"])
 
         // «Tab»: the module moves to the password field, and the keyboard turns secure.
-        app.buttons["live.keys.tab"].tap()
+        tapOnKeyboardRow(app, "live.keys.tab")
         XCTAssertTrue(app.secureTextFields["live.keys"].waitForExistence(timeout: 5), "secure entry for a password")
         XCTAssertEqual(Array(typed(log, after: before).suffix(2)), ["down:Tab", "up:Tab"])
 
-        app.buttons["live.keys.hide"].tap()
+        tapOnKeyboardRow(app, "live.keys.hide")
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "«Hide» lowers it")
         XCTAssertTrue(stick.waitForExistence(timeout: 5), "the stick is back")
         // A tap on the focused field raises it again.
@@ -200,7 +209,7 @@ final class LiveViewerUITests: XCTestCase {
         XCTAssertGreaterThan(keys.frame.midY, stick.frame.midY)
         keys.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.buttons["live.keys.hide"].tap()
+        tapOnKeyboardRow(app, "live.keys.hide")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
 
         // Back to the bottom right, as it began (the corner is kept on the device).

@@ -44,6 +44,7 @@ struct SnapshotLaunchTests {
         for hub in saved { app.model.remember(hub) }
         app.model.restartFromSavedHubs()
         await app.model.start()
+        await app.model.active?.ahead?.value
         return app
     }
 
@@ -217,8 +218,10 @@ struct SnapshotLaunchTests {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
         let (app, hub) = try await firstLaunch(fake, store: store)
+        LiveShape(width: 390, height: 844, bar: .words).keep(for: "wipe-test", in: .standard)
         await hub.signOut()
         #expect(hub.snapshot == nil)
+        #expect(LiveShape.last(of: "wipe-test", in: .standard) == nil, "nor the size of a page they looked at")
         #expect(await store.files().isEmpty)
         // A read that lands after signing out writes nothing.
         hub.keep { $0.connections = [] }
@@ -311,7 +314,7 @@ struct SnapshotLaunchTests {
         let scripted = ScriptedHub(fake)
         await scripted.hold("tab")
         let began = ContinuousClock.now
-        let app = await TestApp.make([fake], scripted: [scripted])
+        let app = await TestApp.make([fake], scripted: [scripted], settles: false)
         let hub = try #require(app.model.active)
         #expect(hub.state == .ready && !hub.isOpening)
         #expect(began.duration(to: .now) < ActiveHub.tabHold + .seconds(2))

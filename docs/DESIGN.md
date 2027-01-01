@@ -167,9 +167,13 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
   for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced.
 - **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
 - **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, on the web the pressed control spins
-  and the screen stays; in the app the sheet rises with still bars, its title and its ✓ waiting too. A form that cannot be read opens as the reason and "Retry".
+  and the screen stays; in the app the sheet rises with still bars, its title and its ✓ waiting too. A form that
+  cannot be read opens as the reason and "Retry".
 - **Newer data** that came by itself (a poll, the window in front again) changes a screen on show once, and as one picture:
   the old one fades into the new one, no row slides. Nothing happens when nothing changed.
+- **A failed read** takes nothing away that is on show, except when the hub says that the person may not see it any more.
+- **A module that hangs** holds nobody up: what only explains (why a service is down, whether the person set it up) is waited
+  for 2.5 s at most. Then the screen comes without it, and it fades in when it is there.
 - **What the person does** changes the screen once: the control moves at once, and everything that follows from it comes with
   the hub's answer. A page or a sheet closes before the thing it shows is gone. Only the pressed button spins; the others
   wait without dimming, and the spinner takes no room that was not there.

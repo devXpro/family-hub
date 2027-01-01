@@ -69,6 +69,7 @@ struct FamilyModelTests {
 
     @Test func aFailedFirstReadShowsItsError() async throws {
         let app = try await FamilyApp.make()
+        app.hub.data.reset()
         await app.fake.setConditions(FakeHub.Conditions(unreachable: true))
         let family = FamilyModel(hub: app.hub)
         await family.load()

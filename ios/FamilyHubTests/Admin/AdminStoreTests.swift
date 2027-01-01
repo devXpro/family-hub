@@ -166,12 +166,13 @@ struct AdminStoreTests {
 
     @Test func removingAModuleKeepingItsDataLeavesItKept() async throws {
         await store.refresh()
-        let job = try #require(try await store.remove(try module("hello"), wipe: false))
+        // A family has data of it: «Hello» was never switched on, so nothing of it would be kept.
+        let job = try #require(try await store.remove(try module("photos"), wipe: false))
         #expect(job.kind == "remove")
         finishJobs()
-        await store.jobEnded(on: "hello")
-        #expect(store.module("hello") == nil)
-        #expect(store.kept.contains { $0.id == "hello" })
+        await store.jobEnded(on: "photos")
+        #expect(store.module("photos") == nil)
+        #expect(store.kept.contains { $0.id == "photos" })
     }
 
     @Test func aKeptModulesDataIsErasedOnlyWithItsIDTyped() async throws {

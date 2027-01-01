@@ -11,6 +11,10 @@ actor ScriptedHub: HubAPI {
     /// The attestation of every `exchangeAppConnect` call, in order (nil for a call without one).
     private(set) var attestations: [AppAttestation?] = []
 
+    /// The line `openLive` answers with; nil: the fake hub's.
+    private(set) var liveLine: (any LiveConnection)?
+    func answerLive(with line: any LiveConnection) { liveLine = line }
+
     init(_ base: FakeHub) {
         self.base = base
     }
@@ -43,6 +47,13 @@ actor ScriptedHub: HubAPI {
     func gate(_ method: String) async {
         guard held.contains(method) else { return }
         await withCheckedContinuation { waiting[method, default: []].append($0) }
+    }
+
+    /// Counts from here on: what the launch read by itself is forgotten.
+    func forgetCalls() {
+        calls = []
+        tabLanguages = []
+        formLanguages = []
     }
 
     func count(_ method: String) -> Int { calls.filter { $0 == method }.count }
@@ -210,6 +221,7 @@ actor ScriptedHub: HubAPI {
 
     func account() async throws -> Account {
         intercept("account")
+        await gate("account")
         try check("account")
         return try await base.account()
     }

@@ -85,8 +85,9 @@ struct ActiveHubView: View {
         Group {
             switch hub.state {
             case .starting, .connecting, .ready:
-                // The launch's background, still bars when that takes longer, then the tabs with their first screen.
-                Gate(isWhole: hub.state == .ready && !hub.isOpening) { phase in
+                // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
+                // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
+                Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub) { phase in
                     switch phase {
                     case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
                     case .bars: OpeningBars()
@@ -129,22 +130,42 @@ struct ActiveHubView: View {
     }
 }
 
-/// The first screen of a hub nothing is known of yet, in the shape of a tab: its title and its rows as still bars.
+/// The first screen of a hub nothing is known of yet, in the shape of the tabs: the large title, the rows and the tab bar
+/// as still bars, where the real ones will be.
 private struct OpeningBars: View {
+    /// The system's: the navigation bar's line and the large title's under it, and how far the title sits in there.
+    private static let bar: CGFloat = 54
+    private static let largeTitle: CGFloat = 52
+
     var body: some View {
         NavigationStack {
             List { TabBars() }
                 .listStyle(.insetGrouped)
                 .scrollDisabled(true)
                 .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
-                    SkeletonBar(width: 170, height: 22)
+                    SkeletonBar(width: 132, height: 22)
                         .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: Self.largeTitle, alignment: .leading)
+                        .padding(.top, Self.bar)
                 }
                 .toolbar(.hidden, for: .navigationBar)
+                .overlay(alignment: .bottom) { tabs.ignoresSafeArea(edges: .bottom) }
         }
         .accessibilityIdentifier("opening.skeleton")
+    }
+
+    /// Nobody knows yet how many tabs there are: the bar has its place, and grey dots for its symbols.
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<4, id: \.self) { _ in
+                Circle().fill(Color(.systemFill)).frame(width: 26, height: 26).frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 62)
+        .background(Color(.secondarySystemGroupedBackground), in: .capsule)
+        .padding(.horizontal, 21)
+        .padding(.bottom, 21)
+        .accessibilityHidden(true)
     }
 }
 

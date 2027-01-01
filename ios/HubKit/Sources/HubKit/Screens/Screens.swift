@@ -9,6 +9,9 @@ extension Screen {
     /// The signed-in person (after a change of name or role).
     public static let person = Screen("person") { _, need in need.main(.me) }
 
+    /// What names the tabs: read first when nothing of the hub is known.
+    public static let account = Screen("account") { _, need in need.main(.account) }
+
     /// The tab bar: the module tabs, and the badges of Services and Admin.
     public static let bar = Screen("bar") { known, need in
         need.main(.me)

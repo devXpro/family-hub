@@ -56,6 +56,7 @@ struct FamilyApp {
         model.restartFromSavedHubs()
         await model.start()
         let hub = try #require(model.active)
+        await hub.ahead?.value
         return FamilyApp(model: model, hub: hub, fake: fake, ceremony: ceremony, forgotten: forgotten)
     }
 }

@@ -67,6 +67,8 @@ enum LiveDebug {
     /// Before the hub is seeded: the module, the frame, the script.
     static func prepare(_ hub: FakeHub) async {
         guard let state else { return }
+        // Each launch starts as the first one: where an earlier test left the stick, or its screen's shape, is not its.
+        for key in [LiveStick.cornerKey, LiveShape.key(module)] { UserDefaults.standard.removeObject(forKey: key) }
         await hub.installLiveModule(id: module, name: moduleName)
         if let path = arg("fakeLiveFrame"), let jpeg = FileManager.default.contents(atPath: path) {
             await hub.setLiveFrame(jpeg)

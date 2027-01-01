@@ -8,7 +8,7 @@ import UIKit
 
 extension AppModel {
     /// How long a tap holds the old screen for the viewer's first picture.
-    private static let liveHold: Duration = .milliseconds(300)
+    static let liveHold: Duration = .milliseconds(300)
 
     /// Opens a live session of a module of the active hub: the native viewer over the app, or the module's tab. The line
     /// is opened at once (never before the tap: a new viewer closes the session's old one); the screen under it stays
@@ -18,7 +18,8 @@ extension AppModel {
     ///   - module: the module whose session it is (the tab's own module; a push's `module`).
     ///   - session: the session id (`l-` and 16 hex digits); any other string opens the module's tab.
     ///   - moduleName: the module's name when the caller knows it (a push's `module_name`).
-    func openLive(module: String, session: String, moduleName: String? = nil) async {
+    ///   - hold: how long the old screen waits (tests make it longer).
+    func openLive(module: String, session: String, moduleName: String? = nil, hold: Duration = liveHold) async {
         guard let hub = active else { return }
         guard LiveWire.isSessionID(session), LiveWire.isModuleID(module) else {
             openModule(module)
@@ -31,25 +32,29 @@ extension AppModel {
         defer { if openingLive?.id == target.id { openingLive = nil } }
         let since = ContinuousClock.now
         let links = linkEpoch
+        // The session is this person's: nothing of it reaches the one who signs in here meanwhile.
+        let shell = hub.shell
         // A push may launch the app: the hub in use first (else its tab, which shows the hub's own state), then its
         // discovery (a snapshot's document is never trusted for it).
         do {
             try await hub.untilReady()
         } catch {
-            if active === hub { openModule(module) }
+            if active === hub, hub.shell == shell { openModule(module) }
             return
         }
-        guard active === hub else { return }
-        guard await hub.verifiedDocument()?.live == true else {
+        guard active === hub, hub.shell == shell else { return }
+        let serves = await hub.verifiedDocument()?.live == true
+        guard active === hub, hub.shell == shell else { return }
+        guard serves else {
             openModule(module)
             return
         }
         let viewer = LiveViewerModel(target: target, opener: ActiveHubLiveOpener(hub: hub))
         viewer.hello = Self.hello
         viewer.start()
-        await viewer.untilShown(atMost: Self.liveHold - since.duration(to: .now))
-        // Another screen, hub or link meanwhile: the person went on.
-        guard active === hub, openingLive?.id == target.id, linkEpoch == links, !viewer.closes else {
+        await viewer.untilShown(atMost: hold - since.duration(to: .now))
+        // Another screen, hub, person or link meanwhile.
+        guard active === hub, hub.shell == shell, openingLive?.id == target.id, linkEpoch == links, !viewer.closes else {
             viewer.stop()
             return
         }

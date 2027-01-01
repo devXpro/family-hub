@@ -105,6 +105,7 @@ struct ModuleTabModelTests {
         let app = await TestApp.make([fake], scripted: scripted.map { [$0] } ?? [])
         let hub = try #require(app.model.active)
         #expect(hub.state == .ready)
+        await app.settle(scripted)
         let model = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "ru")
         return (app, model, fake)
     }
