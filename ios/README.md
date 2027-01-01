@@ -1062,6 +1062,27 @@ just the UI tests (about 25 minutes on an Apple-silicon Mac, about 45 on the CI 
 are read in English), take a fake module's words from FakeHub itself through HubKit, and check what the fake hub
 received through `-fakeTabLog`.
 
+### The film
+
+`.github/workflows/ios-film.yml` films every screen and says which ones are drawn in pieces («Screen = one frame»,
+docs/DESIGN.md §4.1). It runs on a push to `oneframe/**` that changes `ios/`, and by hand.
+
+- The hub is uneven: `-fakeUneven YES` gives every call its own delay from 80 to 1100 ms (`FakePace`;
+  `-fakeUnevenScale <x>` stretches them), so the parts of one screen never arrive together. `-fakeFilm base|changed` is
+  the family's data and the same a day later, `-fakeNoSnapshot YES` an update's first launch.
+- `FilmUITests` walks: each step's name and time go to the film's log (`-filmLog <path>`) just before the tap; the app
+  adds the fingers, the hub's calls and the skeletons (`FilmLog`). A new screen needs a step there. Without `FILM_LOG`
+  the class is skipped.
+- `simctl io recordVideo` records beside the app; three magenta flashes (`-filmSync YES`) set its clock.
+- `scripts/film/film.swift` reads the recording and prints a verdict per step: `whole`, `skeleton` (one still skeleton of
+  300 ms or more), or `PIECES` with what came when and after which answer. Each step has a sheet of its states.
+
+The sheets and the table are in the run's log; cut them out from this folder:
+
+```sh
+scripts/film/sheets.sh <run id> <folder>
+```
+
 ## No built-in domains
 
 The app has no Associated Domains (`webcredentials:`, `applinks:`), no `FHBuiltInDomains`, and nothing to configure per

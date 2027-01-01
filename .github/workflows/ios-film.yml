@@ -1,0 +1,135 @@
+name: ios-film
+
+# The film of the iPhone app (ios/README.md, "The film"): the walk over every screen on an uneven fake hub, recorded from
+# outside the app, and the verdict per screen with its sheet of states in the log (no artifacts): `gh run view <id> --log`
+# and ios/scripts/film/sheets.sh. On pushes to oneframe/** that change ios/ or this file, and by hand.
+on:
+  push:
+    branches: ["oneframe/**"]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-film.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-film-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  film:
+    # testFilm1: the launches, Services, the module's tab; 2: Family and the forms; 3: Admin, the onboarding, the rest.
+    name: film-${{ matrix.part }}
+    # The standard arm64 runner, free on a public repository: never a `-large` or `-xlarge` label.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The newest released Xcode 27.x on the image. A beta or a release candidate has a folder of its own
+      # (Xcode_27.3_Release_Candidate.app) and symlinks named like a release, so only real folders named
+      # Xcode_27[.x].app count.
+      - name: Xcode
+        run: |
+          app=$(for a in /Applications/Xcode_27*.app; do
+                  [ -L "$a" ] && continue
+                  [[ "$(basename "$a")" =~ ^Xcode_27(\.[0-9]+)*\.app$ ]] || continue
+                  echo "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist") $a"
+                done | sort -V | tail -1 | cut -d' ' -f2-)
+          [ -n "$app" ] || { echo "::error::No released Xcode 27 on the image"; exit 1; }
+          export DEVELOPER_DIR="$app/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      # The XcodeGen of the build Mac, checked against the digest GitHub keeps for the release's asset
+      # (gh api repos/yonaskolb/XcodeGen/releases/tags/2.44.1).
+      - name: XcodeGen
+        env:
+          VERSION: 2.44.1
+          SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
+        run: |
+          dir="$RUNNER_TEMP/xcodegen"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $dir/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$dir/xcodegen.zip" -d "$dir"
+          bin=$(dirname "$(find "$dir" -type f -path '*/bin/xcodegen' | head -1)")
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/xcodegen" --version
+
+      - name: Generate the project
+        id: generate
+        run: |
+          command -v xcodegen
+          xcodegen generate
+
+      # Any iPhone with iOS 26 or later runs the tests (ios/README.md). The runtime: the newest this Xcode runs that has
+      # the model of the local runs (an image may carry a runtime for one other device only), else the newest. On it
+      # that model, else another iPhone, else a new one. Booted before the tests.
+      - name: Simulator
+        id: simulator
+        env:
+          MODEL: iPhone 18 Pro
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          runtime=$(xcrun simctl list -j runtimes | jq -c --arg sdk "$sdk" --arg model "$MODEL" '
+            def v: split(".") | map(tonumber) | .[0:2];
+            [.runtimes[] | select(.platform == "iOS" and .isAvailable
+              and (.version | v) >= [26, 0] and (.version | v) <= ($sdk | v))]
+            | max_by([any(.supportedDeviceTypes[]?; .name == $model), (.version | v)])')
+          id=$(jq -r '.identifier // empty' <<< "$runtime")
+          [ -n "$id" ] || { echo "::error::No iOS 26 or later simulator runtime for the iOS $sdk SDK"; exit 1; }
+          udid=$(xcrun simctl list -j devices available | jq -r --arg id "$id" --arg model "$MODEL" '
+            [.devices[$id][]? | select(.name | startswith("iPhone"))]
+            | (map(select(.name == $model)) + .) | first | .udid // empty')
+          if [ -z "$udid" ]; then
+            type=$(jq -r --arg model "$MODEL" '[.supportedDeviceTypes[] | select(.productFamily == "iPhone")]
+              | (map(select(.name == $model)) + .) | first | .identifier // empty' <<< "$runtime")
+            udid=$(xcrun simctl create "FamilyHub CI" "$type" "$id")
+          fi
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices booted
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          mkdir -p build
+          swiftc -O -suppress-warnings scripts/film/film.swift -o build/film-verdict
+          xcodebuild build-for-testing -project FamilyHub.xcodeproj -scheme FamilyHub \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet
+
+      # The recording runs in simctl, beside the app. The walk never fails on a screen it did not reach (it says so).
+      - name: Film
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+          TEST_RUNNER_FILM_LOG: ${{ github.workspace }}/ios/build/film.log
+        run: |
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mp4 2> build/record.log &
+          recorder=$!
+          for _ in $(seq 50); do grep -q "Recording started" build/record.log && break; sleep 0.2; done
+          xcodebuild test-without-building -project FamilyHub.xcodeproj -scheme FamilyHub \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
+            "-only-testing:FamilyHubUITests/FilmUITests/testFilm${{ matrix.part }}" > build/walk.log 2>&1 || true
+          kill -INT "$recorder"
+          wait "$recorder" || true
+          grep -E "Test Case .*(passed|failed|skipped)|error:" build/walk.log | head -20 || true
+          ls -la build/film.mp4 build/film.log
+
+      - name: Verdict
+        run: ./build/film-verdict build/film.mp4 build/film.log build/sheets --print

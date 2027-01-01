@@ -128,6 +128,8 @@ extension FakeHub: PushPublicAPI {
         var tasks: [FakeHub.MTask]?
         /// The module whose tab the tasks fill: the school diary, unless a scenario says another.
         var tasksModule = "school"
+        /// The card over the tasks (`stageFilm`); nil: none.
+        var attention: TabAttention?
         /// A lying pairing (`pairAnyCode(as:)`): the "Pair a Mac" form takes any code and pairs this identity key.
         var hostilePairing: String?
         /// The answers of forms and actions that ask a confirmation leave out its id (`withholdConfirmIDs`), as a hub
@@ -578,7 +580,7 @@ extension FakeHub: PushPublicAPI {
     func tabDocument(_ v: MPerson, _ id: String) -> TabDocument {
         if let sample = elementsDocument(id) { return sample }
         return TabDocument(sections: tabSections(v, id), empty: catalog.tabEmpty, refreshAfter: 300,
-                    actions: docActions(id))
+                    actions: docActions(id), attention: id == db.push.tasksModule ? db.push.attention : nil)
     }
 
     /// The module's document actions.
@@ -588,7 +590,7 @@ extension FakeHub: PushPublicAPI {
     }
 
     public func tab(moduleID: String, language: String) async throws -> TabDocument {
-        try await gate()
+        try await gate("tab:\(moduleID)")
         let v = try viewer()
         _ = try tabModule(v, moduleID)
         return tabDocument(v, moduleID)
