@@ -109,9 +109,7 @@ private struct ModuleTabScreen: View {
     var body: some View {
         @Bindable var model = model
         // The title, the buttons and the rows come together (`ScreenPhase`).
-        Gate(isWhole: model.screen != nil || model.loadError != nil,
-             isConfirmed: model.source.isConfirmed || model.loadError != nil,
-             waitingSince: model.source.waitingSince) { phase in
+        Gate(isWhole: model.screen != nil || model.loadError != nil, waitingSince: model.source.waitingSince) { phase in
             let isWhole = phase == .whole
             let screen = isWhole ? model.screen : nil
             let buttons = isWhole ? screen?.actions ?? [] : TabScreen(model.source.shape, label: "").actions

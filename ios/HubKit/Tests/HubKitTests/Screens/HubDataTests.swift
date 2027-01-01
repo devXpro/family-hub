@@ -246,7 +246,6 @@ struct HubDataTests {
             await hub.answer("a", value)
             _ = await refresh.value
             #expect(data.isWhole(screen))
-            #expect(data.isConfirmed(screen))
             #expect(data[a] == value)
             #expect(data[slow] == (i == 0 ? nil : "why A"), "what is shown stays until the answer is there")
             await hub.answer("slow", "why \(value)")
@@ -327,6 +326,48 @@ struct HubDataTests {
         _ = await first.value
         #expect(data.isWhole(screen), "nobody else would read it")
         #expect([data[list], data[slow], data[more]] == ["two", "S", "M"])
+    }
+
+    @Test("another screen's read never leaves a hole in the one on show: what its answer adds comes with it")
+    func shownStaysWhole() async {
+        let hub = Script(), data = hub.data()
+        let list = hub.read("list"), count = hub.read("count")
+        let setup = { (name: String) in hub.read("setup.\(name)") }
+        let services = Screen("services") { known, need in
+            need(list)
+            for name in (known[list] ?? "").split(separator: ",") { need(setup(String(name))) }
+        }
+        let bar = Screen("bar") { _, need in
+            need(list)
+            need(count)
+        }
+        let first = Task { await data.refresh(services) }
+        await hub.answer("list", "diary")
+        await hub.answer("setup.diary", "ok")
+        _ = await first.value
+        // Not on show: the bar's read does not wait for it.
+        let behind = Task { await data.refresh(bar, maxAge: .zero) }
+        await hub.answer("list", "diary,notes")
+        await hub.answer("count", "1")
+        _ = await behind.value
+        #expect(!data.isWhole(services))
+        let again = Task { await data.refresh(services) }
+        await hub.answer("setup.notes", "ok")
+        _ = await again.value
+        // On show: the new service comes with its state, in one change.
+        data.shows(services, true)
+        hub.changes = []
+        let poll = Task { await data.refresh(bar, maxAge: .zero) }
+        await hub.answer("list", "diary,notes,photos")
+        await hub.answer("count", "2")
+        #expect(data[list] == "diary,notes" && data.isWhole(services))
+        await hub.answer("setup.photos", "needs setup")
+        _ = await poll.value
+        #expect(data.isWhole(services))
+        #expect(hub.changes.map(\.keys) == [["list", "count", "setup.photos"]])
+        #expect(data.isShown(["setup.photos"]))
+        data.shows(services, false)
+        #expect(!data.isShown(["list"]))
     }
 
     @Test("«none» is not asked for again by itself, but it is when the person pulls")

@@ -82,6 +82,10 @@ final class ActiveHub: Identifiable {
     /// The last good answers of this hub and person on this iPhone: the screens draw them first and read the hub again
     /// quietly (`keep` stores what they read). Nil while nobody is signed in here, and when snapshots are off.
     @ObservationIgnored private(set) var snapshot: HubSnapshot?
+    /// This launch began with a snapshot: there is something to draw whatever the hub does.
+    private var hasSnapshot = false
+    /// Nothing can be drawn before the hub answers.
+    var awaitsHub: Bool { state != .starting && !hasSnapshot }
 
     /// What the screens draw, and the only one that reads it («Screen = one frame»: `Screen`, `WholeScreen`).
     @ObservationIgnored private(set) lazy var data = makeData()
@@ -212,20 +216,12 @@ final class ActiveHub: Identifiable {
             changed: { [weak self] keys in self?.took(keys) }))
     }
 
-    /// The screens in front of the person: a change of theirs is seen.
-    @ObservationIgnored private var shown: [Screen] = []
-
-    func shows(_ screen: Screen, _ on: Bool) {
-        shown.removeAll { $0 == screen }
-        if on { shown.append(screen) }
-    }
-
     /// Shows new data: a screen's first frame and numbers that move by themselves as they are, the person's own change as
     /// one calm move, and what came by itself as one picture that fades into the next.
     private func show(_ change: HubData.Change, _ apply: () -> Void) {
         if change.isOwn {
             withAnimation(.calmChange, apply)
-        } else if change.isFirst || change.inPlace || !shown.contains(where: { data.draws($0, change.keys) }) {
+        } else if change.isFirst || change.inPlace || isOpening || !data.isShown(change.keys) {
             withTransaction(Transaction(animation: nil), apply)
         } else {
             Dissolve.run(apply)
@@ -259,9 +255,17 @@ final class ActiveHub: Identifiable {
     private func read(_ tab: AppTab, asks: Bool) async {
         switch tab {
         case .module(let id): await document(of: id).read(asks: asks)
-        case .services: await data.refresh(.services, asks: asks)
-        case .family: await data.refresh(.family, asks: asks)
-        case .admin: if isSuperadmin { await data.refresh(.admin, asks: asks) }
+        case .services, .family, .admin: if let screen = screen(of: tab) { await data.refresh(screen, asks: asks) }
+        }
+    }
+
+    /// The screen of one of the app's own tabs.
+    private func screen(of tab: AppTab) -> Screen? {
+        switch tab {
+        case .module: nil
+        case .services: .services
+        case .family: .family
+        case .admin: isSuperadmin ? .admin : nil
         }
     }
 
@@ -272,18 +276,24 @@ final class ActiveHub: Identifiable {
     private func open(within limit: Duration) async {
         isOpening = true
         let began = ContinuousClock.now
+        // From the snapshot the tab is known already; else the account names it, and the rest of the bar is read beside it.
+        if data[.account] == nil {
+            let tabs = Task { _ = await data.refresh(.account) }
+            await Self.wait(for: tabs, atMost: limit)
+        }
+        let first = model?.tab ?? .services
+        // The bar's answers are the tab's too: it is drawn with everything they add to it.
+        let screen = screen(of: first)
+        if let screen { data.shows(screen, true) }
         let bar = Task {
             async let waiting: Void = { await model?.push.confirms.refreshPending(self) }()
             await data.refresh(.bar)
             await waiting
         }
-        let tab = Task {
-            // From the snapshot the tab is known already; else the account names it.
-            if data[.account] == nil { await bar.value }
-            await read(model?.tab ?? .services, asks: true)
-        }
-        await Self.wait(for: bar, atMost: limit)
+        let tab = Task { await read(first, asks: true) }
+        await Self.wait(for: bar, atMost: limit - began.duration(to: .now))
         await Self.wait(for: tab, atMost: min(limit - began.duration(to: .now), Self.tabHold))
+        if let screen { data.shows(screen, false) }
         isOpening = false
         ahead = Task {
             await bar.value
@@ -500,6 +510,7 @@ final class ActiveHub: Identifiable {
         self.document = document
         self.me = me
         snapshot = stored
+        hasSnapshot = true
         took([HubRead<Account>.account.key])
         isOpening = true
         for screen in Screen.roots(superadmin: me.person.superadmin) { await data.prime(screen) }
@@ -672,6 +683,7 @@ final class ActiveHub: Identifiable {
     /// removed, the family deleted), after any write already on its way.
     func wipeSnapshot() async {
         snapshot = nil
+        hasSnapshot = false
         snapshotEpoch += 1
         needsRevalidation = false
         data.reset()

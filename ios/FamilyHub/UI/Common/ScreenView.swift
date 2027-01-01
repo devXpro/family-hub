@@ -60,13 +60,14 @@ enum ScreenPhase: Equatable {
 }
 
 /// The timing of a screen's first frame (`ScreenTiming`): nothing for 150 ms, then still bars for at least 300 ms, then
-/// the whole screen, and never back. A screen that only the snapshot knows waits for the hub's answer for the same 150 ms,
-/// so that a launch does not draw yesterday for a moment.
+/// the whole screen, and never back. What is known already is drawn in the first frame, be it the last launch's: a tab that
+/// is chosen is there at once, and newer data fades in.
 struct Gate<Content: View>: View {
     /// Everything the screen draws is known.
     let isWhole: Bool
-    /// The hub said so in this run.
-    var isConfirmed = true
+    /// Still bars stand in for it when it takes longer. Off where the wait has an end of its own, before which there is
+    /// something to draw (the launch from a snapshot).
+    var hasBars = true
     /// When somebody began to wait for it: a push that waited already comes with the bars.
     var waitingSince: ContinuousClock.Instant?
     @ViewBuilder let content: (ScreenPhase) -> Content
@@ -75,14 +76,14 @@ struct Gate<Content: View>: View {
 
     private struct Known: Equatable {
         var whole: Bool
-        var confirmed: Bool
+        var bars: Bool
     }
 
     private var phase: ScreenPhase {
         if isDrawn { return .whole }
         if barsSince != nil { return .bars }
-        if isWhole && isConfirmed { return .whole }
-        return !isWhole && blankLeft <= .zero ? .bars : .blank
+        if isWhole { return .whole }
+        return hasBars && blankLeft <= .zero ? .bars : .blank
     }
 
     private var blankLeft: Duration {
@@ -102,12 +103,12 @@ struct Gate<Content: View>: View {
                         .accessibilityLabel(Text(L.loading))
                 }
             }
-            .task(id: Known(whole: isWhole, confirmed: isConfirmed)) { await settle() }
+            .task(id: Known(whole: isWhole, bars: hasBars)) { await settle() }
     }
 
     private func settle() async {
         guard !isDrawn else { return }
-        if isWhole && isConfirmed {
+        if isWhole {
             if let barsSince {
                 let hold = ScreenTiming.remainingHold(shownFor: barsSince.duration(to: .now))
                 if hold > .zero { try? await Task.sleep(for: hold) }
@@ -118,15 +119,11 @@ struct Gate<Content: View>: View {
             barsSince = nil
             return
         }
-        guard barsSince == nil else { return }
+        guard hasBars, barsSince == nil else { return }
         if blankLeft > .zero { try? await Task.sleep(for: blankLeft) }
         guard !Task.isCancelled else { return }
-        if isWhole {
-            isDrawn = true
-        } else {
-            barsSince = .now
-            FlickerProbe.placeholder(shown: true)
-        }
+        barsSince = .now
+        FlickerProbe.placeholder(shown: true)
     }
 }
 
@@ -167,8 +164,7 @@ struct WholeScreen<Content: View>: View {
 
     var body: some View {
         let data = hub.data
-        Gate(isWhole: data.isWhole(screen) && (also == nil || hasAlso), isConfirmed: data.isConfirmed(screen),
-             waitingSince: data.waitingSince(screen)) { phase in
+        Gate(isWhole: data.isWhole(screen) && (also == nil || hasAlso), waitingSince: data.waitingSince(screen)) { phase in
             if phase == .whole, let failure = data.failure(of: screen) {
                 ErrorStateView(error: failure) { Task { await read(.zero) } }
             } else {
@@ -176,8 +172,8 @@ struct WholeScreen<Content: View>: View {
             }
         }
         .refreshable { await read(.zero) }
-        .onAppear { hub.shows(screen, true) }
-        .onDisappear { hub.shows(screen, false) }
+        .onAppear { hub.data.shows(screen, true) }
+        .onDisappear { hub.data.shows(screen, false) }
         // Shown, or the app came back (the hub answers again): read, unless that was a moment ago.
         .task(id: hub.refreshEpoch) {
             await read(.seconds(10))
