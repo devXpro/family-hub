@@ -33,7 +33,6 @@ struct SnapshotLaunchTests {
         let admin = AdminStore()
         admin.bind(hub)
         await admin.refreshAll()
-        await ModuleIconStore.for(hub).loadList(force: true)
         await hub.snapshotSettled()
         #expect(await store.read(origin: origin, personID: "per_alice") != nil)
         return (app, hub)
@@ -80,7 +79,11 @@ struct SnapshotLaunchTests {
         let admin = AdminStore()
         admin.bind(hub)
         #expect(admin.modules != nil && admin.accounts != nil && admin.alerts != nil && admin.allowlist != nil)
-        #expect(ModuleIconStore.for(hub).hashes != nil)
+        #expect(hub.data[.icons] != nil)
+        // Nothing of them comes in later: each screen is whole from the snapshot alone.
+        for screen in [Screen.bar, .services, .family, .passkeys, .sessions, .notify] {
+            #expect(hub.data.isWhole(screen), "\(screen.name) is whole in the first frame")
+        }
 
         // Reading again while offline keeps what is on screen, without an alert.
         await services.load(force: true)

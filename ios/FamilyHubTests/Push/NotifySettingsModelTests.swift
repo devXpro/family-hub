@@ -142,7 +142,7 @@ struct NotifySettingsModelTests {
         let android = await p.hub.addOtherAppDevice(platform: .android, name: "Android phone", alerts: true)
         let future = await p.hub.addOtherAppDevice(platform: .other("harmonyos"), name: "Future phone", alerts: false)
         await p.model.load()
-        #expect(p.model.loadError == nil)
+        #expect(p.model.hub.data.failure(.notify) == nil)
         let devices = p.model.devices
         #expect(devices.count == 4)
         #expect(p.model.isThisDevice(devices[0]), "this iPhone stays first")

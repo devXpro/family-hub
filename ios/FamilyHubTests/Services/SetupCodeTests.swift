@@ -237,7 +237,7 @@ struct SetupCodeTests {
         let notes = try #require(model.card("notes"))
         #expect(!model.hasSetupRow(notes))
         #expect(model.look(notes) == .ok)
-        #expect(model.ownSetup["notes"] == nil, "its own setup is not read")
+        #expect(model.ownSetup("notes") == nil, "its own setup is not read")
     }
 
     @Test func aHubThatDoesNotSayKeepsTheRow() async throws {
