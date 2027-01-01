@@ -23,6 +23,8 @@ final class ConfirmCenter {
     /// A pairing form's sheet that was sent: its module's confirmations wait for it, but those that waited before.
     @ObservationIgnored private var asking: (form: UUID, module: String, prior: Set<String>)?
 
+    /// The tapped push whose sheet has not risen yet.
+    @ObservationIgnored private var opening: ConfirmSheetModel?
     /// Takes a confirmation off the banner when its time is up.
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored let parts: PushParts
@@ -45,11 +47,21 @@ final class ConfirmCenter {
 
     /// A tapped confirmation push: its sheet, fetched with the device's capability. One sheet at a time: a newer
     /// request replaces one that is still loading or already decided, never one the person is deciding.
-    func open(_ ref: PushConfirmRef) {
-        if let sheet, sheet.isDeciding, sheet.ref != ref { return }
+    /// It rises once the request is here, at most `ScreenTiming.pushHold` after the tap, and with still bars then.
+    func open(_ ref: PushConfirmRef) async {
+        func isBusy() -> Bool { sheet.map { $0.isDeciding && $0.ref != ref } ?? false }
+        guard !isBusy() else { return }
         let model = makeSheet(ref: ref, deny: nil)
-        sheet = model
+        opening = model
+        let tapped = ContinuousClock.now
         Task { await model.load() }
+        while model.phase == .loading, tapped.duration(to: .now) < ScreenTiming.pushHold {
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        // A newer tap, or a request that the person began to decide meanwhile.
+        guard opening === model else { return }
+        opening = nil
+        if !isBusy() { sheet = model }
     }
 
     /// The banner's request: its document through the session, with this iPhone's capability when the request was

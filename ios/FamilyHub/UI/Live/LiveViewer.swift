@@ -368,13 +368,13 @@ struct LiveBottomBars: View {
                 .modifier(LiveBarChrome(compact: compact))
                 .accessibilityHidden(true)
         case .watching:
-            let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
+            let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             layout {
                 line(.firstTextBaseline, symbol: "eye.fill") {
                     Text(L.Live.watching).font(.subheadline.weight(.semibold)).wraps(compact).skeletonLines(true)
                 }
                 Button {} label: { Text(L.Live.take).font(.headline).lineLimit(1).opacity(0) }
-                    .buttonStyle(HubFilledButtonStyle(fill: !compact))
+                    .buttonStyle(HubFilledButtonStyle())
                     .disabled(true)
             }
             .modifier(LiveBarChrome(compact: compact))
@@ -417,7 +417,7 @@ private struct LiveWatchStrip: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 words
-                take.buttonStyle(HubFilledButtonStyle(fill: true))
+                take
             }
         }
     }

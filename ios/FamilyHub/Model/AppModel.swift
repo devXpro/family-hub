@@ -300,10 +300,11 @@ final class AppModel {
         }
     }
 
-    /// Closes the onboarding a sign-in is in, after it succeeded.
-    func closeAll(containing flow: SignInFlow) {
-        if let open = onboarding, open.steps.contains(.signIn(flow)) { onboarding = nil }
-        if let root = rootOnboarding, root.steps.contains(.signIn(flow)) { finishRootOnboarding() }
+    /// Closes the onboarding a step is in, after it succeeded: the tabs take the screen from that very page, with no way
+    /// back through the steps before it.
+    func closeAll(containing step: Onboarding.Step) {
+        if let open = onboarding, open.steps.contains(step) { onboarding = nil }
+        if let root = rootOnboarding, root.steps.contains(step) { finishRootOnboarding() }
     }
 
     /// «Добавить хаб» (S1): O1 in a sheet.

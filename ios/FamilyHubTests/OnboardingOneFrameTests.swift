@@ -35,6 +35,22 @@ struct OnboardingOneFrameTests {
         #expect(!flow.busy)
     }
 
+    /// «Open services»: the tabs take the screen from the last page, and the welcome does not pass by.
+    @Test func theLastPageStaysUntilTheTabs() async throws {
+        let fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main)
+        let url = try await fake.makeLink(.member)
+        let app = await TestApp.make([fake], seeded: false)
+        app.model.open(try HubLink(parsing: url, appScheme: "familyhub"), pastedChangeCount: nil)
+        await app.model.linkTask?.value
+        let root = try #require(app.model.rootOnboarding)
+        let flow = try #require(root.steps.compactMap(\.linkFlow).last)
+        await flow.debugShow(.done)
+        #expect(flow.step == .done)
+        await flow.finish()
+        #expect(app.model.rootOnboarding == nil && app.model.tab == .services)
+        #expect(root.path.last?.linkFlow === flow, "not popped on its way out")
+    }
+
     /// Where the page's text is, in a window of an iPhone's size.
     private func top(of page: some View) throws -> CGFloat {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

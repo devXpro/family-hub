@@ -48,7 +48,7 @@ struct ConfirmOneFrameTests {
     @Test func tryingAgainKeepsTheProblemUntilTheAnswer() async throws {
         let app = try await ConfirmSheetModelTests.make()
         let device = try #require(app.center.entry(for: app.active)?.deviceID)
-        app.center.open(PushConfirmRef(origin: app.hub.origin, id: "ntf_0000000000000000", device: device, cap: "nothing",
+        await app.center.open(PushConfirmRef(origin: app.hub.origin, id: "ntf_0000000000000000", device: device, cap: "nothing",
                                        module: "school"))
         let sheet = try #require(app.center.sheet)
         #expect(await eventually { sheet.phase == .problem(.loadFailed) })

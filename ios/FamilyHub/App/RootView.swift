@@ -80,30 +80,21 @@ struct ActiveHubView: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var model
     @State private var choosesHub = false
+    /// The person signs in here: that page stays, its button spinning, until their tabs can be drawn.
+    @State private var signsIn = false
+
+    private var isSignedOut: Bool { if case .signedOut = hub.state { true } else { false } }
 
     var body: some View {
         Group {
-            switch hub.state {
-            case .starting, .connecting, .ready:
-                // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
-                // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
-                Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub) { phase in
-                    switch phase {
-                    case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
-                    case .bars: OpeningBars()
-                    case .whole: ShellView()
-                    }
-                }
-            case .unreachable(let error):
-                problem(.offline(error))
-            case .blocked(let verdict):
-                problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
-            case .failed(let error):
-                problem(.failed(error))
-            case .signedOut:
+            if isSignedOut || (signsIn && hub.isOpening) {
                 ActiveSignInView(hub: hub)
+            } else {
+                page
             }
         }
+        .onChange(of: isSignedOut, initial: true) { _, out in if out { signsIn = true } }
+        .onChange(of: hub.isOpening) { _, opening in if !opening { signsIn = false } }
         .environment(hub)
         // The permission screen, once (PushCenter.hubReady).
         .sheet(isPresented: promptShown) {
@@ -114,6 +105,30 @@ struct ActiveHubView: View {
             ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
                 Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
             }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch hub.state {
+        case .starting, .connecting, .ready:
+            // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
+            // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
+            Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub) { phase in
+                switch phase {
+                case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
+                case .bars: OpeningBars()
+                case .whole: ShellView()
+                }
+            }
+        case .unreachable(let error):
+            problem(.offline(error))
+        case .blocked(let verdict):
+            problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
+        case .failed(let error):
+            problem(.failed(error))
+        case .signedOut:
+            // `body` shows it.
+            EmptyView()
         }
     }
 
