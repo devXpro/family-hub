@@ -129,8 +129,9 @@ final class FlickerUITests: XCTestCase {
         XCTAssertTrue(loading.firstMatch.waitForExistence(timeout: 6))
         XCTAssertEqual(loading.count, 1, "one element, not one per bar")
         XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable, "it covers no button")
-        XCTAssertTrue(app.buttons["page.edit"].waitForExistence(timeout: 15))
-        XCTAssertFalse(loading.firstMatch.exists)
+        // «Edit» has its place while the bars show, so it does not tell that the page is there: the word goes with the bars.
+        XCTAssertTrue(loading.firstMatch.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["page.edit"].isHittable)
     }
 
     func testAPageOpensInOneFrameFromServices() throws {
