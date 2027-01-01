@@ -330,6 +330,8 @@ for (const speed of ['fast', 'slow'] as const) {
 
     test('a link to a row that is gone leads to its list, with no page on the way', async ({ page }) => {
       await list(page)
+      // A slow processor spreads the way out over several frames.
+      await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
       const r = await record(
         page,
         () =>

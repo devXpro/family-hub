@@ -21,7 +21,7 @@ import {
   useSkeleton,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
@@ -107,12 +107,17 @@ function RowPageScreen() {
   const label = m?.tab ? tabLabel(m.tab, lang) : ''
   const back = { to: base, label: label || t('tab.connect') }
 
+  // The row is gone (the module says `gone`): back to the list, which reads the tab again on arrival. What is on screen
+  // stays until the list is there: a <Navigate> would draw nothing meanwhile.
+  const gone = !discovery.isPending && isApiError(page.error, 'gone')
+  useEffect(() => {
+    if (gone) void navigate(base, { replace: true })
+  }, [gone, base, navigate])
+
   // A hub without pages never sent a row with one: the way here is a stale link.
   if (!discovery.isPending && !pagesOn) return <Navigate to={base} replace />
   const err = discovery.isPending ? null : page.error
-  // The row is gone (the module says `gone`): back to the list, which reads the tab again on arrival.
-  if (isApiError(err, 'gone')) return <Navigate to={base} replace />
-  if (isApiError(err) && err.status === 404) return <NotFoundPage />
+  if (!gone && isApiError(err) && err.status === 404) return <NotFoundPage />
   if (isApiError(err) && err.status === 403) {
     return (
       <Page title={label || t('tabpage.off.title')} back={back} largeTitle={false}>
@@ -239,14 +244,14 @@ function RowPageScreen() {
         )
       }
     >
-      {err && !p ? (
+      {err && !gone && !p ? (
         <ErrorState text={errorText(err, t)} onRetry={() => void page.refetch()} />
       ) : !p ? (
         // The header from the list's row (the same title, subtitle, lead and badge), the body a skeleton of its shape.
-        (seed || showSkeleton) && (
+        (seed || showSkeleton || gone) && (
           <div aria-busy="true">
             {seed && <PageHeader page={{ version: 1, title: seed.title, subtitle: seed.subtitle, lead: seed.lead, emoji: seed.emoji, badge: seed.badge }} rowId={row} />}
-            {showSkeleton && (
+            {(showSkeleton || gone) && (
               <>
                 {!seed && <PageHeaderSkeleton />}
                 <PageBodySkeleton />

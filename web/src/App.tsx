@@ -38,7 +38,7 @@ import { docQuery, pageQuery, qk, tabDiscovery, tabDocKey, useAlerts, useConfirm
 import { heldTooLong, hold, holdServices, ready, warm, warmAhead } from '@/lib/screen'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { needsAttention, serviceLook } from '@/lib/status'
-import { registerTabLabels, tabDefs } from '@/lib/tabs'
+import { registerTabLabels, sectionsOf, tabDefs, type TabDocument } from '@/lib/tabs'
 import type { AccountModule, AdminModule, FHAccount } from '@/lib/types'
 import type * as AdminRoutesModule from '@/features/admin/routes'
 
@@ -72,6 +72,16 @@ const queryClient = makeQueryClient()
 // bar, back and forward, a deep link.
 // The discovery (which rows have pages) is part of a list's first draw, so it is held for too.
 const holdDoc = ({ params }: LoaderFunctionArgs) => hold(queryClient, docQuery(params.id ?? '', currentLang()), tabDiscovery)
+/** holdSection: a section that is not in the document (a stale link) leads to the document itself (`under`). */
+const holdSection =
+  (under: 'tab' | 'module') =>
+  async (args: LoaderFunctionArgs) => {
+    await holdDoc(args)
+    const id = args.params.id ?? ''
+    const doc = queryClient.getQueryData<TabDocument>(tabDocKey(id, currentLang()))
+    return doc && !sectionsOf(doc).some((s) => s.id === args.params.section) ? replace(`/${under}/${seg(id)}`) : null
+  }
+
 /** holdPage: a row that turns out gone sends the person to its list (`under`), read again, without its page on the way. */
 const holdPage =
   (under: 'tab' | 'module') =>
@@ -92,8 +102,8 @@ const routes: RouteObject[] = [
   // The same screen for a module that is not in the tab bar: reached from its service card, under "Services".
   lazyPage('module/:id', { page: 'module', tab: 'connect', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleScreenPage, holdDoc),
   // A section's own page ("Show all"), under its module's screen; static, so it wins over a row page named "section".
-  lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage, holdDoc),
-  lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage, holdDoc),
+  lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage, holdSection('tab')),
+  lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage, holdSection('module')),
   // A row's own page, under its module's screen.
   lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage, holdPage('tab')),
   lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage, holdPage('module')),
