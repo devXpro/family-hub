@@ -215,6 +215,27 @@ describe('the tab page, when it cannot show the document', () => {
     expect(screen.getByRole('link', { name: 'Go home' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['not for this person any more', 403, 'module_off', 'This service is switched off'],
+    ['gone', 404, 'not_found', "This page doesn't exist"],
+    ['not to be read right now', 500, 'internal', undefined],
+  ])('a tab on show that is %s', async (_, status, error, says) => {
+    const user = userEvent.setup()
+    let refused = false
+    page((_url, init) => (init?.method === 'POST' ? json({}) : refused ? json({ error, message: '' }, status) : json(doc())))
+    const more = await screen.findByRole('button', { name: 'Actions for Dishes' })
+    refused = true
+    await user.click(more)
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Done' }))
+    if (says) {
+      expect(await screen.findAllByText(says)).not.toHaveLength(0)
+      expect(screen.queryByRole('button', { name: 'Actions for Dishes' })).toBeNull()
+    } else {
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.getByRole('button', { name: 'Actions for Dishes' })).toBeInTheDocument()
+    }
+  })
+
   it('shows the not-found page for a module that has no such tab', async () => {
     page(() => json({ error: 'not_found', message: 'no such module' }, 404))
     expect(await screen.findAllByText("This page doesn't exist")).not.toHaveLength(0)
@@ -410,6 +431,16 @@ describe('rows with pages and the icon actions of the header', () => {
     page(answer(false))
     await screen.findByText('Paged row')
     expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
+  })
+
+  it('a discovery that failed is asked for again, and the rows then open their pages', async () => {
+    let n = 0
+    const good = answer(true)
+    page((url) => (url === '/.well-known/family-hub' && ++n === 1 ? json({}, 502) : good(url)))
+    await screen.findByText('Paged row')
+    expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
+    expect(await screen.findByRole('link', { name: /Paged row/ }, { timeout: 3_000 })).toBeInTheDocument()
+    expect(n).toBe(2)
   })
 
   it('asks discovery only for a list that has a row with a page', async () => {

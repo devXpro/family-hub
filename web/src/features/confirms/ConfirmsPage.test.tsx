@@ -1,4 +1,4 @@
-import { configure, dismissToast, i18n, StepUpProvider, Toaster, toastStore } from '@devxpro/mcp-gatekeeper-ui'
+import { configure, dismissToast, i18n, Screen, StepUpProvider, Toaster, toastStore } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -10,7 +10,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import type { Confirm, ConfirmList } from '@/lib/confirms'
-import { qk } from '@/lib/queries'
+import { confirmsQuery, qk } from '@/lib/queries'
 import { ConfirmsPage } from './ConfirmsPage'
 import { ConfirmsSection } from './ConfirmsSection'
 
@@ -199,6 +199,18 @@ describe('deny', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Vault' })).toBeNull())
     expect(h.writes()).toEqual(['POST /api/me/confirms/ntf_phone {"decision":"denied"}'])
     expect(toasts()).toContain('Denied')
+    expect(screen.getByRole('region', { name: 'Chores' })).toBeInTheDocument()
+  })
+
+  it('the question leaves the list also when the list cannot be read again', async () => {
+    const user = userEvent.setup()
+    hub([forWeb, forPhone])
+    show(() => <Screen handle={{ page: 'confirms', depth: 1, reads: () => [confirmsQuery] }}><ConfirmsPage /></Screen>)
+    const card = await screen.findByRole('region', { name: 'Vault' })
+    const good = vi.mocked(globalThis.fetch).getMockImplementation()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (init?.method === 'POST' && good ? good(input, init) : Promise.reject(new TypeError('network'))))
+    await user.click(within(card).getByRole('button', { name: /^Deny/ }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Vault' })).toBeNull())
     expect(screen.getByRole('region', { name: 'Chores' })).toBeInTheDocument()
   })
 

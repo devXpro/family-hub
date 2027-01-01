@@ -126,9 +126,9 @@ export const keptQuery = optional({ queryKey: qk.kept, queryFn: async () => (awa
 /** workersQuery is a module's workers; null for a module that declares none. */
 export const workersQuery = (id: string) => optional({ queryKey: qk.workers(id), queryFn: () => api.get<AdminWorkers>(`/admin/modules/${seg(id)}/workers`) })
 
-/** fetchRelease asks the deployer whether module id has an update; refresh reads the repo again. */
+/** fetchRelease asks the deployer whether module id has an update; refresh reads the repo again. It may take GitHub 45 s. */
 export function fetchRelease(id: string, refresh = false) {
-  return api.get<ModuleRelease>(`/admin/modules/${seg(id)}/release`, refresh ? { query: { refresh: 1 } } : undefined)
+  return api.get<ModuleRelease>(`/admin/modules/${seg(id)}/release`, { signal: AbortSignal.timeout(60_000), ...(refresh && { query: { refresh: 1 } }) })
 }
 
 /**
@@ -278,28 +278,27 @@ export const useTabPage = (id: string, section: string, row: string, lang: strin
 
 /**
  * tabDiscovery is the query of what the hub says about module tabs in its discovery document (`tab_pages`,
- * `form_fields`, `live`). A hub that predates a key, or a document that cannot be read, means "none of it": rows show
- * no pages then, and a live session opens the module's tab instead of its viewer.
+ * `form_fields`, `live`). A hub that predates a key, or the document, means "none of it": rows show no pages then, and a
+ * live session opens the module's tab instead of its viewer. One that could not be read is asked for again.
  */
 export const tabDiscovery = {
   queryKey: ['discovery', 'tabs'] as const,
   queryFn: async (): Promise<TabDiscovery> => {
-    try {
-      const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' } })
-      if (!res.ok) return {}
-      const d = (await res.json()) as TabDiscovery
-      return {
-        tab_pages: d.tab_pages === true,
-        form_fields: Array.isArray(d.form_fields) ? d.form_fields : [],
-        live: d.live === true,
-        tab_etag: d.tab_etag === true,
-        tab_pages_batch: d.tab_pages_batch === true,
-        tab_action_page: d.tab_action_page === true,
-      }
-    } catch {
-      return {}
+    const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+    if (res.status >= 500) throw new Error('the discovery document could not be read')
+    // An older hub answers its own page, or 404.
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return {}
+    const d = (await res.json()) as TabDiscovery
+    return {
+      tab_pages: d.tab_pages === true,
+      form_fields: Array.isArray(d.form_fields) ? d.form_fields : [],
+      live: d.live === true,
+      tab_etag: d.tab_etag === true,
+      tab_pages_batch: d.tab_pages_batch === true,
+      tab_action_page: d.tab_action_page === true,
     }
   },
+  every: (d: TabDiscovery | undefined) => (d ? (false as const) : 10_000),
   staleTime: Infinity,
   gcTime: Infinity,
   retry: false,

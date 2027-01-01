@@ -273,12 +273,6 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     return piecesOf(frames.slice(from), 'D')
   }
 
-  /** later lets the answers grow old, so a page reads all of them again. */
-  const later = (page: Page) =>
-    page.evaluate(() => {
-      const now = Date.now.bind(Date)
-      Date.now = () => now() + 60_000
-    })
   const mock = async (page: Page, what: 'change' | 'fail' | 'works' | 'offline') => {
     await page.waitForFunction(() => '__fhMock' in window)
     await page.evaluate((what) => {
@@ -288,11 +282,16 @@ test.describe('every page in one frame (ways in and sheets)', () => {
       else hub?.setFailing(what === 'fail')
     }, what)
   }
-  /** refreshed is every change of the page after the window is back in front. */
-  async function refreshed(page: Page, ms = SETTLE) {
+  /** refreshed is every change of the page after the window is back in front, its answers old by then. */
+  async function refreshed(page: Page) {
     await forget(page)
-    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-    await page.waitForTimeout(ms)
+    // In one go: a read on its own beat must not come first.
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 60_000
+      window.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForTimeout(SETTLE)
     return piecesOf(await drawn(page), 'M')
   }
 
@@ -307,9 +306,7 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     test(`newer data changes ${name} once; the same data changes nothing`, async ({ page }) => {
       await open(page, path, 'default', `&uneven=1${TUNNEL}${HUB_TUNNEL}`)
       await page.waitForTimeout(SETTLE)
-      await later(page)
       expect(await refreshed(page)).toEqual([])
-      await later(page)
       await mock(page, 'change')
       const changes = await refreshed(page)
       expect(changes, changes.join('\n')).toHaveLength(1)
@@ -330,7 +327,6 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     const fades = () => page.evaluate(() => (window as unknown as { __fades: number }).__fades)
     await open(page, '/account', 'default', '&uneven=1')
     await page.waitForTimeout(SETTLE)
-    await later(page)
     await mock(page, 'change')
     await refreshed(page)
     expect(await fades()).toBe(1)
@@ -359,10 +355,76 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
   })
 
+  for (const hung of ['/api/admin/alerts', '/api/admin/modules', '/api/account/icons']) {
+    test(`${hung} that hangs does not hold the app back`, async ({ page }) => {
+      await open(page, '/account', 'default', `&hang=${hung}`)
+      await expect(page.getByRole('heading', { level: 1, name: 'Family' })).toBeVisible({ timeout: 2_500 })
+      await page.waitForTimeout(500)
+      expect(piecesOf(await drawn(page), 'M')).toEqual([])
+      // Nor a refresh: the page's own newer data comes all the same.
+      await mock(page, 'change')
+      expect(await refreshed(page)).toHaveLength(1)
+    })
+  }
+
+  test('a slow list of confirmations is never «nothing to confirm»', async ({ page }) => {
+    await open(page, '/account/confirmations', 'confirms', '&hang=/api/me/confirms')
+    await page.waitForTimeout(5_000)
+    await expect(page.locator('main .fh-skeleton').first()).toBeVisible()
+    await expect(page.getByText('Nothing to confirm')).toHaveCount(0)
+  })
+
+  for (const hung of ['/api/me', '/api/account']) {
+    test(`without ${hung} the page’s placeholder stands in the frame after a second`, async ({ page }) => {
+      await open(page, '/account', 'default', `&hang=${hung}`)
+      await expect(page.getByRole('navigation', { name: 'Sections' })).toBeAttached({ timeout: 2_500 })
+      await expect(page.locator('main .fh-skeleton').first()).toBeVisible()
+    })
+  }
+
+  test('a start without the network: «Retry» brings the whole app', async ({ page }) => {
+    await open(page, '/connect', 'tabs-polish', '&offline=1')
+    const retry = page.getByRole('button', { name: 'Retry' })
+    await expect(retry).toBeVisible()
+    await mock(page, 'works')
+    await forget(page)
+    await retry.click()
+    await expect(page.getByRole('link', { name: 'Chores' }).first()).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Services' })).toBeVisible()
+  })
+
+  test('a page whose code is gone after an update of the hub is loaded from the hub, once; then our page says so', async ({ page, context }) => {
+    await open(page, '/account', 'tabs')
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+    await page.waitForTimeout(1_000)
+    const mark = () => page.evaluate(() => Object.assign(window, { __old: true }))
+    const old = () => page.evaluate(() => '__old' in window)
+    const row = page.locator('a[href="/account/notifications"]').first()
+    let gone = 1
+    let asked = 0
+    await context.route(/\/assets\/NotifyPage-.*\.js/, (r) => (asked++, gone-- > 0 ? r.fulfill({ status: 404, body: '' }) : r.continue()))
+    await mark()
+    await row.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications and calls' })).toBeVisible()
+    expect(asked).toBeGreaterThan(1)
+    expect(await old()).toBe(false)
+    expect(page.url()).toContain('/account/notifications')
+
+    // Another page, whose file never comes back.
+    await page.goto('/account')
+    await context.route(/\/assets\/ConfirmsPage-.*\.js|\/assets\/NotifyPage-.*\.js/, (r) => r.fulfill({ status: 404, body: '' }))
+    await page.evaluate(() => sessionStorage.removeItem('fh.reloaded'))
+    await expect(row).toBeVisible()
+    await mark()
+    await row.click()
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+    expect(await old()).toBe(false)
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Services' })).toBeVisible()
+  })
+
   test('offline keeps the page as it is, under the banner', async ({ page }) => {
     await open(page, '/account', 'default', '&uneven=1')
     await page.waitForTimeout(SETTLE)
-    await later(page)
     await mock(page, 'offline')
     expect(await refreshed(page)).toEqual([])
     await expect(page.getByRole('status').filter({ hasText: 'The hub is offline' })).toBeVisible()

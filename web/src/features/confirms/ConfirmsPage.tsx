@@ -17,12 +17,13 @@ import {
   useStepUp,
   useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageTitle } from '@/components/ui/page-title'
-import { canApproveHere, openConfirms, type Confirm, type Decision } from '@/lib/confirms'
-import { qk, useConfirms } from '@/lib/queries'
+import { canApproveHere, openConfirms, type Confirm, type ConfirmList, type Decision } from '@/lib/confirms'
+import { confirmsQuery, qk, useConfirms } from '@/lib/queries'
 
 // "Confirmations" (/account/confirmations, docs/PUSH.md "Confirmations", DESIGN.md §8.11): the questions that services
 // have asked the viewer and that nobody has answered yet. Anyone signed in may deny; a confirmation the hub marks `web`
@@ -65,6 +66,7 @@ const REFUSALS: Record<string, string> = {
 function ConfirmCard({ confirm: c, now }: { confirm: Confirm; now: number }) {
   const { t } = useTranslation()
   const lang = useLang()
+  const qc = useQueryClient()
   const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const [busy, setBusy] = useState<Decision>()
@@ -80,7 +82,9 @@ function ConfirmCard({ confirm: c, now }: { confirm: Confirm; now: number }) {
       // Denying needs nothing but the session; approving asks for a fresh passkey first (403 step_up_required).
       const done = decision === 'approved' ? await withStepUp(send, t('stepup.action.confirm', { module: c.module_name })) : await send()
       if (!done) return
-      await refresh(qk.confirms)
+      // It is answered, whatever the next read of the list says.
+      const list = qc.getQueryData<ConfirmList | null>(qk.confirms)
+      await refresh(qk.confirms, [[confirmsQuery, { ...list, confirms: (list?.confirms ?? []).filter((x) => x.id !== c.id) }]])
       toast(t(decision === 'approved' ? 'confirms.approved' : 'confirms.denied'))
     } catch (err) {
       const known = Object.keys(REFUSALS).find((code) => isApiError(err, code))

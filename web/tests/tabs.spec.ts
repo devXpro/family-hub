@@ -247,6 +247,8 @@ test('"Show in tab bar": the tab appears at once, "Open" follows it, and the pin
 
 test('"Show in tab bar" goes back and says why when the hub refuses', async ({ page }) => {
   await open(page, '/connect', 'tabs-unpinned')
+  // The mock hub is up, and keeps what the test writes next.
+  await expect(page.getByRole('heading', { level: 1, name: 'Services' })).toBeVisible()
   await page.evaluate(() => {
     const db = JSON.parse(sessionStorage.getItem('fh.mock.db') ?? '{}') as MockDb
     db.failPin = 1

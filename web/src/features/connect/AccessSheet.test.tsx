@@ -159,6 +159,17 @@ describe('the owner’s "Who can use it" row', () => {
     expect(buttons[0]).not.toBeChecked()
   })
 
+  it('the switch keeps what the hub took, also when the account cannot be read again', async () => {
+    card(diary({ mode: 'all' }, { enabled: false }))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+      if (init?.method === 'POST') return new Response(null, { status: 204 })
+      throw new TypeError('network')
+    })
+    await userEvent.setup().click(screen.getByRole('switch'))
+    await waitFor(() => expect(screen.getByRole('switch')).toBeEnabled())
+    expect(screen.getByRole('switch')).toBeChecked()
+  })
+
   it('is not shown to a member, even if a payload carried access', () => {
     card(diary({ mode: 'selected', people: ['p_bob'] }), { owner: false })
     expect(screen.queryByRole('button', { name: /^Who can use it/ })).not.toBeInTheDocument()
