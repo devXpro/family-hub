@@ -1,0 +1,504 @@
+// The film's verdict (ios/README.md, "The film"): reads a screen recording of the walk (`FilmUITests`) by the walk's log
+// and says, step by step, which states the screen went through and which of them a person sees as a piece.
+//
+//   swiftc -O film.swift -o film && ./film <recording.mp4> <film.log> <out folder> [--print] [--only <step>[,<step>]]
+//
+// Out: `<step>.jpg` (the states side by side, the changed parts framed), `table.md`, and with `--print` both in the
+// output: the sheets as base64 between `FILMSHEET BEGIN <name>` and `FILMSHEET END <name>` (cut out by sheets.sh).
+//
+// How it looks: the recording is read at 30 pictures a second, each shrunk to 300 pixels across, without the status
+// bar. A moment is still when the picture equals the one 100 ms before (a spinner, a caret and the scroll indicator do
+// not count); a state is a still stretch. So two changes less than 100 ms apart are one change here, and what changes
+// while the screen slides is not seen on its own. The states after the tap:
+//   whole     the old screen, the move, the new screen;
+//   skeleton  the same with one still skeleton of 300 ms or more in between;
+//   PIECES    anything else, with what came when and which answers of the hub had just come.
+
+import AVFoundation
+import CoreText
+import Foundation
+import ImageIO
+
+// MARK: Pictures
+
+let W = 300 // across; the height follows the recording
+let hz = 30.0
+let cell = 4 // pixels of a cell's side
+
+struct Picture {
+    var y: [UInt8]
+    var cb: [UInt8]
+    var cr: [UInt8]
+}
+
+struct Box: Equatable {
+    var x0: Int, y0: Int, x1: Int, y1: Int // cells, inclusive
+    var w: Int { x1 - x0 + 1 }
+    var h: Int { y1 - y0 + 1 }
+    func grown(_ n: Int) -> Box { Box(x0: x0 - n, y0: y0 - n, x1: x1 + n, y1: y1 + n) }
+    func meets(_ b: Box) -> Bool { x0 <= b.x1 && b.x0 <= x1 && y0 <= b.y1 && b.y0 <= y1 }
+    func holds(_ x: Double, _ y: Double) -> Bool { Double(x0) <= x && x <= Double(x1 + 1) && Double(y0) <= y && y <= Double(y1 + 1) }
+    static func + (a: Box, b: Box) -> Box { Box(x0: min(a.x0, b.x0), y0: min(a.y0, b.y0), x1: max(a.x1, b.x1), y1: max(a.y1, b.y1)) }
+}
+
+final class Film {
+    let url: URL
+    var H = 0
+    var points = 402.0 // the screen's width in points, from its pixels (@3x)
+    var cols = 0, rows = 0, top = 0
+
+    init(_ url: URL) { self.url = url }
+
+    /// Every picture on the 30 Hz clock: the last frame that was on screen then.
+    func read(_ each: (Double, Picture) -> Void) async throws {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure("no video track") }
+        let size = try await track.load(.naturalSize)
+        H = Int((Double(W) * size.height / size.width).rounded())
+        points = size.width / 3
+        cols = W / cell
+        rows = H / cell
+        top = Int((58 / points * Double(W) / Double(cell)).rounded(.up))
+        let reader = try AVAssetReader(asset: asset)
+        let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange])
+        out.alwaysCopiesSampleData = false
+        reader.add(out)
+        guard reader.startReading() else { throw reader.error ?? Failure("the recording does not open") }
+        var tick = 0
+        var last: Picture?
+        var frames = 0
+        while let sample = out.copyNextSampleBuffer() {
+            guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+            let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            frames += 1
+            while let held = last, Double(tick) / hz < t - 0.001 {
+                each(Double(tick) / hz, held)
+                tick += 1
+            }
+            last = shrink(pixels)
+        }
+        if let last { for i in 0..<15 { each(Double(tick + i) / hz, last) } }
+        if reader.status == .failed { throw reader.error ?? Failure("the recording breaks off") }
+        print("FILM recording: \(Int(size.width))x\(Int(size.height)), \(frames) frames, \(String(format: "%.0f", Double(tick) / hz)) s")
+    }
+
+    private func shrink(_ p: CVPixelBuffer) -> Picture {
+        CVPixelBufferLockBaseAddress(p, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
+        func plane(_ i: Int, _ step: Int, _ offset: Int) -> [UInt8] {
+            let base = CVPixelBufferGetBaseAddressOfPlane(p, i)!.assumingMemoryBound(to: UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(p, i)
+            let w = CVPixelBufferGetWidthOfPlane(p, i), h = CVPixelBufferGetHeightOfPlane(p, i)
+            var out = [UInt8](repeating: 0, count: W * H)
+            for y in 0..<H {
+                let y0 = y * h / H, y1 = max(y0 + 1, (y + 1) * h / H)
+                for x in 0..<W {
+                    let x0 = x * w / W, x1 = max(x0 + 1, (x + 1) * w / W)
+                    var sum = 0
+                    for yy in y0..<y1 { for xx in x0..<x1 { sum += Int(base[yy * stride + xx * step + offset]) } }
+                    out[y * W + x] = UInt8(sum / ((y1 - y0) * (x1 - x0)))
+                }
+            }
+            return out
+        }
+        return Picture(y: plane(0, 1, 0), cb: plane(1, 2, 0), cr: plane(1, 2, 1))
+    }
+
+    /// The parts that differ, as boxes of cells.
+    func changes(_ a: Picture, _ b: Picture, without masks: [Box] = []) -> [Box] {
+        var on = [Bool](repeating: false, count: cols * rows)
+        a.y.withUnsafeBufferPointer { ay in b.y.withUnsafeBufferPointer { by in
+        a.cb.withUnsafeBufferPointer { ab in b.cb.withUnsafeBufferPointer { bb in
+        a.cr.withUnsafeBufferPointer { ar in b.cr.withUnsafeBufferPointer { br in
+            for r in top..<rows {
+                for c in 0..<(cols - 2) { // the scroll indicator lives in the last two
+                    var dy = 0, dc = 0
+                    for y in (r * cell)..<((r + 1) * cell) {
+                        for x in (c * cell)..<((c + 1) * cell) {
+                            let i = y * W + x
+                            dy += abs(Int(ay[i]) - Int(by[i]))
+                            dc += max(abs(Int(ab[i]) - Int(bb[i])), abs(Int(ar[i]) - Int(br[i])))
+                        }
+                    }
+                    if dy > 7 * cell * cell || dc > 6 * cell * cell { on[r * cols + c] = true }
+                }
+            }
+        }}}}}}
+        for m in masks {
+            for r in max(0, m.y0)...min(rows - 1, max(0, m.y1)) { for c in max(0, m.x0)...min(cols - 1, max(0, m.x1)) { on[r * cols + c] = false } }
+        }
+        var boxes: [Box] = []
+        var stack: [Int] = []
+        for start in on.indices where on[start] {
+            var box = Box(x0: cols, y0: rows, x1: 0, y1: 0)
+            on[start] = false
+            stack.append(start)
+            while let i = stack.popLast() {
+                let r = i / cols, c = i % cols
+                box = box + Box(x0: c, y0: r, x1: c, y1: r)
+                for rr in max(0, r - 2)...min(rows - 1, r + 2) {
+                    for cc in max(0, c - 2)...min(cols - 1, c + 2) where on[rr * cols + cc] {
+                        on[rr * cols + cc] = false
+                        stack.append(rr * cols + cc)
+                    }
+                }
+            }
+            // A caret, a speck.
+            if box.w <= 2, box.h <= 6 { continue }
+            if box.w <= 3, box.h <= 1 { continue }
+            boxes.append(box)
+        }
+        return boxes
+    }
+
+    /// Nearly one colour: the launch screen, an empty page.
+    func isBlank(_ p: Picture) -> Bool {
+        var counts = [Int](repeating: 0, count: 256)
+        let from = top * cell * W
+        for i in from..<p.y.count { counts[Int(p.y[i])] += 1 }
+        var best = 0
+        for n in 0..<254 { best = max(best, counts[n] + counts[n + 1] + counts[n + 2]) }
+        return Double(best) > 0.985 * Double(p.y.count - from)
+    }
+
+    func isMagenta(_ p: Picture) -> Bool {
+        let spots = [(H / 2) * W + W / 2, (H / 3) * W + W / 4]
+        return spots.allSatisfy { p.cr[$0] > 200 && p.cb[$0] > 190 }
+    }
+}
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ d: String) { description = d }
+}
+
+// MARK: The log
+
+struct Step {
+    var name: String
+    var launch: Bool
+    var line: Double // ms, wall clock: the walk's own line
+    var start: Double // ms: the finger down, or the app's start
+    var lift: Double?
+    var end: Double = 0
+    var touch: (x: Double, y: Double)?
+}
+
+struct Log {
+    var steps: [Step] = []
+    var missed: [String] = []
+    var flashes: [Double] = []
+    var answers: [(ms: Double, name: String)] = []
+    /// Stretches with a skeleton on screen, by the app's own word.
+    var skeletons: [(from: Double, to: Double)] = []
+
+    init(_ path: String) throws {
+        var open: Step?
+        var skeleton: Double?
+        func shut(_ steps: inout [Step], _ ms: Double) {
+            if var s = open {
+                s.end = ms
+                steps.append(s)
+            }
+            open = nil
+        }
+        let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").compactMap { l -> (Double, [String])? in
+            let p = l.split(separator: " ").map(String.init)
+            return p.count > 1 ? Double(p[0]).map { ($0, Array(p.dropFirst())) } : nil
+        }
+        for (ms, p) in lines {
+            switch p[0] {
+            case "step", "launch":
+                shut(&steps, ms)
+                open = Step(name: p[1], launch: p[0] == "launch", line: ms, start: ms)
+            case "skip", "end": shut(&steps, ms)
+            case "miss": missed.append(p[1])
+            case "app":
+                if open?.launch == true { open?.start = ms } else { shut(&steps, ms) }
+                if let s = skeleton { skeletons.append((s, ms)) }
+                skeleton = nil
+            case "touch" where p.count > 2:
+                if open?.launch == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
+                    open?.touch = (x, y)
+                    open?.start = ms
+                }
+            case "lift": if open?.touch != nil, open?.lift == nil { open?.lift = ms }
+            case "sync" where p[1] == "on": flashes.append(ms)
+            case "answer": answers.append((ms, p[1]))
+            case "placeholder" where p[1] == "show": skeleton = skeleton ?? ms
+            case "placeholder" where p[1] == "hide":
+                if let s = skeleton { skeletons.append((s, ms)) }
+                skeleton = nil
+            case "phase" where p.count > 2:
+                if p[2] == "skeleton" { skeleton = skeleton ?? ms } else if let s = skeleton {
+                    skeletons.append((s, ms))
+                    skeleton = nil
+                }
+            default: break
+            }
+        }
+    }
+}
+
+// MARK: The states of a step
+
+struct Look {
+    var from: Double // ms after the tap
+    var to: Double
+    var picture: Picture
+    var spinners: [Box] = []
+    /// What changed against the state before.
+    var changed: [Box] = []
+    var came: [String] = []
+    var skeleton = false
+    var blank = false
+}
+
+struct Verdict {
+    var step: Step
+    var word: String
+    var looks: [Look]
+    var after: [Look] { Array(looks.dropFirst()) }
+}
+
+func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: Log) -> Verdict? {
+    guard shots.count > 8 else { return nil }
+    let gap = 3
+    // What moved within the last 100 ms, tick by tick.
+    var moved = [[Box]](repeating: [], count: shots.count)
+    for i in gap..<shots.count { moved[i] = film.changes(shots[i - gap].p, shots[i].p) }
+    // A spinner: a small part that keeps changing in its place for 600 ms and more.
+    var spin = [[Box]](repeating: [], count: shots.count)
+    for i in moved.indices {
+        for b in moved[i] where b.w <= 11 && b.h <= 11 {
+            var hits = 0
+            for j in max(0, i - 20)...min(shots.count - 1, i + 20) where moved[j].contains(where: { $0.w <= 11 && $0.h <= 11 && $0.meets(b) }) { hits += 1 }
+            if hits >= 20 { spin[i].append(b.grown(1)) }
+        }
+    }
+    func still(_ i: Int) -> Bool { moved[i].allSatisfy { b in spin[i].contains { $0.meets(b) && b.w <= 11 && b.h <= 11 } } }
+
+    var looks: [Look] = []
+    var i = gap
+    while i < shots.count {
+        guard still(i) else { i += 1; continue }
+        var j = i
+        while j + 1 < shots.count, still(j + 1) { j += 1 }
+        // The still stretch began `gap` ticks before the first quiet comparison.
+        let spinners = spin[i...j].flatMap { $0 }.reduce(into: [Box]()) { all, b in
+            if let k = all.firstIndex(where: { $0.meets(b) }) { all[k] = all[k] + b } else { all.append(b) }
+        }
+        looks.append(Look(from: shots[max(0, i - gap)].ms - step.start, to: shots[j].ms - step.start, picture: shots[j].p,
+                          spinners: spinners, blank: film.isBlank(shots[j].p)))
+        i = j + 1
+    }
+    guard var old = looks.first else { return nil }
+    // Before the tap: one old screen, the last one seen.
+    let firstAfter = looks.firstIndex { $0.from > 0 } ?? looks.count
+    if firstAfter > 0 { old = looks[firstAfter - 1] }
+    var states = [old]
+    for look in looks[firstAfter...] {
+        var look = look
+        let before = states[states.count - 1]
+        let boxes = film.changes(before.picture, look.picture, without: before.spinners + look.spinners)
+        if boxes.isEmpty {
+            states[states.count - 1].to = look.to
+            states[states.count - 1].spinners += look.spinners
+            continue
+        }
+        look.changed = boxes
+        states.append(look)
+    }
+    // The launch: the home screen and the empty launch screen are the old screen.
+    if step.launch { while states.count > 2, states[1].blank { states.remove(at: 0) } }
+    // The pressed look of the control under the finger is still the old screen.
+    if let t = step.touch {
+        let k = Double(W) / film.points / Double(cell)
+        while states.count > 2 {
+            let boxes = film.changes(states[0].picture, states[1].picture, without: states[0].spinners + states[1].spinners)
+            guard let first = boxes.first else { states.remove(at: 1); continue }
+            let all = boxes.dropFirst().reduce(first, +)
+            guard all.grown(2).holds(t.x * k, t.y * k), Double(all.h) / k <= 120 else { break }
+            states[0].to = states[1].to
+            states.remove(at: 1)
+        }
+    }
+    for n in states.indices.dropFirst() {
+        if states[n].changed.isEmpty || n == 1 {
+            states[n].changed = film.changes(states[n - 1].picture, states[n].picture, without: states[n - 1].spinners + states[n].spinners)
+        }
+        let at = step.start + states[n].from
+        states[n].came = log.answers.filter { $0.ms > step.start + states[n - 1].from && $0.ms > at - 400 && $0.ms <= at + 40 }.map(\.name)
+        let middle = step.start + (states[n].from + states[n].to) / 2
+        states[n].skeleton = log.skeletons.contains { $0.from - 40 <= middle && middle <= $0.to + 40 }
+    }
+    var after = Array(states.dropFirst())
+    let word: String
+    if after.isEmpty {
+        word = "nothing"
+    } else if after.count == 1 {
+        word = after[0].skeleton ? "skeleton only" : "whole"
+    } else {
+        // Nothing for a moment before the skeleton is allowed.
+        if after.count == 3, after[1].skeleton, after[0].to - after[0].from <= 200 { after.removeFirst() }
+        word = after.count == 2 && after[0].skeleton && after[0].to - after[0].from >= 290 ? "skeleton" : "PIECES"
+    }
+    return Verdict(step: step, word: word, looks: states)
+}
+
+// MARK: The sheet
+
+func sheet(_ v: Verdict, film: Film) -> Data? {
+    let shown = Array(v.looks.prefix(9))
+    let w = 210, h = w * film.H / W, head = 34, line = 30, pad = 8
+    let width = pad + shown.count * (w + pad), height = head + h + line + pad
+    guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.interpolationQuality = .high
+    func text(_ s: String, _ x: Int, _ y: Int, _ size: CGFloat, _ color: CGColor) {
+        let font = CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+        let a = NSAttributedString(string: s, attributes: [.init(kCTFontAttributeName as String): font,
+                                                           .init(kCTForegroundColorAttributeName as String): color])
+        ctx.textPosition = CGPoint(x: x, y: y)
+        CTLineDraw(CTLineCreateWithAttributedString(a), ctx)
+    }
+    let red = CGColor(red: 1, green: 0.35, blue: 0.3, alpha: 1), white = CGColor(gray: 1, alpha: 1)
+    text("\(v.step.name): \(v.word)", pad, height - 23, 16, v.word == "PIECES" ? red : white)
+    for (n, look) in shown.enumerated() {
+        let x = pad + n * (w + pad)
+        guard let image = rgb(look.picture, film.H) else { continue }
+        let rect = CGRect(x: x, y: line, width: w, height: h)
+        ctx.draw(image, in: rect)
+        if n > 0 {
+            ctx.setStrokeColor(red)
+            ctx.setLineWidth(1.5)
+            let k = CGFloat(w * cell) / CGFloat(W)
+            for b in look.changed {
+                ctx.stroke(CGRect(x: CGFloat(x) + CGFloat(b.x0) * k, y: CGFloat(line + h) - CGFloat(b.y1 + 1) * k,
+                                  width: CGFloat(b.w) * k, height: CGFloat(b.h) * k))
+            }
+        }
+        let words = n == 0 ? "before" : "+\(Int(look.from)) ms, \(Int(look.to - look.from)) ms\(look.skeleton ? " sk" : "")"
+        text(words, x, 10, 13, white)
+    }
+    guard let image = ctx.makeImage() else { return nil }
+    let data = NSMutableData()
+    guard let to = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: 0.5] as CFDictionary)
+    return CGImageDestinationFinalize(to) ? data as Data : nil
+}
+
+func rgb(_ p: Picture, _ H: Int) -> CGImage? {
+    var out = [UInt8](repeating: 255, count: W * H * 4)
+    for i in 0..<(W * H) {
+        let y = Double(p.y[i]), b = Double(p.cb[i]) - 128, r = Double(p.cr[i]) - 128
+        out[i * 4] = UInt8(max(0, min(255, y + 1.5748 * r)))
+        out[i * 4 + 1] = UInt8(max(0, min(255, y - 0.1873 * b - 0.4681 * r)))
+        out[i * 4 + 2] = UInt8(max(0, min(255, y + 1.8556 * b)))
+    }
+    return CGDataProvider(data: Data(out) as CFData).flatMap {
+        CGImage(width: W, height: H, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: W * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+/// Where on the screen, in words: the thirds of the height, in points.
+func place(_ boxes: [Box], film: Film) -> String {
+    let k = film.points / Double(W) * Double(cell)
+    return boxes.sorted { $0.w * $0.h > $1.w * $1.h }.prefix(3).map {
+        "y \(Int(Double($0.y0) * k))-\(Int(Double($0.y1 + 1) * k)) x \(Int(Double($0.x0) * k))-\(Int(Double($0.x1 + 1) * k))"
+    }.joined(separator: "; ") + (boxes.count > 3 ? "; +\(boxes.count - 3)" : "")
+}
+
+// MARK: Main
+
+setvbuf(stdout, nil, _IOLBF, 0)
+var args = Array(CommandLine.arguments.dropFirst())
+let prints = args.contains("--print")
+var only: Set<String>?
+if let i = args.firstIndex(of: "--only"), i + 1 < args.count {
+    only = Set(args[i + 1].split(separator: ",").map(String.init))
+    args.removeSubrange(i...(i + 1))
+}
+args.removeAll { $0.hasPrefix("--") }
+guard args.count == 3 else {
+    print("film <recording.mp4> <film.log> <out folder> [--print] [--only a,b]")
+    exit(2)
+}
+let film = Film(URL(filePath: args[0]))
+let log = try Log(args[1])
+let out = URL(filePath: args[2])
+try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+// First pass over the flashes only: the recording's clock against the wall clock.
+var edges: [Double] = []
+var was = false
+var steps = log.steps.filter { only?.contains($0.name) ?? true }
+var offset: Double?
+var waiting: [(Double, Picture)] = [] // before the clock is known nothing is judged
+var shots: [(ms: Double, p: Picture)] = []
+var verdicts: [Verdict] = []
+
+func take(_ ms: Double, _ p: Picture) {
+    while let s = steps.first {
+        if ms < s.start - 400 { return }
+        if ms <= s.end + 50 {
+            shots.append((ms, p))
+            return
+        }
+        if let v = judge(s, shots, film: film, log: log) { verdicts.append(v) }
+        // The next step's "before" is the end of this one.
+        shots = steps.count > 1 ? shots.filter { $0.ms >= steps[1].start - 400 } : []
+        steps.removeFirst()
+    }
+}
+
+try await film.read { t, p in
+    let on = film.isMagenta(p)
+    if on, !was { edges.append(t * 1000) }
+    was = on
+    if let offset { return take(t * 1000 + offset, p) }
+    if edges.count == 3, log.flashes.count >= 3 {
+        let each = zip(log.flashes, edges).map { $0 - $1 }.sorted()
+        offset = each[1]
+        print("FILM clock: the recording started at \(Int(each[1])), spread \(Int(each[2] - each[0])) ms")
+    }
+}
+if let last = steps.first, let v = judge(last, shots, film: film, log: log) { verdicts.append(v) }
+guard let offset else { throw Failure("no flashes: \(edges.count) in the recording, \(log.flashes.count) in the log") }
+if edges.count >= 6, log.flashes.count >= 6 {
+    print("FILM drift at the end: \(Int(log.flashes[log.flashes.count - 1] - edges[edges.count - 1] - offset)) ms")
+}
+
+var table = "| step | verdict | states after the tap | what came when |\n|---|---|---|---|\n"
+for v in verdicts {
+    let times = v.after.map { "+\(Int($0.from))\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
+    let came = v.word != "PIECES" ? "" : v.after.map { look in
+        "+\(Int(look.from)): \(place(look.changed, film: film))\(look.came.isEmpty ? "" : " [\(look.came.joined(separator: " "))]")"
+    }.joined(separator: "<br>")
+    table += "| \(v.step.name) | \(v.word) | \(times) | \(came) |\n"
+    if let jpeg = sheet(v, film: film) {
+        try jpeg.write(to: out.appending(path: "\(v.step.name).jpg"))
+        if prints {
+            print("FILMSHEET BEGIN \(v.step.name)")
+            let text = jpeg.base64EncodedString()
+            var at = text.startIndex
+            while at < text.endIndex {
+                let to = text.index(at, offsetBy: 4000, limitedBy: text.endIndex) ?? text.endIndex
+                print(text[at..<to])
+                at = to
+            }
+            print("FILMSHEET END \(v.step.name)")
+        }
+    }
+}
+for m in log.missed { table += "| \(m) | NOT REACHED | | |\n" }
+try table.write(to: out.appending(path: "table.md"), atomically: true, encoding: .utf8)
+print("FILMTABLE BEGIN\n\(table)FILMTABLE END")
+let count = Dictionary(grouping: verdicts, by: \.word).mapValues(\.count).sorted { $0.key < $1.key }
+print("FILM \(verdicts.count) steps: " + count.map { "\($0.key) \($0.value)" }.joined(separator: ", ") + ", not reached \(log.missed.count)")

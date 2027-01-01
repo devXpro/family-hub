@@ -22,6 +22,13 @@ import UserNotifications
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
 /// - `-fakePageLatency <seconds>`: a row's page reads (single and batch) wait this long more (a cold page's skeleton).
+/// - `-fakeUneven YES`: an uneven hub: every call takes its own time (`FakePace`, 80 to 1100 ms), so the parts of one
+///   screen never arrive together; `-fakeUnevenScale <x>` stretches it.
+/// - `-fakeFilm base|changed`: the film's data (`FakeHub.stageFilm`, with `-fakePeople YES`): a card over the tasks;
+///   `changed`: as the hub looks a day later (other tasks, another card, one more service). `export`: the diary's
+///   header offers to move the saved logins (the checklist).
+/// - `-fakeNoSnapshot YES`: the saved hub is kept and its snapshot is not: the first launch of an update.
+/// - `-filmLog <path>`, `-filmSync YES`: the film's own record and its flashes (`FilmLog`).
 /// - `-fakeFrames off`: an older hub without revs, batch pages and the page in answers (discovery says none).
 /// - `-flickerProbe <path>`: the app writes what each screen committed on its way to that file (`FlickerProbe`,
 ///   `FlickerUITests`).
@@ -212,6 +219,9 @@ enum DebugLaunch {
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
         // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
         let stepUp = arg("fakeStepUp")
+        if arg("fakeNoSnapshot") == "YES", let old = fakeSnapshots?.directory {
+            try? FileManager.default.removeItem(at: old)
+        }
         hubs = [FakeHub(scenario: scenario,
                         conditions: .init(tabPins: tabPins, confirm: hubConfirms,
                                           screenFrames: arg("fakeFrames") != "off"), stepUpFresh: stepUp == nil,
@@ -282,6 +292,14 @@ enum DebugLaunch {
         }
     }
 
+    /// `-fakeFilm`, `-fakeUneven` and `-filmLog`, just before the app first calls the hub: staging it took no time.
+    static func film(_ hub: FakeHub) async {
+        if arg("fakeFilm") == "export" { await hub.offerExport() }
+        if let data = arg("fakeFilm"), data != "export" { await hub.stageFilm(changed: data == "changed") }
+        if arg("fakeUneven") == "YES" { await hub.setPace(FakePace(scale: Double(arg("fakeUnevenScale") ?? "") ?? 1)) }
+        await FilmLog.listen(to: hub)
+    }
+
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
@@ -337,6 +355,7 @@ enum DebugLaunch {
             }
             if let module = arg("fakeNoSetup") { await hub.dropSetup(module: module) }
             await LiveDebug.prepare(hub)
+            await film(hub)
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -658,6 +677,7 @@ enum DebugLaunch {
         }
         await hub.forgetSession()
         await setState(hub)
+        await film(hub)
         if kind.hasPrefix("paste") {
             let hint = kind.split(separator: "-").dropFirst().first.flatMap { HubLink.Kind(rawValue: String($0)) }
             model.open(.open(hub: hub.origin, kind: hint), pastedChangeCount: nil)

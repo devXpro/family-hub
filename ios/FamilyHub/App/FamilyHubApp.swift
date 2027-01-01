@@ -9,6 +9,7 @@ struct FamilyHubApp: App {
 
     init() {
         #if DEBUG
+        FilmLog.start()
         let model = DebugLaunch.makeModel() ?? AppModel(env: .live())
         #else
         let model = AppModel(env: .live())
