@@ -198,6 +198,50 @@ final class Film {
         return best
     }
 
+    /// How much of `p` is made of the two screens of a move: one of them moved up, down or sideways, or both of them through
+    /// each other, or the old one dimmed. A screen that only passes by between them is not.
+    func explained(_ p: Picture, _ a: Picture, _ b: Picture) -> Double {
+        var spots: [(x: Int, y: Int)] = []
+        for r in top..<rows { for c in 0..<(cols - 2) {
+            let x = c * cell, y = r * cell
+            var low: UInt8 = 255, high: UInt8 = 0
+            for yy in y..<(y + cell) { for xx in x..<(x + cell) {
+                low = min(low, p.y[yy * W + xx])
+                high = max(high, p.y[yy * W + xx])
+            } }
+            if high - low > 30 { spots.append((x, y)) }
+        } }
+        guard spots.count > 12 else { return 1 }
+        var known = [Bool](repeating: false, count: spots.count)
+        for (i, s) in spots.enumerated() {
+            var outside = 0
+            for j in 0..<cell { for k in 0..<cell {
+                let n = (s.y + j) * W + s.x + k
+                let v = Int(p.y[n]), va = Int(a.y[n]), vb = Int(b.y[n])
+                if v > max(va, vb) + 14 || v < min(va * 2 / 5, vb) - 14 { outside += 1 }
+            } }
+            known[i] = outside <= 2
+        }
+        for other in [a, b] {
+            var best: [Int] = []
+            func look(_ dx: Int, _ dy: Int) {
+                var hits: [Int] = []
+                for (i, s) in spots.enumerated() {
+                    let x = s.x + dx, y = s.y + dy
+                    guard x >= 0, x + cell <= W, y >= 0, y + cell <= H else { continue }
+                    var d = 0
+                    for j in 0..<cell { for k in 0..<cell { d += abs(Int(p.y[(s.y + j) * W + s.x + k]) - Int(other.y[(y + j) * W + x + k])) } }
+                    if d < 24 * cell * cell { hits.append(i) }
+                }
+                if hits.count > best.count { best = hits }
+            }
+            for d in (-H * 3 / 4)...(H * 3 / 4) { look(0, d) }
+            for d in -W...W { look(d, 0) }
+            for i in best { known[i] = true }
+        }
+        return Double(known.filter { $0 }.count) / Double(spots.count)
+    }
+
     /// `b` is `a` a few pixels further: the end of a move, where a spring settles.
     func settles(_ a: Picture, _ b: Picture, _ boxes: [Box]) -> Bool {
         var spots = 0, hits = 0
@@ -421,8 +465,9 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         let boxes = film.changes(states[n].picture, states[n + 1].picture)
         // The glass of the navigation bar's buttons comes to rest last.
         let inBar = boxes.allSatisfy { $0.y1 <= Int(112 * Double(W) / film.points / Double(cell)) }
+        let passes = { film.explained(states[n].picture, states[n - 1].picture, states[n + 1].picture) < 0.6 }
         if short, move > 200 || inBar || film.settles(states[n].picture, states[n + 1].picture, boxes)
-            || film.shifted(states[n].picture, states[n + 1].picture, boxes) > 0.6 {
+            || film.shifted(states[n].picture, states[n + 1].picture, boxes) > 0.6, !passes() {
             states.remove(at: n)
             n = max(1, n - 1) // the one before may be held in the same move
         } else { n += 1 }
