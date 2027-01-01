@@ -23,8 +23,16 @@ struct SectionPageView: View {
         ""
         #endif
     }()
-    /// The search field has the focus. The field itself is in the bar from the first frame on.
-    @State private var searching = false
+    /// The search field is in use: narrower, with its ✕. From the first frame on when the header's magnifier opened the page.
+    @State private var searching: Bool
+    /// It has the keyboard.
+    @FocusState private var isTyping: Bool
+
+    init(route: SectionPageRoute, model: ModuleTabModel) {
+        self.route = route
+        self.model = model
+        _searching = State(initialValue: route.focused)
+    }
 
     private var section: TabScreen.Section? { model.screen?.sections.first { $0.id == route.section } }
 
@@ -34,14 +42,17 @@ struct SectionPageView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: section?.search?.placeholder.map { Text(verbatim: $0) } ?? Text(L.Tabs.search))
+            .searchFocused($isTyping)
             // The title and the way back stay while the search is focused.
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .refreshable { await model.reload() }
+            .moduleForms(model)
             .task {
                 guard route.focused else { return }
                 // The keyboard comes once the push has settled: before that the field takes no focus.
                 try? await Task.sleep(for: .milliseconds(450))
                 searching = true
+                isTyping = true
             }
     }
 

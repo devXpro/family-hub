@@ -105,7 +105,11 @@ final class ServicesModuleScreenUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 20), "the files section's magnifier")
         search.tap()
         XCTAssertTrue(element(app, "sectionPage.files").waitForExistence(timeout: 5), "it opens the section's page")
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5), "with its search")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "with its search")
+        // The keyboard comes with the push's end; without the focus this fails.
+        UITestLaunch.pause(1.5)
+        field.typeText("a")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(search.waitForExistence(timeout: 5), "Back returns to the module's screen")
 

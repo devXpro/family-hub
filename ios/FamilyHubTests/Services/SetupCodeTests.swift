@@ -55,6 +55,27 @@ struct SetupCodeTests {
         #expect(form.canSubmit)
     }
 
+    /// The services are read again behind the sheet; the step that came does not wait for that, and nobody pressed its
+    /// «Check».
+    @Test func theStepThatComesIsReadyAtOnce() async throws {
+        let (app, model, _) = try await ready()
+        let hub = try #require(app.model.active)
+        let card = try #require(model.card("linked"))
+        var seen: [Bool] = []
+        weak var shown: SetupForm?
+        let form = SetupForm(card: card, hub: hub) { _ in
+            guard let shown else { return }
+            seen.append(shown.isWaiting && !shown.saving && !shown.checking && shown.canCheck)
+        }
+        shown = form
+        await form.load()
+        form.values = ["phone": "+48 600 000 000"]
+        #expect(await form.submit() == .stays)
+        #expect(seen == [true])
+        await form.reread()
+        #expect(!form.checking && !form.saving)
+    }
+
     @Test func theCodeStepShowsTheCodeAndWaits() async throws {
         let (form, _, _) = try await waiting()
         #expect(form.at?.index == 1)
