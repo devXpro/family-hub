@@ -538,10 +538,12 @@ struct TabRowBars: View {
     /// A row of stand-ins.
     let row: TabScreen.Row
     let column: LeadColumn?
+    @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
+    @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
     var body: some View {
         if row.showsMore {
-            RowWithMore(threeLines: RowGrid.threeLines, titleLine: RowGrid.titleLine) {
+            RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 RowLook(row: row, column: column)
                 Color.clear.frame(width: 44, height: 44).padding(.trailing, -12)
             }
