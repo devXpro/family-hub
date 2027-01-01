@@ -28,24 +28,42 @@ struct DeployStart: Hashable {
     var ref: String?
 }
 
-/// The sheets the root presents.
+/// The sheets of the stack. They hang on it, not on a page that may go away with its module, and each has its own copy of
+/// what it shows.
 enum AdminSheet: Identifiable, Hashable {
     /// A2.
     case createFamily
-    /// A3, by account id.
-    case family(String)
+    /// A3.
+    case family(AdminAccount)
     /// A4, by module id.
     case kept(String)
+    /// A9.
+    case remove(AdminModule)
+    /// A7.
+    case visibility(AdminModule)
+    /// A8.
+    case secrets(AdminModule)
+    /// WA2: how many sessions of the module run at once.
+    case sessionLimit(String, AdminWorkers)
+    /// A10: what a module's action started.
+    case job(JobRun)
+    /// A11.
+    case telegram(TelegramSettings)
 
     var id: Self { self }
 }
 
-/// The stack and the root's sheet, so a deeper page can send the person somewhere (a job's «Открыть модуль»).
+/// The stack, its sheet, and the module actions that go from a question over a job to another page.
 @Observable
 @MainActor
 final class AdminNav {
+    let store: AdminStore
     var path: [AdminRoute] = []
     var sheet: AdminSheet?
+    /// An action's error, for `errorAlert`.
+    var error: (any Error)?
+
+    init(store: AdminStore) { self.store = store }
 
     /// Replaces the page on top (a finished install gives way to the module it made).
     func replaceTop(with route: AdminRoute) {
@@ -56,6 +74,43 @@ final class AdminNav {
     }
 
     func popToRoot() { path.removeAll() }
+
+    /// A6: starts, stops or rolls back a module, with its job in the sheet.
+    func run(_ action: AdminStore.Action, _ module: AdminModule) async {
+        do {
+            let started = try await store.run(action, on: module)
+            let kind: JobKind = switch action {
+            case .start: .start
+            case .stop: .stop
+            case .rollback: .rollback
+            }
+            sheet = .job(JobRun(job: started, kind: kind, moduleID: module.id, moduleName: module.shownName))
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+
+    /// A9: removes a module, with its job in the sheet when there is something to do.
+    func remove(_ module: AdminModule, wipe: Bool) async {
+        do {
+            if let started = try await store.remove(module, wipe: wipe) {
+                sheet = .job(JobRun(job: started, kind: .remove, moduleID: module.id, moduleName: module.shownName))
+            } else {
+                await removed(module.id)
+            }
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
+    }
+
+    /// The module is gone: its page and the job's sheet close first, then the lists follow.
+    func removed(_ id: String) async {
+        sheet = nil
+        popToRoot()
+        await store.jobEnded(on: id)
+    }
 }
 
 /// The Управление tab's root (A1, the superadmin only).
@@ -67,23 +122,21 @@ struct AdminTab: View {
     }
 }
 
-/// The tab's stack. Its store is bound with the view, so the first frame already draws the hub's snapshot.
+/// The tab's stack.
 private struct AdminTabStack: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var app
-    @Environment(\.scenePhase) private var scenePhase
     @State private var store: AdminStore
-    @State private var nav = AdminNav()
+    @State private var nav: AdminNav
     @State private var launched = false
-    /// The hub's tunnel for the «Туннель хаба» row; the page reads its own.
-    @State private var tunnel: TunnelModel
+    /// This stack, for `OpenScreen`.
+    @State private var stack = UUID()
 
     init(hub: ActiveHub) {
         self.hub = hub
-        let store = AdminStore()
-        store.bind(hub)
+        let store = AdminStore(hub: hub)
         _store = State(initialValue: store)
-        _tunnel = State(initialValue: TunnelModel(scope: .hub, hub: hub, app: nil))
+        _nav = State(initialValue: AdminNav(store: store))
     }
 
     var body: some View {
@@ -94,8 +147,8 @@ private struct AdminTabStack: View {
                 .toolbar { DemoBadgeItem() }
                 .navigationDestination(for: AdminRoute.self) { route in
                     switch route {
-                    case .module(let id): ModuleView(id: id)
-                    case .deploy(let start): DeployView(start: start)
+                    case .module(let id): ModuleView(id: id, hub: hub, app: app)
+                    case .deploy(let start): DeployView(start: start, store: store)
                     case .alerts: AlertsView()
                     case .allowlist: AllowlistView()
                     case .audit: AuditView(hub: hub, scope: .hub)
@@ -103,87 +156,83 @@ private struct AdminTabStack: View {
                     case .resources(let tab): ResourcesView(tab: tab)
                     }
                 }
-                .sheet(item: $nav.sheet) { sheet in
-                    switch sheet {
-                    case .createFamily: CreateFamilySheet()
-                    case .family(let id): FamilySheet(accountID: id)
-                    case .kept(let id): KeptSheet(moduleID: id)
-                    }
-                }
         }
+        .sheet(item: $nav.sheet) { sheet in
+            switch sheet {
+            case .createFamily: CreateFamilySheet()
+            case .family(let account): FamilySheet(opened: account)
+            case .kept(let id): KeptSheet(moduleID: id)
+            case .remove(let module): RemoveSheet(module: module) { wipe in Task { await nav.remove(module, wipe: wipe) } }
+            case .visibility(let module): VisibilitySheet(module: module)
+            case .secrets(let module): SecretsSheet(module: module)
+            case .sessionLimit(let id, let workers): WorkersLimitSheet(moduleID: id, workers: workers)
+            case .job(let run): JobSheet(run: run)
+            case .telegram(let settings): TelegramSheet(settings: settings)
+            }
+        }
+        .errorAlert($nav.error)
         .environment(store)
         .environment(nav)
-        .environment(tunnel)
+        .environment(\.openScreen, OpenScreen(stack: stack) { if let route = $0 as? AdminRoute { nav.path.append(route) } })
+        #if DEBUG
         .task {
-            store.bind(hub)
-            #if DEBUG
+            guard !launched else { return }
             await AdminLaunch.seed(hub)
-            #endif
-            await store.refreshAll()
-            await tunnel.load()
-            #if DEBUG
-            if !launched {
-                launched = true
-                AdminLaunch.apply(to: nav)
-            }
-            #endif
+            await store.refresh()
+            launched = true
+            AdminLaunch.apply(to: nav)
         }
-        .onHubRefresh {
-            await store.refreshAll()
-            await tunnel.load()
-        }
-        // Back from «Туннель хаба»: its row shows what the page left.
-        .onChange(of: nav.path) { _, now in if now.isEmpty { Task { await tunnel.load() } } }
+        #endif
         .onChange(of: app.opensInstall, initial: true) { _, wanted in
             // Services' empty list sends the administrator here to install the first module.
             guard wanted else { return }
             app.opensInstall = false
             nav.path = [.deploy(DeployStart())]
         }
-        .task {
-            // Alerts and modules every 60 s while the tab is up (IA §1.3).
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                guard scenePhase == .active else { continue }
-                await store.refreshModules()
-                await store.refreshAlerts()
-            }
-        }
     }
 }
 
-/// A1: the families, the modules, the kept data and the system rows.
+/// A1: the families, the modules, the kept data and the system rows. The modules, the alerts and the tab's badge are read
+/// again every 60 s by the shell (`Screen.bar`): the same values, for both.
 struct AdminHome: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
-    @Environment(TunnelModel.self) private var tunnel
-
     @Environment(AppModel.self) private var app
 
     /// G6: the hub says this person is not its administrator (a role lost while the tab was open).
-    private var noAccess: Bool {
-        (store.modulesError as? HubError)?.code == .forbidden && store.modules == nil
-    }
+    private var noAccess: Bool { (hub.data.failure(.adminModules) as? HubError)?.code == .forbidden }
 
     var body: some View {
-        Group {
-            if noAccess {
-                NoAccessView { app.tab = .services }
-            } else {
-                list
+        WholeScreen(screen: .admin) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: bars
+                case .whole:
+                    if noAccess {
+                        NoAccessView { app.tab = .services }
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                    } else {
+                        familiesSection
+                        modulesSection
+                        keptSection
+                        systemSection
+                    }
+                }
             }
         }
     }
 
-    private var list: some View {
-        List {
-            familiesSection
-            modulesSection
-            keptSection
-            systemSection
-        }
-        .refreshable { await store.refreshAll() }
+    /// The tab's shape: two families and «create», the modules, the system rows.
+    @ViewBuilder private var bars: some View {
+        Section {
+            BarRows(count: 2, lines: 2)
+            BarRows(count: 1, seed: 2)
+        } header: { BarHeader() }
+        Section { BarRows(count: 5, tile: TileSize.list.side, lines: 2, seed: 1) } header: { BarHeader(seed: 1) }
+        Section { BarRows(count: 5, ends: true, seed: 3) } header: { BarHeader(seed: 2) }
     }
 
     // MARK: Семьи
@@ -192,7 +241,7 @@ struct AdminHome: View {
         Section {
             if let accounts = store.accounts {
                 ForEach(accounts) { account in
-                    Button { nav.sheet = .family(account.id) } label: {
+                    Button { nav.sheet = .family(account) } label: {
                         AdaptiveHStack(spacing: 12) {
                             IconTile(symbol: "person.2.fill", color: Color(tile: TilePalette.color(for: account.id)), size: 30)
                             VStack(alignment: .leading, spacing: 2) {
@@ -204,10 +253,8 @@ struct AdminHome: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-            } else if let error = store.accountsError {
-                CompactError(error: error) { Task { await store.refreshAccounts() } }
-            } else {
-                PlaceholderRows()
+            } else if let error = hub.data.failure(.adminAccounts) {
+                CompactError(error: error) { Task { await store.refresh() } }
             }
             Button { nav.sheet = .createFamily } label: {
                 AdaptiveHStack(spacing: 12) {
@@ -246,11 +293,11 @@ struct AdminHome: View {
                     .listRowBackground(Color.clear)
                 } else {
                     ForEach(modules) { module in
-                        NavigationLink(value: AdminRoute.module(module.id)) {
+                        ScreenLink(AdminRoute.module(module.id), screen: .adminModule(module.id)) {
                             ModuleRow(module: module, alerts: store.alerts(of: module.id))
                         }
                     }
-                    NavigationLink(value: AdminRoute.deploy(DeployStart())) {
+                    ScreenLink(AdminRoute.deploy(DeployStart()), screen: nil) {
                         HStack(spacing: 12) {
                             Image(systemName: "plus")
                                 .font(.title3.weight(.semibold))
@@ -260,10 +307,8 @@ struct AdminHome: View {
                         }
                     }
                 }
-            } else if let error = store.modulesError {
-                CompactError(error: error) { Task { await store.refreshModules() } }
-            } else {
-                PlaceholderRows()
+            } else if let error = hub.data.failure(.adminModules) {
+                CompactError(error: error) { Task { await store.refresh() } }
             }
         } header: {
             Text(L.Admin.modules)
@@ -300,7 +345,7 @@ struct AdminHome: View {
 
     private var systemSection: some View {
         Section {
-            NavigationLink(value: AdminRoute.alerts) {
+            ScreenLink(AdminRoute.alerts, screen: .alerts) {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "bell.fill", color: .red)
                     Text(L.Admin.alertsTitle)
@@ -313,14 +358,14 @@ struct AdminHome: View {
                     }
                 }
             }
-            // «Ресурсы», once the hub answered it has the page (an older hub answers 404: no row).
-            if store.resourcesOffered == true {
-                NavigationLink(value: AdminRoute.resources(.overview)) {
-                    ResourcesEntryRow(hub: store.resources, alerts: store.resourceAlerts.count)
+            // «Ресурсы», on a hub that has the page (an older hub answers 404: no row).
+            if let resources = store.resources {
+                ScreenLink(AdminRoute.resources(.overview), screen: .resources) {
+                    ResourcesEntryRow(hub: resources, alerts: store.resourceAlerts.count)
                 }
                 .accessibilityIdentifier("admin.resources")
             }
-            NavigationLink(value: AdminRoute.allowlist) {
+            ScreenLink(AdminRoute.allowlist, screen: .allowlist) {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "checklist", color: Color(tile: .green))
                     Text(L.Admin.allowlistTitle)
@@ -330,13 +375,13 @@ struct AdminHome: View {
                     }
                 }
             }
-            // The hub's tunnel, once the hub answered it (a hub without tunnels answers 404: no row).
-            if !tunnel.unsupported, let state = tunnel.state {
-                NavigationLink(value: AdminRoute.tunnel) {
-                    TunnelEntryRow(scope: .hub, phase: state.phase)
+            // The hub's tunnel (a hub without tunnels answers 404: no row).
+            if let phase = hub.data[.tunnelPhase(.hub)] {
+                ScreenLink(AdminRoute.tunnel, screen: .tunnel(.hub)) {
+                    TunnelEntryRow(scope: .hub, phase: phase)
                 }
             }
-            NavigationLink(value: AdminRoute.audit) {
+            ScreenLink(AdminRoute.audit, screen: .audit(hub: true)) {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "clock.arrow.circlepath", color: Color(tile: .teal))
                     Text(L.Family.auditHubTitle)
@@ -382,7 +427,7 @@ struct ModuleRow: View {
 /// «Ресурсы» in «Система»: the gauge on indigo, the hub's memory and CPU at the trailing edge, and a red dot with the
 /// count of resource alerts.
 struct ResourcesEntryRow: View {
-    let hub: HubResources?
+    let hub: ResourcesGlance
     let alerts: Int
 
     var body: some View {
@@ -395,9 +440,9 @@ struct ResourcesEntryRow: View {
                     Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
                     Text(verbatim: "\(alerts)").foregroundStyle(Color.secondary)
                 }
-                if let hub {
+                if let mem = hub.mem, let cpu = hub.cpu {
                     if alerts > 0 { Text(verbatim: "·").foregroundStyle(Color.secondary).accessibilityHidden(true) }
-                    Text(verbatim: "\(ResFormat.mem(hub.mem)) · \(ResFormat.cpu(hub.cpu))").foregroundStyle(Color.secondary)
+                    Text(verbatim: "\(ResFormat.mem(mem)) · \(ResFormat.cpu(cpu))").foregroundStyle(Color.secondary)
                 }
             }
             .monospacedDigit()

@@ -8,21 +8,21 @@ import UniformTypeIdentifiers
 // deployer's words; family: a row per session under its module) and the hub's «Туннели семей с ошибкой». Every card is
 // on the card grid (P1); no hyphenation anywhere (iD5).
 
-/// What a tunnel page presents over itself.
+/// What a tunnel page presents over itself, each with its own copy of what it shows.
 enum TunnelSheet: Identifiable, Hashable {
     /// T16: the QR scanner.
     case scan
     /// T09: a module's own settings.
-    case module(String)
+    case module(TunnelModule)
     /// T11: the profile.
-    case profile
+    case profile(TunnelState)
     /// Every event.
     case events
 
     var id: String {
         switch self {
         case .scan: "scan"
-        case .module(let id): "module." + id
+        case .module(let row): "module." + row.id
         case .profile: "profile"
         case .events: "events"
         }
@@ -38,38 +38,27 @@ struct TunnelPage: View {
     init(scope: TunnelScope, hub: ActiveHub, app: AppModel?) {
         self.scope = scope
         _model = State(initialValue: TunnelModel(scope: scope, hub: hub, app: app))
-        _sheet = State(initialValue: TunnelDebug.sheet)
     }
 
     var body: some View {
-        List {
-            if let state = model.state {
-                content(state)
-            } else if let error = model.loadError {
-                Section { ErrorStateView(error: error) { Task { await model.load() } } }
-            } else {
-                LoadingRows()
+        // Read more often while the deployer applies a change.
+        WholeScreen(screen: .tunnel(scope), poll: .seconds(30),
+                    live: model.needsQuickRead ? LiveRead(screen: .tunnel(scope), every: .seconds(3)) : nil) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: bars
+                case .whole: if let state = model.state { content(state) }
+                }
             }
+            .listStyle(.insetGrouped)
+            #if DEBUG
+            .task(id: phase) { if phase == .whole, let state = model.state { sheet = TunnelDebug.sheet(state) } }
+            #endif
         }
-        .listStyle(.insetGrouped)
         .noHyphenation()
         .navigationTitle(Text(scope == .family ? L.Tunnel.familyTitle : L.Tunnel.hubTitle))
         .navigationBarTitleDisplayMode(.large)
-        .refreshable { await model.load() }
-        .task {
-            await model.load()
-            // Quick reads while the deployer applies a change, a calm one every 30 s otherwise.
-            var waited: Duration = .zero
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                waited += .seconds(3)
-                if model.needsQuickRead || waited >= .seconds(30) {
-                    waited = .zero
-                    await model.load()
-                }
-            }
-        }
-        .onHubRefresh { await model.load() }
         .sheet(item: $sheet) { which in
             switch which {
             case .scan:
@@ -80,10 +69,10 @@ struct TunnelPage: View {
                     sheet = nil
                     Task { await model.upload(conf) }
                 })
-            case .module(let id):
-                TunnelModuleSheet(model: model, moduleID: id)
-            case .profile:
-                TunnelProfileSheet(model: model, replace: { kind in
+            case .module(let row):
+                TunnelModuleSheet(model: model, opened: row)
+            case .profile(let state):
+                TunnelProfileSheet(model: model, state: state, replace: { kind in
                     sheet = nil
                     startUpload(kind)
                 })
@@ -103,6 +92,23 @@ struct TunnelPage: View {
         }
     }
 
+    /// The page's shape: the intro, the status with the profile, the modules, the kill switch and the events.
+    @ViewBuilder private var bars: some View {
+        Section {} footer: {
+            VStack(alignment: .leading, spacing: 10) {
+                SkeletonBar(width: 300, height: 10)
+                SkeletonBar(width: 220, height: 10)
+            }
+        }
+        Section {
+            BarRows(count: 1, lines: 2, ends: true)
+            BarRows(count: 1, ends: true, seed: 1)
+        }
+        Section { BarRows(count: 3, lines: 2, ends: true, seed: 2) } header: { BarHeader() }
+        Section { BarRows(count: 1, tile: nil, lines: 2, ends: true, seed: 1) } header: { BarHeader(seed: 1) }
+        Section { BarRows(count: 3, tile: 20, lines: 2) } header: { BarHeader(seed: 2) }
+    }
+
     @ViewBuilder private func content(_ state: TunnelState) -> some View {
         if !state.available {
             // T08: only its card, without the intro.
@@ -115,7 +121,7 @@ struct TunnelPage: View {
             if state.profile == nil {
                 TunnelUploadCard(problems: model.problems, busy: model.uploading, choose: startUpload)
             } else {
-                TunnelStatusCard(state: state, model: model, openProfile: { sheet = .profile },
+                TunnelStatusCard(state: state, model: model, openProfile: { sheet = .profile(state) },
                                  replace: startUpload)
                 TunnelModulesSection(state: state, model: model,
                                      afterFootnote: !TunnelFootnote(state).isEmpty) { sheet = .module($0) }
@@ -350,8 +356,10 @@ struct TunnelStatusCard: View {
     var body: some View {
         let look = TunnelLook(state)
         let footnote = TunnelFootnote(state)
+        // A new profile is on its way to the hub.
+        let busy = look.busy || model.uploading
         let rows = VStack(spacing: 0) {
-            CardGridRow(leading: true, detail: true, trailing: look.busy || look.checks) {
+            CardGridRow(leading: true, detail: true, trailing: busy || look.checks) {
                 IconTile(symbol: look.symbol, color: look.tone.tileColor)
                 Text(verbatim: look.title)
                     .font(.body.weight(.semibold))
@@ -367,7 +375,7 @@ struct TunnelStatusCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if look.busy {
+                if busy {
                     ProgressView().frame(minHeight: 44)
                 } else if look.checks {
                     Button { Task { await model.check() } } label: {
@@ -480,7 +488,7 @@ struct TunnelModulesSection: View {
     let model: TunnelModel
     /// The status card above has a footnote: the header keeps 27 pt from it.
     var afterFootnote = false
-    let open: (String) -> Void
+    let open: (TunnelModule) -> Void
 
     var body: some View {
         if !state.modules.isEmpty {
@@ -488,7 +496,7 @@ struct TunnelModulesSection: View {
                 VStack(spacing: 0) {
                     ForEach(Array(state.modules.enumerated()), id: \.element.id) { i, row in
                         if i > 0 { CardSeparator() }
-                        TunnelModuleRow(row: row, scope: state.scope, model: model) { open(row.id) }
+                        TunnelModuleRow(row: row, scope: state.scope, model: model) { open(row) }
                         if state.scope == .family, row.on {
                             ForEach(Array(row.sessions.enumerated()), id: \.offset) { _, session in
                                 CardSeparator()

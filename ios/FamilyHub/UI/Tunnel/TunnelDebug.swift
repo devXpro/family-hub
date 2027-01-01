@@ -31,15 +31,15 @@ enum TunnelDebug {
         #endif
     }
 
-    /// The sheet the page opens at launch.
-    static var sheet: TunnelSheet? {
+    /// The sheet the page opens at launch, once it is drawn.
+    static func sheet(_ state: TunnelState) -> TunnelSheet? {
         guard let arg else { return nil }
         let parts = arg.split(separator: ":", maxSplits: 1).map(String.init)
         switch parts[0] {
         case "scan": return .scan
-        case "profile", "remove": return .profile
+        case "profile", "remove": return .profile(state)
         case "events": return .events
-        case "module", "confirm": return parts.count > 1 ? .module(parts[1]) : nil
+        case "module", "confirm": return state.modules.first { $0.id == parts.last }.map { .module($0) }
         default: return nil
         }
     }

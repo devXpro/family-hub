@@ -5,120 +5,130 @@ import SwiftUI
 // repository, "What's new") open in Safari through `SystemURLOpener`, never in an in-app browser.
 
 struct ModuleView: View {
-    @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AdminNav.self) private var nav
-    @Environment(AppModel.self) private var app
     let id: String
-    /// The module's sessions (its workers), when it declares any.
-    @State private var workers: WorkersModel?
+    @State private var workers: WorkersModel
 
-    @State private var confirming: AdminStore.Action?
-    @State private var removing = false
-    @State private var editingSecrets = false
-    @State private var editingVisibility = false
-    @State private var job: JobRun?
+    @State private var confirming: Confirming?
     @State private var error: (any Error)?
     @State private var checking = false
+    /// The container rows keep what they showed once.
+    @State private var keeper = RowKeeper()
+
+    /// The action a question asks about, with its own copy of the module.
+    private struct Confirming {
+        let action: AdminStore.Action
+        let module: AdminModule
+    }
+
+    init(id: String, hub: ActiveHub, app: AppModel?) {
+        self.id = id
+        _workers = State(initialValue: WorkersModel(moduleID: id, hub: hub, app: app))
+    }
 
     var body: some View {
-        Group {
-            if let module = store.module(id) {
-                page(module)
-            } else if let error = store.modulesError, store.modules == nil {
-                ErrorStateView(error: error) { Task { await store.refreshModules() } }
-            } else if store.modules == nil {
-                List { PlaceholderRows(count: 4) }
-            } else {
-                ContentUnavailableView {
-                    Label { Text(L.Admin.moduleNotFound) } icon: { Image(systemName: "questionmark.square.dashed") }
-                } actions: {
-                    Button { nav.popToRoot() } label: { Text(L.tabAdmin) }.buttonStyle(.glass)
+        WholeScreen(screen: .adminModule(id), live: LiveRead(screen: .moduleNow(id), every: .seconds(10))) { phase in
+            ScrollViewReader { proxy in
+                List {
+                    switch phase {
+                    case .blank: EmptyView()
+                    case .bars: bars
+                    case .whole: if let module = store.module(id) { rows(module) } else { notFound }
+                    }
+                }
+                .debugOpen("workers-scroll") { proxy.scrollTo("workers", anchor: .top) }
+                .debugOpen("workers-limit") {
+                    if let state = workers.workers { nav.sheet = .sessionLimit(id, state) }
+                }
+                .debugOpen("workers-stop") {
+                    Task { @MainActor in
+                        guard let first = workers.workers?.workers.first else { return }
+                        proxy.scrollTo("workers", anchor: .top)
+                        try? await Task.sleep(for: .milliseconds(700))
+                        workers.asking = first.id
+                    }
                 }
             }
         }
         .navigationTitle(Text(verbatim: store.module(id)?.name ?? ""))
         .navigationBarTitleDisplayMode(.inline)
-        .errorAlert($error)
-        .task { await store.loadRelease(id) }
-        .task(id: id) {
-            if workers?.moduleID != id { workers = WorkersModel(moduleID: id, hub: hub, app: app) }
-            await workers?.load()
+        .confirmationDialog(confirming.map { Text(confirmTitle($0.action, quoted($0.module.shownName))) } ?? Text(verbatim: ""),
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { asked in
+            Button(role: asked.action == .start ? nil : .destructive) {
+                Task { await nav.run(asked.action, asked.module) }
+            } label: {
+                Text(actionWords(asked.action))
+            }
+        } message: { asked in
+            Text(confirmText(asked.action))
         }
-        .errorAlert(Binding(get: { workers?.error }, set: { workers?.error = $0 }))
-        .debugOpen("secrets") { editingSecrets = true }
-        .debugOpen("visibility") { editingVisibility = true }
-        .debugOpen("remove") { removing = true }
-        .debugOpen("stop") { confirming = .stop }
-        .debugOpen("job") { if let m = store.module(id) { Task { await run(.stop, m) } } }
+        .errorAlert($error)
+        .errorAlert($workers.error)
+        // Asked again when another version runs; the row only changes its words.
+        .task(id: store.module(id)?.commit) { await store.loadRelease(id) }
+        .debugOpen("secrets") { nav.sheet = store.module(id).map { .secrets($0) } }
+        .debugOpen("visibility") { nav.sheet = store.module(id).map { .visibility($0) } }
+        .debugOpen("remove") { nav.sheet = store.module(id).map { .remove($0) } }
+        .debugOpen("stop") { confirm(.stop) }
+        .debugOpen("job") { if let m = store.module(id) { Task { await nav.run(.stop, m) } } }
     }
 
-    private func page(_ module: AdminModule) -> some View {
-        let name = quoted(module.shownName)
+    private func confirm(_ action: AdminStore.Action) {
+        confirming = store.module(id).map { Confirming(action: action, module: $0) }
+    }
+
+    private var notFound: some View {
+        ContentUnavailableView {
+            Label { Text(L.Admin.moduleNotFound) } icon: { Image(systemName: "questionmark.square.dashed") }
+        } actions: {
+            Button { nav.popToRoot() } label: { Text(L.tabAdmin) }.buttonStyle(.glass)
+        }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+    }
+
+    /// The page's shape: the tile with its name, the source, who uses it, and the actions.
+    @ViewBuilder private var bars: some View {
+        Section {
+            VStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: TileSize.header.radius, style: .continuous).fill(Color(.systemFill))
+                    .frame(width: TileSize.header.side, height: TileSize.header.side)
+                SkeletonBar(width: 140, height: 16)
+                SkeletonBar(width: 84, height: 22)
+                SkeletonBar(width: 190, height: 10)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        Section { BarRows(count: 1, tile: nil, lines: 2); BarRows(count: 2, tile: nil, ends: true, seed: 1) } header: { BarHeader() }
+        Section { BarRows(count: 2, ends: true, seed: 2) } header: { BarHeader(seed: 1) }
+        Section { BarRows(count: 4, seed: 3) } header: { BarHeader(seed: 2) }
+    }
+
+    @ViewBuilder private func rows(_ module: AdminModule) -> some View {
         let alerts = store.alerts(of: module.id)
-        return ScrollViewReader { proxy in List {
-            Section { header(module) }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            if module.state == .failed { Section { failedCard(module, name: name) } }
-            if !alerts.isEmpty { alertsSection(alerts) }
-            sourceSection(module)
-            accessSection(module)
-            if let workers { WorkersSection(model: workers) }
-            if store.resourcesOffered == true { ModuleResourcesSection(moduleID: module.id) }
-            manageSection(module)
-            Section {
-                Button(role: .destructive) { removing = true } label: {
-                    AdaptiveHStack(spacing: 12) {
-                        IconTile(symbol: "trash.fill", color: .red)
-                        Text(L.Admin.moduleRemove(module.shownName))
-                    }
+        Section { header(module) }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        if module.state == .failed { Section { failedCard(module, name: quoted(module.shownName)) } }
+        if !alerts.isEmpty { alertsSection(alerts) }
+        sourceSection(module)
+        accessSection(module)
+        WorkersSection(model: workers)
+        if store.resources != nil { ModuleResourcesSection(moduleID: module.id, keeper: keeper) }
+        manageSection(module)
+        Section {
+            Button(role: .destructive) { nav.sheet = .remove(module) } label: {
+                AdaptiveHStack(spacing: 12) {
+                    IconTile(symbol: "trash.fill", color: .red)
+                    Text(L.Admin.moduleRemove(module.shownName))
                 }
-            } footer: {
-                Text(L.Admin.moduleRemoveFooter)
             }
-        }
-        .debugOpen("workers-scroll") { proxy.scrollTo("workers", anchor: .top) }
-        .debugOpen("workers-limit") {
-            Task { @MainActor in
-                for _ in 0..<40 where workers?.workers == nil { try? await Task.sleep(for: .milliseconds(100)) }
-                workers?.editingLimit = true
-            }
-        }
-        .sheet(isPresented: Binding(get: { workers?.editingLimit == true }, set: { workers?.editingLimit = $0 })) {
-            if let workers, let state = workers.workers {
-                WorkersLimitSheet(current: state.limit, max: state.max) { await workers.setLimit($0) }
-            }
-        }
-        .debugOpen("workers-stop") {
-            Task { @MainActor in
-                guard let first = workers?.workers?.workers.first else { return }
-                proxy.scrollTo("workers", anchor: .top)
-                try? await Task.sleep(for: .milliseconds(700))
-                workers?.asking = first.id
-            }
-        }
-        }
-        .refreshable {
-            await workers?.load()
-            await store.refreshModules()
-            await store.refreshAlerts()
-            try? await store.refreshRelease(module.id)
-        }
-        .confirmationDialog(confirming.map { Text(confirmTitle($0, name)) } ?? Text(verbatim: ""),
-                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                            titleVisibility: .visible, presenting: confirming) { action in
-            Button(role: action == .start ? nil : .destructive) { Task { await run(action, module) } } label: {
-                Text(actionWords(action))
-            }
-        } message: { action in
-            Text(confirmText(action))
-        }
-        .sheet(isPresented: $removing) { RemoveSheet(module: module) { wipe in Task { await remove(module, wipe: wipe) } } }
-        .sheet(isPresented: $editingSecrets) { SecretsSheet(module: module) }
-        .sheet(isPresented: $editingVisibility) { VisibilitySheet(module: module) }
-        .sheet(item: $job) { run in
-            JobSheet(run: run, moduleName: module.shownName) { nav.popToRoot() }
+        } footer: {
+            Text(L.Admin.moduleRemoveFooter)
         }
     }
 
@@ -143,7 +153,7 @@ struct ModuleView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L.Admin.moduleFailedTitle(name)).font(.headline)
                 Text(L.Admin.moduleFailedText).font(.subheadline).foregroundStyle(Color.secondary)
-                Button { confirming = .start } label: { Text(L.Admin.moduleStart) }
+                Button { confirm(.start) } label: { Text(L.Admin.moduleStart) }
                     .buttonStyle(.glass).tint(.accentColor).controlSize(.small).padding(.top, 4)
             }
         }
@@ -206,7 +216,7 @@ struct ModuleView: View {
 
     private func accessSection(_ module: AdminModule) -> some View {
         Section {
-            Button { editingVisibility = true } label: {
+            Button { nav.sheet = .visibility(module) } label: {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "eye.fill", color: Color(tile: .indigo))
                     Text(L.Admin.moduleVisibility).foregroundStyle(Color.primary)
@@ -230,7 +240,7 @@ struct ModuleView: View {
     private func manageSection(_ module: AdminModule) -> some View {
         Section {
             updateRows(module)
-            Button { editingSecrets = true } label: {
+            Button { nav.sheet = .secrets(module) } label: {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "key.fill", color: Color(tile: .orange))
                     Text(L.Admin.moduleSecrets).foregroundStyle(Color.primary)
@@ -239,15 +249,15 @@ struct ModuleView: View {
                 }
             }
             if module.state.isRunning {
-                Button { confirming = .stop } label: {
+                Button { confirm(.stop) } label: {
                     HStack(spacing: 12) { IconTile(symbol: "stop.fill", color: Color(tile: .gray)); Text(L.Admin.moduleStop).foregroundStyle(Color.primary) }
                 }
             } else {
-                Button { confirming = .start } label: {
+                Button { confirm(.start) } label: {
                     HStack(spacing: 12) { IconTile(symbol: "play.fill", color: Color(tile: .green)); Text(L.Admin.moduleStart).foregroundStyle(Color.primary) }
                 }
             }
-            Button { confirming = .rollback } label: {
+            Button { confirm(.rollback) } label: {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "arrow.counterclockwise", color: Color(tile: .purple))
                     Text(L.Admin.moduleRollback).foregroundStyle(Color.primary)
@@ -258,47 +268,51 @@ struct ModuleView: View {
         }
     }
 
-    /// The update row: «Обновить: v1.0.0 → v1.1.0» with "What's new", or that the latest version runs with «Проверить
-    /// снова», or the plain «Обновить» while the deployer is asked and when it cannot tell.
+    /// The update row: «Обновить: v1.0.0 → v1.1.0», or that the latest version runs with «Проверить снова», or the plain
+    /// «Обновить» while the deployer is asked and when it cannot tell. A module that runs a release has "What's new"
+    /// under it from the first frame: the link works once the release's page is known.
     @ViewBuilder private func updateRows(_ module: AdminModule) -> some View {
-        switch UpdateLook(store.releases[module.id]) {
-        case .update(let from, let to, let url):
-            NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
-                AdaptiveHStack(spacing: 12) {
-                    IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
-                    Text(L.Admin.moduleUpdateTo(from, to))
-                }
-            }
-            if let url {
-                Button { Task { await SystemURLOpener().open(url) } } label: {
-                    HStack(spacing: 12) {
-                        Color.clear.frame(width: 30, height: 1)
-                        Text(L.Admin.moduleUpdateNews)
-                        Image(systemName: "arrow.up.right").font(.footnote)
-                    }
-                }
-            }
+        let release = store.release(module.id)
+        switch UpdateLook(release) {
+        case .update(let from, let to):
+            updateLink(module, L.Admin.moduleUpdateTo(from, to))
         case .latest(let tag, let commit):
             AdaptiveHStack(spacing: 12) {
                 IconTile(symbol: "checkmark.circle.fill", color: Color(tile: .green))
                 Text(tag.map { L.Admin.moduleUpdateLatest($0) } ?? L.Admin.moduleUpdateLatestCommit(commit))
                 Spacer(minLength: 8)
                 Button { Task { await checkAgain(module) } } label: {
-                    if checking { ProgressView() } else { Text(L.Admin.moduleUpdateCheck) }
+                    Text(L.Admin.moduleUpdateCheck).opacity(checking ? 0 : 1)
+                        .overlay { if checking { ProgressView() } }
                 }
                 .buttonStyle(.borderless)
                 .font(.subheadline)
                 .disabled(checking)
             }
         case .plain:
-            NavigationLink(value: AdminRoute.deploy(DeployStart(module: module.id))) {
-                AdaptiveHStack(spacing: 12) {
-                    IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
-                    Text(L.Admin.moduleUpdate)
-                    if store.releasesLoading.contains(module.id) {
-                        Spacer()
-                        ProgressView()
-                    }
+            updateLink(module, L.Admin.moduleUpdate, asking: store.isAskingRelease(module.id))
+        }
+        if module.tag?.isEmpty == false {
+            let url = release?.latest?.url.flatMap(webURL)
+            Button { if let url { Task { await SystemURLOpener().open(url) } } } label: {
+                HStack(spacing: 12) {
+                    Color.clear.frame(width: 30, height: 1)
+                    Text(L.Admin.moduleUpdateNews)
+                    Image(systemName: "arrow.up.right").font(.footnote)
+                }
+            }
+            .disabled(url == nil)
+        }
+    }
+
+    private func updateLink(_ module: AdminModule, _ title: LocalizedStringResource, asking: Bool = false) -> some View {
+        ScreenLink(AdminRoute.deploy(DeployStart(module: module.id)), screen: nil) {
+            AdaptiveHStack(spacing: 12) {
+                IconTile(symbol: "arrow.up.circle.fill", color: Color(tile: .blue))
+                Text(title)
+                if asking {
+                    Spacer()
+                    ProgressView()
                 }
             }
         }
@@ -332,40 +346,11 @@ struct ModuleView: View {
 
     // MARK: Actions
 
-    private func run(_ action: AdminStore.Action, _ module: AdminModule) async {
-        do {
-            let started = try await store.run(action, on: module)
-            let kind: JobKind = switch action {
-            case .start: .start
-            case .stop: .stop
-            case .rollback: .rollback
-            }
-            job = JobRun(job: started, kind: kind)
-        } catch is CancellationError {
-        } catch {
-            self.error = error
-        }
-    }
-
-    private func remove(_ module: AdminModule, wipe: Bool) async {
-        do {
-            if let started = try await store.remove(module, wipe: wipe) {
-                job = JobRun(job: started, kind: .remove)
-            } else {
-                await store.jobEnded()
-                nav.popToRoot()
-            }
-        } catch is CancellationError {
-        } catch {
-            self.error = error
-        }
-    }
-
     private func checkAgain(_ module: AdminModule) async {
         checking = true
         defer { checking = false }
         do {
-            try await store.refreshRelease(module.id, refresh: true)
+            try await store.checkRelease(module.id)
         } catch is CancellationError {
         } catch {
             self.error = error
@@ -465,8 +450,8 @@ struct VisibilitySheet: View {
                                 }
                                 .accessibilityAddTraits(chosen.contains(account.id) ? .isSelected : [])
                             }
-                        } else {
-                            PlaceholderRows()
+                        } else if let error = store.hub.data.failure(.adminAccounts) {
+                            CompactError(error: error) { Task { await store.refresh() } }
                         }
                     } header: {
                         Text(L.Admin.moduleVisibilityFamilies)
@@ -478,7 +463,6 @@ struct VisibilitySheet: View {
             }
         }
         .errorAlert($error)
-        .task { if store.accounts == nil { await store.refreshAccounts() } }
     }
 
     private func toggle(_ id: String) {

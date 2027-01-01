@@ -252,6 +252,31 @@ extension DiskKind {
     }
 }
 
+// MARK: What a page that polls keeps
+
+/// What the page keeps where it is while it is open, though its numbers cross: the rows' order and the parts that came
+/// once. Made with the page; the next time it opens everything is sorted afresh.
+final class RowKeeper {
+    private var orders: [String: [String]] = [:]
+    private var seen: Set<String> = []
+
+    /// `items` in the order `list` had before; new ones come after them, in their own order.
+    func order<Item>(_ list: String, _ items: [Item], by id: (Item) -> String) -> [Item] {
+        let byID = Dictionary(items.map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let known = orders[list] ?? []
+        // One that is gone for a moment comes back to its place.
+        let order = known + items.map(id).filter { !known.contains($0) }
+        orders[list] = order
+        return order.compactMap { byID[$0] }
+    }
+
+    /// `holds`, or that it held once.
+    func once(_ key: String, _ holds: Bool) -> Bool {
+        if holds { seen.insert(key) }
+        return seen.contains(key)
+    }
+}
+
 // MARK: Bars
 
 /// One part of a stacked bar, and of its legend.
@@ -274,9 +299,9 @@ struct BarPart: Identifiable, Equatable {
 
 enum ResBars {
     /// The memory bar: the modules by memory, the core, the rest of the server, free.
-    static func memory(_ r: ServerResources, name: (String) -> String) -> [BarPart] {
+    static func memory(_ r: ServerResources, keeper: RowKeeper, name: (String) -> String) -> [BarPart] {
         let ids = r.modules.map(\.moduleID)
-        var parts = r.modules.sorted { $0.mem > $1.mem }.map {
+        var parts = keeper.order("modules", r.modules.sorted { $0.mem > $1.mem }, by: \.moduleID).map {
             BarPart(id: $0.moduleID, name: name($0.moduleID), fill: .solid(ResPalette.color(of: $0.moduleID, among: ids)),
                     value: Double($0.mem))
         }
@@ -290,17 +315,18 @@ enum ResBars {
     }
 
     /// The CPU bar: the modules at 1 % or more each, the others merged into one striped part (when there are two or
-    /// more), the core, the rest of the server, free.
-    static func cpu(_ r: ServerResources, name: (String) -> String) -> [BarPart] {
+    /// more), the core, the rest of the server, free. One that had its own part keeps it, and so does the merged one.
+    static func cpu(_ r: ServerResources, keeper: RowKeeper, name: (String) -> String) -> [BarPart] {
         let ids = r.modules.map(\.moduleID)
-        let modules = r.modules.sorted { $0.cpu > $1.cpu }
-        let small = modules.filter { $0.cpu < 1 }
-        let shown = small.count > 1 ? modules.filter { $0.cpu >= 1 } : modules
+        let modules = keeper.order("cpu", r.modules.sorted { $0.cpu > $1.cpu }, by: \.moduleID)
+        let small = modules.filter { !keeper.once("cpu.\($0.moduleID)", $0.cpu >= 1) }
+        let merges = keeper.once("cpu", small.count > 1)
+        let shown = merges ? modules.filter { m in !small.contains { $0.moduleID == m.moduleID } } : modules
         var parts = shown.map {
             BarPart(id: $0.moduleID, name: name($0.moduleID), fill: .solid(ResPalette.color(of: $0.moduleID, among: ids)),
                     value: $0.cpu)
         }
-        if small.count > 1 {
+        if merges {
             parts.append(BarPart(id: "rest", name: String(localized: L.Res.otherModules),
                                  fill: .stripes(small.map { ResPalette.color(of: $0.moduleID, among: ids) }),
                                  value: small.reduce(0) { $0 + $1.cpu }))

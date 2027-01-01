@@ -45,23 +45,22 @@ struct TunnelSheetFrame<Content: View>: View {
 /// popover at the tapped row (T17); the home network ends no session, so it never asks.
 struct TunnelModuleSheet: View {
     let model: TunnelModel
-    let moduleID: String
+    /// The module's row as the sheet was opened on it.
+    let opened: TunnelModule
     /// The kill-switch value a tap asks about while the question is up (`.some(nil)`: the default).
     @State private var asking: Bool??
 
-    private var row: TunnelModule? { model.state?.modules.first { $0.id == moduleID } }
+    /// The row as it is now.
+    private var row: TunnelModule { model.state?.modules.first { $0.id == opened.id } ?? opened }
 
     var body: some View {
-        TunnelSheetFrame(title: Text(L.Tunnel.overrideTitle(row?.shownName ?? ""))) {
+        TunnelSheetFrame(title: Text(L.Tunnel.overrideTitle(row.shownName))) {
             List {
-                if let row {
-                    killSwitchSection(row)
-                    lanSection(row)
-                }
+                killSwitchSection(row)
+                lanSection(row)
             }
-            .disabled(model.saving.contains(moduleID))
-            // A launch-time sheet opens before the page's first read: stage once the row is there.
-            .task(id: row == nil) { await TunnelDebug.stageSheet(self.row) { asking = $0 } }
+            .disabled(model.saving.contains(opened.id))
+            .task { await TunnelDebug.stageSheet(self.row) { asking = $0 } }
         }
         .presentationDetents([.large])
     }
@@ -132,13 +131,13 @@ struct TunnelModuleSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                if model.saving.contains(row.id) {
-                    ProgressView()
-                }
+                let saving = model.saving.contains(row.id)
                 Toggle(isOn: Binding(get: { row.lan }, set: { on in
                     Task { await model.setModule(row, TunnelModuleUpdate(on: row.on, killSwitch: row.killSwitch, lan: on)) }
                 })) { Text(L.Tunnel.lanTitle) }
                     .labelsHidden()
+                    .opacity(saving ? 0 : 1)
+                    .overlay { if saving { ProgressView() } }
                     .accessibilityIdentifier("tunnel.override.lan")
             }
             .padding(.vertical, 4)
@@ -164,6 +163,8 @@ struct TunnelModuleSheet: View {
 
 struct TunnelProfileSheet: View {
     let model: TunnelModel
+    /// The state as the sheet was opened on it: it slides away as it was when the profile is removed.
+    let state: TunnelState
     let replace: (TunnelUploadKind) -> Void
     @State private var removing = TunnelDebug.asksRemove
     @Environment(\.dismiss) private var dismiss
@@ -172,7 +173,7 @@ struct TunnelProfileSheet: View {
         // Nothing to save here: only ✕.
         TunnelSheetFrame(title: Text(L.Tunnel.profileSheetTitle), done: false) {
             List {
-                if let state = model.state, let p = state.profile {
+                if let p = state.profile {
                     Section {
                         // One container, no leading column: labels at 16, values on the right edge, separators at 16.
                         VStack(spacing: 0) {
@@ -232,10 +233,7 @@ struct TunnelProfileSheet: View {
                                      message: TunnelQuestions.removeText(state),
                                      action: String(localized: L.Tunnel.removeButton)) {
                                 removing = false
-                                Task {
-                                    await model.remove()
-                                    if model.state?.profile == nil { dismiss() }
-                                }
+                                Task { await model.remove { dismiss() } }
                             } cancel: {
                                 removing = false
                             }

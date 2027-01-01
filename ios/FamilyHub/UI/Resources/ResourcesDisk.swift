@@ -21,48 +21,46 @@ private struct ResDiskLine: View {
 struct ResDiskSection: View {
     @Environment(AdminStore.self) private var store
     let disk: DiskUsage
+    @Binding var open: Set<String>
     let clean: () -> Void
-    @State private var open: Set<String> = []
 
     var body: some View {
         let d = disk
-        List {
-            Section { ResDiskLine(disk: d) }
+        Section { ResDiskLine(disk: d) }
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(L.Res.used).font(.headline)
+                    Spacer(minLength: 8)
+                    Text(L.Res.free(ResFormat.mem(d.disk.free))).font(.subheadline).foregroundStyle(.secondary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: ResFormat.mem(d.disk.used)).font(.system(size: 34, weight: .bold))
+                    Text(L.Res.of(ResFormat.mem(d.disk.total))).font(.callout).foregroundStyle(.secondary)
+                }
+                ResBar(label: String(localized: L.Res.tabDisk), parts: ResBars.disk(d), shown: { ResFormat.mem(Int($0)) })
+                    .padding(.top, 4)
+            }
+            .monospacedDigit()
+            .padding(.vertical, 6)
+        }
+        Section { reclaimCard(d) }
+        Section { hubLines(d) }
+        if !d.modules.isEmpty {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(L.Res.used).font(.headline)
-                        Spacer(minLength: 8)
-                        Text(L.Res.free(ResFormat.mem(d.disk.free))).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(verbatim: ResFormat.mem(d.disk.used)).font(.system(size: 34, weight: .bold))
-                        Text(L.Res.of(ResFormat.mem(d.disk.total))).font(.callout).foregroundStyle(.secondary)
-                    }
-                    ResBar(label: String(localized: L.Res.tabDisk), parts: ResBars.disk(d), shown: { ResFormat.mem(Int($0)) })
-                        .padding(.top, 4)
-                }
-                .monospacedDigit()
-                .padding(.vertical, 6)
+                let top = Double(d.modules.map(\.total).max() ?? 1)
+                ForEach(d.modules) { m in moduleRows(m, share: top > 0 ? Double(m.total) / top : 0) }
+            } header: {
+                Text(L.Res.modulesOnDisk)
+            } footer: {
+                Text(L.Res.modulesOnDiskFooter)
             }
-            Section { reclaimCard(d) }
-            Section { hubLines(d) }
-            if !d.modules.isEmpty {
-                Section {
-                    let top = Double(d.modules.map(\.total).max() ?? 1)
-                    ForEach(d.modules) { m in moduleRows(m, share: top > 0 ? Double(m.total) / top : 0) }
-                } header: {
-                    Text(L.Res.modulesOnDisk)
-                } footer: {
-                    Text(L.Res.modulesOnDiskFooter)
-                }
-            }
-            if !d.core.isEmpty {
-                Section {
-                    ForEach(Array(d.core.enumerated()), id: \.offset) { _, entry in coreRow(entry, d) }
-                } header: {
-                    Text(L.Res.coreOnDisk(ResFormat.mem(d.core.reduce(0) { $0 + $1.bytes }))).monospacedDigit()
-                }
+        }
+        if !d.core.isEmpty {
+            Section {
+                ForEach(Array(d.core.enumerated()), id: \.offset) { _, entry in coreRow(entry, d) }
+            } header: {
+                Text(L.Res.coreOnDisk(ResFormat.mem(d.core.reduce(0) { $0 + $1.bytes }))).monospacedDigit()
             }
         }
     }
@@ -176,7 +174,7 @@ struct ResDiskSection: View {
             HStack(spacing: 12) {
                 ModuleTileView(id: m.id, size: .list)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: ResourcesModel.name(m.id, in: store)).foregroundStyle(Color.primary).lineLimit(1)
+                    Text(verbatim: store.shownName(of: m.id)).foregroundStyle(Color.primary).lineLimit(1)
                     Text(verbatim: summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     GeometryReader { geo in
                         let width = max(8, geo.size.width * min(1, share))
@@ -254,59 +252,58 @@ struct ResDiskSection: View {
 struct ResFamiliesSection: View {
     @Environment(AdminStore.self) private var store
     let disk: DiskUsage
+    let keeper: RowKeeper
 
     var body: some View {
         let d = disk
-        let name = { ResourcesModel.name($0, in: store) }
+        let name = { store.shownName(of: $0) }
         let top = Double(d.families.items.map(\.bytes).max() ?? 1)
         let ids = d.modules.map(\.id) + d.families.items.flatMap { $0.modules.map(\.id) }
-        List {
-            Section { ResDiskLine(disk: d) }
-            Section {
-                if d.families.items.isEmpty {
-                    Text(L.Res.familiesEmpty).foregroundStyle(.secondary)
-                }
-                ForEach(d.families.items.sorted { $0.bytes > $1.bytes }) { family in
-                    HStack(alignment: .top, spacing: 12) {
-                        IconTile(symbol: "person.2.fill", color: Color(tile: TilePalette.color(for: family.familyID)))
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(verbatim: family.name).lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(verbatim: ResFormat.mem(family.bytes)).fontWeight(.semibold)
-                            }
-                            familyBar(family, width: top > 0 ? Double(family.bytes) / top : 0, ids: ids)
-                            Text(verbatim: ResFamilies.summary(family, name: name))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .monospacedDigit()
-                    .accessibilityElement(children: .combine)
-                }
+        Section { ResDiskLine(disk: d) }
+        Section {
+            if d.families.items.isEmpty {
+                Text(L.Res.familiesEmpty).foregroundStyle(.secondary)
+            }
+            ForEach(keeper.order("families", d.families.items.sorted { $0.bytes > $1.bytes }, by: \.familyID)) { family in
                 HStack(alignment: .top, spacing: 12) {
-                    ResSwatch(fill: .solid(ResPalette.other))
-                        .frame(width: 30, height: 30)
-                        .background(ResPalette.free, in: .rect(cornerRadius: 7, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
+                    IconTile(symbol: "person.2.fill", color: Color(tile: TilePalette.color(for: family.familyID)))
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(L.Res.shared)
+                            Text(verbatim: family.name).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(verbatim: ResFormat.mem(d.families.shared)).fontWeight(.semibold).monospacedDigit()
+                            Text(verbatim: ResFormat.mem(family.bytes)).fontWeight(.semibold)
                         }
-                        Text(L.Res.sharedSub).font(.subheadline).foregroundStyle(.secondary)
+                        familyBar(family, width: top > 0 ? Double(family.bytes) / top : 0, ids: ids)
+                        Text(verbatim: ResFamilies.summary(family, name: name))
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                .monospacedDigit()
                 .accessibilityElement(children: .combine)
-            } header: {
-                Text(L.Res.familiesHeader)
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !d.families.notReporting.isEmpty {
-                        Text(L.Res.notReporting(d.families.notReporting.map(name).joined(separator: ", ")))
-                            .accessibilityIdentifier("res.notReporting")
+            }
+            HStack(alignment: .top, spacing: 12) {
+                ResSwatch(fill: .solid(ResPalette.other))
+                    .frame(width: 30, height: 30)
+                    .background(ResPalette.free, in: .rect(cornerRadius: 7, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(L.Res.shared)
+                        Spacer(minLength: 8)
+                        Text(verbatim: ResFormat.mem(d.families.shared)).fontWeight(.semibold).monospacedDigit()
                     }
-                    Text(L.Res.familiesFooter)
+                    Text(L.Res.sharedSub).font(.subheadline).foregroundStyle(.secondary)
                 }
+            }
+            .accessibilityElement(children: .combine)
+        } header: {
+            Text(L.Res.familiesHeader)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if !d.families.notReporting.isEmpty {
+                    Text(L.Res.notReporting(d.families.notReporting.map(name).joined(separator: ", ")))
+                        .accessibilityIdentifier("res.notReporting")
+                }
+                Text(L.Res.familiesFooter)
             }
         }
     }
@@ -332,28 +329,15 @@ struct ResFamiliesSection: View {
 // MARK: The clean sheet
 
 /// «Освободить ≈ 18 ГБ?» (A-p-6): what goes with sizes and the sum, what stays, «Освободить» with Face ID, then the
-/// job's progress in place and «Готово». Closing never stops the job; the disk is read again when the sheet goes.
+/// job's progress in place and «Готово». Closing never stops the job; the card behind it follows the job (`CleanFlow`).
 struct CleanSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(ActiveHub.self) private var hub
     let disk: DiskUsage
-    let onClose: () -> Void
     @State private var flow: CleanFlow
-    @State private var job: JobModel?
 
-    init(disk: DiskUsage, job: String?, onClose: @escaping () -> Void) {
+    init(disk: DiskUsage, hub: ActiveHub, job: String?) {
         self.disk = disk
-        self.onClose = onClose
-        let flow = CleanFlow(job: job)
-        _flow = State(initialValue: flow)
-        _job = State(initialValue: job.map { Self.follow($0, flow) })
-    }
-
-    /// The job's model, telling the flow when it ends.
-    private static func follow(_ id: String, _ flow: CleanFlow) -> JobModel {
-        let model = JobModel(id: id)
-        model.onEnd = { ended in flow.ended(ended) }
-        return model
+        _flow = State(initialValue: CleanFlow(hub: hub, job: job))
     }
 
     private var size: String { ResFormat.approx(disk.reclaimable.total) }
@@ -361,23 +345,21 @@ struct CleanSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                switch flow.phase {
-                case .confirm, .starting: question
-                case .running, .done, .failed:
-                    if let job {
-                        JobProgressView(model: job, kind: .clean, moduleName: "", doneText: L.Res.cleanDone)
-                            .pinnedBottomBar {
-                                if flow.phase == .done {
-                                    BottomBar {
-                                        PrimaryButton(title: L.Admin.done) { dismiss() }
-                                            .accessibilityIdentifier("res.clean.done")
-                                    }
+                if let job = flow.job {
+                    JobProgressView(model: job, kind: .clean, moduleName: "", doneText: L.Res.cleanDone)
+                        .pinnedBottomBar {
+                            if job.outcome == .succeeded {
+                                BottomBar {
+                                    PrimaryButton(title: L.Admin.done) { dismiss() }
+                                        .accessibilityIdentifier("res.clean.done")
                                 }
                             }
-                    }
+                        }
+                } else {
+                    question
                 }
             }
-            .navigationTitle(Text(title))
+            .navigationTitle(Text(flow.job == nil ? L.Res.cleanTitle(size) : L.Res.jobTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -387,17 +369,6 @@ struct CleanSheet: View {
         }
         .interactiveDismissDisabled(flow.busy)
         .presentationDetents([.large])
-        .onChange(of: flow.phase) { _, phase in
-            if case .running(let id) = phase, job?.id != id { job = Self.follow(id, flow) }
-        }
-        .onDisappear(perform: onClose)
-    }
-
-    private var title: LocalizedStringResource {
-        switch flow.phase {
-        case .confirm, .starting: L.Res.cleanTitle(size)
-        default: L.Res.jobTitle
-        }
     }
 
     private var question: some View {
@@ -437,7 +408,7 @@ struct CleanSheet: View {
         .pinnedBottomBar {
             BottomBar {
                 PrimaryButton(title: L.Res.cleanButton, symbol: "faceid", busy: flow.busy) {
-                    Task { await flow.start(on: hub, size: size) }
+                    Task { await flow.start(size: size) }
                 }
                 .accessibilityIdentifier("res.clean.go")
                 Button(role: .cancel) { dismiss() } label: { Text(L.cancel).frame(maxWidth: .infinity, minHeight: 30) }

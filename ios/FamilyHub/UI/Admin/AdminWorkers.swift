@@ -16,17 +16,11 @@ final class WorkersModel {
     private let hub: ActiveHub
     private weak var app: AppModel?
 
-    /// Nil before the first answer, and for a module that declares no workers (`declares` is false then).
-    private(set) var workers: AdminWorkers?
-    /// The module declares no workers (404): the section is not drawn.
-    private(set) var declares = true
     var error: (any Error)?
     /// The session whose stop is being asked.
     var asking: String?
     /// The stop waiting for the step-up and the hub.
     private(set) var stopping: String?
-    /// The limit's sheet is up.
-    var editingLimit = false
 
     init(moduleID: String, hub: ActiveHub, app: AppModel?) {
         self.moduleID = moduleID
@@ -34,21 +28,12 @@ final class WorkersModel {
         self.app = app
     }
 
-    func load() async {
-        do {
-            let fresh = try await hub.call { [moduleID] in try await $0.adminWorkers(moduleID: moduleID) }
-            declares = true
-            if fresh != workers { workers = fresh }
-        } catch is CancellationError {
-        } catch let error as HubError where error.code == .notFound {
-            declares = false
-            workers = nil
-        } catch let error as HubError where error.isConnectivity {
-            // The connection banner says it; what is on screen stays.
-        } catch {
-            if workers == nil { declares = false }
-        }
-    }
+    /// Nil for a module that declares no workers (404): the section is not drawn.
+    var workers: AdminWorkers? { hub.data[.workers(moduleID)] }
+    /// The sessions could not be read (the hub knows they exist: a module without them answers 404).
+    var loadError: (any Error)? { hub.data.failure(.workers(moduleID)) }
+
+    func load() async { await hub.data.refresh(.adminModule(moduleID), maxAge: .zero) }
 
     /// «Остановить сессию» of the question: the step-up, then the stop; the hub stops it within its grace.
     func stop(_ worker: AdminWorker) async {
@@ -59,40 +44,26 @@ final class WorkersModel {
             try await hub.call(stepUp: L.Admin.stepUpStopSession(worker.person)) { [moduleID] in
                 try await $0.stopWorker(moduleID: moduleID, id: worker.id)
             }
+            await load()
             app?.showToast(L.Admin.sessionStopToast)
-            await load()
         } catch is CancellationError {
         } catch {
-            self.error = error
             await load()
-        }
-    }
-
-    /// The limit's sheet saved a new value: the step-up, then the hub's answer replaces the view. False when it did
-    /// not happen (the sheet stays).
-    func setLimit(_ limit: Int) async -> Bool {
-        do {
-            let fresh = try await hub.call(stepUp: L.Admin.stepUpSessionLimit) { [moduleID] in
-                try await $0.setWorkerLimit(moduleID: moduleID, limit: limit)
-            }
-            workers = fresh
-            return true
-        } catch is CancellationError {
-            return false
-        } catch {
             self.error = error
-            return false
         }
     }
 }
 
 struct WorkersSection: View {
     let model: WorkersModel
+    @Environment(AdminNav.self) private var nav
 
     var body: some View {
-        if model.declares, let workers = model.workers {
+        if let workers = model.workers {
             Section {
-                LimitRow(workers: workers, column: !workers.workers.isEmpty) { model.editingLimit = true }
+                LimitRow(workers: workers, column: !workers.workers.isEmpty) {
+                    nav.sheet = .sessionLimit(model.moduleID, workers)
+                }
                     .id("workers")
                 if workers.workers.isEmpty {
                     Text(L.Admin.sessionsEmpty)
@@ -108,6 +79,8 @@ struct WorkersSection: View {
             } footer: {
                 Text(L.Admin.sessionsFooter(workers.max)).noHyphenation()
             }
+        } else if let error = model.loadError {
+            Section { CompactError(error: error) { Task { await model.load() } } } header: { Text(L.Admin.sessionsHeader) }
         }
     }
 }
@@ -226,25 +199,26 @@ struct WorkerRow: View {
 /// WA2: «Сессий одновременно» as a checkmark list «1 сессия … 4 сессии»; ✕ closes, ✓ saves with the step-up and stays
 /// off until another value is ticked. Opaque.
 struct WorkersLimitSheet: View {
-    let current: Int
-    let max: Int
-    let save: (Int) async -> Bool
+    let moduleID: String
+    /// The sessions as the sheet was opened on them.
+    let workers: AdminWorkers
     @State private var picked: Int
     @State private var saving = false
+    @State private var error: (any Error)?
+    @Environment(ActiveHub.self) private var hub
     @Environment(\.dismiss) private var dismiss
 
-    init(current: Int, max: Int, save: @escaping (Int) async -> Bool) {
-        self.current = current
-        self.max = max
-        self.save = save
-        _picked = State(initialValue: current)
+    init(moduleID: String, workers: AdminWorkers) {
+        self.moduleID = moduleID
+        self.workers = workers
+        _picked = State(initialValue: workers.limit)
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(1...Swift.max(max, 1), id: \.self) { n in
+                    ForEach(1...max(workers.max, 1), id: \.self) { n in
                         Button { picked = n } label: {
                             HStack {
                                 Text(L.Admin.sessionsCount(n)).foregroundStyle(Color.primary)
@@ -263,7 +237,7 @@ struct WorkersLimitSheet: View {
                         .accessibilityIdentifier("workers.limit.\(n)")
                     }
                 } footer: {
-                    Text(L.Admin.sessionsSheetFooter(max)).noHyphenation()
+                    Text(L.Admin.sessionsSheetFooter(workers.max)).noHyphenation()
                 }
             }
             .disabled(saving)
@@ -274,19 +248,30 @@ struct WorkersLimitSheet: View {
                     Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("workers.limit.close")
                 }
-                SheetConfirmItem(enabled: picked != current, busy: saving, label: String(localized: L.Services.save),
+                SheetConfirmItem(enabled: picked != workers.limit, busy: saving, label: String(localized: L.Services.save),
                                  id: "workers.limit.save") {
-                    Task {
-                        saving = true
-                        let done = await save(picked)
-                        saving = false
-                        if done { dismiss() }
-                    }
+                    Task { await save() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(.systemGroupedBackground))
         .interactiveDismissDisabled(saving)
+        .errorAlert($error)
+    }
+
+    /// The step-up, then the hub's answer is the page's new state; the sheet stays when it did not happen.
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        do {
+            hub.data.set(.workers(moduleID), try await hub.call(stepUp: L.Admin.stepUpSessionLimit) {
+                try await $0.setWorkerLimit(moduleID: moduleID, limit: picked)
+            })
+            dismiss()
+        } catch is CancellationError {
+        } catch {
+            self.error = error
+        }
     }
 }

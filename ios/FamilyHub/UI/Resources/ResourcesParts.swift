@@ -170,6 +170,8 @@ struct ResSparkline: View {
 /// peak of the hour, the builder's cache.
 struct ResContainerRow: View {
     let container: ResourceContainer
+    /// A chart or a peak that was there once stays: the row does not change its height every few seconds.
+    let keeper: RowKeeper
     var now: Date = .now
 
     var body: some View {
@@ -191,7 +193,7 @@ struct ResContainerRow: View {
                 if let share = container.limitShare {
                     meter(share: share, level: level)
                 }
-                if let line = container.sparkline {
+                if keeper.once("line.\(container.name)", container.sparkline != nil), let line = container.history?.mem, line.count > 1 {
                     ResSparkline(values: line, color: level.fill)
                 }
                 FlowLayout(spacing: 4) {
@@ -202,7 +204,7 @@ struct ResContainerRow: View {
                 .font(.footnote)
                 .monospacedDigit()
                 ResLevelWords(level: level)
-                if let peak = container.shownPeak {
+                if keeper.once("peak.\(container.name)", container.shownPeak != nil), let peak = container.peakMem1h {
                     Text(L.Res.peak(ResFormat.mem(peak))).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                 }
                 if container.role == .builder, container.memCache > 0 {

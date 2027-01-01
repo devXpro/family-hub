@@ -39,8 +39,8 @@ func releaseName(_ ref: ReleaseRef) -> String {
 enum UpdateLook: Equatable {
     /// The deployer is still asked, or cannot tell: the plain «Обновить».
     case plain
-    /// «Обновить: from → to», and the release's page when it has one.
-    case update(from: String, to: String, url: URL?)
+    /// «Обновить: from → to».
+    case update(from: String, to: String)
     /// The latest version runs: by its tag, else by its commit.
     case latest(tag: String?, commit: String)
 
@@ -50,8 +50,7 @@ enum UpdateLook: Equatable {
             return
         }
         if release.update {
-            self = .update(from: releaseName(release.installed), to: releaseName(latest),
-                           url: latest.url.flatMap { $0.isEmpty ? nil : webURL($0) })
+            self = .update(from: releaseName(release.installed), to: releaseName(latest))
         } else {
             let tag = release.installed.tag
             self = .latest(tag: tag?.isEmpty == false ? tag : nil, commit: abbrevCommit(release.installed.commit))

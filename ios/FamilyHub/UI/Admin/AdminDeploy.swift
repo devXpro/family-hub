@@ -14,11 +14,10 @@ final class DeployModel {
     }
 
     enum Phase {
-        /// An update asks the deployer which release is the latest.
-        case waiting
         /// «Репозиторий» and «Ветка, тег или коммит».
         case source
-        /// The deployer reads the repo; it can take minutes, so there is no timeout.
+        /// The deployer reads the repo; it can take minutes, so there is no timeout. An update begins here: first the
+        /// deployer is asked which release is the latest.
         case planning
         case plan(PlanResponse)
         case planFailed(any Error)
@@ -26,7 +25,10 @@ final class DeployModel {
     }
 
     let start: DeployStart
-    private(set) var phase: Phase = .waiting
+    /// The module this page updates, as it was when the page opened; nil for a new one, or one that is not installed (a
+    /// kept one installed again stays an install when its job has ended).
+    private(set) var updating: AdminModule?
+    private(set) var phase: Phase
     private(set) var source: Source?
     private(set) var planStartedAt = Date()
     private(set) var busy = false
@@ -45,7 +47,8 @@ final class DeployModel {
     private(set) var jobModel: JobModel?
     private(set) var jobModuleID = ""
     private(set) var jobModuleName = ""
-    private(set) var jobEnd: JobState?
+    /// The job replaces a version that runs.
+    private(set) var jobUpdates = false
 
     private let hub: ActiveHub
     private let store: AdminStore
@@ -55,10 +58,11 @@ final class DeployModel {
         self.start = start
         self.hub = hub
         self.store = store
+        let updating = start.module.flatMap { store.module($0) }
+        self.updating = updating
+        let asks = start.repo != nil || updating != nil || (start.module != nil && store.modules == nil)
+        phase = asks ? .planning : .source
     }
-
-    /// The module this page updates (nil for a new one, or one that is not installed).
-    var current: AdminModule? { start.module.flatMap { store.module($0) } }
 
     /// The module the plan would replace.
     func target(of plan: PlanResponse) -> AdminModule? { store.module(plan.manifest.id) }
@@ -83,14 +87,16 @@ final class DeployModel {
             phase = .source
             return
         }
-        if store.modules == nil { await store.refreshModules() }
-        guard let module = store.module(id) else {
+        if store.modules == nil {
+            await store.refresh()
+            updating = store.module(id)
+        }
+        guard let module = updating else {
             phase = .source
             return
         }
-        phase = .waiting
         await store.loadRelease(id)
-        if let ref = updateRef(store.releases[id]) {
+        if let ref = updateRef(store.release(id)) {
             await plan(Source(repo: module.repo, ref: ref))
         } else {
             repo = module.repo
@@ -183,16 +189,11 @@ final class DeployModel {
                 try await $0.deploy(moduleID: manifest.id, request)
             }
             let model = JobModel(job)
-            model.onEnd = { [weak self] ended in
-                guard let self else { return }
-                await self.store.jobEnded()
-                await self.hub.refreshBadges()
-                self.jobEnd = ended.state
-            }
+            model.onEnd = { [store] _ in await store.jobEnded(on: manifest.id) }
             jobModel = model
             jobModuleID = manifest.id
             jobModuleName = manifest.name.isEmpty ? manifest.id : manifest.name
-            jobEnd = nil
+            jobUpdates = exists
             phase = .job
         } catch is CancellationError {
         } catch {
@@ -210,36 +211,23 @@ final class DeployModel {
 // MARK: The view
 
 struct DeployView: View {
-    @Environment(ActiveHub.self) private var hub
-    @Environment(AdminStore.self) private var store
-    @Environment(AdminNav.self) private var nav
-    let start: DeployStart
-    @State private var model: DeployModel?
+    @State private var model: DeployModel
+    @State private var begun = false
 
-    var body: some View {
-        Group {
-            if let model {
-                DeployContent(model: model)
-            } else {
-                Color.clear
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(title)
-        .task {
-            guard model == nil else { return }
-            let model = DeployModel(start: start, hub: hub, store: store)
-            self.model = model
-            await model.begin()
-        }
-        .onDisappear { model?.cancel() }
+    init(start: DeployStart, store: AdminStore) {
+        _model = State(initialValue: DeployModel(start: start, hub: store.hub, store: store))
     }
 
-    private var title: Text {
-        if let current = model?.current ?? start.module.flatMap({ store.module($0) }) {
-            return Text(L.Admin.deployUpdateTitle(quoted(current.shownName)))
-        }
-        return Text(L.Admin.deployTitle)
+    var body: some View {
+        DeployContent(model: model)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(Text(model.updating.map { L.Admin.deployUpdateTitle(quoted($0.shownName)) } ?? L.Admin.deployTitle))
+            .task {
+                guard !begun else { return }
+                begun = true
+                await model.begin()
+            }
+            .onDisappear { model.cancel() }
     }
 }
 
@@ -251,9 +239,8 @@ private struct DeployContent: View {
     var body: some View {
         Group {
             switch model.phase {
-            case .waiting: List { PlaceholderRows(count: 3) }
             case .source: SourceForm(model: model)
-            case .planning: PlanningView(source: model.source, since: model.planStartedAt)
+            case .planning: PlanningView(source: model.source.map { "\($0.repo)@\($0.ref)" } ?? model.updating?.repo ?? "", since: model.planStartedAt)
             case .planFailed(let error):
                 ErrorStateView(error: error) { Task { await model.retryPlan() } }
                     .pinnedBottomBar {
@@ -322,16 +309,15 @@ private struct SourceForm: View {
 // MARK: Planning
 
 private struct PlanningView: View {
-    let source: DeployModel.Source?
+    /// The repo, with its ref once it is known.
+    let source: String
     let since: Date
 
     var body: some View {
         VStack(spacing: 16) {
             ProgressView().controlSize(.large)
             Text(L.Admin.deployPlanning).font(.headline).multilineTextAlignment(.center)
-            if let source {
-                Text(verbatim: "\(source.repo)@\(source.ref)").font(.footnote.monospaced()).foregroundStyle(Color.secondary)
-            }
+            Text(verbatim: source).font(.footnote.monospaced()).foregroundStyle(Color.secondary)
             TimelineView(.periodic(from: since, by: 1)) { context in
                 let seconds = max(0, Int(context.date.timeIntervalSince(since)))
                 Text(verbatim: Self.clock(seconds) + (seconds >= 10 ? " · " + String(localized: L.Admin.deployPlanningSlow) : ""))
@@ -419,7 +405,7 @@ private struct PlanView: View {
                     Text(target != nil ? L.Admin.deploySecretsUpdate : L.Admin.deploySecretsNew)
                 }
             }
-            if let updating = model.start.module, manifest.id != updating, model.current != nil {
+            if let updating = model.updating, manifest.id != updating.id {
                 Section { Text(L.Admin.deployOtherID(manifest.id)).font(.footnote).foregroundStyle(Color.warningText) }
             }
         }
@@ -457,7 +443,7 @@ private struct PlanView: View {
                 Text(verbatim: manifest.description).font(.subheadline).foregroundStyle(Color.secondary).multilineTextAlignment(.center)
             }
             if let target, !plan.commit.isEmpty {
-                let from = [store.releases[target.id]?.installed.tag, target.tag].compactMap { $0 }.first { !$0.isEmpty }
+                let from = [store.release(target.id)?.installed.tag, target.tag].compactMap { $0 }.first { !$0.isEmpty }
                     ?? abbrevCommit(target.commit)
                 let to = plan.tag.flatMap { $0.isEmpty ? nil : $0 } ?? abbrevCommit(plan.commit)
                 if installed {
@@ -530,19 +516,18 @@ private struct JobStepView: View {
     var body: some View {
         if let jobModel = model.jobModel {
             let name = quoted(model.jobModuleName)
-            let updating = model.start.module != nil && model.current != nil
             JobProgressView(model: jobModel, kind: .deploy, moduleName: name,
-                            doneText: updating ? L.Admin.deployJobUpdated(name) : L.Admin.deployJobInstalled(name))
+                            doneText: model.jobUpdates ? L.Admin.deployJobUpdated(name) : L.Admin.deployJobInstalled(name))
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if model.jobEnd != .succeeded {
-                        Text(updating ? L.Admin.deployJobUpdating(name) : L.Admin.deployJobInstalling(name))
+                    if jobModel.outcome != .succeeded {
+                        Text(model.jobUpdates ? L.Admin.deployJobUpdating(name) : L.Admin.deployJobInstalling(name))
                             .font(.subheadline).foregroundStyle(Color.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20).padding(.vertical, 8)
                     }
                 }
                 .pinnedBottomBar {
-                    if let end = model.jobEnd {
+                    if let end = jobModel.outcome {
                         BottomBar {
                             if end == .succeeded {
                                 PrimaryButton(title: L.Admin.deployJobOpen) { nav.replaceTop(with: .module(model.jobModuleID)) }

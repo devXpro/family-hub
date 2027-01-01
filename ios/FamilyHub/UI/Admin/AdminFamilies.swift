@@ -122,36 +122,42 @@ struct FamilySheet: View {
     @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
     @Environment(AppModel.self) private var app
-    let accountID: String
+    /// The family as the sheet was opened on it.
+    let opened: AdminAccount
     @State private var typed = ""
     @State private var busy = false
     @State private var error: (any Error)?
-    @State private var recovering: AdminOwner?
+    /// The owner's recovery in its own sheet.
+    @State private var recovery: RecoveryModel?
     @State private var revoking: AdminOwner?
 
-    private var account: AdminAccount? { store.accounts?.first { $0.id == accountID } }
+    /// The family as it is now.
+    private var account: AdminAccount { store.accounts?.first { $0.id == opened.id } ?? opened }
+
+    /// The recovery's link was just made.
+    private var linkMade: Bool { if case .link = recovery?.phase { true } else { false } }
 
     var body: some View {
-        SheetFrame(title: Text(verbatim: account?.name ?? ""), done: true) {
-            if let account {
-                content(account)
-            } else {
-                Color.clear
-            }
-        }
+        SheetFrame(title: Text(verbatim: account.name), done: true) { content(account) }
         .errorAlert($error)
-        .debugOpen("recovery") { recovering = account?.owners?.first }
-        .sheet(item: $recovering) { owner in
-            RecoverySheet(model: RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub,
-                                               live: owner.recovery.link)) {
-                Task { await store.refreshAccounts() }
+        .debugOpen("recovery") { if let owner = account.owners?.first { recover(owner) } }
+        .sheet(isPresented: Binding(get: { recovery != nil }, set: { if !$0 { recovery = nil } })) {
+            if let recovery {
+                RecoverySheet(model: recovery) { Task { await store.refresh() } }
             }
         }
+        // The row behind the sheet says it before the sheet closes.
+        .onChange(of: linkMade) { _, made in if made { Task { await store.refresh() } } }
         .confirmationDialog(revoking.map { String(localized: L.Admin.recoveryRevokeConfirm($0.name)) } ?? "",
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
                             titleVisibility: .visible, presenting: revoking) { owner in
             Button(role: .destructive) { Task { await revoke(owner) } } label: { Text(L.Admin.recoveryRevoke) }
         }
+    }
+
+    private func recover(_ owner: AdminOwner) {
+        recovery = RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub,
+                                 live: owner.recovery.link)
     }
 
     private func content(_ account: AdminAccount) -> some View {
@@ -180,7 +186,7 @@ struct FamilySheet: View {
         Section {
             ForEach(owners) { owner in
                 HStack(spacing: 8) {
-                    Button { recovering = owner } label: {
+                    Button { recover(owner) } label: {
                         AdaptiveHStack(spacing: 12) {
                             AvatarView(id: owner.id, name: owner.name)
                             VStack(alignment: .leading, spacing: 2) {
@@ -230,9 +236,8 @@ struct FamilySheet: View {
         busy = true
         defer { busy = false }
         do {
-            try await store.deleteFamily(account, typed: typed.trimmingCharacters(in: .whitespaces))
+            try await store.deleteFamily(account, typed: typed.trimmingCharacters(in: .whitespaces)) { dismiss() }
             app.showToast(L.Admin.familyDeleted(quoted(account.name)), haptic: .warning)
-            dismiss()
         } catch is CancellationError {
         } catch {
             self.error = error
@@ -261,22 +266,20 @@ struct KeptSheet: View {
     @State private var typed = ""
     @State private var busy = false
     @State private var error: (any Error)?
-    @State private var job: Job?
-    @State private var model: JobModel?
-    @State private var succeeded = false
+    @State private var job: JobModel?
 
     var body: some View {
         let name = quoted(moduleID)
         SheetFrame(title: Text(L.Admin.keptWipeTitle(name)), cancel: job == nil) {
-            if let job, let model {
-                JobProgressView(model: model, kind: .wipe, moduleName: name)
+            if let job {
+                JobProgressView(model: job, kind: .wipe, moduleName: name)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(Text(L.close))
                         }
                     }
                     .pinnedBottomBar {
-                        if succeeded { BottomBar { PrimaryButton(title: L.Admin.done) { dismiss() } } }
+                        if job.outcome == .succeeded { BottomBar { PrimaryButton(title: L.Admin.done) { dismiss() } } }
                     }
                     .id(job.id)
             } else {
@@ -332,19 +335,15 @@ struct KeptSheet: View {
             if let started = try await store.wipeKept(moduleID, typed: typed.trimmingCharacters(in: .whitespaces)) {
                 let model = JobModel(started)
                 model.onEnd = { ended in
-                    await store.jobEnded()
-                    if ended.state == .succeeded {
-                        succeeded = true
-                        app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning)
-                    }
+                    await store.jobEnded(on: moduleID)
+                    if ended.state == .succeeded { app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning) }
                 }
-                self.model = model
-                job = started
+                job = model
             } else {
                 // Nothing was kept any more: the families are free at once.
-                await store.jobEnded()
-                app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning)
                 dismiss()
+                await store.jobEnded(on: moduleID)
+                app.showToast(L.Admin.keptWiped(quoted(moduleID)), haptic: .warning)
             }
         } catch is CancellationError {
         } catch {

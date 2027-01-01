@@ -3,7 +3,8 @@ import HubKit
 import Observation
 
 // The tunnel card's state and writes (DESIGN.md §8.12) for one scope: the family owner's «Интернет семьи» or the
-// superadmin's «Туннель хаба». Every write answers the whole state, which replaces the view's. Upload, removal, a
+// superadmin's «Туннель хаба». The state is the hub's data (`Screen.tunnel`), shared with the row that opens the page; every
+// write answers the whole state, which replaces it. Upload, removal, a
 // broken family tunnel's removal and opening a module's home network ask for the step-up (`ActiveHub.call(stepUp:)`
 // runs the Face ID step when the hub answers `step_up_required` and sends the request again).
 
@@ -15,11 +16,7 @@ final class TunnelModel {
     private weak var app: AppModel?
 
     /// Nil before the first answer.
-    private(set) var state: TunnelState?
-    /// The hub answers 404 (no tunnel routes): the entry row is not drawn.
-    private(set) var unsupported = false
-    /// The first read failed (the page shows the error in place).
-    private(set) var loadError: (any Error)?
+    var state: TunnelState? { hub.data[.tunnel(scope)] }
     /// A write's failure, for the alert.
     var error: (any Error)?
     /// One of the card's own messages, for the alert (no hub error behind it).
@@ -47,22 +44,12 @@ final class TunnelModel {
         return !state.applied || state.phase == .applying
     }
 
-    func load() async {
-        do {
-            let fresh = try await hub.call { [scope] in try await $0.tunnel(scope) }
-            unsupported = false
-            loadError = nil
-            if fresh != state { state = fresh }
-        } catch is CancellationError {
-        } catch let error as HubError where error.code == .notFound {
-            unsupported = true
-            state = nil
-        } catch let error as HubError where error.isConnectivity {
-            // The connection banner says it; what is on screen stays.
-            if state == nil { loadError = error }
-        } catch {
-            if state == nil { loadError = error }
-        }
+    func load() async { await hub.data.refresh(.tunnel(scope), maxAge: .zero) }
+
+    /// A write's answer: the page and the row that leads to it say the same.
+    private func show(_ fresh: TunnelState) {
+        hub.data.set(.tunnel(scope), fresh)
+        hub.data.set(.tunnelPhase(scope), fresh.phase)
     }
 
     /// The text of a .conf, from a file or a QR code. True when the hub took it.
@@ -75,7 +62,7 @@ final class TunnelModel {
                 try await $0.uploadTunnelProfile(scope, conf: conf)
             }
             problems = nil
-            state = fresh
+            show(fresh)
             return true
         } catch is CancellationError {
             return false
@@ -94,12 +81,14 @@ final class TunnelModel {
         notice = String(localized: L.Tunnel.fileUnreadable)
     }
 
-    func remove() async {
+    /// «Удалить профиль»: `removed` runs before the state is read again: the sheet of a profile that is gone closes first.
+    func remove(removed: () -> Void = {}) async {
         removing = true
         defer { removing = false }
         do {
             try await hub.call(stepUp: L.Tunnel.stepUpRemove) { [scope] in try await $0.removeTunnel(scope) }
             problems = nil
+            removed()
             await load()
         } catch is CancellationError {
         } catch {
@@ -111,11 +100,11 @@ final class TunnelModel {
         savingKillSwitch = true
         defer { savingKillSwitch = false }
         do {
-            state = try await hub.call { [scope] in try await $0.setTunnelKillSwitch(scope, on: on) }
+            show(try await hub.call { [scope] in try await $0.setTunnelKillSwitch(scope, on: on) })
         } catch is CancellationError {
         } catch {
-            self.error = error
             await load()
+            self.error = error
         }
     }
 
@@ -126,15 +115,15 @@ final class TunnelModel {
         let name = row.shownName
         let action = scope == .family ? L.Tunnel.stepUpLAN(name) : L.Tunnel.stepUpLANHub(name)
         do {
-            state = try await hub.call(stepUp: action) { [scope] in
+            show(try await hub.call(stepUp: action) { [scope] in
                 try await $0.setTunnelModule(scope, moduleID: row.id, update)
-            }
+            })
         } catch is CancellationError {
         } catch let error as HubError where error.code == .other("too_many_routes") {
             notice = String(localized: L.Tunnel.tooManyRoutes)
         } catch {
-            self.error = error
             await load()
+            self.error = error
         }
     }
 
@@ -144,13 +133,13 @@ final class TunnelModel {
         defer { checking = false }
         do {
             let result = try await hub.call { [scope] in try await $0.checkTunnel(scope) }
-            state?.check = result
+            hub.data.change(.tunnel(scope)) { $0.check = result }
         } catch is CancellationError {
         } catch let error as HubError where error.code == .rateLimited {
             app?.showToast(L.Tunnel.checkTooOften, symbol: "clock", haptic: nil)
         } catch {
-            self.error = error
             await load()
+            self.error = error
         }
     }
 

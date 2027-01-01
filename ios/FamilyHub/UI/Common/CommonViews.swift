@@ -111,31 +111,6 @@ struct DemoRefusalView: View {
     }
 }
 
-/// Redacted placeholder rows inside a list or a section, shown only after 150 ms of loading (G1).
-struct PlaceholderRows: View {
-    var count = 2
-    @State private var shows = false
-
-    var body: some View {
-        Group {
-            if shows {
-                ForEach(0..<count, id: \.self) { _ in
-                    Label { Text(verbatim: "Placeholder row title") } icon: { Image(systemName: "square.fill") }
-                }
-                .redacted(reason: .placeholder)
-            } else {
-                Color.clear.frame(height: 44)
-            }
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(150))
-            shows = true
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L.loading))
-    }
-}
-
 /// G6: the person has no access to this section (a first read answered `forbidden`).
 struct NoAccessView: View {
     let home: () -> Void

@@ -11,9 +11,9 @@ final class JobModel {
     let id: String
     private(set) var job: Job?
     private(set) var error: (any Error)?
-    private(set) var ended = false
 
-    /// Called once, when the job ends, well or not.
+    /// Called once when the job ended, well or not, before its end is shown: what the job changed is read here, so that the
+    /// outcome, the bar under it and the lists behind it come together.
     var onEnd: ((Job) async -> Void)?
 
     /// How long to wait between reads.
@@ -21,7 +21,8 @@ final class JobModel {
 
     init(id: String, initial: Job? = nil, interval: Duration = .seconds(1)) {
         self.id = id
-        self.job = initial
+        // One that ended before it was shown is read once more: its end goes the same way.
+        job = initial.flatMap { $0.isDone ? nil : $0 }
         self.interval = interval
     }
 
@@ -29,21 +30,21 @@ final class JobModel {
         self.init(id: job.id, initial: job, interval: interval)
     }
 
+    /// How the job ended; nil while it runs.
+    var outcome: JobState? { job.flatMap { $0.isDone ? $0.state : nil } }
+
     /// Reads the job until it ends; stops on an error (the screen offers «Повторить») and when its task is cancelled.
     func run(on hub: ActiveHub) async {
         error = nil
-        while !Task.isCancelled {
-            if let job, job.isDone {
-                await finish(job)
-                return
-            }
+        while outcome == nil, !Task.isCancelled {
             do {
-                let job = try await hub.call { try await $0.job(id: id) }
-                self.job = job
-                if job.isDone {
-                    await finish(job)
+                let fresh = try await hub.call { try await $0.job(id: id) }
+                if fresh.isDone {
+                    await onEnd?(fresh)
+                    withAnimation(.calmChange) { job = fresh }
                     return
                 }
+                if fresh != job { job = fresh }
             } catch is CancellationError {
                 return
             } catch {
@@ -52,12 +53,6 @@ final class JobModel {
             }
             try? await Task.sleep(for: interval)
         }
-    }
-
-    private func finish(_ job: Job) async {
-        guard !ended else { return }
-        ended = true
-        await onEnd?(job)
     }
 }
 
@@ -74,13 +69,18 @@ struct JobProgressView: View {
     @State private var logOpen: Bool?
 
     var body: some View {
-        List {
-            if let job = model.job {
-                content(job)
-            } else if let error = model.error {
-                Section { CompactError(error: error) { retry() } }
-            } else {
-                Section { PlaceholderRows(count: 4) }
+        Gate(isWhole: model.job != nil || model.error != nil) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: Section { BarRows(count: 4, tile: 24) }
+                case .whole:
+                    if let job = model.job {
+                        content(job)
+                    } else if let error = model.error {
+                        Section { CompactError(error: error) { retry() } }
+                    }
+                }
             }
         }
         .task(id: model.id) { await model.run(on: hub) }
@@ -201,35 +201,31 @@ private struct StepRowView: View {
     }
 }
 
-/// A job a module's action started, as a sheet item.
-struct JobRun: Identifiable, Equatable {
-    var job: Job
-    var kind: JobKind
-    var id: String { job.id }
+/// A job a module's action started, with the module as it was.
+struct JobRun: Hashable {
+    let job: Job
+    let kind: JobKind
+    let moduleID: String
+    let moduleName: String
 }
 
-/// A10 as a sheet: the title names the kind, closing never stops the job, and «Готово» comes after it worked.
+/// A10 as a sheet: the title names the kind, closing never stops the job, and «Готово» comes with its good end.
 struct JobSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AdminStore.self) private var store
+    @Environment(AdminNav.self) private var nav
     @Environment(AppModel.self) private var app
     let run: JobRun
-    let moduleName: String
-    /// What to do once a removal ended well (leave the removed module's page).
-    var onSucceeded: (() -> Void)?
     @State private var model: JobModel
-    @State private var succeeded = false
 
-    init(run: JobRun, moduleName: String, onSucceeded: (() -> Void)? = nil) {
+    init(run: JobRun) {
         self.run = run
-        self.moduleName = moduleName
-        self.onSucceeded = onSucceeded
         _model = State(initialValue: JobModel(run.job))
     }
 
     var body: some View {
-        SheetFrame(title: Text(run.kind.title(quoted(moduleName))), cancel: false) {
-            JobProgressView(model: model, kind: run.kind, moduleName: quoted(moduleName))
+        SheetFrame(title: Text(run.kind.title(quoted(run.moduleName))), cancel: false) {
+            JobProgressView(model: model, kind: run.kind, moduleName: quoted(run.moduleName))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -237,7 +233,7 @@ struct JobSheet: View {
                     }
                 }
                 .pinnedBottomBar {
-                    if succeeded {
+                    if model.outcome == .succeeded {
                         BottomBar {
                             PrimaryButton(title: L.Admin.done) { dismiss() }
                         }
@@ -246,13 +242,9 @@ struct JobSheet: View {
         }
         .onAppear {
             model.onEnd = { job in
-                await store.jobEnded()
-                succeeded = job.state == .succeeded
-                if succeeded, run.kind == .remove {
-                    app.showToast(L.Admin.moduleRemoved(quoted(moduleName)), haptic: .warning)
-                    dismiss()
-                    onSucceeded?()
-                }
+                guard run.kind == .remove, job.state == .succeeded else { return await store.jobEnded(on: run.moduleID) }
+                await nav.removed(run.moduleID)
+                app.showToast(L.Admin.moduleRemoved(quoted(run.moduleName)), haptic: .warning)
             }
         }
     }

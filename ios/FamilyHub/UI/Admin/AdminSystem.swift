@@ -7,52 +7,59 @@ import SwiftUI
 // MARK: A11
 
 struct AlertsView: View {
+    @Environment(ActiveHub.self) private var hub
     @Environment(AdminStore.self) private var store
+    @Environment(AdminNav.self) private var nav
     @Environment(AppModel.self) private var app
-    @State private var editing = false
     @State private var sending = false
     @State private var error: (any Error)?
 
-    private var ready: Bool { store.telegram.map { $0.tokenSet && !$0.chatID.isEmpty } ?? false }
-
+    /// The alerts are read again every 60 s by the shell, with the tab's badge (the hub checks the modules as often).
     var body: some View {
-        List {
-            telegramSection
-            watchedSection
-            activeSection
+        WholeScreen(screen: .alerts) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: bars
+                case .whole:
+                    if let telegram = store.telegram {
+                        telegramSection(telegram)
+                        watchedSection(telegram)
+                    } else if let error = hub.data.failure(.telegram) {
+                        Section { CompactError(error: error, retry: reload) } header: { Text(L.Admin.telegramTitle) }
+                    }
+                    activeSection
+                }
+            }
         }
         .navigationTitle(Text(L.Admin.alertsTitle))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await store.refreshAlerts()
-            await store.refreshTelegram()
-            await store.refreshModules()
-        }
-        .task {
-            await store.refreshTelegram()
-            await store.refreshAlerts()
-        }
-        .task {
-            // The hub checks the modules every minute, so this page asks again as often.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                await store.refreshAlerts()
-            }
-        }
-        .sheet(isPresented: $editing) { TelegramSheet() }
         .errorAlert($error)
-        .debugOpen("telegram") { editing = true }
+        .debugOpen("telegram") { nav.sheet = store.telegram.map { .telegram($0) } }
     }
 
-    private var telegramSection: some View {
+    private func reload() { Task { await hub.data.refresh(.alerts, maxAge: .zero) } }
+
+    /// The page's shape: Telegram's two rows, the modules with their switches, and the alerts.
+    @ViewBuilder private var bars: some View {
         Section {
-            Button { editing = true } label: {
+            BarRows(count: 1, ends: true)
+            BarRows(count: 1, seed: 1)
+        } header: { BarHeader() }
+        Section { BarRows(count: 5, ends: true, seed: 1) } header: { BarHeader(seed: 1) }
+        Section { BarRows(count: 1, lines: 2, seed: 2) } header: { BarHeader(seed: 2) }
+    }
+
+    private func telegramSection(_ telegram: TelegramSettings) -> some View {
+        let ready = telegram.tokenSet && !telegram.chatID.isEmpty
+        return Section {
+            Button { nav.sheet = .telegram(telegram) } label: {
                 AdaptiveHStack(spacing: 12) {
                     IconTile(symbol: "paperplane.fill", color: Color(tile: .blue))
                     Text(L.Admin.telegramTitle).foregroundStyle(Color.primary)
                     Spacer()
-                    if ready, let chat = store.telegram?.chatID {
-                        Text(verbatim: chat).font(.body.monospaced()).foregroundStyle(Color.secondary)
+                    if ready {
+                        Text(verbatim: telegram.chatID).font(.body.monospaced()).foregroundStyle(Color.secondary)
                     } else {
                         Text(L.Admin.alertsTelegramOff).foregroundStyle(Color.secondary)
                     }
@@ -74,28 +81,21 @@ struct AlertsView: View {
         }
     }
 
-    private var watchedSection: some View {
+    private func watchedSection(_ telegram: TelegramSettings) -> some View {
         Section {
-            if let telegram = store.telegram, let modules = store.modules {
+            if let modules = store.modules {
                 let missing = telegram.watched.filter { id in !modules.contains { $0.id == id } }
                 if modules.isEmpty && missing.isEmpty {
                     Text(L.Admin.modulesEmptyTitle).foregroundStyle(Color.secondary)
                 }
                 ForEach(modules) { module in
-                    watchRow(id: module.id, name: module.shownName, missing: false, watched: telegram.watched)
+                    watchRow(id: module.id, name: module.shownName, missing: false)
                 }
                 ForEach(missing, id: \.self) { id in
-                    watchRow(id: id, name: id, missing: true, watched: telegram.watched)
+                    watchRow(id: id, name: id, missing: true)
                 }
-            } else if let error = store.telegramError ?? store.modulesError, store.telegram == nil || store.modules == nil {
-                CompactError(error: error) {
-                    Task {
-                        await store.refreshTelegram()
-                        await store.refreshModules()
-                    }
-                }
-            } else {
-                PlaceholderRows()
+            } else if let error = hub.data.failure(.adminModules) {
+                CompactError(error: error, retry: reload)
             }
         } header: {
             Text(L.Admin.alertsWatched)
@@ -104,8 +104,8 @@ struct AlertsView: View {
         }
     }
 
-    private func watchRow(id: String, name: String, missing: Bool, watched: [String]) -> some View {
-        Toggle(isOn: Binding(get: { watched.contains(id) }, set: { on in Task { await watch(id, on: on) } })) {
+    private func watchRow(id: String, name: String, missing: Bool) -> some View {
+        Toggle(isOn: Binding(get: { store.isWatched(id) }, set: { on in Task { await watch(id, on: on) } })) {
             AdaptiveHStack(spacing: 12) {
                 ModuleTileView(id: id, size: .row)
                 VStack(alignment: .leading, spacing: 2) {
@@ -133,7 +133,7 @@ struct AlertsView: View {
                         ResourceAlertRow(alert: alert)
                     }
                     ForEach(alerts.filter { $0.kind == .module }, id: \.self) { alert in
-                        NavigationLink(value: AdminRoute.module(alert.module)) {
+                        ScreenLink(AdminRoute.module(alert.module), screen: .adminModule(alert.module)) {
                             AdaptiveHStack(spacing: 12) {
                                 ModuleTileView(id: alert.module, size: .row)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -155,10 +155,8 @@ struct AlertsView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-            } else if let error = store.alertsError {
-                CompactError(error: error) { Task { await store.refreshAlerts() } }
-            } else {
-                PlaceholderRows()
+            } else if let error = hub.data.failure(.alerts) {
+                CompactError(error: error, retry: reload)
             }
         } header: {
             Text(L.Admin.alertsActive)
@@ -196,7 +194,7 @@ struct ResourceAlertRow: View {
     let alert: ModuleAlert
 
     var body: some View {
-        NavigationLink(value: AdminRoute.resources(alert.kind == .disk ? .disk : .modules)) {
+        ScreenLink(AdminRoute.resources(alert.kind == .disk ? .disk : .modules), screen: .resources) {
             AdaptiveHStack(spacing: 12) {
                 if alert.kind == .disk {
                     IconTile(symbol: "internaldrive.fill", color: .red)
@@ -229,16 +227,28 @@ struct ResourceAlertRow: View {
     }
 }
 
+/// What the Telegram sheet edits: the chat as it is set, and a new token when one is typed.
+struct TelegramDraft {
+    var chat: String
+    var token = ""
+
+    init(_ settings: TelegramSettings) { chat = settings.chatID }
+}
+
 struct TelegramSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AdminStore.self) private var store
     @Environment(AppModel.self) private var app
-    @State private var chat = ""
-    @State private var token = ""
+    let settings: TelegramSettings
+    @State private var draft: TelegramDraft
     @State private var busy = false
     /// Errors stay in the sheet.
     @State private var error: (any Error)?
-    @State private var loaded = false
+
+    init(settings: TelegramSettings) {
+        self.settings = settings
+        _draft = State(initialValue: TelegramDraft(settings))
+    }
 
     var body: some View {
         SheetFrame(title: Text(L.Admin.telegramTitle)) {
@@ -250,7 +260,7 @@ struct TelegramSheet: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L.Admin.telegramChat).font(.footnote).foregroundStyle(Color.secondary)
-                        TextField(text: $chat, prompt: Text(verbatim: "-1001234567890")) { Text(L.Admin.telegramChat) }
+                        TextField(text: $draft.chat, prompt: Text(verbatim: "-1001234567890")) { Text(L.Admin.telegramChat) }
                             .font(.body.monospaced())
                             .keyboardType(.numbersAndPunctuation)
                             .textInputAutocapitalization(.never)
@@ -258,7 +268,7 @@ struct TelegramSheet: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L.Admin.telegramToken).font(.footnote).foregroundStyle(Color.secondary)
-                        SecureField(text: $token, prompt: store.telegram?.tokenSet == true ? Text(L.Admin.secretsKeep) : Text(verbatim: "123456:AA…")) {
+                        SecureField(text: $draft.token, prompt: settings.tokenSet ? Text(L.Admin.secretsKeep) : Text(verbatim: "123456:AA…")) {
                             Text(L.Admin.telegramToken)
                         }
                         .font(.body.monospaced())
@@ -276,11 +286,6 @@ struct TelegramSheet: View {
                 BottomBar { PrimaryButton(title: L.Admin.save, busy: busy) { Task { await save() } } }
             }
         }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            chat = store.telegram?.chatID ?? ""
-        }
     }
 
     private func save() async {
@@ -288,8 +293,8 @@ struct TelegramSheet: View {
         error = nil
         defer { busy = false }
         do {
-            try await store.saveTelegram(chatID: chat.trimmingCharacters(in: .whitespaces),
-                                         token: token.trimmingCharacters(in: .whitespaces))
+            try await store.saveTelegram(chatID: draft.chat.trimmingCharacters(in: .whitespaces),
+                                         token: draft.token.trimmingCharacters(in: .whitespaces))
             app.showToast(L.Admin.telegramSaved)
             dismiss()
         } catch is CancellationError {
@@ -305,53 +310,55 @@ struct AllowlistView: View {
     @Environment(AdminStore.self) private var store
 
     var body: some View {
-        List {
-            if let allowlist = store.allowlist {
-                if allowlist.patterns.isEmpty {
-                    ContentUnavailableView {
-                        Label { Text(L.Admin.allowlistEmpty) } icon: { Image(systemName: "checklist") }
-                    } description: {
-                        footer
-                    }
-                    .listRowBackground(Color.clear)
-                } else {
-                    Section {
-                        ForEach(allowlist.patterns.map(AllowEntry.init)) { entry in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(verbatim: entry.repo).font(.body.monospaced())
-                                if entry.refs.isEmpty {
-                                    Text(L.Admin.allowlistDefaultRef).font(.subheadline).foregroundStyle(Color.secondary)
-                                } else {
-                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                        Text(L.Admin.allowlistRefs).font(.subheadline).foregroundStyle(Color.secondary)
-                                        ForEach(entry.refs, id: \.self) { ref in
-                                            Text(verbatim: ref)
-                                                .font(.footnote.monospaced())
-                                                .padding(.horizontal, 6)
-                                                .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
-                                        }
-                                    }
-                                }
-                                if entry.wildcard {
-                                    Text(L.Admin.allowlistWildcard).font(.footnote).foregroundStyle(Color.warningText)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    } footer: {
-                        footer
-                    }
+        WholeScreen(screen: .allowlist) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: Section { BarRows(count: 3, tile: nil, lines: 2) }
+                case .whole: if let allowlist = store.allowlist { rows(allowlist) }
                 }
-            } else if let error = store.allowlistError {
-                Section { CompactError(error: error) { Task { await store.refreshAllowlist() } } }
-            } else {
-                Section { PlaceholderRows() }
             }
         }
         .navigationTitle(Text(L.Admin.allowlistTitle))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.refreshAllowlist() }
-        .task { if store.allowlist == nil { await store.refreshAllowlist() } }
+    }
+
+    @ViewBuilder private func rows(_ allowlist: Allowlist) -> some View {
+        if allowlist.patterns.isEmpty {
+            ContentUnavailableView {
+                Label { Text(L.Admin.allowlistEmpty) } icon: { Image(systemName: "checklist") }
+            } description: {
+                footer
+            }
+            .listRowBackground(Color.clear)
+        } else {
+            Section {
+                ForEach(allowlist.patterns.map(AllowEntry.init)) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: entry.repo).font(.body.monospaced())
+                        if entry.refs.isEmpty {
+                            Text(L.Admin.allowlistDefaultRef).font(.subheadline).foregroundStyle(Color.secondary)
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(L.Admin.allowlistRefs).font(.subheadline).foregroundStyle(Color.secondary)
+                                ForEach(entry.refs, id: \.self) { ref in
+                                    Text(verbatim: ref)
+                                        .font(.footnote.monospaced())
+                                        .padding(.horizontal, 6)
+                                        .background(Color.primary.opacity(0.08), in: .rect(cornerRadius: 5, style: .continuous))
+                                }
+                            }
+                        }
+                        if entry.wildcard {
+                            Text(L.Admin.allowlistWildcard).font(.footnote).foregroundStyle(Color.warningText)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } footer: {
+                footer
+            }
+        }
     }
 
     private var footer: some View {

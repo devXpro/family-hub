@@ -42,7 +42,7 @@ enum AdminLaunch {
         case "audit": nav.path = [.audit]
         case "tunnel": nav.path = [.tunnel]
         case "resources": nav.path = [.resources(ResTab(rawValue: value) ?? .overview)]
-        case "family": nav.sheet = .family(value)
+        case "family": nav.sheet = nav.store.accounts?.first { $0.id == value }.map { .family($0) }
         case "create-family": nav.sheet = .createFamily
         case "kept": nav.sheet = .kept(value)
         default: break

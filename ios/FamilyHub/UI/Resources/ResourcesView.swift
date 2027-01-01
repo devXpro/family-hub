@@ -4,64 +4,129 @@ import SwiftUI
 // «Ресурсы» (DESIGN.md §8.7; the owner's picks: look A «Хранилище», navigation N1a): four sections, «Обзор · Модули ·
 // Диск · Семьи», switched by a sub-tab bar right above the app's tab bar. Обзор: the server's memory, CPU and disk as
 // thick stacked bars split by module, and the whole hub. Модули: the modules by memory, each opening in place into its
-// containers against their own limits, then the hub's core. Диск and Семьи: ResourcesDisk.swift. The live sections
-// read every 2 s while they show and the app is in front; the disk is read on open and every 60 s.
+// containers against their own limits, then the hub's core. Диск and Семьи: ResourcesDisk.swift. The page is one list:
+// all four sections are known before it is drawn, and a sub-tab only changes its rows. The numbers of the live section on
+// show are read every 2 s while the app is in front, everything every 60 s; what polls keeps its place (`RowKeeper`).
 
 struct ResourcesView: View {
     @Environment(ActiveHub.self) private var hub
-    @Environment(AdminStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var model: ResourcesModel
+    @State private var tab: ResTab
     @State private var cleaning: CleanSheetItem?
+    @State private var keeper = RowKeeper()
+    /// The modules opened in place on «Модули» and on «Диск».
+    @State private var open: Set<String> = []
+    @State private var openOnDisk: Set<String> = []
 
-    init(tab: ResTab = .overview) {
-        _model = State(initialValue: ResourcesModel(tab: tab))
-    }
+    init(tab: ResTab = .overview) { _tab = State(initialValue: tab) }
+
+    private var resources: ServerResources? { hub.data[.resources(history: tab == .modules)] }
 
     var body: some View {
-        @Bindable var model = model
-        content
-            .id(model.tab)
-            .navigationTitle(Text(L.Res.title))
-            .navigationBarTitleDisplayMode(.large)
-            .safeAreaInset(edge: .bottom, spacing: 0) { ResSubTabBar(selection: $model.tab) }
-            .task(id: model.tab) {
-                model.bind(hub)
-                model.onResources = { [store] in store.noteResources($0) }
-                await model.poll { [scenePhase] in scenePhase == .active }
+        WholeScreen(screen: .resources, poll: .seconds(60),
+                    live: tab.isLive ? LiveRead(screen: .resourcesNow(history: tab == .modules), every: .seconds(2)) : nil) { phase in
+            List {
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: ResBarRows(tab: tab)
+                case .whole: rows
+                }
             }
-            .refreshable {
-                if model.tab.isLive { await model.refreshResources() }
-                if model.tab != .modules { await model.refreshDisk() }
-            }
-            .sheet(item: $cleaning) { item in
-                CleanSheet(disk: item.disk, job: item.job) { Task { await model.refreshDisk() } }
-            }
-            .debugOpen("clean") { if let disk = model.disk { cleaning = CleanSheetItem(disk: disk, job: disk.clean.job) } }
+        }
+        .navigationTitle(Text(L.Res.title))
+        .navigationBarTitleDisplayMode(.large)
+        .safeAreaInset(edge: .bottom, spacing: 0) { ResSubTabBar(selection: $tab) }
+        .sheet(item: $cleaning) { item in CleanSheet(disk: item.disk, hub: hub, job: item.job) }
+        .debugOpen("clean") { if let disk = hub.data[.disk] { clean(disk) } }
     }
 
-    @ViewBuilder private var content: some View {
-        switch model.tab {
-        case .overview, .modules:
-            if let resources = model.resources {
-                if model.tab == .overview {
-                    ResOverview(resources: resources, disk: model.disk)
-                } else {
-                    ResModules(resources: resources)
-                }
+    private func clean(_ disk: DiskUsage) { cleaning = CleanSheetItem(disk: disk, job: disk.clean.job) }
+
+    @ViewBuilder private var rows: some View {
+        switch tab {
+        case .overview:
+            if let resources { ResOverview(resources: resources, disk: hub.data[.disk], keeper: keeper) } else { failure }
+        case .modules:
+            if let resources { ResModules(resources: resources, keeper: keeper, open: $open) } else { failure }
+        case .disk:
+            if let disk = hub.data[.disk] {
+                ResDiskSection(disk: disk, open: $openOnDisk) { clean(disk) }
             } else {
-                ResLoading(error: model.resourcesError) { Task { await model.refreshResources() } }
+                failure
             }
-        case .disk, .families:
-            if let disk = model.disk {
-                if model.tab == .disk {
-                    ResDiskSection(disk: disk) { cleaning = CleanSheetItem(disk: disk, job: disk.clean.job) }
+        case .families:
+            if let disk = hub.data[.disk] { ResFamiliesSection(disk: disk, keeper: keeper) } else { failure }
+        }
+    }
+
+    /// Why the section has nothing to show: the deployer's 503 in words of its own, or the error, with «Повторить».
+    @ViewBuilder private var failure: some View {
+        let error = tab.isLive ? hub.data.failure(.resources(history: tab == .modules)) : hub.data.failure(.disk)
+        if let error {
+            let retry = { _ = Task { await hub.data.refresh(.resources, maxAge: .zero) } }
+            Group {
+                if Self.isUnavailable(error) {
+                    ContentUnavailableView {
+                        Label { Text(L.Res.unavailableTitle) } icon: { Image(systemName: "shippingbox") }
+                    } description: {
+                        Text(L.Res.unavailableText)
+                    } actions: {
+                        Button(action: retry) { Text(L.retry) }.buttonStyle(.glass)
+                    }
                 } else {
-                    ResFamiliesSection(disk: disk)
+                    ErrorStateView(error: error, retry: retry)
                 }
-            } else {
-                ResLoading(error: model.diskError) { Task { await model.refreshDisk() } }
             }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    /// The hub answered that its deployer is down (`503 deployer_unavailable`).
+    static func isUnavailable(_ error: any Error) -> Bool {
+        guard let error = error as? HubError else { return false }
+        return error.status == 503 || error.code == HubErrorCode(wire: "deployer_unavailable")
+    }
+}
+
+/// The page's still bars, in the shape of the section it opens on.
+private struct ResBarRows: View {
+    let tab: ResTab
+
+    var body: some View {
+        Section {
+            SkeletonBar(width: 230)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+        switch tab {
+        case .overview:
+            Section {
+                VStack(alignment: .leading, spacing: 20) {
+                    SkeletonBar(width: 92, height: 16)
+                    meter(0)
+                    meter(1)
+                    meter(2, tall: false)
+                    SkeletonBar(width: 250)
+                    SkeletonBar(width: 160, height: 16)
+                }
+                .padding(.vertical, 8)
+            }
+        case .modules:
+            Section { BarRows(count: 6, tile: TileSize.list.side, lines: 2, ends: true) } header: { BarHeader() }
+        case .disk:
+            Section { meter(0).padding(.vertical, 6) }
+            Section { BarRows(count: 1, lines: 2) }
+            Section { BarRows(count: 6, tile: 12, ends: true, seed: 1) }
+        case .families:
+            Section { BarRows(count: 4, lines: 2, ends: true) } header: { BarHeader() }
+        }
+    }
+
+    private func meter(_ seed: Int, tall: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SkeletonBar(width: SkeletonWidths.header(seed))
+            if tall { SkeletonBar(width: 140, height: 24) }
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(.systemFill)).frame(height: tall ? 26 : 14)
         }
     }
 }
@@ -71,30 +136,6 @@ struct CleanSheetItem: Identifiable {
     var disk: DiskUsage
     var job: String?
     var id: String { job ?? "new" }
-}
-
-/// Before the first answer: placeholder rows, or the error (the deployer's 503 in words of its own) with «Повторить».
-private struct ResLoading: View {
-    let error: (any Error)?
-    let retry: () -> Void
-
-    var body: some View {
-        if let error {
-            if ResourcesModel.isUnavailable(error) {
-                ContentUnavailableView {
-                    Label { Text(L.Res.unavailableTitle) } icon: { Image(systemName: "shippingbox") }
-                } description: {
-                    Text(L.Res.unavailableText)
-                } actions: {
-                    Button(action: retry) { Text(L.retry) }.buttonStyle(.glass)
-                }
-            } else {
-                ErrorStateView(error: error, retry: retry)
-            }
-        } else {
-            List { Section { PlaceholderRows(count: 4) } }
-        }
-    }
 }
 
 // MARK: N1a: the sub-tab bar
@@ -163,54 +204,53 @@ private struct ResOverview: View {
     @Environment(AdminStore.self) private var store
     let resources: ServerResources
     let disk: DiskUsage?
+    let keeper: RowKeeper
 
     var body: some View {
         let r = resources
-        let name = { ResourcesModel.name($0, in: store) }
-        let memory = ResBars.memory(r, name: name)
-        let cpu = ResBars.cpu(r, name: name)
-        List {
-            Section { ResLiveLine(resources: r) }
-            Section {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(L.Res.server).font(.title3.weight(.semibold))
-                        Spacer(minLength: 8)
-                        Text(L.Res.serverFacts(r.host.cpus, ResFormat.mem(r.host.memTotal)))
-                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    ResMeter(title: L.Res.memory, big: ResFormat.mem(r.host.memUsed),
-                             of: String(localized: L.Res.of(ResFormat.mem(r.host.memTotal))),
-                             free: String(localized: L.Res.free(ResFormat.mem(r.host.memFree))), parts: memory,
-                             shown: { ResFormat.mem(Int($0)) })
-                    ResMeter(title: L.Res.cpu, big: ResFormat.cpu(r.host.cpu),
-                             of: String(localized: L.Res.ofCores(r.host.cpus)),
-                             free: String(localized: L.Res.free(ResFormat.cpu(max(0, 100 - r.host.cpu)))), parts: cpu,
-                             shown: { ResFormat.cpu($0) })
-                    if let disk { ResDiskMini(disk: disk) }
-                    ResLegend(parts: ResBars.legend(memory: memory, cpu: cpu))
-                    Divider()
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L.Res.hubWhole).font(.headline)
-                            Text(L.Res.containers(r.hub.containers)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(verbatim: "\(ResFormat.mem(r.hub.mem)) · \(ResFormat.cpu(r.hub.cpu))")
-                                .font(.title3.weight(.bold))
-                            if let disk {
-                                Text(L.Res.onDisk(ResFormat.mem(disk.hub.total))).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        .monospacedDigit()
-                        .multilineTextAlignment(.trailing)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("res.hub.whole")
+        let name = { store.shownName(of: $0) }
+        let memory = ResBars.memory(r, keeper: keeper, name: name)
+        let cpu = ResBars.cpu(r, keeper: keeper, name: name)
+        Section { ResLiveLine(resources: r) }
+        Section {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(L.Res.server).font(.title3.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text(L.Res.serverFacts(r.host.cpus, ResFormat.mem(r.host.memTotal)))
+                        .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
-                .padding(.vertical, 8)
+                ResMeter(title: L.Res.memory, big: ResFormat.mem(r.host.memUsed),
+                         of: String(localized: L.Res.of(ResFormat.mem(r.host.memTotal))),
+                         free: String(localized: L.Res.free(ResFormat.mem(r.host.memFree))), parts: memory,
+                         shown: { ResFormat.mem(Int($0)) })
+                ResMeter(title: L.Res.cpu, big: ResFormat.cpu(r.host.cpu),
+                         of: String(localized: L.Res.ofCores(r.host.cpus)),
+                         free: String(localized: L.Res.free(ResFormat.cpu(max(0, 100 - r.host.cpu)))), parts: cpu,
+                         shown: { ResFormat.cpu($0) })
+                if let disk { ResDiskMini(disk: disk) }
+                ResLegend(parts: ResBars.legend(memory: memory, cpu: cpu))
+                Divider()
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L.Res.hubWhole).font(.headline)
+                        Text(L.Res.containers(r.hub.containers)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(verbatim: "\(ResFormat.mem(r.hub.mem)) · \(ResFormat.cpu(r.hub.cpu))")
+                            .font(.title3.weight(.bold))
+                        if let disk {
+                            Text(L.Res.onDisk(ResFormat.mem(disk.hub.total))).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("res.hub.whole")
             }
+            .padding(.vertical, 8)
         }
     }
 }
@@ -242,47 +282,46 @@ private struct ResDiskMini: View {
 private struct ResModules: View {
     @Environment(AdminStore.self) private var store
     let resources: ServerResources
-    @State private var open: Set<String> = []
+    let keeper: RowKeeper
+    @Binding var open: Set<String>
 
     var body: some View {
         let r = resources
-        let modules = r.modules.sorted { $0.mem > $1.mem }
+        let modules = keeper.order("modules", r.modules.sorted { $0.mem > $1.mem }, by: \.moduleID)
         let top = Double(modules.map(\.mem).max() ?? 1)
         let ids = modules.map(\.moduleID)
         let now = r.sampledAt ?? .now
-        List {
-            Section { ResLiveLine(resources: r) }
-            if !modules.isEmpty {
-                Section {
-                    ForEach(modules) { group in
-                        ResModuleRow(group: group, name: ResourcesModel.name(group.moduleID, in: store),
-                                     color: ResPalette.color(of: group.moduleID, among: ids),
-                                     share: top > 0 ? Double(group.mem) / top : 0, open: open.contains(group.moduleID)) {
-                            withAnimation(.snappy) {
-                                if open.contains(group.moduleID) { open.remove(group.moduleID) } else { open.insert(group.moduleID) }
-                            }
-                        }
-                        if open.contains(group.moduleID) {
-                            ForEach(group.containers) { c in
-                                ResContainerRow(container: c, now: now)
-                                    .listRowBackground(Color(uiColor: .tertiarySystemFill).opacity(0.4))
-                            }
+        Section { ResLiveLine(resources: r) }
+        if !modules.isEmpty {
+            Section {
+                ForEach(modules) { group in
+                    ResModuleRow(group: group, name: store.shownName(of: group.moduleID),
+                                 color: ResPalette.color(of: group.moduleID, among: ids),
+                                 share: top > 0 ? Double(group.mem) / top : 0, open: open.contains(group.moduleID)) {
+                        withAnimation(.snappy) {
+                            if open.contains(group.moduleID) { open.remove(group.moduleID) } else { open.insert(group.moduleID) }
                         }
                     }
-                } header: {
-                    Text(L.Res.modulesHeader)
-                } footer: {
-                    Text(L.Res.modulesFooter)
+                    if open.contains(group.moduleID) {
+                        ForEach(group.containers) { c in
+                            ResContainerRow(container: c, keeper: keeper, now: now)
+                                .listRowBackground(Color(uiColor: .tertiarySystemFill).opacity(0.4))
+                        }
+                    }
                 }
+            } header: {
+                Text(L.Res.modulesHeader)
+            } footer: {
+                Text(L.Res.modulesFooter)
             }
-            if let core = r.core {
-                Section {
-                    ForEach(core.containers) { c in ResContainerRow(container: c, now: now) }
-                } header: {
-                    HStack(spacing: 8) {
-                        ResSwatch(fill: .solid(ResPalette.core))
-                        Text(L.Res.coreHeader(ResFormat.mem(core.mem), ResFormat.cpu(core.cpu))).monospacedDigit()
-                    }
+        }
+        if let core = r.core {
+            Section {
+                ForEach(core.containers) { c in ResContainerRow(container: c, keeper: keeper, now: now) }
+            } header: {
+                HStack(spacing: 8) {
+                    ResSwatch(fill: .solid(ResPalette.core))
+                    Text(L.Res.coreHeader(ResFormat.mem(core.mem), ResFormat.cpu(core.cpu))).monospacedDigit()
                 }
             }
         }
