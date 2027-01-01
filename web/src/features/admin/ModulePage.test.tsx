@@ -1,13 +1,13 @@
 import { configure, i18n, StepUpProvider } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HouseHeart } from 'lucide-react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { fetchRelease, qk } from '@/lib/queries'
+import { fetchRelease, qk, useAdminModules } from '@/lib/queries'
 import type { AdminModule, ModuleRelease } from '@/lib/types'
 import { ModulePage, UpdateRows } from './ModulePage'
 
@@ -120,6 +120,44 @@ it('the release check has a minute: GitHub may take most of it', () => {
 })
 
 describe('ModulePage', () => {
+  it('a module that was removed: its page stays until the new list is read, and «Admin» opens with that', async () => {
+    const user = userEvent.setup()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    qc.setQueryData(qk.adminModules, [tasks])
+    let list!: (r: Response) => void
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      if (init?.method === 'DELETE' || String(input).includes('/jobs/')) return Promise.resolve(json({ id: 'job_1', module: 'tasks', kind: 'remove', state: 'succeeded', steps: [], log_tail: '', started_at: '2026-12-25T06:00:00Z' }))
+      if (String(input) === '/api/admin/modules') return new Promise((r) => (list = r))
+      return Promise.resolve(json([]))
+    })
+    const lists: number[] = []
+    const Admin = () => {
+      lists.push(useAdminModules().data?.length ?? -1)
+      return <p>Admin page</p>
+    }
+    render(
+      <QueryClientProvider client={qc}>
+        <StepUpProvider>
+          <MemoryRouter initialEntries={['/admin/modules/tasks']}>
+            <Routes>
+              <Route path="/admin/modules/:id" element={<ModulePage />} />
+              <Route path="/admin" element={<Admin />} />
+            </Routes>
+          </MemoryRouter>
+        </StepUpProvider>
+      </QueryClientProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: /^Remove/ }))
+    const sheet = within(await screen.findByRole('dialog'))
+    await user.click(sheet.getByText('Erase the data'))
+    await user.click(sheet.getByRole('button', { name: 'Remove and erase the data' }))
+    await waitFor(() => expect(list).toBeDefined())
+    expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeInTheDocument()
+    list(json([]))
+    expect(await screen.findByText('Admin page')).toBeInTheDocument()
+    expect(new Set(lists)).toEqual(new Set([0]))
+  })
+
   /** show renders the module's page with the module list already answered. */
   const show = (m: AdminModule) => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })

@@ -4,12 +4,14 @@ import {
   cn,
   ErrorState,
   errorText,
+  extra,
   fmtRelative,
   IconTile,
   PasskeyGlyph,
   ResourceTile,
   Section,
   Sheet,
+  settle,
   SheetFooter,
   spring,
   Spinner,
@@ -19,12 +21,13 @@ import {
   useStepUp,
   useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, CircleCheck, CircleDashed, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
-import { qk, type useDisk } from '@/lib/queries'
+import { jobQuery, qk, type useDisk } from '@/lib/queries'
 import { approxGB, fmtBytes, FREE_COLOR, KIND_COLOR, kindOfItem, KINDS, OTHER_COLOR, RESERVE_FILL, type Disk, type ModuleDisk, type Part } from '@/lib/resources'
 import { JobView } from './JobView'
 import { Bar, Swatch } from './ResourcesParts'
@@ -76,6 +79,12 @@ function DiskBody({ d, look }: { d: Disk; look: Look }) {
   const { t } = useTranslation()
   const lang = useLang()
   const [sheet, setSheet] = useState<'confirm' | { job: string }>()
+  const qc = useQueryClient()
+  /** toJob shows a job once its steps are known; the question, or the page, stays until then. */
+  const toJob = async (job: string) => {
+    await settle(qc, () => [extra(jobQuery(job))])
+    setSheet({ job })
+  }
   const mem = (n: number) => fmtBytes(n, lang)
   const kindName = (k: (typeof KINDS)[number]) => t(`res.kind.${k}`)
   const parts: Part[] = [
@@ -119,8 +128,8 @@ function DiskBody({ d, look }: { d: Disk; look: Look }) {
         <Bar label={t('res.disk')} parts={parts} shown={mem} />
       </Section>
 
-      <CleanCard d={d} onClean={() => setSheet('confirm')} onShow={(job) => setSheet({ job })} />
-      <CleanSheet d={d} open={sheet} onJob={(job) => setSheet({ job })} onClose={() => setSheet(undefined)} />
+      <CleanCard d={d} onClean={() => setSheet('confirm')} onShow={toJob} />
+      <CleanSheet d={d} open={sheet} onJob={toJob} onClose={() => setSheet(undefined)} />
 
       {/* The hub on disk by kind, the rest of the server, the reserve, free. */}
       <Section label={t('res.hub_total')} className="mt-6" cardClassName="px-4 py-2">
@@ -175,7 +184,7 @@ function ItemNote({ item }: { item: string }) {
  * CleanCard is what can go without touching a rollback, with «Освободить место»; while the job runs, its progress; and
  * right after a clean that left little behind, what it freed.
  */
-function CleanCard({ d, onClean, onShow }: { d: Disk; onClean: () => void; onShow: (job: string) => void }) {
+function CleanCard({ d, onClean, onShow }: { d: Disk; onClean: () => void; onShow: (job: string) => Promise<void> }) {
   const { t } = useTranslation()
   const lang = useLang()
   const now = useNow(30_000)
@@ -188,7 +197,7 @@ function CleanCard({ d, onClean, onShow }: { d: Disk; onClean: () => void; onSho
           </span>
           <div className="min-w-0 flex-1 type-headline">{t('res.cleaning')}</div>
           {d.clean.job && (
-            <Button variant="tinted" size="sm" onClick={() => onShow(d.clean.job ?? '')}>
+            <Button variant="tinted" size="sm" onClick={() => void onShow(d.clean.job ?? '')}>
               {t('res.cleaning.show')}
             </Button>
           )}
@@ -231,7 +240,7 @@ function CleanCard({ d, onClean, onShow }: { d: Disk; onClean: () => void; onSho
  * CleanSheet confirms «free up space» (what goes, with sizes, and what stays), takes the passkey (step-up), starts the
  * deployer's job and follows it with the job view. Closing never stops the job.
  */
-function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | { job: string }; onJob: (job: string) => void; onClose: () => void }) {
+function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | { job: string }; onJob: (job: string) => Promise<void>; onClose: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
   const refresh = useRefresh()
@@ -246,8 +255,7 @@ function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | {
     try {
       const res = await withStepUp(() => api.post<{ job: string }>('/admin/resources/disk/clean', {}), t('res.clean.stepup', { value }))
       if (!res) return
-      await refresh(qk.disk)
-      onJob(res.job)
+      await Promise.all([refresh(qk.disk), onJob(res.job)])
     } catch (err) {
       toast(errorText(err, t), 'warning')
     } finally {

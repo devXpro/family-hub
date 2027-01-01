@@ -15,6 +15,7 @@ import { AdminPage } from './AdminPage'
 import { AlertsPage } from './AlertsPage'
 import { ModuleResources } from './ModuleResources'
 import { ResourcesPage } from './ResourcesPage'
+import { ContainerItem } from './ResourcesParts'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -175,6 +176,26 @@ describe('«Free up space»', () => {
     expect(fetch.mock.calls.filter(([u, i]) => String(u).includes('/disk/clean') && i?.method === 'POST')).toHaveLength(1)
   })
 
+  it('stays on the question until the steps of the job are known', async () => {
+    let answer!: (r: Response) => void
+    const good = hub().getMockImplementation()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input)
+      if (url.includes('/disk/clean') && init?.method === 'POST') return Promise.resolve(json({ job: 'job_clean' }, 202))
+      if (url.includes('/api/admin/jobs/job_clean')) return new Promise((r) => (answer = r))
+      return good?.(input, init) ?? Promise.reject(new Error(url))
+    })
+    page('/admin/resources?tab=disk')
+    await userEvent.click(await screen.findByRole('button', { name: 'Free up space' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Free up' }))
+    await waitFor(() => expect(answer).toBeDefined())
+    const sheet = screen.getByRole('dialog', { name: /^Free up ≈/ })
+    expect(sheet.querySelector('.fh-skeleton')).toBeNull()
+    answer(json({ id: 'job_clean', module: '', kind: 'clean', state: 'running', steps: [{ name: 'clean', state: 'running' }], log_tail: '', started_at: '2026-12-25T06:00:00Z' }))
+    const job = await screen.findByRole('dialog', { name: 'Freeing up space' })
+    expect(job.querySelector('.fh-skeleton')).toBeNull()
+  })
+
   it('follows the job to its end and reads the disk again', async () => {
     const done: Job = { id: 'job_clean', module: '', kind: 'clean', state: 'succeeded', steps: [{ name: 'clean', state: 'succeeded' }], log_tail: '', started_at: '2026-12-25T06:00:00Z', finished_at: '2026-12-25T06:00:09Z' }
     const fetch = hub((url, init) => {
@@ -263,5 +284,18 @@ describe('the module page block', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled())
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByRole('region')).toBeNull()
+  })
+})
+
+describe('a container', () => {
+  const c = (mem: number, cache: number) => ({ name: 'fh-mod-notes', role: 'main', mem: mem * 1024 ** 2, mem_cache: cache * 1024 ** 2, mem_limit: 256 * 1024 ** 2, cpu: 0.1, started_at: '2026-12-25T06:00:00Z', peak_mem_1h: 30 * 1024 ** 2 })
+  it('keeps the lines of its peak and its cache, whatever the next sample says', () => {
+    const { rerender, container } = render(<ContainerItem c={c(10, 70)} now={0} />)
+    const lines = () => nb(container.textContent).match(/Peak in the last hour|of cache, which/gi)?.length
+    const before = lines()
+    expect(before).toBe(2)
+    rerender(<ContainerItem c={c(30, 60)} now={0} />)
+    expect(lines()).toBe(before)
+    expect(nb(container.textContent)).toContain('Peak in the last hour: 30')
   })
 })

@@ -193,11 +193,13 @@ export const moduleResourcesQuery = (id: string): Read<ModuleResources | null> =
 
 export const useModuleResources = (id: string) => useQuery({ ...moduleResourcesQuery(id), ...live(5_000) })
 
+/** jobQuery is a deployer job: its steps, which it has from its start, and how far it is. */
+export const jobQuery = (id: string) => ({ queryKey: qk.job(id), queryFn: () => api.get<Job>(`/admin/jobs/${seg(id)}`) })
+
 /** useJob polls a deployer job every second until it ends. */
 export function useJob(id: string | undefined) {
   return useQuery({
-    queryKey: qk.job(id ?? ''),
-    queryFn: () => api.get<Job>(`/admin/jobs/${seg(id ?? '')}`),
+    ...jobQuery(id ?? ''),
     enabled: !!id,
     staleTime: 0,
     refetchInterval: (q) => (jobDone(q.state.data) ? false : 1000),

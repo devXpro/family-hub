@@ -80,31 +80,30 @@ export function ResourcesPage() {
   }
 
   return (
-    <Page title={t('res.title')} back={{ to: '/admin', label: t('tab.admin') }}>
-      {desktop && (
-        <SegmentedControl<ResTab>
-          label={t('res.sections')}
-          value={tab}
-          onChange={pick}
-          options={TABS.map((x) => ({ value: x.id, label: t(`res.tab.${x.id}`) }))}
-          className="mb-6 max-w-[520px]"
-        />
-      )}
-      {tab === 'disk' ? (
-        <DiskSection q={disk} look={look} />
-      ) : tab === 'families' ? (
-        <FamiliesSection q={disk} look={look} />
-      ) : (
-        <Live q={res} render={(r) => (tab === 'overview' ? <Overview r={r} d={disk.data} look={look} /> : <ModulesPart r={r} look={look} />)} />
-      )}
-      {!desktop && (
-        <>
-          {/* room for the sub-tabs over the tab bar */}
-          <div aria-hidden className="h-16" />
-          <SubTabs tab={tab} onChange={pick} />
-        </>
-      )}
-    </Page>
+    <>
+      <Page title={t('res.title')} back={{ to: '/admin', label: t('tab.admin') }}>
+        {desktop && (
+          <SegmentedControl<ResTab>
+            label={t('res.sections')}
+            value={tab}
+            onChange={pick}
+            options={TABS.map((x) => ({ value: x.id, label: t(`res.tab.${x.id}`) }))}
+            className="mb-6 max-w-[520px]"
+          />
+        )}
+        {tab === 'disk' ? (
+          <DiskSection q={disk} look={look} />
+        ) : tab === 'families' ? (
+          <FamiliesSection q={disk} look={look} />
+        ) : (
+          <Live q={res} render={(r) => (tab === 'overview' ? <Overview r={r} d={disk.data} look={look} /> : <ModulesPart r={r} look={look} />)} />
+        )}
+        {/* room for the sub-tabs over the tab bar */}
+        {!desktop && <div aria-hidden className="h-16" />}
+      </Page>
+      {/* Beside the page, not in it: what slides in would carry the bar along. */}
+      {!desktop && <SubTabs tab={tab} onChange={pick} />}
+    </>
   )
 }
 
@@ -124,18 +123,20 @@ export function ResourcesBars() {
   const { t } = useTranslation()
   const desktop = useIsDesktop()
   return (
-    <PageBars title={t('res.title')} back={{ to: '/admin', label: t('tab.admin') }} sections={[]}>
-      {desktop && <Skeleton className="mb-6 h-9 w-full max-w-[520px] rounded-md" />}
-      <Skeleton className="mb-3 ms-4 h-3 w-52" />
-      <div className="flex flex-col gap-5 rounded-lg bg-surface-1 px-4 py-5">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="flex flex-col gap-3">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="h-7 w-40" />
-            <Skeleton className="h-5 w-full" />
-          </div>
-        ))}
-      </div>
+    <>
+      <PageBars title={t('res.title')} back={{ to: '/admin', label: t('tab.admin') }} sections={[]}>
+        {desktop && <Skeleton className="mb-6 h-9 w-full max-w-[520px] rounded-md" />}
+        <Skeleton className="mb-3 ms-4 h-3 w-52" />
+        <div className="flex flex-col gap-5 rounded-lg bg-surface-1 px-4 py-5">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex flex-col gap-3">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-7 w-40" />
+              <Skeleton className="h-5 w-full" />
+            </div>
+          ))}
+        </div>
+      </PageBars>
       {/* the sub-tabs over the tab bar */}
       {!desktop && (
         <div className="fixed inset-x-0 bottom-[var(--tab-bar-clear,0px)] z-30 flex h-[46px] items-center justify-around material hairline-t border-b border-separator">
@@ -144,7 +145,7 @@ export function ResourcesBars() {
           ))}
         </div>
       )}
-    </PageBars>
+    </>
   )
 }
 

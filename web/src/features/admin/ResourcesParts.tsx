@@ -1,5 +1,6 @@
 import { cn, IconTile, useLang } from '@devxpro/mcp-gatekeeper-ui'
 import { Box, Cloud, Cog, Database, Hammer, Network, PackagePlus, Server, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PersonCircle } from '@/components/ui/people'
 import { changes, containerLabel, drawnParts, fmtBytes, fmtCpu, fmtShare, levelOf, uptime, type Level, type Part, type ResContainer } from '@/lib/resources'
@@ -77,7 +78,11 @@ export function ContainerItem({ c, now, history }: { c: ResContainer; now: numbe
   const level = levelOf(c.mem, c.mem_limit)
   const fill = level === 'critical' ? 'var(--danger)' : level === 'near' ? 'var(--warning)' : 'var(--accent)'
   const up = uptime(c.started_at, now)
-  const peak = c.peak_mem_1h && c.peak_mem_1h > c.mem * 1.05 ? c.peak_mem_1h : undefined
+  // Both lines stay once they are there, whatever the next sample says: the rows below must not move with the numbers.
+  const peak = c.peak_mem_1h && Math.max(c.peak_mem_1h, c.mem)
+  const big = c.mem_cache >= 64 * MIB
+  const [cache, setCache] = useState(big)
+  if (big && !cache) setCache(true)
   const cpu = `${t('res.cpu_short', { value: fmtCpu(c.cpu, lang) })}${up ? ` · ${t(`res.up_${up.unit}`, { count: up.count })}` : ''}`
   return (
     <div className="fh-row flex gap-3 px-4 py-3 [--row-inset:60px]" data-container={c.name}>
@@ -112,8 +117,8 @@ export function ContainerItem({ c, now, history }: { c: ResContainer; now: numbe
         </div>
         {level !== 'ok' && <LevelWords level={level} className="mt-1" />}
         {history && changes(history.mem) && <Sparkline points={history.mem} limit={c.mem_limit} label={t('res.history')} />}
-        {peak && <div className="mt-0.5 type-footnote text-label-2 tabular-nums">{t('res.peak', { value: fmtBytes(peak, lang) })}</div>}
-        {c.mem_cache >= 64 * MIB && <div className="mt-1 type-footnote text-label-2">{t('res.cache', { value: fmtBytes(c.mem_cache, lang) })}</div>}
+        {!!peak && <div className="mt-0.5 type-footnote text-label-2 tabular-nums">{t('res.peak', { value: fmtBytes(peak, lang) })}</div>}
+        {cache && <div className="mt-1 type-footnote text-label-2">{t('res.cache', { value: fmtBytes(c.mem_cache, lang) })}</div>}
       </div>
     </div>
   )

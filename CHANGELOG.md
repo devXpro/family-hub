@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Web, Admin:** the bar with the sections of «Resources» stands in its place from the first frame on a phone; it slid in with
+  the page. A container's lines «Peak in the last hour» and its cache stay once they are there, so the rows below do not move
+  with the numbers. After a module was removed, Admin opens with the new list. «Free up space» stays on its question until
+  the job's steps are known.
+
 ## [1.26.0] - 2027-01-01
 
 Now every screen of the web app and of the iPhone app opens whole. 1.25.0 said so, but it was true only of the modules'

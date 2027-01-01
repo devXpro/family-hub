@@ -50,6 +50,30 @@ test.describe('a phone', () => {
     await csp.expectClean()
   })
 
+  test('opened by a tap, the sub-tabs stand in their place from the first frame, whatever slides', async ({ page }) => {
+    await open(page, '/admin', 'resources')
+    const row = page.locator('main a[href="/admin/resources"]')
+    await expect(row).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.evaluate(() => {
+      const w = window as unknown as { __at: string[] }
+      w.__at = []
+      const look = () => {
+        const b = document.querySelector('nav[aria-label="Resource sections"]')?.getBoundingClientRect()
+        if (b) w.__at.push(`${b.left} ${b.top}`)
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    })
+    await row.click()
+    await expect(sections(page)).toBeVisible()
+    await page.waitForTimeout(700)
+    const at = await page.evaluate(() => (window as unknown as { __at: string[] }).__at)
+    expect(at.length).toBeGreaterThan(10)
+    expect(new Set(at).size).toBe(1)
+    expect(at[0]).toMatch(/^0 /)
+  })
+
   test('«Free up space»: the sheet, the passkey, the job and what it freed', async ({ page }) => {
     const csp = await guardCSP(page)
     const auth = await useRealWebAuthn(page)

@@ -11,8 +11,10 @@ import {
   fmtDateTime,
   fmtRelative,
   IconTile,
+  needed,
   Page,
   quote,
+  refresh as readAgain,
   Row,
   RowValue,
   Section,
@@ -41,7 +43,7 @@ import { ModuleTile } from '@/components/ui/tile'
 import { shortCommit } from '@/lib/format'
 import { repoURL } from '@/lib/links'
 import { alertsOf, type ModuleAlerts } from '@/lib/alerts'
-import { fetchRelease, qk, useAdminModules, useAlerts, useRelease } from '@/lib/queries'
+import { adminModulesQuery, alertsQuery, fetchRelease, keptQuery, qk, useAdminModules, useAlerts, useRelease } from '@/lib/queries'
 import { updateLook } from '@/lib/release'
 import { moduleTone } from '@/lib/status'
 import { adminName } from '@/lib/tabs'
@@ -79,7 +81,9 @@ export function ModulePage() {
   const [secrets, setSecrets] = useState(false)
   const [visibility, setVisibility] = useState(false)
   const [job, setJob] = useState<OpenJob>()
-  const m = modules.data?.find((x) => x.id === id)
+  // A module that is gone keeps its page until the one it leads to is there.
+  const [leaving, setLeaving] = useState<AdminModule>()
+  const m = modules.data?.find((x) => x.id === id) ?? leaving
   const back = { to: '/admin', label: t('tab.admin') }
 
   if (!modules.data) {
@@ -136,10 +140,14 @@ export function ModulePage() {
       if (kind !== 'remove') toast(t('common.done'))
     }
   }
-  /** ended reads the modules again once something is done with this one; a page whose module is gone closes first. */
+  /** ended reads the modules again once something is done with this one; «Admin» opens with the list that lacks it. */
   const ended = async (kind: string | undefined) => {
     if (kind !== 'remove') return refresh(qk.adminModules)
+    setLeaving(m)
+    // Should it fail, the list is read again there.
     await qc.invalidateQueries({ queryKey: qk.adminModules, refetchType: 'none' })
+    await readAgain(qc, () => [adminModulesQuery, alertsQuery, needed(keptQuery)], { pick: () => true, own: true })
+    setJob(undefined)
     await navigate('/admin', { replace: true })
   }
 
@@ -238,7 +246,6 @@ export function ModulePage() {
         onClose={() => setJob(undefined)}
         onEnd={async (j) => {
           const gone = j.state === 'succeeded' && job?.kind === 'remove'
-          if (gone) setJob(undefined)
           await ended(gone ? 'remove' : undefined)
           if (gone) toast(t('module.removed', { module: name }))
         }}
