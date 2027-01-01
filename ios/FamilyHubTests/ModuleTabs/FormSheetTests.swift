@@ -73,29 +73,29 @@ struct FormSheetTests {
     @Test func aFormReadAtOnceRisesWholeAndSaysWhetherItWasSent() async throws {
         let s = try await Setup()
         let cancelled = s.tap()
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(cancelled.form != nil && s.host.formWait == nil, "read before the sheet rose")
         s.host.openForm = nil
-        #expect(await eventually { s.host.closed == [false] }, "nothing was sent: nobody reads again")
+        try #require(await eventually(.seconds(3)) { s.host.closed == [false] }, "nothing was sent: nobody reads again")
 
         let sent = s.tap()
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         _ = await sent.take(TabActionResult(toast: "Added"))
         s.host.openForm = nil
-        #expect(await eventually { s.host.closed == [false, true] })
+        try #require(await eventually(.seconds(3)) { s.host.closed == [false, true] })
     }
 
     @Test func aFormOfAnUnknownShapeWaitsOnItsControlAndOpensWhole() async throws {
         let s = try await Setup()
         await s.scripted.hold("form")
         let form = s.tap()
-        #expect(await eventually { s.host.spins(Self.opener) })
+        try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         try await Task.sleep(for: .milliseconds(400))
         #expect(!s.isUp && form.form == nil, "the screen stays")
         await s.scripted.release("form")
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(form.form != nil && s.host.formWait == nil)
-        #expect(await eventually { s.document.formShapes["note"] != nil }, "the next time it is known")
+        try #require(await eventually(.seconds(3)) { s.document.formShapes["note"] != nil }, "the next time it is known")
     }
 
     @Test func aFormThatCannotBeReadRisesWithTheReason() async throws {
@@ -103,9 +103,9 @@ struct FormSheetTests {
         await s.scripted.hold("form")
         await s.scripted.fail("form", with: HubError(code: .upstream, status: 502, message: "down", module: "school"))
         let form = s.tap()
-        #expect(await eventually { s.host.spins(Self.opener) })
+        try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         await s.scripted.release("form")
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(form.form == nil && form.loadError != nil && s.host.formWait == nil)
     }
 
@@ -115,20 +115,20 @@ struct FormSheetTests {
         await s.scripted.hold("form")
         let tapped = ContinuousClock.now
         let form = s.tap()
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(tapped.duration(to: .now) >= ScreenTiming.pushHold, "it waits a moment first")
         #expect(form.form == nil && s.host.formWait == nil, "the bars stand for it")
         await s.scripted.release("form")
-        #expect(await eventually { form.form != nil })
+        try #require(await eventually(.seconds(3)) { form.form != nil })
     }
 
     @Test func nothingRisesOverAScreenThePersonWentTo() async throws {
         let s = try await Setup()
         await s.scripted.hold("form")
         let form = s.tap()
-        #expect(await eventually { s.host.spins(Self.opener) })
+        try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         s.host.isHere = false
-        #expect(await eventually { s.host.openForm == nil && s.host.formWait == nil })
+        try #require(await eventually(.seconds(3)) { s.host.openForm == nil && s.host.formWait == nil })
         #expect(form.isClosed, "no Face ID of its saved values either")
         await s.scripted.release("form")
         try await Task.sleep(for: .milliseconds(300))
@@ -142,16 +142,17 @@ struct FormSheetTests {
         s.host.path = [1]
         try await Task.sleep(for: .milliseconds(800))
         let form = s.tap()
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(form.form != nil)
         s.host.openForm = nil
-        #expect(await eventually { s.host.closed == [false] }, "one sheet, one end")
-        // And one that is left with the page.
+        try #require(await eventually(.seconds(3)) { s.host.closed == [false] }, "one sheet, one end")
+        // And one that is left with the page. (Its shape is known by now, and it would rise over its bars.)
+        s.document.formShapes = [:]
         await s.scripted.hold("form")
         _ = s.tap()
-        #expect(await eventually { s.host.spins(Self.opener) })
+        try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         s.host.path = []
-        #expect(await eventually { s.host.openForm == nil })
+        try #require(await eventually(.seconds(3)) { s.host.openForm == nil })
         await s.scripted.release("form")
         try await Task.sleep(for: .milliseconds(800))
         #expect(!s.isUp)
@@ -161,13 +162,13 @@ struct FormSheetTests {
         let s = try await Setup()
         await s.scripted.hold("form")
         let first = s.tap()
-        #expect(await eventually { s.host.spins(Self.opener) })
+        try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         #expect(!s.host.takesTap(Self.opener) && s.host.openForm?.id == first.id, "the same control: it waits already")
         #expect(s.host.takesTap(.document("portal_login")))
         #expect(s.host.openForm == nil && s.host.formWait == nil && first.isClosed)
         let second = s.tap()
         await s.scripted.release("form")
-        #expect(await eventually { s.isUp })
+        try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(s.host.openForm?.id == second.id)
     }
 }
