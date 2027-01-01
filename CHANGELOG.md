@@ -4,6 +4,35 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+Now every screen of the web app and of the iPhone app opens whole. 1.25.0 said so, but it was true only of the modules'
+screens, the forms and Services: Family, Admin, their pages and the rest still filled in, one answer after another.
+
+### Changed
+
+- **Each app has one mechanism that draws every screen** ([docs/DESIGN.md, "Screen = one
+  frame"](docs/DESIGN.md#41-screen--one-frame)): a screen names everything it draws, all of it is read together, and a read
+  changes the screen once. "The hub has none of it" is an answer like any other, so a row that depends on a feature never
+  comes in late.
+- **The iPhone app** (1.5.0): all of its screens are on it (Services, Family, Admin, Resources, the tunnels, the modules'
+  tabs, pages and forms, the setup sheets, the screen viewer, confirmations, the sign-in). A launch waits up to 600 ms for
+  the hub's answers before it draws the last ones it kept, the other tabs are read ahead, and still bars have the last shape
+  of the screen they stand for. Newer data that comes by itself fades in as one picture; no row slides.
+- **The contract says what a tab read means** ([docs/CONTRACT.md, "Tabs"](docs/CONTRACT.md#tabs)): the apps read a person's
+  tabs when they start or come back to the front, so `GET /hub/v1/tab` has no side effect and does not mean that the person
+  looked.
+
+- **The contract says what of a tab stays still** ([docs/CONTRACT.md, "What stays
+  still"](docs/CONTRACT.md#what-stays-still)): the title is the tab's label, what waits for the person is the attention
+  card, ids and the list's shape do not follow the clock, and a module that has just started shows the last known state.
+  `hubctl module check` warns of a title that is not the label.
+
+### Fixed
+
+- The iPhone app's Admin: the Telegram sheet opened before its settings were read showed an empty chat and saved it; after an
+  update the module's page still offered it; installing a kept module again said "updated"; a page opened while the app was
+  not in front stopped reading.
+- The iPhone app's screen viewer took taps as control before it knew that the screen was only watched.
+
 ## [1.25.0] - 2027-01-01
 
 Every screen of the web app and of the iPhone app (1.5.0) opens whole, in one frame: a person sees the old screen or

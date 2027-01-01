@@ -19,6 +19,37 @@ struct ServicesModelTests {
         return (app, model, fake)
     }
 
+    @Test func aSwitchTheHubTookStaysWhereItWasPutWhenNothingCanBeReadAfter() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: TestOrigins.main)
+        let scripted = ScriptedHub(fake)
+        let app = await TestApp.make([fake], scripted: [scripted])
+        let model = ServicesModel(hub: try #require(app.model.active), app: app.model)
+        await model.load()
+        let card = try #require(model.card("photos"))
+        #expect(model.isOn(card))
+        await scripted.fail("account", with: .unreachable(), times: 3)
+        await model.setEnabled(card, false)
+        #expect(model.switching.isEmpty)
+        #expect(model.card("photos")?.enabled == false, "the hub has it off")
+        #expect(try await fake.account().modules.first { $0.id == "photos" }?.enabled == false)
+    }
+
+    @Test func oneHangingServiceHoldsBackNeitherAPullNorASwitch() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: TestOrigins.main)
+        let scripted = ScriptedHub(fake)
+        let app = await TestApp.make([fake], scripted: [scripted])
+        let model = ServicesModel(hub: try #require(app.model.active), app: app.model)
+        await model.load()
+        // The service asked why it is unwell does not answer.
+        try await fake.setModuleEnabled(id: "weather", enabled: true)
+        await scripted.hold("moduleStatus")
+        let began = ContinuousClock.now
+        await model.load(force: true)
+        #expect(model.card("weather")?.enabled == true)
+        #expect(began.duration(to: .now) < .seconds(6))
+        await scripted.release("moduleStatus")
+    }
+
     // MARK: Pure rules
 
     @Test func theLookFollowsTheWebsOrder() {

@@ -36,6 +36,15 @@ extension Screen {
         }
     }
 
+    /// The services of the «all in one» card, before the person changes them.
+    public static let bundle = Screen("bundle") { _, need in need(.bundle) }
+
+    /// The person's connections, for the notice after a recovery: it does not wait for the services themselves.
+    public static let connections = Screen("connections") { _, need in
+        need(.connections)
+        need(.account)
+    }
+
     /// «Family». When the people cannot be read the rest of it still shows (the keys, «Sign out»): none of it is the
     /// main need.
     public static let family = Screen("family") { known, need in

@@ -335,6 +335,12 @@ final class ServicesModel {
 
     private func writeBundle(_ id: String, on: Bool) async {
         defer { bundlePending.remove(id) }
+        // The whole list is sent, so it is made from what the hub has now: an older copy would put a service back that was
+        // taken out elsewhere.
+        if let error = await data.refresh(.bundle).first {
+            self.error = error
+            return
+        }
         guard let current = bundle, let module = current.modules.first(where: { $0.id == id }),
               module.selected != on else { return }
         var ticked = Set(current.selectedIDs)
@@ -363,14 +369,18 @@ final class ServicesModel {
         guard account?.modules.contains(where: { $0.id == card.id }) == true else { return }
         switching[card.id] = on
         let name = ServicesFormat.quote(card.name)
+        var isStored = false
         do {
             try await hub.call(stepUp: on ? L.Services.stepUpEnable(name) : L.Services.stepUpDisable(name)) {
                 try await $0.setModuleEnabled(id: card.id, enabled: on)
             }
+            isStored = true
         } catch {
             if !(error is CancellationError) { self.error = error }
         }
-        await load(force: true)
+        let errors = await data.refresh(.services, maxAge: .zero)
+        // The hub took it and could not be read after: the switch stays where it was put.
+        if isStored, !errors.isEmpty { change(card.id) { $0.enabled = on } }
         switching[card.id] = nil
     }
 

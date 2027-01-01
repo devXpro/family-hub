@@ -36,7 +36,7 @@ next.
 | `Model/` | `AppModel` (saved hubs, the active hub, onboardings, links), `ActiveHub` (the hub in use and **the call helper**), `SignInCoordinator` (the sign-in glue), `Ceremonies` (the Face ID step behind one protocol), `Onboarding` (O2b–O7 flows), `AppConnectFlow` (the hub's page in the system sheet), `HubAddress` (O1a), `LinkInput` (scanned and pasted text), `AppEnvironment` (live), `FakeEnvironment` (the fakes; `AppEnvironment.fake` is Debug only) and `Demo` (the demo's environment and model) |
 | `Confirm/` | Confirmations ([Confirmations](#confirmations)): `ConfirmCenter` (the sheet, the banner's list, the device keys, the trusted receivers), `ConfirmSheetModel` and `ConfirmSheet`, `ConfirmViews` (the banner, the settings section, «Trusted receivers»); its words are the `Confirm` table |
 | `Push/` | Pushes and calls ([Pushes and calls](#pushes-and-calls)): `PushCenter` (the permission, the registration, the taps), `WatchBridge` (the watch's registration, the iPhone's side), `AppDelegate` (the alert token, the notification centre's delegate), `AlertContent` (shared with the extension); the call core and `PushRegistrar` are in `Shared/` |
-| `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `LoadingRows`, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
+| `UI/Common/` | Shared pieces: `errorAlert`, `ErrorStateView`, `WholeScreen` and `Gate`, the still bars, the success capsule, `closesOnLink`, the onboarding layout parts; `L` (the strings) |
 | `UI/Onboarding/` | O1 welcome, O1a the hub's address, O2 scanner, O2b paste, O3–O6 link flows, O7 sign in, the problem states (G3, G4–G4c) |
 | `UI/Shell/` | The tabs and their badges; `TabPlaceholder` |
 | `UI/Services/`, `UI/Family/`, `UI/Admin/` | One folder per tab. `ServicesTab`, `FamilyTab` and `AdminTab` are the tab roots; today placeholders that packages A2, A3 and A4 replace (keep the type names: the shell uses them) |
@@ -127,6 +127,11 @@ A module's tab is one `ModuleDocument` per module, for its tab and for its scree
 drawn in. An action or a form asks the hub for the row's page (`page=1`): the list and the page change together. The
 snapshot keeps a tab's shape: a row's link and the actions the app runs itself are kept as markers (`linkHeld`, `held`)
 without their payloads, and do nothing until the fresh document.
+
+The bars of a tab, a page and a form are in the screen's own last shape. `TabDocument.shape` and `TabPage.shape` are the
+document with stand-in letters for its words; the app draws them with the very views of the real one (`asBars`), so what
+replaces them moves nothing (`StillBarsTests` compares the two in a window). A shape outlives its document: after a module's
+error, and when the snapshot's file is of another version, of which only the shapes are taken over.
 
 A new screen: name its reads, name the screen, add it to `ScreensTests` (every screen goes from nothing to whole in one
 change on a hub whose answers come at different times), draw it in a `WholeScreen`, add it to the walk of `FilmUITests`.
@@ -613,8 +618,8 @@ launch or on refresh. The store is HubKit's `SnapshotStore` (an actor); the app'
   the banner (and the hub's next answer tries again). Step-up, signing in again, adding a passkey and the sign-in screen
   use discovery read in this run, never the snapshot's. A file that can't be read (a locked device) is never written
   over: the snapshot waits for the data to become readable.
-- **The screens** make their models with the view and seed them from the snapshot; `LoadingRows` shows only without
-  one (the first visit of a screen on that hub). A read sets a value only when it changed and keeps it with `keep`. A
+- **The screens** make their models with the view and seed them from the snapshot; still bars show only without one
+  (the first visit of a screen on that hub). A read sets a value only when it changed and keeps it with `keep`. A
   failed read keeps the content: the banner for connectivity, the actions' alert once (until a read succeeds) on
   Services and «Notifications and calls», silence elsewhere. A module tab keeps its document only through connectivity
   problems; any other refusal clears it, on screen and on disk. Writes always go to the hub.

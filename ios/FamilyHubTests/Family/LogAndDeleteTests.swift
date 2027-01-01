@@ -56,6 +56,30 @@ struct AuditModelTests {
         #expect(Set(ids).count == ids.count, "no entry twice")
     }
 
+    @Test func newEntriesPushNothingOutOfTheLog() async throws {
+        let app = try await FamilyApp.make(stepUpFresh: true)
+        for i in 0..<60 { _ = try await app.fake.createInvite(InviteRequest(name: "Guest \(i)")) }
+        let model = AuditModel(hub: app.hub, scope: .family)
+        await model.load()
+        await model.loadMore()
+        let before = try #require(model.entries).map(\.id)
+        for i in 0..<5 { _ = try await app.fake.createInvite(InviteRequest(name: "New \(i)")) }
+        await model.load()
+        let after = try #require(model.entries).map(\.id)
+        #expect(after.count == before.count + 5)
+        #expect(Array(after.dropFirst(5)) == before, "what fell out of the newest page is still in its place")
+        #expect(!model.hasMore)
+
+        // More than a page at once: nobody knows what lies between, so the log goes on from the newest page.
+        for i in 0..<70 { _ = try await app.fake.createInvite(InviteRequest(name: "Crowd \(i)")) }
+        await model.load()
+        #expect(model.entries?.count == 50 && model.hasMore)
+        while model.hasMore { await model.loadMore() }
+        let all = try #require(model.entries).map(\.id)
+        #expect(all.count == after.count + 70 && Set(all).count == all.count)
+        #expect(Array(all.dropFirst(70)) == after)
+    }
+
     @Test func knownActionsHaveTheWebsWordsAndUnknownOnesShowThemselves() {
         for action in ["auth.device-link.create", "auth.device-link.revoke", "auth.device", "auth.session.revoke",
                        "account.recovery.create", "account.recovery.revoke", "auth.recover", "admin.issue-link"] {

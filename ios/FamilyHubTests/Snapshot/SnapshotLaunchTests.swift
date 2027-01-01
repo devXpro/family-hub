@@ -265,6 +265,62 @@ struct SnapshotLaunchTests {
         #expect(await store.read(origin: origin, personID: "per_alice") == nil)
     }
 
+    @Test func signingInToTheHubInUseMakesItsTabsAnew() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let app = await TestApp.make([fake])
+        let hub = try #require(app.model.active)
+        let (shell, document, api, me) = (hub.shell, try #require(hub.document), try #require(hub.api), try #require(hub.me))
+        await app.model.adopt(SignedIn(person: me.person, account: me.account), origin: origin, document: document,
+                              api: api, showsNotice: false)
+        let next = try #require(app.model.active)
+        #expect(next !== hub && hub.retired)
+        #expect(next.shell != shell, "a tab made for the hub before would go on asking it")
+        #expect(next.data.isWhole(.services) && !next.isOpening)
+    }
+
+    @Test func signingInAgainWithAnotherPersonsKeyLeavesNothingOfTheOneBefore() async throws {
+        let store = tempStore()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let (app, hub) = try await firstLaunch(fake, store: store)
+        let shell = hub.shell
+        let tab = hub.document(of: "school")
+        #expect(hub.isOwner && hub.data[.adminModules] != nil && tab.document != nil)
+
+        // The session ends; the next read signs in again, and Bob's key is chosen.
+        await fake.nextSignIn(as: "per_bob")
+        await fake.endSession()
+        await hub.data.refresh(.services, maxAge: .zero)
+        #expect(hub.state == .ready)
+        #expect(hub.me?.person.id == "per_bob")
+        #expect(hub.shell != shell, "the tabs are made anew")
+        for _ in 0..<200 where hub.isOpening { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!hub.isOpening)
+        // Bob's own, read for him.
+        #expect(hub.data.isWhole(.bar) && hub.data[.account] != nil)
+        #expect(hub.moduleTabs != nil)
+        #expect(hub.data[.adminModules] == nil && hub.badges.admin == 0)
+        #expect(hub.document(of: "school") !== tab)
+        await hub.snapshotSettled()
+        #expect(await store.read(origin: origin, personID: "per_alice") == nil)
+        #expect(hub.snapshot?.personID == "per_bob")
+        withExtendedLifetime(app) {}
+    }
+
+    @Test func aHangingFirstTabKeepsNobodyFromTheOthers() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let scripted = ScriptedHub(fake)
+        await scripted.hold("tab")
+        let began = ContinuousClock.now
+        let app = await TestApp.make([fake], scripted: [scripted])
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .ready && !hub.isOpening)
+        #expect(began.duration(to: .now) < ActiveHub.tabHold + .seconds(2))
+        #expect(hub.moduleTabs?.isEmpty == false)
+        #expect(hub.document(of: "school").document == nil, "it shows its own still bars")
+        await scripted.release("tab")
+        withExtendedLifetime(app) {}
+    }
+
     @Test func deletingTheFamilyWipesTheSnapshot() async throws {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)

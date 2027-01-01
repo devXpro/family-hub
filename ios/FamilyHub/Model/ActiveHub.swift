@@ -89,6 +89,9 @@ final class ActiveHub: Identifiable {
     @ObservationIgnored private var documents: [String: ModuleDocument] = [:]
     /// The screen the person lands on is read before it is drawn: until then the launch's background, then still bars.
     private(set) var isOpening = false
+    /// Whose tabs these are: another one for every hub in use, and for every person on it. `RootView` makes the tabs anew
+    /// with it, so that no screen goes on with what it held for the one before.
+    private(set) var shell = UUID()
 
     nonisolated var id: HubOrigin { origin }
 
@@ -264,21 +267,27 @@ final class ActiveHub: Identifiable {
 
     /// The first frame: the tab bar and the tab the person lands on are read before they are drawn, when that takes no
     /// longer than `limit`; what the snapshot has is drawn else, and changes once when the answers come. Then the other
-    /// tabs are read.
+    /// tabs are read. A tab that is not there `tabHold` after the bar keeps nobody from the others: it shows its own still
+    /// bars.
     private func open(within limit: Duration) async {
         isOpening = true
-        let first = Task {
-            async let bar: Void = { await data.refresh(.bar) }()
+        let began = ContinuousClock.now
+        let bar = Task {
             async let waiting: Void = { await model?.push.confirms.refreshPending(self) }()
-            // From the snapshot the tab is known already; else the account names it.
-            if data[.account] == nil { await bar }
-            await read(model?.tab ?? .services, asks: true)
-            _ = await (bar, waiting)
+            await data.refresh(.bar)
+            await waiting
         }
-        await Self.wait(for: first, atMost: limit)
+        let tab = Task {
+            // From the snapshot the tab is known already; else the account names it.
+            if data[.account] == nil { await bar.value }
+            await read(model?.tab ?? .services, asks: true)
+        }
+        await Self.wait(for: bar, atMost: limit)
+        await Self.wait(for: tab, atMost: min(limit - began.duration(to: .now), Self.tabHold))
         isOpening = false
         Task {
-            await first.value
+            await bar.value
+            await tab.value
             await readAhead()
         }
     }
@@ -358,6 +367,8 @@ final class ActiveHub: Identifiable {
     static let launchHold: Duration = .milliseconds(600)
     /// The same with nothing to draw yet: then the screens draw their still bars.
     static let firstHold: Duration = .seconds(8)
+    /// How long the tab bar waits for the first tab behind it.
+    static let tabHold: Duration = .seconds(3)
 
     /// Discovery, then the first read of the person. Ends in `ready`, `signedOut`, or a state the root shows.
     ///
@@ -435,10 +446,16 @@ final class ActiveHub: Identifiable {
         await api?.forgetSession()
         me = nil
         isOpening = false
+        forgetTabs()
+        state = .signedOut(expired: expired)
+    }
+
+    /// Nothing of the person who was here stays on screen: the next tabs are made from nothing.
+    private func forgetTabs() {
         badges = Badges()
         moduleTabs = nil
         moduleScreens = nil
-        state = .signedOut(expired: expired)
+        shell = UUID()
     }
 
     /// Signs out (F1 «Выйти»): this iPhone's devices deleted there, `POST /api/auth/logout`, the session forgotten
@@ -618,6 +635,9 @@ final class ActiveHub: Identifiable {
             $0.document = document
             $0.setMe(me)
         }
+        // What was read while the file could not be written.
+        data.keepAll()
+        for document in documents.values { document.keepAgain() }
     }
 
     /// This instance is no longer the active hub: nothing it still reads is kept.
@@ -653,6 +673,7 @@ final class ActiveHub: Identifiable {
         needsRevalidation = false
         data.reset()
         documents = [:]
+        model?.push.confirms.forget(origin)
         guard let store = model?.env.snapshots else { return }
         let origin = origin
         enqueue { await store.deleteAll(origin: origin) }
@@ -724,11 +745,14 @@ final class ActiveHub: Identifiable {
             let ceremony = try model.makeCeremony(origin: origin, document: document)
             let signedIn = try await SignInCoordinator.signIn(api: api, ceremony: ceremony,
                                                               reason: String(localized: L.signInReason(origin.string)))
-            if signedIn.person.id != saved.personID {
+            let isAnother = signedIn.person.id != saved.personID
+            if isAnother {
                 // Another person's key was chosen: this hub on this iPhone belongs to them now, and nothing of the
-                // other person's stays here.
+                // other person's stays here, on disk or on screen.
                 await wipeSnapshot()
                 await model.env.connector.forgetSession(saved)
+                isOpening = true
+                forgetTabs()
             }
             saved.personID = signedIn.person.id
             saved.personName = signedIn.person.name
@@ -739,8 +763,17 @@ final class ActiveHub: Identifiable {
             state = .ready
             await beginSnapshot()
             data.set(.me, person)
-            await showRecoveryNotice()
-            model.push.hubReady(self)
+            if isAnother {
+                // Their tabs open as after a sign-in, but not within this one: what they read waits for its end.
+                Task {
+                    await open(within: Self.firstHold)
+                    await showRecoveryNotice()
+                    model.push.hubReady(self)
+                }
+            } else {
+                await showRecoveryNotice()
+                model.push.hubReady(self)
+            }
             return true
         } catch {
             await endSession(expired: true)

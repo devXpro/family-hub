@@ -36,7 +36,7 @@ struct SectionPageView: View {
                         prompt: section?.search?.placeholder.map { Text(verbatim: $0) } ?? Text(L.Tabs.search))
             // The title and the way back stay while the search is focused.
             .searchPresentationToolbarBehavior(.avoidHidingContent)
-            .refreshable { await model.load(force: true) }
+            .refreshable { await model.reload() }
             .task {
                 guard route.focused else { return }
                 // The keyboard comes once the push has settled: before that the field takes no focus.
@@ -66,7 +66,7 @@ struct SectionPageView: View {
                     }
                 }
             } else if let error = model.loadError {
-                ErrorStateView(error: error) { Task { await model.load(force: true) } }
+                ErrorStateView(error: error) { Task { await model.reload() } }
                     .listRowBackground(Color.clear)
             } else {
                 // The module's new document dropped the section.

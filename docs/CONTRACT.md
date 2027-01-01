@@ -1745,7 +1745,8 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
 - Answer within 10 s. A module that is down, slow or breaks a rule of the document gets the hub's error state in the
   tab, never a half-drawn one.
 
-**The document** (`contract.TabDocument`, version 1): a large `title` (default: the tab's label), `sections`, each with
+**The document** (`contract.TabDocument`, version 1): a large `title` (default: the tab's label, and [nothing
+else](#what-stays-still)), `sections`, each with
 an optional `title` and `footer` and its `rows`; `empty`, the empty state; `refresh_after`, 15–3600 seconds or `0`. A
 row has a `title`, and optionally a `subtitle` (a second line), a `detail` (short trailing text, e.g. "in 2 h"), one
 `emoji` before the title, a `badge` (`text` up to 24 characters, `tone` `neutral`, `accent`, `success`, `warning` or
@@ -2083,6 +2084,23 @@ The apps' side, for the record (`docs/DESIGN.md`, "Tabs"):
   with a `document` also has `document_rev`, the rev `GET …/tab` gives for those bytes. The page read takes no tab
   read (the write limit covers it).
 - Discovery says `"tab_etag": true`, `"tab_pages_batch": true` and `"tab_action_page": true`.
+
+### What stays still
+
+The apps draw a tab from what they have, its label or the last document, and put the new document in its place. What the
+person looks at must not jump then, so a document changes only where the data did:
+
+- **The title is the tab's label.** Leave `title` out, or send the word of the manifest's `tab.title` in the language
+  asked for: the label is drawn before the document is there. Conformance reads the tab in every language of the label
+  and warns of another title.
+- **What waits for the person is the [`attention` card](#the-attention-card)**, never a section or a row that comes in
+  above the others. When the person has to choose, the card's action opens a [form](#forms) with the choices.
+- **An id names the thing, not its newest part.** A row that stands for several events, or that changes its words, keeps
+  its id while the next ones join: the id of the first, not of the last.
+- **A relative time changes its own words only.** "5 min ago" may become "1 h ago"; the row, its footer, its badge and its
+  buttons do not come or go with it. A row moves when what it stands for does (a reminder is due today).
+- **What you do not know yet, say as it was.** A module that has just started has not heard from its devices or services:
+  it shows their last known state and since when, and "offline" only once it is known. Keep what that needs.
 
 ## Forms
 
