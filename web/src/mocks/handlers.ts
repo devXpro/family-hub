@@ -2156,5 +2156,26 @@ function telegramOut() {
   return { chat_id: db.telegram?.chat_id ?? '', token_set: !!db.telegram?.token, watched: db.watched ?? [] }
 }
 
+/**
+ * changeAll is for the browser tests: somebody else changed what many pages show (a new person, a passkey, a module that
+ * failed, an alert, a repo on the list), so the next refresh of a page has news in several of its answers at once.
+ */
+export function changeAll() {
+  const v = viewer()
+  const account = v?.account ?? 'acc_family'
+  db.people.push({ id: 'per_new', account, name: 'Frank', role: 'member', superadmin: false, joined_at: nowIso() })
+  db.passkeys.push({ id: 'pk_new', person: v?.id ?? 'per_alice', name: 'iPad', created_at: nowIso() })
+  db.sessions.push({ id: 'ses_new222222222222222', person: v?.id ?? 'per_alice', kind: 'browser', client: 'Firefox', platform: 'Windows', created_at: nowIso(), last_seen_at: nowIso() })
+  db.accounts.push({ id: 'acc_new', name: 'The Whites', created_at: nowIso() })
+  db.allowlist.push('github.com/example/new-module@main')
+  db.modules = db.modules.map((m, i) => (i === 0 ? { ...m, state: 'failed' } : m))
+  db.switches = db.switches.map((s) => ({ ...s, healthy: false }))
+  db.alerts = [...db.alerts, { kind: 'module', module: db.modules[0]?.id ?? 'school', account, since: nowIso() }]
+  save()
+}
+
+/** failHandler is for the browser tests: every answer of the hub is a failure of its own (not offline). */
+export const failHandler = http.all('/api/*', ({ request }) => (new URL(request.url).pathname === '/api/me' ? undefined : fail(500, 'internal', 'internal error')))
+
 /** setOffline is for the browser tests: every API call fails as if the hub were down. */
 export const offlineHandler = http.all('/api/*', () => HttpResponse.error())

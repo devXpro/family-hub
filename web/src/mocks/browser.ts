@@ -2,13 +2,13 @@
 // so production builds contain none of it.
 
 import { setupWorker } from 'msw/browser'
-import { configureFromUrl, handlers, offlineHandler } from './handlers'
+import { changeAll, configureFromUrl, failHandler, handlers, offlineHandler } from './handlers'
 import { rotateKey } from './personal'
 
 declare global {
   interface Window {
     /** Hooks for the screenshot and smoke tests (mock builds only). */
-    __fhMock?: { setOffline: (v: boolean) => void; rotateKey: () => void }
+    __fhMock?: { setOffline: (v: boolean) => void; rotateKey: () => void; change: () => void; setFailing: (v: boolean) => void }
   }
 }
 
@@ -26,5 +26,10 @@ export async function startMocks() {
     // The personal module replaces its sealing key, as a real one does now and then: the next sealed value it gets
     // was sealed to the old key (key_expired).
     rotateKey,
+    change: changeAll,
+    setFailing: (v) => {
+      if (v) worker.use(failHandler)
+      else worker.resetHandlers()
+    },
   }
 }

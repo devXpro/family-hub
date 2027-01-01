@@ -21,7 +21,12 @@ interface Drawn {
   items: string[]
 }
 
+/** A page that starts a read it has not named says so (src/App.tsx, the mock build). */
+const unnamed: string[] = []
+
 async function film(page: Page) {
+  unnamed.length = 0
+  page.on('console', (m) => m.text().startsWith('unnamed read') && unnamed.push(m.text()))
   await page.addInitScript(() => {
     const w = window as unknown as { __d: Drawn[] }
     w.__d = []
@@ -45,6 +50,8 @@ async function film(page: Page) {
       }
       for (const el of document.querySelectorAll('img,input,textarea,[role=switch],.fh-spinner')) {
         if (el instanceof HTMLImageElement && !(el.complete && el.naturalWidth)) continue
+        // The pressed control spins: that is its own, not a part of the page.
+        if (el.matches('button .fh-spinner')) continue
         put(el, `«${el.classList.contains('fh-spinner') ? 'spinner' : (el.getAttribute('role') ?? el.tagName.toLowerCase())}»`)
       }
       // A sheet slides: its parts are measured from its first line.
@@ -77,10 +84,10 @@ const forget = (page: Page) =>
   })
 
 /** piecesOf says what of a screen came on its own: a line per change after its first content (none: the screen is whole). */
-function piecesOf(frames: Drawn[], region: 'M' | 'D') {
+function piecesOf(frames: Drawn[], region: 'M' | 'D', steps = 0) {
   const out: string[] = []
   const t0 = frames[0]?.t ?? 0
-  const parts = (f: Drawn) => f.items.filter((i) => i.startsWith(`${region}|`) || (region === 'M' && /^[HN]\|/.test(i)))
+  const parts = (f: Drawn) => f.items.filter((i) => (i.startsWith(`${region}|`) || (region === 'M' && /^[HN]\|/.test(i))) && !LATER.test(i.slice(2, i.lastIndexOf('|'))))
   const titles = new Set(frames.map((f) => `M|${f.h1.replace(/\d+/g, '#').slice(0, 60)}`))
   // A page's title may stand over its placeholder; anything else of it is content.
   const content = (f: Drawn) => f.items.filter((i) => i.startsWith(`${region}|`) && (region === 'D' || !titles.has(i.slice(0, i.lastIndexOf('|')))))
@@ -114,7 +121,7 @@ function piecesOf(frames: Drawn[], region: 'M' | 'D') {
     if (added.length || gone.length || moved || icons)
       out.push(`${Math.round(frames[i].t - t0)} ms: ${[added.length && `+ ${added.slice(0, 4).join(' · ')}`, gone.length && `- ${gone.slice(0, 3).join(' · ')}`, moved && `${moved} moved`, icons && `${icons} icons came`].filter(Boolean).join('; ')}`)
   }
-  return out
+  return out.slice(steps)
 }
 
 /** SETTLE: every answer of the uneven hub, one after another where a page waits for one to ask the next. */
@@ -144,7 +151,13 @@ interface Screen {
   more?: string
   /** how to tap it, when that is no link to `url` */
   by?: (page: Page) => Promise<unknown>
+  /** changes that belong to the page: a screen that connects, a plan that is being made (they come whole as well) */
+  steps?: number
 }
+
+/** The words of a row that has its place from the first frame and waits for GitHub (UpdateRows). */
+// «Check again» comes with the words it belongs to, at the end of the row.
+const LATER = /^(Checking for updates…|Update|Update: .* → .*|The latest version.*|Check again)$/
 
 const TUNNEL = '&tunnel=up'
 const HUB_TUNNEL = '&hubtunnel=up'
@@ -158,7 +171,10 @@ const screens: Record<string, Screen> = {
   'A module’s tab': { url: '/tab/chores', from: '/connect', mock: 'tabs-polish' },
   'A module’s section': { url: '/tab/chores/section/logins', from: '/tab/chores', mock: 'tabs-polish' },
   'A row’s page': { url: '/tab/chores/logins/login-mail', from: '/tab/chores', mock: 'tabs-polish' },
-  'The live viewer': { url: '/live/browser/l-0123456789abcdef', mock: 'live' },
+  'The live viewer': { url: '/live/browser/l-0123456789abcdef', mock: 'live', steps: 2 },
+  'A module’s screen without a tab': { url: '/module/chores', mock: 'tabs-unpinned' },
+  'A module’s section without a tab': { url: '/module/chores/section/logins', mock: 'tabs-polish' },
+  'A row’s page without a tab': { url: '/module/chores/logins/login-mail', mock: 'tabs-polish' },
   // Family
   Family: { url: '/account', from: '/connect', mock: 'confirms', more: TUNNEL },
   'Family, a member': { url: '/account', from: '/connect', mock: 'tabs-member' },
@@ -178,7 +194,7 @@ const screens: Record<string, Screen> = {
   'Admin, a module': { url: '/admin/modules/school', from: '/admin', mock: 'trouble' },
   'Admin, a module with sessions': { url: '/admin/modules/browser', from: '/admin', mock: 'generic' },
   'Admin, install': { url: '/admin/deploy', from: '/admin', mock: 'default' },
-  'Admin, update': { url: '/admin/deploy?module=school', from: '/admin/modules/school', mock: 'default' },
+  'Admin, update': { url: '/admin/deploy?module=school', from: '/admin/modules/school', mock: 'default', steps: 1 },
   'Admin, alerts': { url: '/admin/alerts', from: '/admin', mock: 'resources-alert' },
   'Admin, allowlist': { url: '/admin/allowlist', from: '/admin', mock: 'default' },
   'Admin, log': { url: '/admin/audit', from: '/admin', mock: 'default' },
@@ -200,6 +216,7 @@ const screens: Record<string, Screen> = {
 }
 
 test.describe.configure({ mode: 'parallel' })
+test.afterEach(() => expect(unnamed, 'a page reads what it does not name (PageHandle.reads)').toEqual([]))
 
 const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' } as const
 const desktop = { viewport: { width: 1280, height: 800 }, colorScheme: 'dark' } as const
@@ -219,7 +236,7 @@ for (const [device, use] of [['phone', phone], ['desktop', desktop]] as const) {
       test(`${name}: cold`, async ({ page }) => {
         await open(page, s.url, s.mock, more)
         await page.waitForTimeout(SETTLE + 800)
-        expect(piecesOf(await drawn(page), 'M')).toEqual([])
+        expect(piecesOf(await drawn(page), 'M', s.steps)).toEqual([])
       })
 
       if (!s.from) continue
@@ -227,7 +244,7 @@ for (const [device, use] of [['phone', phone], ['desktop', desktop]] as const) {
       test(`${name}: a tap`, async ({ page }) => {
         await open(page, from, s.mock, more)
         const by = s.by ?? ((p: Page) => p.locator(`a[href="${s.url}"]`).locator('visible=true').first().click())
-        expect(piecesOf(await tap(page, path, () => by(page)), 'M')).toEqual([])
+        expect(piecesOf(await tap(page, path, () => by(page)), 'M', s.steps)).toEqual([])
       })
     }
   })
@@ -256,6 +273,137 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     return piecesOf(frames.slice(from), 'D')
   }
 
+  /** later lets the answers grow old, so a page reads all of them again. */
+  const later = (page: Page) =>
+    page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 60_000
+    })
+  const mock = async (page: Page, what: 'change' | 'fail' | 'works' | 'offline') => {
+    await page.waitForFunction(() => '__fhMock' in window)
+    await page.evaluate((what) => {
+      const hub = (window as unknown as { __fhMock?: { change: () => void; setOffline: (v: boolean) => void; setFailing: (v: boolean) => void } }).__fhMock
+      if (what === 'change') hub?.change()
+      else if (what === 'offline') hub?.setOffline(true)
+      else hub?.setFailing(what === 'fail')
+    }, what)
+  }
+  /** refreshed is every change of the page after the window is back in front. */
+  async function refreshed(page: Page, ms = SETTLE) {
+    await forget(page)
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await page.waitForTimeout(ms)
+    return piecesOf(await drawn(page), 'M')
+  }
+
+  for (const [name, path, words] of [
+    ['Family', '/account', 'Frank'],
+    ['Services', '/connect', 'Not responding'],
+    ['Passkeys', '/account/passkeys', 'iPad'],
+    ['Admin', '/admin', 'The Whites'],
+    ['Admin, a module', '/admin/modules/school', 'Failed'],
+    ['Admin, alerts', '/admin/alerts', 'acc_family'],
+  ] as const) {
+    test(`newer data changes ${name} once; the same data changes nothing`, async ({ page }) => {
+      await open(page, path, 'default', `&uneven=1${TUNNEL}${HUB_TUNNEL}`)
+      await page.waitForTimeout(SETTLE)
+      await later(page)
+      expect(await refreshed(page)).toEqual([])
+      await later(page)
+      await mock(page, 'change')
+      const changes = await refreshed(page)
+      expect(changes, changes.join('\n')).toHaveLength(1)
+      await expect(page.locator('main').getByText(words).first()).toBeVisible()
+    })
+  }
+
+  test('newer data fades in as one picture, and what the person does changes the page at once', async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __fades: number }
+      w.__fades = 0
+      const start = document.startViewTransition.bind(document)
+      document.startViewTransition = (f) => {
+        w.__fades++
+        return start(f)
+      }
+    })
+    const fades = () => page.evaluate(() => (window as unknown as { __fades: number }).__fades)
+    await open(page, '/account', 'default', '&uneven=1')
+    await page.waitForTimeout(SETTLE)
+    await later(page)
+    await mock(page, 'change')
+    await refreshed(page)
+    expect(await fades()).toBe(1)
+    await page.getByRole('button', { name: 'Revoke the recovery link: Bob' }).click()
+    await expect(page.getByRole('button', { name: 'Revoke the recovery link: Bob' })).toHaveCount(0)
+    expect(await fades()).toBe(1)
+  })
+
+  test('the errors of a page come whole, and so does the page after «Retry»', async ({ page }) => {
+    await open(page, '/account/language', 'default', '&uneven=1')
+    await mock(page, 'fail')
+    const frames = await tap(page, '/account/audit', () =>
+      page.evaluate(() => {
+        history.pushState(null, '', '/account/audit')
+        dispatchEvent(new PopStateEvent('popstate'))
+      }),
+    )
+    expect(piecesOf(frames, 'M')).toEqual([])
+    await mock(page, 'works')
+    await forget(page)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await page.waitForTimeout(SETTLE)
+    // The error stays, its button waiting, until the page is there.
+    const pieces = piecesOf(await drawn(page), 'M').filter((p) => !p.includes('«spinner»'))
+    expect(pieces.length, pieces.join('\n')).toBeLessThanOrEqual(1)
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible()
+  })
+
+  test('offline keeps the page as it is, under the banner', async ({ page }) => {
+    await open(page, '/account', 'default', '&uneven=1')
+    await page.waitForTimeout(SETTLE)
+    await later(page)
+    await mock(page, 'offline')
+    expect(await refreshed(page)).toEqual([])
+    await expect(page.getByRole('status').filter({ hasText: 'The hub is offline' })).toBeVisible()
+  })
+
+  test('joining: every step is one change', async ({ page }) => {
+    await open(page, '/join#t=member-ok', 'signed-out', '&uneven=1')
+    await page.waitForTimeout(SETTLE)
+    for (const button of ['Get started', 'Next']) {
+      await forget(page)
+      await page.getByRole('button', { name: button }).click()
+      await page.waitForTimeout(800)
+      const steps = piecesOf(await drawn(page), 'M')
+      expect(steps, steps.join('\n')).toHaveLength(1)
+    }
+    await page.getByRole('button', { name: /Face ID|Touch ID|passkey/i }).click()
+    const done = page.getByRole('button', { name: /services|Continue|Connect/i }).last()
+    await expect(done).toBeVisible()
+    await page.waitForTimeout(800)
+    expect(piecesOf(await tap(page, '/connect', () => done.click(), 5_000), 'M')).toEqual([])
+  })
+
+  test('an install to its end: the plan whole, then the job, then its outcome', async ({ page }) => {
+    await open(page, '/admin/deploy', 'fresh', '&uneven=1')
+    await page.getByRole('textbox', { name: 'Repository' }).fill('example/hello')
+    await page.waitForTimeout(SETTLE)
+    await forget(page)
+    await page.getByRole('button', { name: 'Check' }).click()
+    const install = page.getByRole('button', { name: 'Install “Notes”' })
+    await expect(install).toBeVisible()
+    await page.waitForTimeout(1_000)
+    // The form, what is being asked, the plan.
+    const steps = piecesOf(await drawn(page), 'M')
+    expect(steps, steps.join('\n')).toHaveLength(2)
+    await install.click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const done = page.getByRole('button', { name: 'Open the module' })
+    await expect(done).toBeVisible({ timeout: 20_000 })
+    expect(piecesOf(await tap(page, '/admin/modules/hello', () => done.click()), 'M')).toEqual([])
+  })
+
   test('the setup of a service opens with its fields', async ({ page }) => {
     await open(page, '/connect', 'trouble', '&uneven=1')
     const card = page.locator('[data-resource="school"]')
@@ -265,7 +413,10 @@ test.describe('every page in one frame (ways in and sheets)', () => {
 
   test('«Connect a device» asks for the passkey first, then opens with its link', async ({ page }) => {
     await open(page, '/account/passkeys', 'default', '&uneven=1')
-    expect(await sheet(page, () => page.getByRole('button', { name: 'Connect a device' }).click())).toEqual([])
+    const press = () => page.getByRole('button', { name: 'Connect a device' }).click()
+    expect(await sheet(page, press)).toEqual([])
+    expect(await sheet(page, () => page.getByRole('button', { name: 'Confirm' }).click())).toEqual([])
+    await expect(page.getByRole('img', { name: /QR/ })).toBeVisible()
   })
 
   test('a person’s sheet opens whole', async ({ page }) => {
