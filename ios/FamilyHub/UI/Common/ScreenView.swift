@@ -166,6 +166,7 @@ struct WholeScreen<Content: View>: View {
         }
         .task(id: live) {
             guard let live else { return }
+            await hub.data.refresh(live.screen, maxAge: live.every)
             await pace(every: live.every) { await hub.data.refresh(live.screen, maxAge: .zero) }
         }
         .errorAlert($error)

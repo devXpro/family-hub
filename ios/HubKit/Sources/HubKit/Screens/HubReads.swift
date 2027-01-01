@@ -280,7 +280,10 @@ extension HubRead where Value == ResourcesGlance {
 
 extension HubRead where Value == DiskUsage {
     public static var disk: Self {
-        HubRead("admin.disk") { try await $0.resourcesDisk() }.with { $0.hasNone = HubError.isNone }
+        HubRead("admin.disk") { try await $0.resourcesDisk() }.with {
+            $0.hasNone = HubError.isNone
+            $0.inPlace = true
+        }
     }
 }
 

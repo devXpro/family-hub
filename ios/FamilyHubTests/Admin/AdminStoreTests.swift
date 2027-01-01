@@ -232,7 +232,7 @@ struct AdminStoreTests {
         #expect(store.telegram?.watched == ["photos", "school"])
     }
 
-    /// Audit bug 1: the sheet opened before Telegram was read had an empty chat, and «Save» sent it.
+    /// The sheet opened before Telegram was read had an empty chat, and «Save» sent it.
     @Test func theTelegramSheetStartsFromTheChatThatIsSet() async throws {
         _ = try await fake.updateTelegramSettings(TelegramUpdate(chatID: "-1001234567890"))
         #expect(!hub.data.isWhole(.alerts) && store.telegram == nil, "no row to open it from yet")
@@ -307,7 +307,7 @@ struct AdminStoreTests {
 
     // MARK: Polling
 
-    /// Audit bug 4: whether the app was in front was asked once, when the page opened.
+    /// Whether the app was in front was asked once, when the page opened.
     @Test func aPageOpenedWhileTheAppIsNotInFrontReadsOnceItIs() async {
         var front = false, reads = 0
         let polling = Task { await pace(every: .milliseconds(5), isFront: { front }) { reads += 1 } }

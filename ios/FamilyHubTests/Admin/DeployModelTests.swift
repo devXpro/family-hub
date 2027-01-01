@@ -106,7 +106,7 @@ struct DeployModelTests {
         #expect(model.updating?.repo == "github.com/example/school-module")
     }
 
-    /// Audit bug 2: after the update the module's page went on offering the same update.
+    /// After the update the module's page went on offering the same update.
     @Test func afterAnUpdateTheModuleNoLongerOffersIt() async throws {
         let model = model(DeployStart(module: "school"))
         await model.begin()
@@ -121,7 +121,7 @@ struct DeployModelTests {
         if case .latest = UpdateLook(store.release("school")) {} else { Issue.record("the new version is the latest") }
     }
 
-    /// Audit bug 3: a kept module installed again was «updated» as soon as the modules were read after its job.
+    /// A kept module installed again was «updated» as soon as the modules were read after its job.
     @Test func aKeptModuleInstalledAgainStaysAnInstall() async throws {
         _ = try await store.remove(try #require(store.module("hello")), wipe: false)
         clock.advance(60)

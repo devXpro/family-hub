@@ -59,6 +59,7 @@ final class AdminStore {
     /// Asks for the release check, unless that was a moment ago; one that fails just leaves it unknown (the plain
     /// «Обновить»).
     func loadRelease(_ id: String) async {
+        guard module(id) != nil else { return }
         if release(id) == nil { data.forget(.release(id)) }
         await data.refresh(.release(id), maxAge: .seconds(600))
     }
