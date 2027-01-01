@@ -103,21 +103,35 @@ FakeHub's school diary into a people-and-pages sample (a "+" icon button opens a
 its "Edit" form; `-fakeTabLog <path>` also writes each form's values as sent to `<path>.values`
 (`PeoplePagesUITests`).
 
-**A screen in one frame** («Screen = one frame», hub v1.25.0's discovery `tab_etag`, `tab_pages_batch`,
-`tab_action_page`; each part falls back to the older flow on a hub without its key). The person sees the old screen
-or the new one, whole. A placeholder shows only after 150 ms and then stays at least 300 ms (`LoadingGate`,
-`ScreenTiming`); the placeholders are the skeletons of the owner's pick (`Skeletons.swift`: still bars on the screen's
-own shapes): a tab's list, a cold page in the shape of its section's last page (`PageShape`), a form's cards. A row's
-page is one value, `RowPageModel.phase` (`preview`, `skeleton`, `ready`, `failed`), and its body and toolbar are both
-drawn from it. The pages of the rows on screen are read ahead in one batch (`PageStore` in HubKit: memory only, each
-copy with its rev, so a read of an unchanged page is a 304); a tap on a row with a page in memory pushes it whole, else
-the push waits up to 120 ms for it, then goes with the row's own header and the skeleton. A page read again changes in
-place without animation; a change of its structure waits while the person is busy on it. An action or a form asks the
-hub for the row's page (`page=1`): the list and the page change in one commit. The tab is read with its rev (304: nothing
-redraws). The snapshot keeps a tab's shape: a row's link and the actions the app runs itself are kept as markers
-(`linkHeld`, `held`) without their payloads, and do nothing until the fresh document. The shell animates only its
-dimming. DEBUG: `-fakePageLatency <s>` slows page reads, `-fakeFrames off` is an older hub, `-flickerProbe <path>` writes
-what each screen committed (`FlickerProbe`, read by `FlickerUITests`, which print a `FLICKER` line per check).
+**A screen in one frame** (docs/DESIGN.md §4.1). The person sees the old screen or the new one, whole, and no screen sees to
+that by itself:
+
+- `HubRead` (HubKit, `Screens/HubReads.swift`) names an answer of the hub once: how it is asked, what "the hub has none" is,
+  how long a first draw waits for it, and what of it may be on disk (nothing, unless it says so).
+- `Screen` (`Screens/Screens.swift`) names everything a screen draws and everything that decides whether something of it is
+  drawn. A need may come out of another one's answer.
+- `HubData` (`ActiveHub.data`) is the only one that reads: all needs of a screen together, shown in one change. Two screens
+  that need the same answer share it. An answer asked for before the person changed something never undoes that. A failure
+  takes nothing away. `ScreenRuleTests` reads the app's sources and fails on a screen that asks the hub past it.
+- `WholeScreen` (`UI/Common/ScreenView.swift`) reads a screen when it is shown, when the app comes back and every `poll`, and
+  hands its content one value, `ScreenPhase`: nothing for 150 ms, still bars in the screen's shape for at least 300 ms, then
+  everything. Title, toolbar and rows all hang on it, in one `List` that stays. `Gate` is the same for a model of its own (a
+  module's tab, a form). `ScreenLink` opens a page: the push waits for it up to 150 ms.
+- Newer data that came by itself is one picture that fades into the next (`Dissolve`); what the person does moves calmly
+  (`.calmChange`); numbers that move by themselves change in place (`HubRead.inPlace`).
+- The launch draws the snapshot, whose shape is whole, after waiting up to 600 ms for the hub's answers (`ActiveHub.open`);
+  then the other tabs and the pages right behind them are read ahead (`readAhead`), quietly.
+
+A module's tab is one `ModuleDocument` per module, for its tab and for its screen in Services: the document with its rev
+(304: nothing redraws), its rows' pages read ahead in one batch (`PageStore`: memory only), and the shapes its bars are
+drawn in. An action or a form asks the hub for the row's page (`page=1`): the list and the page change together. The
+snapshot keeps a tab's shape: a row's link and the actions the app runs itself are kept as markers (`linkHeld`, `held`)
+without their payloads, and do nothing until the fresh document.
+
+A new screen: name its reads, name the screen, add it to `ScreensTests` (every screen goes from nothing to whole in one
+change on a hub whose answers come at different times), draw it in a `WholeScreen`, add it to the walk of `FilmUITests`.
+DEBUG: `-fakePageLatency <s>` slows page reads, `-fakeFrames off` is an older hub, `-flickerProbe <path>` writes what each
+screen committed (`FlickerProbe`, read by `FlickerUITests`).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
 an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens
