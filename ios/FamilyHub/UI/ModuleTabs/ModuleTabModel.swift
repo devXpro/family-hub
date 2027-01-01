@@ -251,6 +251,7 @@ final class ModuleTabModel {
         if let held = pages.entry(key), pages.isFresh(key) || held.fingerprint == fingerprint(key) {
             // In memory for this version of the row: whole at once (a stale one is read again on the page, and its
             // words change in place).
+            FlickerProbe.note("open rowPage hit")
             push(route)
             return
         }
@@ -260,6 +261,7 @@ final class ModuleTabModel {
         repeat {
             try? await Task.sleep(for: .milliseconds(8))
         } while pages.entry(key) == nil && pages.isLoading(key) && ContinuousClock.now < deadline
+        FlickerProbe.note(pages.entry(key) == nil ? "open rowPage cold" : "open rowPage held")
         push(route)
     }
 

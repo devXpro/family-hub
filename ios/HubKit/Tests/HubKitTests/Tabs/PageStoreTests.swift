@@ -123,4 +123,17 @@ struct PageStoreTests {
         for row in ["a", "b", "c"] { s.keep(TabPage(title: row), rev: nil, for: Key(section: "s", row: row)) }
         #expect(s.entry(Key(section: "s", row: "a")) == nil && s.entry(Key(section: "s", row: "c")) != nil)
     }
+
+    @Test func twoCallersOfOneReadBothGetThePage() async throws {
+        let hub = await hub()
+        await hub.setPageLatency(.milliseconds(50))
+        let counter = Counter()
+        let s = store(hub, counter: counter)
+        let key = Key(section: "today", row: "t1")
+        async let first = s.load(key)
+        try await Task.sleep(for: .milliseconds(10))
+        let second = try await s.load(key)
+        guard case .page = try await first, case .page = second else { Issue.record("gone"); return }
+        #expect(counter.singles.count == 1, "one read for both")
+    }
 }

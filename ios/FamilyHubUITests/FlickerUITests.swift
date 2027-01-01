@@ -95,6 +95,7 @@ final class FlickerUITests: XCTestCase {
         openDiary(app)
         let lines = openPage(app)
         log("rowPage", latency: 0.6, lines)
+        XCTAssertTrue(lines.contains { $0.hasSuffix("open rowPage cold") }, "the tap found no page in memory: \(lines)")
         let skeleton = lines.first { $0.contains("phase rowPage skeleton") }
         let ready = lines.first { $0.contains("phase rowPage ready") }
         XCTAssertNotNil(skeleton, "a cold page shows its skeleton: \(lines)")
@@ -129,7 +130,10 @@ final class FlickerUITests: XCTestCase {
         let before = probe(app).count
         app.buttons["pageAction.snooze"].tap()
         XCTAssertTrue(UITestLaunch.waitFor(log, ["today:t1:snooze"]))
-        XCTAssertTrue(app.staticTexts["snoozed"].waitForExistence(timeout: 5))
+        // The header reads as one element (title, subtitle, badge): the new badge is in its label.
+        let title = app.staticTexts.matching(identifier: "page.title").firstMatch
+        let snoozed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'snoozed'"), object: title)
+        XCTAssertEqual(XCTWaiter().wait(for: [snoozed], timeout: 5), .completed, "the page took the answer: \(title.label)")
         let lines = since(before, app)
         self.log("rowPage.action", latency: 0, lines)
         XCTAssertEqual(phases(lines), [], "the page stays ready, its words change in place: \(lines)")

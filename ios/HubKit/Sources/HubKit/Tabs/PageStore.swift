@@ -55,7 +55,7 @@ public final class PageStore {
     private var entries: [Key: Entry] = [:]
     /// Most recently used last.
     private var recency: [Key] = []
-    private var singles: [Key: Task<Revised<TabPage>, any Error>] = [:]
+    private var singles: [Key: Task<Outcome, any Error>] = [:]
     /// The batch on its way and the rows it reads.
     private var batch: (task: Task<Void, Never>, keys: Set<Key>)?
     /// Rows asked for while a batch ran: read by the next one.
@@ -88,41 +88,42 @@ public final class PageStore {
     /// Reads `key` with the rev held (one read in flight per row: a second caller waits for the first; a batch that
     /// carries the row is waited for first).
     public func load(_ key: Key, fingerprint: Int? = nil) async throws -> Outcome {
-        if let running = singles[key] {
-            // The first caller keeps the answer; this one reads what it kept.
-            do {
-                _ = try await running.value
-            } catch let error as HubError where error.isGone {
-                return .gone
-            }
-            return entries[key].map(Outcome.page) ?? .gone
-        }
+        // One read per row: a second caller gets the same outcome (the read keeps its answer itself, before anyone
+        // resumes).
+        if let running = singles[key] { return try await running.value }
         if let batch, batch.keys.contains(key) {
             await batch.task.value
             if isFresh(key), let e = entries[key] { return .page(e) }
         }
         let rev = entries[key]?.rev
-        let task = Task { [reader] in try await reader.single(key, rev) }
-        singles[key] = task
-        defer { singles[key] = nil }
-        do {
-            switch try await task.value {
-            case .fresh(let page, let rev):
-                let e = Entry(page: page, rev: rev, fetchedAt: now(), fingerprint: fingerprint, stale: false)
-                keep(e, for: key)
-                return .page(e)
-            case .same:
-                // The held copy is the page now.
-                guard var e = entries[key] else { return .gone }
-                e.fetchedAt = now()
-                e.stale = false
-                if let fingerprint { e.fingerprint = fingerprint }
-                keep(e, for: key)
-                return .page(e)
+        let task = Task { [reader] in
+            defer { self.singles[key] = nil }
+            do {
+                return self.took(try await reader.single(key, rev), for: key, fingerprint: fingerprint)
+            } catch let error as HubError where error.isGone {
+                self.drop(key)
+                return Outcome.gone
             }
-        } catch let error as HubError where error.isGone {
-            drop(key)
-            return .gone
+        }
+        singles[key] = task
+        return try await task.value
+    }
+
+    /// A single read's answer, kept.
+    private func took(_ answer: Revised<TabPage>, for key: Key, fingerprint: Int?) -> Outcome {
+        switch answer {
+        case .fresh(let page, let rev):
+            let e = Entry(page: page, rev: rev, fetchedAt: now(), fingerprint: fingerprint, stale: false)
+            keep(e, for: key)
+            return .page(e)
+        case .same:
+            // The held copy is the page now.
+            guard var e = entries[key] else { return .gone }
+            e.fetchedAt = now()
+            e.stale = false
+            if let fingerprint { e.fingerprint = fingerprint }
+            keep(e, for: key)
+            return .page(e)
         }
     }
 

@@ -40,6 +40,14 @@ enum FlickerProbe {
         #endif
     }
 
+    /// Anything else worth a line (how a tap opened a page).
+    static func note(_ text: String) {
+        #if DEBUG
+        guard isOn else { return }
+        record(text)
+        #endif
+    }
+
     /// A screen's toolbar changed its items after its content was shown: the button arrived on its own beat.
     static func toolbarLate(_ screen: String) {
         #if DEBUG
