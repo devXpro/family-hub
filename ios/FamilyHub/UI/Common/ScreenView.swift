@@ -28,9 +28,10 @@ enum Dissolve {
     static func run(_ change: () -> Void) {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
-        // While a finger, a push or a sheet moves the screen the old picture would stand still over it.
+        // While a finger, a push or a sheet moves the screen the old picture would stand still over it. Under a sheet nobody
+        // sees the change.
         guard let window = scene?.keyWindow, RunLoop.main.currentMode != .tracking,
-              !isMoving(window.rootViewController) else {
+              window.rootViewController?.presentedViewController == nil, !isMoving(window.rootViewController) else {
             withTransaction(Transaction(animation: nil), change)
             return
         }
@@ -154,6 +155,8 @@ struct WholeScreen<Content: View>: View {
     /// What it draws that is not the hub's (a permission, the Keychain): waited for with the first frame, and looked at
     /// again with every read.
     var also: (@MainActor () async -> Void)?
+    /// What `also` looks at is known already, from before the screen.
+    var knowsAlso = false
     @ViewBuilder let content: (ScreenPhase) -> Content
 
     @Environment(ActiveHub.self) private var hub
@@ -164,7 +167,7 @@ struct WholeScreen<Content: View>: View {
 
     var body: some View {
         let data = hub.data
-        Gate(isWhole: data.isWhole(screen) && (also == nil || hasAlso), waitingSince: data.waitingSince(screen)) { phase in
+        Gate(isWhole: data.isWhole(screen) && (also == nil || knowsAlso || hasAlso), waitingSince: data.waitingSince(screen)) { phase in
             if phase == .whole, let failure = data.failure(of: screen) {
                 ErrorStateView(error: failure) { Task { await read(.zero) } }
             } else {

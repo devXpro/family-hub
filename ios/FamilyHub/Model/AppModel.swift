@@ -74,6 +74,8 @@ final class AppModel {
     /// The demo that runs in place of this model's screens, nil when none (Model/Demo.swift). Set by `enterDemo` and
     /// `leaveDemo` only.
     var demo: AppModel?
+    /// The demo was asked for and its first screen is being made.
+    var startsDemo = false
     /// Set on a demo's own model: how it leaves the demo (the model that started it clears it).
     var leavesDemo: (@MainActor () -> Void)?
     /// This is the demo's model: its hub is a FakeHub in memory, and nothing it does leaves the device.
@@ -275,6 +277,16 @@ final class AppModel {
     /// Whether a saved hub has a session here («Вход не выполнен» in S1 otherwise).
     func hasSession(_ hub: SavedHub) async -> Bool {
         await env.connector.hasSession(hub)
+    }
+
+    /// The saved hubs with a session here, for S1; nil until they were looked up (`lookUpSessions`, which the app does
+    /// ahead of the page).
+    private(set) var hubsWithSession: Set<HubOrigin>?
+
+    func lookUpSessions() async {
+        var found: Set<HubOrigin> = []
+        for saved in hubs where await hasSession(saved) { found.insert(saved.origin) }
+        if found != hubsWithSession { hubsWithSession = found }
     }
 
     func reloadHubs() {

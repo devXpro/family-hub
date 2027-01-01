@@ -510,7 +510,7 @@ final class SignInFlow: Hashable, Identifiable {
                     await hub.wipeSnapshot()
                     await model.env.connector.forgetSession(hub.saved)
                 }
-                await hub.signedIn(signedIn)
+                await hub.signedIn(signedIn, document: document, api: api)
                 model.remember(hub.saved)
             } else {
                 await model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: true)

@@ -84,8 +84,8 @@ final class AssistantConnector {
     var chatGPTSheet: ChatGPTSheetModel?
     /// The step's button is working.
     private(set) var addingKey = false
-    /// Checking whether the step is needed.
-    private(set) var checking = false
+    /// The assistant whose button was pressed, while the app looks whether the step is needed: it spins.
+    private(set) var checking: AssistantKind?
     var error: (any Error)?
 
     init(hub: ActiveHub, app: AppModel?, webSheet: (any WebSheet)? = nil, opener: any URLOpener = SystemURLOpener(),
@@ -108,7 +108,7 @@ final class AssistantConnector {
     /// app. ChatGPT never opens a link. Nothing is copied by the tap itself: the sheet's Copy button does it (Claude's
     /// link fills the address in, and the address is copied silently as a spare).
     func connect(_ assistant: AssistantKind, card: ServiceCard) async {
-        guard !checking else { return }
+        guard checking == nil else { return }
         // The demo's services are not real: ChatGPT's sheet shows (nothing leaves the device), Claude is explained.
         if let app, app.isDemo {
             switch assistant {
@@ -118,9 +118,9 @@ final class AssistantConnector {
             return
         }
         if assistant == .claude { copy(card.mcpURL) }
-        checking = true
+        checking = assistant
         let needsKey = await BrowserKeyStep.isNeeded(hub)
-        checking = false
+        checking = nil
         if needsKey {
             pending = Pending(assistant: assistant, card: card)
             return
@@ -202,11 +202,11 @@ struct ConnectButtons: View {
                     Image(systemName: assistant == .chatGPT ? "info.circle" : "arrow.up.forward")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
+                        .spins(connector.checking == assistant)
                         .accessibilityHidden(true)
                 }
             }
             .tint(.accentColor)
-            .disabled(connector.checking)
         }
     }
 }

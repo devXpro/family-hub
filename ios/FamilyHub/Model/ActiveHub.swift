@@ -93,6 +93,15 @@ final class ActiveHub: Identifiable {
     @ObservationIgnored private var documents: [String: ModuleDocument] = [:]
     /// The screen the person lands on is read before it is drawn: until then the launch's background, then still bars.
     private(set) var isOpening = false
+    /// The sign-in page is the screen: nobody is signed in, or the person just was and the tabs cannot be drawn yet (the
+    /// page stays, its button waiting, at most `signInHold`).
+    var showsSignIn: Bool {
+        if case .signedOut = state { return true }
+        return holdsSignIn
+    }
+    private var holdsSignIn = false
+    /// When the person began to wait for the tabs, past a sign-in page that waited already.
+    private(set) var waitingSince: ContinuousClock.Instant?
     /// Whose tabs these are: another one for every hub in use, and for every person on it. `RootView` makes the tabs anew
     /// with it, so that no screen goes on with what it held for the one before.
     private(set) var shell = UUID()
@@ -294,7 +303,12 @@ final class ActiveHub: Identifiable {
         await Self.wait(for: bar, atMost: limit - began.duration(to: .now))
         await Self.wait(for: tab, atMost: min(limit - began.duration(to: .now), Self.tabHold))
         if let screen { data.shows(screen, false) }
-        isOpening = false
+        let draw = {
+            self.isOpening = false
+            self.holdsSignIn = false
+        }
+        // The sign-in page fades into the tabs as one picture.
+        if holdsSignIn { Dissolve.run(draw) } else { draw() }
         ahead = Task {
             await bar.value
             await tab.value
@@ -325,6 +339,9 @@ final class ActiveHub: Identifiable {
             }
         }
         guard !retired else { return }
+        // What is not the hub's, for the pages that draw it.
+        await model?.lookUpSessions()
+        await model?.push.refreshPermission()
         for screen in [Screen.passkeys, .notify, .audit(hub: false)] { await data.refresh(screen, asks: false) }
     }
 
@@ -382,6 +399,8 @@ final class ActiveHub: Identifiable {
     static let firstHold: Duration = .seconds(8)
     /// How long the tab bar waits for the first tab behind it.
     static let tabHold: Duration = .seconds(3)
+    /// How long the sign-in page waits for the tabs; then their still bars come.
+    static let signInHold: Duration = .seconds(4)
 
     /// Discovery, then the first read of the person. Ends in `ready`, `signedOut`, or a state the root shows.
     ///
@@ -394,7 +413,16 @@ final class ActiveHub: Identifiable {
             await checked
             return
         }
-        if !quiet { state = .connecting }
+        if !quiet {
+            guard await model.hasSession(saved) else {
+                // Nobody is signed in here: their page comes at once and asks the hub itself. Nothing of the person who was
+                // stays on this iPhone.
+                await wipeSnapshot()
+                state = .signedOut(expired: false)
+                return
+            }
+            state = .connecting
+        }
         let verdict: DiscoveryVerdict
         do {
             verdict = try await model.discover(origin)
@@ -423,11 +451,32 @@ final class ActiveHub: Identifiable {
     }
 
     /// After a sign-in or a registration on this hub's client: the person, the tabs, then the recovery notice.
-    func signedIn(_ signedIn: SignedIn, showsNotice: Bool = true) async {
+    ///
+    /// - Parameters:
+    ///   - document: what the sign-in page read of the hub in this run, when this hub did not.
+    ///   - api: the client the person signed in with.
+    func signedIn(_ signedIn: SignedIn, document: DiscoveryDocument? = nil, api: (any HubAPI)? = nil,
+                  showsNotice: Bool = true) async {
+        if let document {
+            self.document = document
+            documentVerified = true
+        }
+        if let api { self.api = api }
         saved.personID = signedIn.person.id
         saved.personName = signedIn.person.name
         saved.name = signedIn.account.name
+        if showsSignIn { holdSignIn() }
         await loadMe(showsNotice: showsNotice)
+        holdsSignIn = false
+    }
+
+    private func holdSignIn() {
+        holdsSignIn = true
+        waitingSince = .now
+        Task {
+            try? await Task.sleep(for: Self.signInHold)
+            holdsSignIn = false
+        }
     }
 
     private func loadMe(showsNotice: Bool = true) async {

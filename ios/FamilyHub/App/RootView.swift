@@ -83,26 +83,7 @@ struct ActiveHubView: View {
 
     var body: some View {
         Group {
-            switch hub.state {
-            case .starting, .connecting, .ready:
-                // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
-                // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
-                Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub) { phase in
-                    switch phase {
-                    case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
-                    case .bars: OpeningBars()
-                    case .whole: ShellView()
-                    }
-                }
-            case .unreachable(let error):
-                problem(.offline(error))
-            case .blocked(let verdict):
-                problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
-            case .failed(let error):
-                problem(.failed(error))
-            case .signedOut:
-                ActiveSignInView(hub: hub)
-            }
+            if hub.showsSignIn { ActiveSignInView(hub: hub) } else { screen }
         }
         .environment(hub)
         // The permission screen, once (PushCenter.hubReady).
@@ -114,6 +95,30 @@ struct ActiveHubView: View {
             ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
                 Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
             }
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch hub.state {
+        case .starting, .connecting, .ready:
+            // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
+            // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
+            Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub,
+                 waitingSince: hub.waitingSince) { phase in
+                switch phase {
+                case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
+                case .bars: OpeningBars()
+                case .whole: ShellView()
+                }
+            }
+        case .unreachable(let error):
+            problem(.offline(error))
+        case .blocked(let verdict):
+            problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
+        case .failed(let error):
+            problem(.failed(error))
+        case .signedOut:
+            EmptyView() // `showsSignIn`
         }
     }
 

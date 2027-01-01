@@ -88,7 +88,7 @@ struct WelcomeView: View {
             // The real ways in come first; the demo is for anyone who has no hub (and App Review).
             if !onboarding.isOverTabs {
                 Button { Task { await model.enterDemo() } } label: {
-                    Label { Text(L.Demo.start) } icon: { Image(systemName: "play.circle") }
+                    Label { Text(L.Demo.start) } icon: { Image(systemName: "play.circle").spins(model.startsDemo) }
                         .font(.subheadline.weight(.semibold))
                 }
                 .buttonStyle(.plain)
