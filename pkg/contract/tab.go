@@ -22,6 +22,7 @@ const (
 	PathTabAction = "/hub/v1/tab/action"
 	// PathTabPage is GET /hub/v1/tab/page?section=<id>&row=<id>: the own page of a row that has TabRow.Page, scope
 	// ScopeTab, answered with a TabPage, or 404 {"error":"gone","message":"..."} when the row is gone for the person.
+	// The apps read pages ahead of a tap: the GET has no side effect and does not mean that the person opened the row.
 	PathTabPage = "/hub/v1/tab/page"
 	// PathTabExport is POST /hub/v1/tab/export: a tab action of kind export (TabAction.Export), scope ScopeTab, body
 	// TabExportRequest, answered with a TabExportList (no ids) or TabExportBundles (ids), a module of Manifest.Exports

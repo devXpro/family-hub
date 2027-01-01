@@ -153,7 +153,12 @@ func (h *Handler) getPages(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// fetchPages asks module m for the page of every row of asks, batchInFlight at a time, within batchTimeout.
+// errPagePanic is a page read of a batch that panicked, already logged.
+var errPagePanic = errors.New("tabs: a panic in reading a page")
+
+// fetchPages asks module m for the page of every row of asks, batchInFlight at a time, within batchTimeout. A panic in
+// one of the reads is that entry's error: the recovery of the request's own goroutine does not reach these, and an
+// unrecovered panic would end the hub.
 func (h *Handler) fetchPages(ctx context.Context, m core.ModuleID, v core.Viewer, lang string, asks []pageAsk) (
 	[]contract.TabPage, []error) {
 	ctx, cancel := context.WithTimeout(ctx, batchTimeout)
@@ -170,6 +175,13 @@ func (h *Handler) fetchPages(ctx context.Context, m core.ModuleID, v core.Viewer
 				return
 			}
 			defer func() { <-slots }()
+			defer func() {
+				if p := recover(); p != nil {
+					h.log.Error("tabs: a panic in reading a page of a batch", zap.String("module", string(m)),
+						zap.Any("panic", p), zap.Stack("stack"))
+					errs[i] = errPagePanic
+				}
+			}()
 			pages[i], errs[i] = h.Caller.TabPage(ctx, m, v, lang, a.section, a.row)
 		})
 	}
@@ -183,6 +195,8 @@ func (h *Handler) entryError(m core.ModuleID, err error) string {
 	switch {
 	case errors.Is(err, gateway.ErrUpstream), errors.Is(err, context.DeadlineExceeded), errors.Is(err, core.ErrNotFound):
 		return codeUpstream
+	case errors.Is(err, errPagePanic):
+		return codeInternal
 	default:
 		h.log.Error("tabs: a page of a batch failed", zap.String("module", string(m)), zap.Error(err))
 		return codeInternal

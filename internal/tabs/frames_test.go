@@ -344,6 +344,27 @@ func TestBatchPagesInFlight(t *testing.T) {
 	assert.Greater(t, peak.Load(), int32(1), "in parallel")
 }
 
+// A panic in reading one page is that entry's `internal`: the other pages come, and the hub goes on.
+func TestBatchPagesPanic(t *testing.T) {
+	e := newEnv(t)
+	e.module("notes", core.Visibility{All: true}, notesTab)
+	e.enable("notes")
+	e.caller.pageFn = func(section, row string) (contract.TabPage, error) {
+		if row == "boom" {
+			panic("a bug in reading a page")
+		}
+		return pageOfRow(section, row)
+	}
+	out := pagesOf(t, e.do(http.MethodGet, pagesPath+"?"+rowsQuery("mine/n1", "mine/boom", "mine/n2"), nil,
+		e.session(e.member)))
+	require.Len(t, out.Pages, 3)
+	assert.Equal(t, "page", out.Pages[0].Status)
+	assert.Equal(t, "error", out.Pages[1].Status)
+	assert.Equal(t, "internal", out.Pages[1].Error)
+	assert.Empty(t, out.Pages[1].Page)
+	assert.Equal(t, "page", out.Pages[2].Status)
+}
+
 type answerOut struct {
 	Document    *contract.TabDocument `json:"document"`
 	DocumentRev string                `json:"document_rev"`
@@ -394,6 +415,8 @@ func TestPageInTheAnswer(t *testing.T) {
 			assert.Equal(t, "Done", out.Toast)
 			require.Len(t, e.caller.pages, 1)
 			assert.Equal(t, e.member.ID, e.caller.pages[0].viewer.Person.ID)
+			assert.Positive(t, e.caller.pageWithin, "a slow page does not hold the answer")
+			assert.LessOrEqual(t, e.caller.pageWithin, 3*time.Second)
 
 			out = post(path, "gone1")
 			assert.True(t, out.PageGone)

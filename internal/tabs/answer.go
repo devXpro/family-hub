@@ -1,6 +1,7 @@
 package tabs
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -56,6 +57,10 @@ func (h *Handler) answer(c *gin.Context, m core.ModuleID, started time.Time, lan
 	c.JSON(http.StatusOK, out)
 }
 
+// answerPageTimeout bounds the page read after an action or a form. What the person asked for is done by then, so its
+// answer does not wait for a slow page: the app then reads the page itself.
+const answerPageTimeout = 3 * time.Second
+
 // withPage reads the page of section/row for the request's viewer after the module did what it was asked, into out:
 // the page and its rev, or page_gone. It takes no tab read: it is part of a write, which the write limit counts. A
 // failed read leaves both out (the app reads the page itself, as from an older hub) and is logged without the content.
@@ -63,7 +68,9 @@ func (h *Handler) answer(c *gin.Context, m core.ModuleID, started time.Time, lan
 func (h *Handler) withPage(c *gin.Context, m core.ModuleID, lang, section, row string, colors *familyColors,
 	out *answerJSON) bool {
 	v := viewer(c)
-	page, err := h.Caller.TabPage(c.Request.Context(), m, v, lang, section, row)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), answerPageTimeout)
+	defer cancel()
+	page, err := h.Caller.TabPage(ctx, m, v, lang, section, row)
 	switch {
 	case errors.Is(err, gateway.ErrPageGone):
 		out.PageGone = true

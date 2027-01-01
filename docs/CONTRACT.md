@@ -1933,6 +1933,10 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
   route for the apps is `GET /api/account/modules/{id}/tab/page?section=&row=&lang=` with the checks of the tab's
   (session, per-person access, a tab, the switch, the read limit), and passes a `gone` on as its own 404 `gone` (the
   app then goes back and reads the tab again); any other failure is its usual 502 `upstream`.
+- **A page that is read is not a page the person opened.** The apps read the pages of the rows on screen ahead of any
+  tap ([batch pages](#revisions)) and read them again in the background. So the GET changes nothing, in the module or
+  outside it: it marks nothing read, counts no visit, and does not fetch what the other side can see being fetched. What
+  should happen only when the person looks is an action.
 - The page: `title` (required, at most 200 characters), `emoji` (a 64 pt tile left of the title) or a
   [`lead`](#leads) on that tile, `subtitle`, `badge`, `blocks` (at most 12, each a titled card, drawn in order),
   `actions` (at most 4, full-width buttons, the first tinted; a destructive one is a red row of its own at the bottom)

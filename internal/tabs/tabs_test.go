@@ -54,6 +54,8 @@ type fakeCaller struct {
 	pages  []pageCall
 	page   contract.TabPage
 	pgErr  error
+	// pageWithin is what the context of the last TabPage left it (0: no deadline).
+	pageWithin time.Duration
 	// pageFn, when set, answers TabPage per row instead of page and pgErr; it runs without mu held.
 	pageFn func(section, row string) (contract.TabPage, error)
 	result contract.TabActionResult
@@ -124,10 +126,14 @@ func (f *fakeCaller) Tab(_ context.Context, m core.ModuleID, v core.Viewer, lang
 	return f.doc, f.tabErr
 }
 
-func (f *fakeCaller) TabPage(_ context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
+func (f *fakeCaller) TabPage(ctx context.Context, m core.ModuleID, v core.Viewer, lang, section, row string) (
 	contract.TabPage, error) {
 	f.mu.Lock()
 	f.pages = append(f.pages, pageCall{m, v, lang, section, row})
+	f.pageWithin = 0
+	if end, ok := ctx.Deadline(); ok {
+		f.pageWithin = time.Until(end)
+	}
 	fn, page, err := f.pageFn, f.page, f.pgErr
 	f.mu.Unlock()
 	if fn != nil {
