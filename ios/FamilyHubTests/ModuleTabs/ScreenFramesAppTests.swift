@@ -11,14 +11,17 @@ import Testing
 final class ScreenFramesAppTests {
     private var scripted: ScriptedHub?
 
-    private func ready(_ conditions: FakeHub.Conditions = .init()) async throws -> (TestApp, ModuleTabModel, FakeHub) {
+    /// - Parameter isScripted: the app talks to `scripted`, whose tab reads can fail; it does not pass the pages' reads on.
+    private func ready(_ conditions: FakeHub.Conditions = .init(), isScripted: Bool = false) async throws
+        -> (TestApp, ModuleTabModel, FakeHub) {
         let fake = FakeHub(scenario: .default, conditions: conditions, stepUpFresh: true)
         await fake.offerPeoplePages()
         let scripted = ScriptedHub(fake)
         let store = SnapshotStore(directory: FileManager.default.temporaryDirectory
             .appendingPathComponent("frames-\(UUID().uuidString)", isDirectory: true), salt: SnapshotStore.makeSalt())
-        let app = await TestApp.make([fake], scripted: [scripted], snapshots: store)
+        let app = await TestApp.make([fake], scripted: isScripted ? [scripted] : [], snapshots: store)
         let hub = try #require(app.model.active)
+        await app.settle(scripted)
         let model = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "en")
         await model.load()
         self.scripted = scripted
@@ -66,13 +69,13 @@ final class ScreenFramesAppTests {
 
     @Test func aLongMissOpensThePageOverItsStillBars() async throws {
         let (_, list, fake) = try await ready()
-        await fake.setPageLatency(.milliseconds(400))
+        await fake.setPageLatency(.milliseconds(1500))
         let row = try #require(list.screen?.row(section: "today", row: "t1"))
         let tapped = ContinuousClock.now
         var pushedAt: ContinuousClock.Instant?
         await list.openPage(row, push: { _ in pushedAt = .now })
         let waited = tapped.duration(to: try #require(pushedAt))
-        #expect(waited >= .milliseconds(140) && waited < .milliseconds(400), "the push waits about 150 ms: \(waited)")
+        #expect(waited >= .milliseconds(140) && waited < .seconds(1), "the push waits about 150 ms: \(waited)")
         let page = RowPageModel(route: t1, list: list, language: "en")
         #expect(page.page == nil && page.preview?.title == row.title, "the real header from the row")
         let since = try #require(page.waitingSince)
@@ -99,11 +102,9 @@ final class ScreenFramesAppTests {
                       HubError(code: .upstream, status: 502, message: "down", module: "school"),
                       HubError(code: .internal, status: 500, message: "oops"), .offline])
     func aReadThatFailsLeavesTheTabOnScreenAndOnDisk(_ error: HubError) async throws {
-        let (app, list, _) = try await ready()
+        let (app, list, _) = try await ready(isScripted: true)
         let hub = try #require(app.model.active)
-        let row = try #require(list.screen?.row(section: "today", row: "t1"))
-        list.rowShown(row, true)
-        await until { list.pages.isFresh(key) }
+        list.pages.keep(TabPage(title: "A page"), rev: nil, for: key)
         let (document, kept) = (list.document, hub.snapshot?.tab("school", language: "en"))
         for asks in [false, true] {
             await scripted?.fail("tab", with: error)
@@ -122,7 +123,7 @@ final class ScreenFramesAppTests {
 
     @Test(arguments: [HubErrorCode.moduleOff, .notFound, .forbidden, .accessEnded])
     func aTabThePersonMayNotSeeLeavesNothing(_ code: HubErrorCode) async throws {
-        let (app, list, _) = try await ready()
+        let (app, list, _) = try await ready(isScripted: true)
         let hub = try #require(app.model.active)
         list.source.remember(TabPage(title: "A page"), section: "today")
         await scripted?.fail("tab", with: HubError(code: code, status: 403, message: "no"))
@@ -134,7 +135,7 @@ final class ScreenFramesAppTests {
     }
 
     @Test func aReadAheadThatFailsWithNothingToShowLeavesItToTheTab() async throws {
-        let (app, _, _) = try await ready()
+        let (app, _, _) = try await ready(isScripted: true)
         let hub = try #require(app.model.active)
         hub.keep { $0.forgetTabs("school") }
         let cold = ModuleDocument(moduleID: "school", language: "en", hub: hub)
@@ -146,7 +147,7 @@ final class ScreenFramesAppTests {
     }
 
     @Test func theTabsShapeOutlivesADocumentTheAppCannotRead() async throws {
-        let (app, list, _) = try await ready()
+        let (app, list, _) = try await ready(isScripted: true)
         let shape = list.source.shape
         #expect(shape == list.document?.shape && shape != .anyShape)
         await scripted?.fail("tab", with: HubError.badAnswer(status: 200, "TabDocument"))

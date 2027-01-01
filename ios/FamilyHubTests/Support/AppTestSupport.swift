@@ -79,6 +79,14 @@ struct TestApp {
     }
 }
 
+extension TestApp {
+    /// Waits until what the app reads ahead after a launch is here, and lets `scripted` count from then on.
+    func settle(_ scripted: ScriptedHub? = nil) async {
+        await model.active?.readAhead()
+        await scripted?.forgetCalls()
+    }
+}
+
 extension FakeHub {
     /// A one-time link made on this hub by its signed-in owner (who is then signed out), as its URL.
     func makeLink(_ kind: InviteKind) async throws -> String {

@@ -49,6 +49,13 @@ actor ScriptedHub: HubAPI {
         await withCheckedContinuation { waiting[method, default: []].append($0) }
     }
 
+    /// Counts from here on: what the launch read by itself is forgotten.
+    func forgetCalls() {
+        calls = []
+        tabLanguages = []
+        formLanguages = []
+    }
+
     func count(_ method: String) -> Int { calls.filter { $0 == method }.count }
 
     func intercept(_ method: String) {
@@ -214,6 +221,7 @@ actor ScriptedHub: HubAPI {
 
     func account() async throws -> Account {
         intercept("account")
+        await gate("account")
         try check("account")
         return try await base.account()
     }

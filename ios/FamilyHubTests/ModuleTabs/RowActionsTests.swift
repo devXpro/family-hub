@@ -12,7 +12,9 @@ struct RowActionsTests {
         async throws -> (TestApp, ModuleTabModel) {
         let app = await TestApp.make([fake], scripted: scripted.map { [$0] } ?? [])
         let hub = try #require(app.model.active)
-        return (app, ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "en"))
+        await app.settle(scripted)
+        // Another language than the app's: a document of its own, which nobody has read yet.
+        return (app, ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "ru"))
     }
 
     // MARK: Reading again
@@ -25,10 +27,12 @@ struct RowActionsTests {
         let first = Task { await model.load(force: true) }
         #expect(await eventually { await scripted.waitingAtGate("tab") == 1 })
         // The confirmation closed while that read was on its way: its answer may be older than the decision.
-        await model.load(force: true)
+        let second = Task { await model.load(force: true) }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(await scripted.count("tab") == 1, "the second asks wait, they do not pile up")
         await scripted.release("tab")
         await first.value
+        await second.value
         #expect(await scripted.count("tab") == 2, "one more read followed")
         #expect(model.document != nil)
     }
@@ -40,9 +44,11 @@ struct RowActionsTests {
         await scripted.hold("tab")
         let first = Task { await model.load(force: true) }
         #expect(await eventually { await scripted.waitingAtGate("tab") == 1 })
-        await model.load()
+        let second = Task { await model.load() }
+        try await Task.sleep(for: .milliseconds(50))
         await scripted.release("tab")
         await first.value
+        await second.value
         #expect(await scripted.count("tab") == 1)
     }
 
