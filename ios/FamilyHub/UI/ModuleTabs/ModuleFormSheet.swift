@@ -1,6 +1,58 @@
 import HubKit
 import SwiftUI
 
+extension View {
+    /// Shows a module's form in a sheet. The tap reads the form, and the sheet rises once it is here, at most
+    /// `ScreenTiming.pushHold` later: most forms open whole. `closed` says whether the form was sent before its sheet
+    /// went; `finish` takes the outcome of a submit.
+    func formSheet(_ form: Binding<ModuleFormModel?>, closed: @escaping (_ wasSent: Bool) -> Void = { _ in },
+                   finish: @escaping (ModuleFormModel.Outcome) async -> Void) -> some View {
+        modifier(FormSheetPresenter(form: form, closed: closed, finish: finish))
+    }
+}
+
+private struct FormSheetPresenter: ViewModifier {
+    @Binding var form: ModuleFormModel?
+    let closed: (Bool) -> Void
+    let finish: (ModuleFormModel.Outcome) async -> Void
+
+    /// A form whose sheet is up, and since when the person waits for it.
+    private struct Risen {
+        let form: ModuleFormModel
+        let tapped: ContinuousClock.Instant
+        var wasSent = false
+    }
+
+    @State private var risen: Risen?
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: form?.id) { await rise() }
+            .sheet(item: Binding(get: { form?.id == risen?.form.id ? form : nil }, set: { form = $0 }), onDismiss: {
+                // Sent: its answer came back, or it went out and nobody knows what came of it.
+                let wasSent = risen.map { $0.wasSent || $0.form.answer != nil } ?? false
+                if form == nil { risen = nil }
+                closed(wasSent)
+            }) { form in
+                ModuleFormSheet(form: form, waitingSince: risen?.tapped) { outcome in
+                    risen?.wasSent = true
+                    await finish(outcome)
+                }
+            }
+    }
+
+    private func rise() async {
+        guard let form, risen?.form.id != form.id else { return }
+        let tapped = ContinuousClock.now
+        Task { await form.load() }
+        while form.form == nil && form.loadError == nil && tapped.duration(to: .now) < ScreenTiming.pushHold {
+            try? await Task.sleep(for: .milliseconds(8))
+            if Task.isCancelled { return }
+        }
+        risen = Risen(form: form, tapped: tapped)
+    }
+}
+
 /// A module's form in a sheet (DESIGN.md §8.9): ✕ and the title in the top bar with ✓ (the module's submit word is its
 /// VoiceOver label), the form's description as the first card's header, the fields stacked inside their cards
 /// (`FieldRow`), fields sealed to this iPhone in a card of their own, the module's problem at its field or above them.
@@ -8,8 +60,16 @@ import SwiftUI
 /// module's answer names a confirmation (`TabActionResult.confirm`), the same sheet turns into it
 /// (`ConfirmInPlaceView`); a pairing form answered without one waits a few seconds for it. A form with a field of a
 /// newer contract says "Update the app" and sends nothing.
+///
+/// Its title, ✓, height and fields come together (`Gate`): until the form is read and its saved values are open, still
+/// bars in the shape it had the last time.
 struct ModuleFormSheet: View {
     let form: ModuleFormModel
+    /// When the person tapped for it.
+    let waitingSince: ContinuousClock.Instant?
+    /// The form was read before the sheet rose: its title is there from the first frame, also while Face ID opens the
+    /// saved values.
+    @State private var hasTitle: Bool
     /// The tab's model takes the outcome: the module's answer closes the sheet.
     let finish: (ModuleFormModel.Outcome) async -> Void
 
@@ -20,66 +80,38 @@ struct ModuleFormSheet: View {
     /// ✓ was pressed: the fields send (they drop the keyboard first).
     @State private var submits = 0
 
+    init(form: ModuleFormModel, waitingSince: ContinuousClock.Instant?,
+         finish: @escaping (ModuleFormModel.Outcome) async -> Void) {
+        self.form = form
+        self.waitingSince = waitingSince
+        self.finish = finish
+        _hasTitle = State(initialValue: form.form != nil)
+    }
+
+    /// The form is read, or cannot be, and its saved values are open.
+    private var isSettled: Bool {
+        (form.form != nil || form.loadError != nil) && form.sealedMode != .opening
+    }
+
+    /// The form's shape: its own once read, else the last time's.
+    private var shape: FormShape {
+        form.form == nil ? document.formShapes[form.formID] ?? .any : FormShape(form)
+    }
+
+    private var document: ModuleDocument { form.hub.document(of: form.moduleID) }
+
     var body: some View {
-        NavigationStack {
-            Group {
-                switch form.stage {
-                case .confirming:
-                    if let confirmation = form.confirmation {
-                        ConfirmInPlaceView(form: form, model: confirmation) {
-                            Task { await close(toast: false) }
-                        }
-                    }
-                case .waiting:
-                    ConfirmWaitingView()
-                case .fields:
-                    fields
-                }
-            }
-            .navigationTitle(Text(verbatim: form.title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // The sheet's title is never cut (R8): it wraps between ✕ and ✓, with no hyphenation.
-                ToolbarItem(placement: .principal) {
-                    Text(verbatim: form.title)
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.85)
-                        .noHyphenation()
-                        .accessibilityAddTraits(.isHeader)
-                }
-                // ✓ from the first frame, off while the form is read and opened (one item: it never arrives after the
-                // fields).
-                if showsSubmit {
-                    FormSubmitItem(form: form) { submits += 1 }
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { attemptClose() }
-                        .accessibilityIdentifier("form.close")
-                        .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
-                                            titleVisibility: .visible) {
-                            Button(role: .destructive) {
-                                form.closed()
-                                dismiss()
-                            } label: { Text(L.Forms.discard) }
-                            Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
-                        }
-                }
-            }
+        Gate(isWhole: isSettled, waitingSince: waitingSince) { phase in
+            stack(phase)
+                .presentationDetents(detents(phase))
+                // The scan layout's sheet is opaque, as the mockup draws it (a short glass sheet would show the tab
+                // through).
+                .modifier(OpaqueShortSheet(on: isScan(phase)))
         }
-        .presentationDetents(detents)
-        // The scan layout's sheet is opaque, as the mockup draws it (a short glass sheet would show the tab through).
-        // Decided once the form is read, so the sheet's content keeps its identity when the detent changes.
-        .modifier(OpaqueShortSheet(on: form.form?.scanLayoutField != nil))
         // Unsaved changes, a submit on its way or a decision being made: no swipe away.
         // Opened values are wiped before the sheet goes, so it never goes by a swipe while it holds them.
         .interactiveDismissDisabled(form.isDirty && form.stage == .fields || form.saving || deciding
                                     || form.sealedMode == .prefilled)
-        .task {
-            guard form.form == nil else { return }
-            await form.load()
-        }
         .onChange(of: form.waitedOut) { _, out in
             if out { Task { await close(toast: true) } }
         }
@@ -105,27 +137,80 @@ struct ModuleFormSheet: View {
         .onDisappear { form.closed() }
     }
 
-    /// One placeholder, with one identity, from the read to the values: the Face ID that opens saved data does not
-    /// start a second one.
-    private var fields: some View {
-        LoadingGate(isLoading: (form.form == nil && form.loadError == nil) || form.sealedMode == .opening) {
-            loaded
-        } placeholder: {
-            FormSkeleton(shows: $0, fields: form.form?.fields)
+    private func stack(_ phase: ScreenPhase) -> some View {
+        NavigationStack {
+            Group {
+                switch form.stage {
+                case .confirming:
+                    if let confirmation = form.confirmation {
+                        ConfirmInPlaceView(form: form, model: confirmation) {
+                            Task { await close(toast: false) }
+                        }
+                    }
+                case .waiting:
+                    ConfirmWaitingView()
+                case .fields:
+                    fields(phase)
+                }
+            }
+            .navigationTitle(Text(verbatim: form.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // The sheet's title is never cut (R8): it wraps between ✕ and ✓, with no hyphenation.
+                ToolbarItem(placement: .principal) {
+                    if phase == .whole || hasTitle {
+                        Text(verbatim: form.title)
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.85)
+                            .noHyphenation()
+                            .accessibilityAddTraits(.isHeader)
+                    } else {
+                        // The form may have a title of its own: the button's words are not put in its place.
+                        SkeletonBar(width: 130, height: 14).accessibilityHidden(true)
+                    }
+                }
+                // ✓ from the first frame, off while the form is read and opened.
+                if showsSubmit(phase) {
+                    FormSubmitItem(form: form) { submits += 1 }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { attemptClose() }
+                        .accessibilityIdentifier("form.close")
+                        .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
+                                            titleVisibility: .visible) {
+                            Button(role: .destructive) {
+                                form.closed()
+                                dismiss()
+                            } label: { Text(L.Forms.discard) }
+                            Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
+                        }
+                }
+            }
         }
     }
 
-    /// The sheet's ✓: while the fields are read or opened, and with the fields (a scan layout has its own).
-    private var showsSubmit: Bool {
+    private func isScan(_ phase: ScreenPhase) -> Bool {
+        phase == .whole ? form.form?.scanLayoutField != nil : shape.isScan
+    }
+
+    /// The sheet's ✓: with the fields, and while they are read or opened (a scan layout has its own).
+    private func showsSubmit(_ phase: ScreenPhase) -> Bool {
         guard form.stage == .fields else { return false }
-        let loading = (form.form == nil && form.loadError == nil) || form.sealedMode == .opening
-        if loading { return form.form?.scanLayoutField == nil }
+        guard phase == .whole else { return !shape.isScan }
         return form.form != nil && form.weakened == nil && !form.pinsDropped && form.isDrawable
             && (form.deviceGate == nil || form.deviceGate == .ready) && form.scanField == nil
     }
 
-    @ViewBuilder private var loaded: some View {
-        if form.form == nil {
+    /// What the sheet shows: the fields (before them their place, in the same list), or why there are none.
+    @ViewBuilder private func fields(_ phase: ScreenPhase) -> some View {
+        if showsSubmit(phase) {
+            ModuleFormFields(form: form, phase: phase, shape: shape, submits: submits) { await submit() }
+                .onChange(of: phase == .whole, initial: true) { _, isWhole in if isWhole { keepShape() } }
+        } else if phase != .whole {
+            ScanBars(shows: phase == .bars)
+        } else if form.form == nil {
             if let error = form.loadError {
                 if (error as? HubError)?.isDemoRefusal == true {
                     DemoRefusalView { Task { await close(toast: false) } }
@@ -143,16 +228,18 @@ struct ModuleFormSheet: View {
             DeviceGateView(form: form, gate: gate)
         } else if let field = form.scanField {
             ScanFormView(form: form, field: field) { await submit() }
+                .onAppear { keepShape() }
                 .errorAlert(Binding(get: { form.error }, set: { form.error = $0 }))
-        } else {
-            ModuleFormFields(form: form, submits: submits) { await submit() }
         }
     }
 
+    /// The form's next opening has its bars in this shape.
+    private func keepShape() { document.formShapes[form.formID] = shape }
+
     /// The scan layout's camera and its confirmation sit in a sheet 560 pt tall (the whole screen at the
     /// accessibility sizes, and for typing the code); every other form is a full sheet.
-    private var detents: Set<PresentationDetent> {
-        guard form.form?.scanLayoutField != nil, !typeSize.isAccessibilitySize else { return [.large] }
+    private func detents(_ phase: ScreenPhase) -> Set<PresentationDetent> {
+        guard isScan(phase), !typeSize.isAccessibilitySize else { return [.large] }
         if form.stage == .fields && form.scanMode == .code { return [.large] }
         return [.height(560)]
     }
@@ -222,9 +309,12 @@ struct FormSubmitItem: ToolbarContent {
     }
 }
 
-/// The ✓ of a sheet's top bar (a module's form, the setup sheet): the system's confirm button on the accent; while it
-/// can't be pressed, the accent at 32 % under the glyph at 45 % (the system's disabled look is a grey circle, which
-/// reads as a second ✕); a spinner in its place while the sheet sends.
+/// The ✓ of a sheet's top bar (a module's form, the setup sheet): a white check on the accent's glass. While it can't be
+/// pressed, the accent at 32 % under the glyph at 45 % (the system's disabled look is a grey circle, which reads as a
+/// second ✕); while the sheet sends, a spinner in the glyph's place.
+///
+/// One toolbar item, drawn by hand in all its states: the system swaps the glass of two items, and it greys a disabled
+/// toolbar button whatever its tint. VoiceOver still gets a dimmed button.
 struct SheetConfirmItem: ToolbarContent {
     let enabled: Bool
     let busy: Bool
@@ -233,38 +323,35 @@ struct SheetConfirmItem: ToolbarContent {
     let id: String
     let action: () -> Void
 
+    private var isReady: Bool { enabled && !busy }
+
     var body: some ToolbarContent {
-        if busy {
-            ToolbarItem(placement: .confirmationAction) {
-                ProgressView()
-                    .accessibilityLabel(Text(verbatim: label))
-                    .accessibilityIdentifier("\(id).busy")
-            }
-        } else if enabled {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(role: .confirm, action: action)
-                    .accessibilityLabel(Text(verbatim: label))
-                    .accessibilityIdentifier(id)
-            }
-        } else {
-            ToolbarItem(placement: .confirmationAction) {
-                // Drawn by hand, as SwiftUI greys a disabled toolbar button whatever its tint; VoiceOver still gets a
-                // dimmed button.
-                Image(systemName: "checkmark")
-                    .resizable()
-                    .fontWeight(.semibold)
-                    .scaledToFit()
-                    .frame(width: 17, height: 17)
-                    .foregroundStyle(.white.opacity(0.45))
-                    .frame(width: 44, height: 44)
-                    .glassEffect(.regular.tint(Color.accentColor.opacity(0.32)), in: .circle)
-                    .accessibilityRepresentation {
-                        Button(action: {}) { Text(verbatim: label) }.disabled(true)
+        ToolbarItem(placement: .confirmationAction) {
+            Button { if isReady { action() } } label: {
+                ZStack {
+                    if busy {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "checkmark")
+                            .resizable()
+                            .fontWeight(.semibold)
+                            .scaledToFit()
+                            .frame(width: 17, height: 17)
+                            .foregroundStyle(.white.opacity(enabled ? 1 : 0.45))
                     }
-                    .accessibilityIdentifier(id)
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+                .glassEffect(.regular.tint(Color.accentColor.opacity(enabled || busy ? 1 : 0.32)).interactive(isReady),
+                             in: .circle)
             }
-            .sharedBackgroundVisibility(.hidden)
+            .buttonStyle(.plain)
+            .accessibilityRepresentation {
+                Button(action: action) { Text(verbatim: label) }.disabled(!isReady)
+            }
+            .accessibilityIdentifier(busy ? "\(id).busy" : id)
         }
+        .sharedBackgroundVisibility(.hidden)
     }
 }
 
@@ -314,33 +401,22 @@ private struct SealedCover: View {
     }
 }
 
-/// The form's fields. A run of plain fields shares one card, a run of fields sealed to this iPhone has a card of its
-/// own (its footer says where they stay), and a text area, a choice and a people field each have their own card; a
-/// form that starts with an emoji and a text field shows them side by side. Every label is inside its card.
-private struct ModuleFormFields: View {
-    let form: ModuleFormModel
-    /// Grows with each press of the sheet's ✓.
-    let submits: Int
-    let submit: () async -> Void
-    @State private var focus: String?
+/// What a form's list draws below the header: a run of plain fields, a run of fields sealed to the device, or one rich
+/// field.
+private enum FormChunk: Identifiable {
+    case plain([FormField])
+    case device([FormField])
+    case rich(FormField)
 
-    /// What the list draws below the header: a run of plain fields, a run of fields sealed to the device, or one rich
-    /// field.
-    private enum Chunk: Identifiable {
-        case plain([FormField])
-        case device([FormField])
-        case rich(FormField)
-
-        var id: String {
-            switch self {
-            case .plain(let fields), .device(let fields): fields.first?.key ?? ""
-            case .rich(let field): field.key
-            }
+    var id: String {
+        switch self {
+        case .plain(let fields), .device(let fields): fields.first?.key ?? ""
+        case .rich(let field): field.key
         }
     }
 
-    private var chunks: [Chunk] {
-        var out: [Chunk] = []
+    @MainActor static func of(_ form: ModuleFormModel) -> [FormChunk] {
+        var out: [FormChunk] = []
         var run: [FormField] = []
         var device = false
         func flush() {
@@ -362,6 +438,182 @@ private struct ModuleFormFields: View {
         flush()
         return out
     }
+}
+
+/// A form's cards without their words, for its still bars. In memory only, from the last time it was open.
+struct FormShape {
+    enum Line { case field, datetime, area, segments, menu, people }
+
+    struct Card {
+        var lines: [Line]
+        /// Its footer says where its values stay.
+        var isSealed = false
+    }
+
+    /// It opens on the camera.
+    var isScan = false
+    var hasDescription = false
+    /// An emoji tile and a title side by side on top.
+    var hasHeader = false
+    var cards: [Card]
+
+    /// A form that was never open.
+    static let any = FormShape(cards: [Card(lines: [.field, .field]), Card(lines: [.field])])
+}
+
+extension FormShape {
+    @MainActor init(_ form: ModuleFormModel) {
+        func line(_ field: FormField) -> Line {
+            switch field.type {
+            case .datetime: .datetime
+            case .textarea: .area
+            case .choice: form.options(field).count <= 3 ? .segments : .menu
+            case .people: .people
+            default: .field
+            }
+        }
+        isScan = form.form?.scanLayoutField != nil
+        hasDescription = form.formDescription != nil
+        hasHeader = form.headerFields != nil
+        cards = FormChunk.of(form).map { chunk in
+            switch chunk {
+            case .plain(let fields): Card(lines: fields.map(line))
+            case .device(let fields): Card(lines: fields.map(line), isSealed: true)
+            case .rich(let field): Card(lines: [line(field)])
+            }
+        }
+    }
+}
+
+/// The still bars of a form's cards, at the sizes of its fields.
+struct FormBars: View {
+    let shape: FormShape
+
+    var body: some View {
+        if shape.hasHeader {
+            Section {
+                HStack(spacing: 18) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
+                        .frame(width: 60, height: 60)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground))
+                        .frame(height: 48)
+                }
+                .padding(.horizontal, 4)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
+            } header: {
+                if shape.hasDescription { description }
+            }
+        }
+        ForEach(Array(shape.cards.enumerated()), id: \.offset) { i, card in
+            Section {
+                ForEach(Array(card.lines.enumerated()), id: \.offset) { j, line in
+                    FormBar(line: line, seed: i + j).asBars()
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                }
+            } header: {
+                if i == 0, shape.hasDescription, !shape.hasHeader { description }
+            } footer: {
+                if card.isSealed { SealedFooter(mode: .plain).asBars() }
+            }
+        }
+    }
+
+    private var description: some View {
+        Text(verbatim: "xxxxx xxxxx xxxxx xxxxx xxxxx").font(.subheadline).textCase(nil).asBars()
+    }
+}
+
+/// One field's place: its label over its input, as `FieldRow` and `RichField` stack them.
+struct FormBar: View {
+    let line: FormShape.Line
+    let seed: Int
+
+    private var word: String { ["xxxxx xxxx", "xxxxx x", "xxxxx xxxxx x"][seed % 3] }
+    private var label: some View { Text(verbatim: word).font(.subheadline) }
+
+    var body: some View {
+        Group {
+            switch line {
+            case .field:
+                VStack(alignment: .leading, spacing: 2) {
+                    label
+                    Text(verbatim: word + " xxxxx").font(.body)
+                }
+            case .area:
+                VStack(alignment: .leading, spacing: 2) {
+                    label
+                    Text(verbatim: word + " xxxxx").font(.body).lineLimit(3, reservesSpace: true)
+                }
+            case .datetime, .menu:
+                HStack {
+                    Text(verbatim: word)
+                    Spacer(minLength: 12)
+                    Text(verbatim: "xxxxx")
+                }
+                .font(.body)
+                .frame(minHeight: 34)
+            case .segments:
+                VStack(alignment: .leading, spacing: 6) {
+                    label
+                    Capsule().fill(Color(.tertiarySystemFill)).frame(height: 32)
+                }
+            case .people:
+                VStack(alignment: .leading, spacing: 8) {
+                    label
+                    HStack(spacing: 8) {
+                        ForEach([96, 84], id: \.self) {
+                            Capsule().fill(Color(.tertiarySystemFill)).frame(width: $0, height: 34)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The scan layout's place: the viewfinder and the two lines under it.
+private struct ScanBars: View {
+    let shows: Bool
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if shows {
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(.systemFill)).frame(height: 300)
+                SkeletonBar(width: 210, height: 14)
+                SkeletonBar(width: 150)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L.loading))
+        .accessibilityIdentifier("form.skeleton")
+    }
+}
+
+/// The form's fields. A run of plain fields shares one card, a run of fields sealed to this iPhone has a card of its
+/// own (its footer says where they stay), and a text area, a choice and a people field each have their own card; a
+/// form that starts with an emoji and a text field shows them side by side. Every label is inside its card. Until all of
+/// it is known, the same list holds the cards' still bars.
+private struct ModuleFormFields: View {
+    let form: ModuleFormModel
+    let phase: ScreenPhase
+    /// What the still bars look like.
+    let shape: FormShape
+    /// Grows with each press of the sheet's ✓.
+    let submits: Int
+    let submit: () async -> Void
+    @State private var focus: String?
+
+    /// Where the fields sealed to the device stand, as their card says it: while Face ID opens them once more («Open with
+    /// Face ID»), what it said before.
+    @State private var settledMode: SealedMode = .plain
+    private var shownMode: SealedMode { form.sealedMode == .opening ? settledMode : form.sealedMode }
+
+    private var chunks: [FormChunk] { FormChunk.of(form) }
 
     /// The fields typed into, in the form's order: the return key moves through them.
     private var typedKeys: [String] {
@@ -379,8 +631,13 @@ private struct ModuleFormFields: View {
         @Bindable var form = form
         ScrollViewReader { proxy in
             List {
-                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                    sectionView(section, first: index == 0)
+                switch phase {
+                case .blank: EmptyView()
+                case .bars: FormBars(shape: shape)
+                case .whole:
+                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                        sectionView(section, first: index == 0)
+                    }
                 }
             }
             .listSectionSpacing(20)
@@ -390,7 +647,7 @@ private struct ModuleFormFields: View {
             .allowsHitTesting(!form.saving)
             .onChange(of: form.problemCount) { reactToProblem(proxy) }
         }
-        .accessibilityIdentifier("form.list")
+        .accessibilityIdentifier(phase == .bars ? "form.skeleton" : "form.list")
         .sensoryFeedback(.error, trigger: form.problemCount)
         .errorAlert($form.error)
         // The keyboard goes down first: the sheet may close with the answer.
@@ -399,7 +656,10 @@ private struct ModuleFormFields: View {
             Task { await submit() }
         }
         // An edit form opens on what it holds, with no keyboard; a new one on its first empty field.
-        .onAppear { focus = form.isEdit ? nil : firstEmptyTextKey }
+        .onChange(of: phase == .whole, initial: true) { _, isWhole in
+            if isWhole { focus = form.isEdit ? nil : firstEmptyTextKey }
+        }
+        .onChange(of: form.sealedMode, initial: true) { _, mode in if mode != .opening { settledMode = mode } }
     }
 
     /// The list's cards, in order: the form's problem, the module's notice, the emoji and title, then the fields.
@@ -407,7 +667,7 @@ private struct ModuleFormFields: View {
         case problem(String)
         case notice(String)
         case header
-        case chunk(Chunk)
+        case chunk(FormChunk)
 
         var id: String {
             switch self {
@@ -469,12 +729,12 @@ private struct ModuleFormFields: View {
             }
         } footer: {
             if case .chunk(.device) = part {
-                SealedFooter(mode: form.sealedMode)
+                SealedFooter(mode: shownMode)
             }
         }
     }
 
-    @ViewBuilder private func chunkRows(_ chunk: Chunk) -> some View {
+    @ViewBuilder private func chunkRows(_ chunk: FormChunk) -> some View {
         switch chunk {
         case .plain(let fields):
             ForEach(fields) { field in
@@ -495,10 +755,11 @@ private struct ModuleFormFields: View {
                     .overlay { if form.cardCovered { SealedCover() } }
                     .accessibilityHidden(form.cardCovered)
             }
-            if form.sealedMode == .locked || form.sealedMode == .fallback(.cancel) {
+            if shownMode == .locked || shownMode == .fallback(.cancel) {
                 Button { Task { await form.retryPrefill() } } label: {
                     Label { Text(L.Forms.prefillOpen) } icon: { Image(systemName: "faceid") }
                 }
+                .disabled(form.sealedMode == .opening)
                 .accessibilityIdentifier("form.prefill.open")
             }
         case .rich(let field):

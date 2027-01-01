@@ -37,6 +37,9 @@ struct SnapshotKeysTests {
         // A tab's shape without its payloads: a row's link is only marked (an action the app runs itself is marked
         // `held`; the scenarios' tabs have none, `TabElementsTests` checks it).
         "link_held",
+        // The shapes of the tabs and of the rows' pages: stand-in letters and nothing else (`TabShapeTests`).
+        "tabShapes", "pageShapes", "held", "blocks", "type", "facts", "value", "mono", "caption", "steps",
+        "edit",
     ]
 
     /// Keys that must never be on disk.
@@ -69,6 +72,7 @@ struct SnapshotKeysTests {
         var s = phone.snapshot
         for module in s.account?.modules ?? [] where module.tab != nil && module.enabled {
             s.setTab(module.id, language: "en", try? await hub.tab(moduleID: module.id, language: "en"))
+            s.setPageShape(module.id, section: "s", TabShapeTests.page.shape)
         }
         s.ownSetups = Dictionary(uniqueKeysWithValues: (s.account?.modules ?? []).map { ($0.id, .configured) })
         s.serviceDetails = Dictionary(uniqueKeysWithValues: (s.account?.modules ?? []).map { ($0.id, "Down.") })
@@ -87,7 +91,7 @@ struct SnapshotKeysTests {
                 }
                 set.insert(parent == "lead" && key == "key" ? "lead.key" : key)
                 let maps = ["tabs": 2, "setup_errors": 2, "people_colors": 1, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1,
-                            "tunnelPhases": 1]
+                            "tunnelPhases": 1, "tabShapes": 1, "pageShapes": 2]
                 let depth = maps[key] ?? (key == "title" && child is [String: Any] ? 1 : 0)
                 keys(child, mapDepth: depth, parent: key, into: &set)
             }

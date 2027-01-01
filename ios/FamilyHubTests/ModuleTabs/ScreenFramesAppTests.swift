@@ -3,25 +3,30 @@ import HubKit
 import Testing
 @testable import FamilyHub
 
-/// «Screen = one frame» in the app's logic, on FakeHub with latency: the phases a row's page goes through, the pages
-/// read ahead, the push that waits for its page, one commit per action, and the older hub's flow.
+/// «Screen = one frame» in the app's logic, on FakeHub with latency: the pages read ahead, the push that waits for its
+/// page, the shapes the still bars are drawn in, one commit per action, and the older hub's flow. (When the bars show and
+/// how long they stay is `Gate`'s, filmed by `FlickerUITests`.)
 @Suite("Module tabs: a screen in one frame")
 @MainActor
-struct ScreenFramesAppTests {
+final class ScreenFramesAppTests {
+    private var scripted: ScriptedHub?
+
     private func ready(_ conditions: FakeHub.Conditions = .init()) async throws -> (TestApp, ModuleTabModel, FakeHub) {
         let fake = FakeHub(scenario: .default, conditions: conditions, stepUpFresh: true)
         await fake.offerPeoplePages()
-        let app = await TestApp.make([fake])
+        let scripted = ScriptedHub(fake)
+        let store = SnapshotStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("frames-\(UUID().uuidString)", isDirectory: true), salt: SnapshotStore.makeSalt())
+        let app = await TestApp.make([fake], scripted: [scripted], snapshots: store)
         let hub = try #require(app.model.active)
         let model = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "en")
         await model.load()
+        self.scripted = scripted
         return (app, model, fake)
     }
 
     private let t1 = RowPageRoute(section: "today", row: "t1")
     private var key: PageStore.Key { PageStore.Key(section: "today", row: "t1") }
-
-    private func names(_ page: RowPageModel) -> [String] { page.phases.map(\.0) }
 
     /// Waits until `condition` holds (at most 3 s).
     private func until(_ condition: () -> Bool) async {
@@ -43,10 +48,9 @@ struct ScreenFramesAppTests {
         await list.openPage(row, push: { pushed.append($0) })
         #expect(pushed == [t1])
         let page = RowPageModel(route: t1, list: list, language: "en")
-        #expect(names(page) == ["ready"], "whole from the first frame")
+        #expect(page.page != nil && page.waitingSince == nil, "whole from the first frame")
         #expect(page.editTitle == "Edit", "«Edit» with the content, never after it")
         await page.start()
-        #expect(names(page) == ["ready"])
         #expect(await pageReads(fake).isEmpty, "a fresh page is not read again")
     }
 
@@ -56,12 +60,11 @@ struct ScreenFramesAppTests {
         let row = try #require(list.screen?.row(section: "today", row: "t1"))
         var heldAtPush = false
         await list.openPage(row, push: { _ in heldAtPush = list.pages.entry(key) != nil })
-        #expect(heldAtPush, "a page under 120 ms arrives before the push")
-        let page = RowPageModel(route: t1, list: list, language: "en")
-        #expect(names(page) == ["ready"])
+        #expect(heldAtPush, "a page under 150 ms arrives before the push")
+        #expect(RowPageModel(route: t1, list: list, language: "en").page != nil)
     }
 
-    @Test func aLongMissShowsTheRowsHeaderThenTheSkeletonForAtLeast300msThenThePage() async throws {
+    @Test func aLongMissOpensThePageOverItsStillBars() async throws {
         let (_, list, fake) = try await ready()
         await fake.setPageLatency(.milliseconds(400))
         let row = try #require(list.screen?.row(section: "today", row: "t1"))
@@ -69,41 +72,64 @@ struct ScreenFramesAppTests {
         var pushedAt: ContinuousClock.Instant?
         await list.openPage(row, push: { _ in pushedAt = .now })
         let waited = tapped.duration(to: try #require(pushedAt))
-        #expect(waited >= .milliseconds(110) && waited < .milliseconds(350), "the push waits about 120 ms: \(waited)")
+        #expect(waited >= .milliseconds(140) && waited < .milliseconds(400), "the push waits about 150 ms: \(waited)")
         let page = RowPageModel(route: t1, list: list, language: "en")
-        #expect(page.preview?.title == row.title, "the real header from the row")
+        #expect(page.page == nil && page.preview?.title == row.title, "the real header from the row")
+        let since = try #require(page.waitingSince)
+        #expect(since.duration(to: .now) >= ScreenTiming.threshold, "the blank moment was spent before the push")
         await page.start()
-        #expect(names(page) == ["preview", "skeleton", "ready"])
-        let skeleton = try #require(page.phases.first { $0.0 == "skeleton" }?.1)
-        let shown = try #require(page.phases.first { $0.0 == "ready" }?.1)
-        #expect(skeleton.duration(to: shown) >= .milliseconds(295), "the skeleton stays 300 ms")
+        #expect(page.page != nil)
     }
 
-    @Test func aQuickColdReadShowsNoSkeleton() async throws {
-        let (_, list, fake) = try await ready()
-        await fake.setPageLatency(.milliseconds(30))
-        let page = RowPageModel(route: t1, list: list, language: "en")
-        await page.start()
-        #expect(names(page) == ["preview", "ready"], "under 150 ms: no placeholder at all")
-    }
-
-    @Test func theSkeletonTakesTheShapeOfTheSectionsLastPage() async throws {
-        let (_, list, _) = try await ready()
+    @Test func aColdPageHasTheShapeOfTheSectionsLastPageAlsoAfterALaunch() async throws {
+        let (app, list, _) = try await ready()
+        #expect(list.pageShape("today") == .anyShape, "none was seen yet")
         let first = RowPageModel(route: t1, list: list, language: "en")
         await first.start()
         let shown = try #require(first.page)
         let second = RowPageModel(route: RowPageRoute(section: "today", row: "t2"), list: list, language: "en")
-        #expect(second.shape == PageShape(shown))
-        #expect(second.editTitle == nil, "a cold page's «Edit» commits with its body (mockups/02)")
+        #expect(second.shape == shown.shape && second.shape.edit != nil, "«Edit» has its place too")
+        #expect(second.editTitle == nil)
+        let kept = try #require(app.model.active?.snapshot)
+        #expect(kept.pageShapes?["school"]?["today"] == shown.shape)
+    }
+
+    @Test func theTabsShapeOutlivesItsDocument() async throws {
+        let (app, list, _) = try await ready()
+        let shape = list.source.shape
+        #expect(shape == list.document?.shape && shape != .anyShape)
+        await scripted?.fail("tab", with: HubError(code: .upstream, status: 502, message: "down", module: "school"))
+        await list.load(force: true)
+        #expect(list.document == nil && list.loadError != nil, "the module may refuse this person now")
+        #expect(list.source.shape == shape)
+        let hub = try #require(app.model.active)
+        #expect(hub.snapshot?.tab("school", language: "en") == nil)
+        #expect(ModuleDocument(moduleID: "school", language: "en", hub: hub).shape == shape, "the next launch's bars")
+    }
+
+    @Test func theStillBarsAreTheTabsOwnRowsWithoutWords() throws {
+        let doc = TabDocument(sections: [TabSection(id: "s", title: "Today", rows: [
+            TabRow(id: "a", title: "Pills", subtitle: "every day", emoji: "💊", page: true),
+            TabRow(id: "b", title: "A laptop", actions: [TabAction(id: "x", title: "X"), TabAction(id: "y", title: "Y")]),
+        ] + (0..<6).map { TabRow(id: "r\($0)", title: "Row") }, preview: 3)],
+                              actions: [TabAction(id: "add", title: "Add", form: "add", icon: "plus")])
+        let (real, bars) = (TabScreen(doc, label: "M"), TabScreen(doc.shape, label: "M"))
+        #expect(bars.sections.map(\.shownRows.count) == real.sections.map(\.shownRows.count))
+        #expect(bars.sections.map(\.foldsRows) == [true])
+        #expect(LeadColumn(bars.sections[0]) == .emoji && LeadColumn(real.sections[0]) == .emoji, "the same column")
+        #expect(bars.sections[0].rows[1].showsMore && real.sections[0].rows[1].showsMore)
+        #expect(bars.actions.map { $0.symbol != nil && $0.isHeld } == [true], "the button's place")
+        #expect(bars.sections[0].rows.allSatisfy { !$0.page && $0.url == nil })
     }
 
     @Test func anUnchangedPageReadAgainCommitsNothing() async throws {
         let (_, list, fake) = try await ready()
         let page = RowPageModel(route: t1, list: list, language: "en")
         await page.start()
+        let shown = page.page
         await page.load()
         await page.load()
-        #expect(names(page) == ["preview", "ready"])
+        #expect(page.page == shown)
         #expect(await pageReads(fake).count == 3, "each read asks with the rev held (a 304 on the hub)")
     }
 
@@ -115,7 +141,7 @@ struct ScreenFramesAppTests {
         broken.unreachable = true
         await fake.setConditions(broken)
         await page.load()
-        #expect(names(page) == ["preview", "ready"] && page.page != nil)
+        #expect(page.page != nil && page.loadError == nil)
     }
 
     @Test func anActionCommitsTheListAndThePageTogetherWithTheAnswersPage() async throws {

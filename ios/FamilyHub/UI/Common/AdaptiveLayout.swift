@@ -77,8 +77,8 @@ extension View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
 
-    /// Keeps the focused field of a list in view: when focus moves to a field (and when the keyboard has finished
-    /// showing, which shrinks the list) the list scrolls the least it takes to bring that field's row on screen. The
+    /// Keeps the focused field of a list in view: once the list has its room above the keyboard, it scrolls the least it
+    /// takes to bring that field's row on screen, in one move. The
     /// fields are the list's `ForEach` rows, identified by the same keys `focus` holds.
     func scrollsFocusIntoView(_ focus: FocusState<String?>.Binding) -> some View {
         modifier(ScrollsFocusIntoView(focus: Binding(get: { focus.wrappedValue }, set: { focus.wrappedValue = $0 })))
@@ -141,26 +141,38 @@ extension Color {
 
 private struct ScrollsFocusIntoView: ViewModifier {
     var focus: Binding<String?>
+    /// The keyboard's frame on the screen; nil while it is away.
+    @State private var keyboard: CGRect?
+    /// The one scroll still to come.
+    @State private var scroll: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
                 .contentMargins(.bottom, 16, for: .scrollContent)
-                .onChange(of: focus.wrappedValue) { _, key in reveal(key, proxy) }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
-                    reveal(focus.wrappedValue, proxy)
+                .onChange(of: focus.wrappedValue) {
+                    // With the keyboard up the list has its height already. Else the keyboard is on its way and says when
+                    // (below), or there is none (a hardware keyboard).
+                    reveal(proxy, after: keyboard == nil ? .milliseconds(600) : .zero)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { note in
+                    let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+                    let bottom = (note.object as? UIScreen)?.bounds.maxY ?? .infinity
+                    let frame = end.height > 0 && end.minY < bottom ? end : nil
+                    guard frame != keyboard else { return }
+                    keyboard = frame
+                    // The list takes its new height a moment after the keyboard has finished.
+                    if frame != nil { reveal(proxy, after: .milliseconds(150)) }
                 }
         }
     }
 
-    /// Scrolls at once, and again once the list has taken the keyboard's new height (its frame follows the keyboard's
-    /// notification by a moment, and a scroll made against the old frame leaves the row short of the new bottom).
-    private func reveal(_ key: String?, _ proxy: ScrollViewProxy) {
-        guard let key else { return }
-        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(key) }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard focus.wrappedValue == key else { return }
+    private func reveal(_ proxy: ScrollViewProxy, after delay: Duration) {
+        scroll?.cancel()
+        guard focus.wrappedValue != nil else { return }
+        scroll = Task {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let key = focus.wrappedValue else { return }
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(key) }
         }
     }

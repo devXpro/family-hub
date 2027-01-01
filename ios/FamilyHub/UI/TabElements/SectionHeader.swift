@@ -5,6 +5,7 @@ import SwiftUI
 /// trailing end with a 44 pt target, which opens the section's own page with its search focused.
 struct SectionHeader: View {
     let section: TabScreen.Section
+    @Environment(\.drawsBars) private var drawsBars
 
     var body: some View {
         if let search = section.search {
@@ -15,6 +16,7 @@ struct SectionHeader: View {
                     Image(systemName: "magnifyingglass")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
+                        .opacity(drawsBars ? 0 : 1)
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)

@@ -10,11 +10,11 @@ import SwiftUI
 // dims); its answer refreshes the list behind and the page in one commit, or the screen goes back when the row is
 // gone (404).
 //
-// «Screen = one frame»: the screen is one value, `RowPageModel.phase`, and the body and the toolbar are both drawn from
-// it. A page in memory (`ModuleTabModel.pages`) opens `ready`, whole, «Edit» included. A cold one opens with the row's
-// own header (`preview`), shows the skeleton of the section's last page shape after 150 ms for at least 300 ms
-// (`skeleton`), and then the page in one frame. A page read again changes in place; a change of its structure waits
-// while the person is busy on it (a question, a form, an action).
+// «Screen = one frame»: the header, the body and «Edit» hang on the one `ScreenPhase` of a `Gate`. A page in memory
+// (`ModuleTabModel.pages`) opens whole. A cold one opens with the row's own title over the still bars of the last page of
+// its section (`TabPage.shape`, drawn by the views that draw a page), and then the page is there in one frame. A page read
+// again is one picture that fades into the next; a change of its structure waits while the person is busy on it (a
+// question, a form, an action).
 
 /// Where a pushed page is: the row's section and id.
 struct RowPageRoute: Hashable {
@@ -40,27 +40,6 @@ struct RowPreview: Equatable {
 @Observable
 @MainActor
 final class RowPageModel {
-    /// What the screen shows; the body and the toolbar are drawn from it alone.
-    enum Phase: Equatable {
-        /// A cold page's first 150 ms: the row's header, nothing else.
-        case preview
-        /// A cold page still on its way: the header and the skeleton (at least 300 ms).
-        case skeleton
-        /// The page. A refresh stays here.
-        case ready(TabPage)
-        /// The first read failed (`loadError`); nothing was ever shown.
-        case failed
-
-        var name: String {
-            switch self {
-            case .preview: "preview"
-            case .skeleton: "skeleton"
-            case .ready: "ready"
-            case .failed: "failed"
-            }
-        }
-    }
-
     let moduleID: String
     let route: RowPageRoute
     /// The list behind: it takes each answer's document, keeps the pages and makes the forms.
@@ -69,23 +48,14 @@ final class RowPageModel {
     private let language: String
     /// The row's header, for a cold page.
     let preview: RowPreview?
-    /// The skeleton's shape: the last page seen in this section.
-    let shape: PageShape
+    /// The still bars of a cold page: the last page seen in this section, without its words.
+    let shape: TabPage
+    /// When the tap began to wait for a page that is not here yet.
+    let waitingSince: ContinuousClock.Instant?
 
-    private(set) var phase: Phase {
-        didSet {
-            guard phase.name != oldValue.name else { return }
-            phases.append((phase.name, .now))
-            FlickerProbe.phase("rowPage", phase.name)
-        }
-    }
-    /// Every phase the screen went through, with when (tests read it).
-    @ObservationIgnored private(set) var phases: [(String, ContinuousClock.Instant)] = []
-    /// The page on screen; nil before it.
-    var page: TabPage? {
-        if case .ready(let page) = phase { return page }
-        return nil
-    }
+    /// The page on screen; nil before its first read.
+    private(set) var page: TabPage?
+    /// The first read failed; nothing was ever shown.
     private(set) var loadError: (any Error)?
     /// The row is gone for the person (404): the screen goes back.
     private(set) var gone = false
@@ -98,8 +68,6 @@ final class RowPageModel {
     private(set) var running: String? { didSet { applyHeldIfIdle() } }
     /// A page read again whose structure changed while the person was busy: shown once they are not.
     @ObservationIgnored private var held: TabPage?
-    /// When the skeleton appeared.
-    @ObservationIgnored private var skeletonAt: ContinuousClock.Instant?
 
     private var key: PageStore.Key { PageStore.Key(section: route.section, row: route.row) }
 
@@ -110,34 +78,16 @@ final class RowPageModel {
         hub = list.hub
         self.language = language
         preview = list.screen?.row(section: route.section, row: route.row).map(RowPreview.init)
-        shape = list.shapes[route.section] ?? .unknown
-        let held = list.pages.entry(PageStore.Key(section: route.section, row: route.row))?.page
-        phase = held.map(Phase.ready) ?? .preview
-        phases = [(phase.name, .now)]
+        shape = list.pageShape(route.section)
+        let key = PageStore.Key(section: route.section, row: route.row)
+        page = list.pages.entry(key)?.page
+        waitingSince = list.waitingSince(key)
     }
 
-    /// The first phase was recorded (`start`, once per screen: SwiftUI may make a view's model more than once).
-    @ObservationIgnored private var started = false
-
-    /// The screen came up: a cold page shows its skeleton after 150 ms while it is read; a page in memory is read
-    /// again only when it is not fresh.
+    /// The screen came up: a page in memory is read again only when it is not fresh.
     func start() async {
-        if !started {
-            started = true
-            FlickerProbe.phase("rowPage", phase.name)
-            if let page { list.remember(page, section: route.section) }
-        }
-        guard phase == .preview else {
-            if !list.pages.isFresh(key) { await load() }
-            return
-        }
-        async let read: Void = load()
-        try? await Task.sleep(for: ScreenTiming.threshold)
-        if phase == .preview, !Task.isCancelled {
-            skeletonAt = .now
-            phase = .skeleton
-        }
-        await read
+        if let page { list.remember(page, section: route.section) }
+        if page == nil || !list.pages.isFresh(key) { await load() }
     }
 
     private var isLoading = false
@@ -163,54 +113,51 @@ final class RowPageModel {
         do {
             switch try await list.pages.load(key, fingerprint: list.fingerprint(key)) {
             case .page(let entry):
-                await show(entry.page, quietly: true)
+                show(entry.page)
                 loadError = nil
             case .gone:
                 gone = true
             }
         } catch is CancellationError {
         } catch let error as HubError where error.isConnectivity {
-            if page == nil { fail(error) }
+            if page == nil { loadError = error }
         } catch {
-            if page == nil { fail(error) } else { self.error = error }
+            if page == nil { loadError = error } else { self.error = error }
         }
     }
 
-    private func fail(_ error: any Error) {
-        loadError = error
-        phase = .failed
-    }
-
-    /// Shows a page. From the skeleton: once it has been up 300 ms. In place: nothing when it is the same; words at
-    /// once, unanimated; a new structure (`quietly`, a refresh) waits while the person is busy on the page.
-    private func show(_ fresh: TabPage, quietly: Bool) async {
-        if phase == .skeleton, let skeletonAt {
-            let hold = ScreenTiming.remainingHold(shownFor: skeletonAt.duration(to: .now))
-            if hold > .zero { try? await Task.sleep(for: hold) }
-        }
+    /// Shows a page that was read. In place: nothing when it is the same, and a new structure waits while the person is
+    /// busy on the page.
+    private func show(_ fresh: TabPage) {
         guard fresh != page else { return }
-        if quietly, let page, page.structure != fresh.structure, isBusy {
+        if let page, page.structure != fresh.structure, isBusy {
             held = fresh
+        } else {
+            commit(fresh)
+        }
+    }
+
+    /// The first page as it is; the answer to what the person did (`isAnswer`) as one calm move when the page gets other
+    /// parts, its words at once; a newer page that came by itself as one picture that fades into it.
+    private func commit(_ fresh: TabPage, isAnswer: Bool = false) {
+        held = nil
+        list.remember(fresh, section: route.section)
+        guard let old = page else {
+            page = fresh
             return
         }
-        commit(fresh)
+        guard fresh != old else { return }
+        if !isAnswer {
+            Dissolve.run { page = fresh }
+        } else if fresh.structure != old.structure {
+            withAnimation(.calmChange) { page = fresh }
+        } else {
+            page = fresh
+        }
     }
 
-    private func commit(_ fresh: TabPage) {
-        held = nil
-        // A page on screen whose «Edit» arrives only now: the toolbar came after its content.
-        if let page, page.edit?.form == nil, fresh.edit?.form != nil { FlickerProbe.toolbarLate("rowPage") }
-        list.remember(fresh, section: route.section)
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) { phase = .ready(fresh) }
-    }
-
-    /// The toolbar's «Edit»: the page's, in the same commit as the page's body (`mockups/02`); none while cold.
-    var editTitle: String? {
-        guard case .ready(let page) = phase, page.edit?.form != nil else { return nil }
-        return page.edit?.title
-    }
+    /// The toolbar's «Edit», of the page on screen; nil without one.
+    var editTitle: String? { page?.edit?.form == nil ? nil : page?.edit?.title }
 
     private var isBusy: Bool { confirming != nil || openForm != nil || running != nil }
 
@@ -278,7 +225,7 @@ final class RowPageModel {
         let readList = list.keepAnswer(result)
         if let fresh = result.page {
             list.pages.keep(fresh, rev: result.pageRev, for: key, fingerprint: list.fingerprint(key))
-            commit(fresh)
+            commit(fresh, isAnswer: true)
         } else if result.pageGone {
             list.pages.drop(key)
             gone = true
@@ -317,36 +264,47 @@ struct RowPageView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
-            switch model.phase {
-            case .ready(let page):
-                RowPageContent(page: page, model: model)
-            case .preview, .skeleton:
-                RowPageSkeleton(preview: model.preview, shape: model.shape, rowID: model.route.row,
-                                showsBody: model.phase == .skeleton)
-            case .failed:
-                ErrorStateView(error: model.loadError ?? HubError.unreachable()) { Task { await model.load() } }
+        Gate(isWhole: model.page != nil || model.loadError != nil, waitingSince: model.waitingSince) { phase in
+            let isWhole = phase == .whole
+            let edit = isWhole ? model.editTitle : model.shape.edit?.title
+            let name = switch phase {
+            case .blank: "preview"
+            case .bars: "skeleton"
+            case .whole: "ready"
             }
+            ScrollView {
+                if isWhole, model.page == nil, let error = model.loadError {
+                    ErrorStateView(error: error) { Task { await model.load() } }
+                        .padding(.top, 48)
+                } else {
+                    RowPageContent(page: isWhole ? model.page ?? model.shape : model.shape, phase: phase, model: model)
+                }
+            }
+            .scrollDisabled(!isWhole)
+            .accessibilityIdentifier(isWhole ? "page.scroll" : "page.\(name)")
+            .toolbar {
+                // «Edit» has its place from the first frame on when the section's pages have one.
+                if let edit {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { model.edit() } label: {
+                            if isWhole { Text(verbatim: edit) } else { SkeletonBar(width: 36) }
+                        }
+                        .disabled(!isWhole)
+                        .accessibilityHidden(!isWhole)
+                        .accessibilityIdentifier("page.edit")
+                    }
+                }
+            }
+            .onChange(of: name, initial: true) { _, name in FlickerProbe.phase("rowPage", name) }
         }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load() }
-        .toolbar {
-            // The page's «Edit», drawn from the same phase as the body: it commits with it, never after.
-            if let title = model.editTitle {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { model.edit() } label: { Text(verbatim: title) }
-                        .accessibilityIdentifier("page.edit")
-                }
-            }
-        }
         .task { await model.start() }
         .onHubRefresh { await model.load() }
         .onChange(of: model.gone) { _, gone in if gone { dismiss() } }
         .errorAlert($model.error)
-        .sheet(item: $model.openForm) { form in
-            ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
-        }
+        .formSheet($model.openForm, finish: { await model.finish($0) })
         // A link (R9) and its host's question are the tab's: the list behind presents them.
         #if DEBUG
         .task { await ModuleTabDebug.stagePage(model) }
@@ -355,16 +313,21 @@ struct RowPageView: View {
 }
 
 /// A page's header: the 64 pt tile (the lead, else the emoji on the list's neutral tile; none without either), the
-/// title in large bold, the subtitle and the badge. A cold page draws it from the row (`subtitle` a placeholder bar).
+/// title in large bold, the subtitle and the badge. A cold page draws what its row says already (`preview`) and the rest as
+/// still bars.
 private struct PageHeader: View {
-    let title: String
-    let subtitle: String?
-    let lead: TabLead.Drawable?
-    let emoji: String?
-    let badge: TabScreen.Badge?
+    let page: TabPage
     let rowID: String
-    /// A cold page: the subtitle's line is a placeholder.
-    var subtitlePlaceholder = false
+    /// `page` is a shape.
+    let isShape: Bool
+    let preview: RowPreview?
+
+    private var title: String { preview?.title ?? page.title }
+    private var lead: TabLead.Drawable? { preview?.lead ?? (preview?.emoji == nil ? page.lead?.drawable : nil) }
+    private var emoji: String? { preview?.emoji ?? page.emoji }
+    private var badge: TabScreen.Badge? {
+        preview?.badge ?? page.badge.map { TabScreen.Badge(text: $0.text, tone: $0.tone) }
+    }
     @ScaledMetric(relativeTo: .body) private var tileScale: CGFloat = 1
     @ScaledMetric(relativeTo: .title2) private var titleSize: CGFloat = 24
 
@@ -374,10 +337,11 @@ private struct PageHeader: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: title)
                     .font(.system(size: titleSize, weight: .bold))
+                    .asBars(isShape && preview == nil)
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("page.title")
-                if let subtitle {
+                if let subtitle = page.subtitle {
                     // A page's subtitle wraps in full and never hyphenates (R5).
                     Text(verbatim: subtitle)
                         .font(.subheadline)
@@ -385,16 +349,12 @@ private struct PageHeader: View {
                         .noHyphenation()
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 3)
-                } else if subtitlePlaceholder {
-                    // The page's subtitle may differ from the row's: a bar, never a text that changes.
-                    SkeletonBar(width: 132)
-                        .frame(height: 20)
-                        .padding(.top, 3)
-                        .accessibilityHidden(true)
+                        .asBars(isShape)
                 }
                 if let badge {
                     TabBadgeView(badge: badge)
                         .padding(.top, 6)
+                        .asBars(isShape && preview?.badge == nil)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -405,7 +365,13 @@ private struct PageHeader: View {
 
     @ViewBuilder private var tile: some View {
         let side = 64 * tileScale.tileFactor
-        if let lead {
+        if isShape, preview?.lead == nil, preview?.emoji == nil {
+            if lead != nil || emoji != nil {
+                RoundedRectangle(cornerRadius: side / 4, style: .continuous).fill(Color(.systemFill))
+                    .frame(width: side, height: side)
+                    .accessibilityHidden(true)
+            }
+        } else if let lead {
             LeadTile(lead: lead, rowID: rowID, side: side, onCard: false)
                 .accessibilityHidden(true)
         } else if let emoji {
@@ -424,129 +390,50 @@ private struct PageHeader: View {
     }
 }
 
-/// A cold page (`mockups/02`, variant A): the row's real header, then (`showsBody`) the section's last page shape as
-/// still bars on the page's own shapes: the 50 pt glass capsules, the cards with their 52 pt lines and separators, the
-/// destructive rows; so the page replaces it in one frame with nothing moving.
-private struct RowPageSkeleton: View {
-    let preview: RowPreview?
-    let shape: PageShape
-    let rowID: String
-    let showsBody: Bool
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: preview?.title ?? "Placeholder title", subtitle: nil, lead: preview?.lead,
-                           emoji: preview?.emoji, badge: preview?.badge, rowID: rowID,
-                           subtitlePlaceholder: shape.hasSubtitle)
-                    .redacted(reason: preview == nil ? .placeholder : [])
-                if showsBody {
-                    if shape.plainButtons > 0 {
-                        VStack(spacing: 10) {
-                            ForEach(0..<shape.plainButtons, id: \.self) { i in
-                                SkeletonBar(width: [128, 84, 104][i % 3])
-                                    .frame(maxWidth: .infinity, minHeight: 50)
-                                    .glassEffect(.regular, in: .capsule)
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 24)
-                    }
-                    ForEach(Array(shape.blocks.enumerated()), id: \.offset) { i, block in
-                        SkeletonCard(block: block, index: i)
-                            .padding(.top, block.titled ? 27 : 20)
-                    }
-                    ForEach(0..<shape.destructive, id: \.self) { _ in
-                        SkeletonBar(width: 104)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(Color(.secondarySystemGroupedBackground),
-                                        in: .rect(cornerRadius: 26, style: .continuous))
-                            .padding(.horizontal, 20)
-                            .padding(.top, 32)
-                    }
-                }
-            }
-            .padding(.top, 18)
-            .padding(.bottom, 32)
-        }
-        .scrollDisabled(true)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(L.loading))
-        .accessibilityIdentifier(showsBody ? "page.skeleton" : "page.preview")
-    }
-}
-
-/// A card of the skeleton: its header's bar, and its lines as a label bar and a value bar on a 52 pt row each.
-private struct SkeletonCard: View {
-    let block: PageShape.Block
-    let index: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if block.titled {
-                SkeletonBar(width: SkeletonWidths.header(index))
-                    .padding(.horizontal, 40)
-                    .padding(.bottom, 12)
-            }
-            VStack(spacing: 0) {
-                ForEach(0..<block.lines, id: \.self) { line in
-                    if line > 0 { Divider().padding(.horizontal, 20) }
-                    HStack(spacing: 12) {
-                        SkeletonBar(width: block.kind == "facts" ? [96, 168, 120][line % 3] : [240, 180, 210][line % 3])
-                        Spacer(minLength: 0)
-                        if block.kind == "facts" { SkeletonBar(width: [150, 34, 72][line % 3]) }
-                    }
-                    .frame(minHeight: 52)
-                    .padding(.horizontal, 20)
-                }
-            }
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
-            .padding(.horizontal, 20)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The page's header, its buttons, its blocks and its destructive actions.
+/// The page's header, its buttons, its blocks and its destructive actions; of a cold page the same views with stand-ins
+/// (`page` is a shape then), nothing under the header for the first moment.
 private struct RowPageContent: View {
     let page: TabPage
+    let phase: ScreenPhase
     let model: RowPageModel
 
+    private var isShape: Bool { phase != .whole }
     private var blocks: [TabBlock] { Array(page.blocks.prefix(TabLimits.maxBlocks)).filter(\.isDrawable) }
     private var plain: [TabAction] { page.actions.filter { $0.style != .destructive } }
     private var destructive: [TabAction] { page.actions.filter { $0.style == .destructive } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: page.title, subtitle: page.subtitle, lead: page.lead?.drawable, emoji: page.emoji,
-                           badge: page.badge.map { TabScreen.Badge(text: $0.text, tone: $0.tone) },
-                           rowID: model.route.row)
-                if !plain.isEmpty {
-                    VStack(spacing: 10) {
-                        ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
-                            PageButton(action: action, tinted: index == 0 && page.tintsFirstAction, model: model)
-                                .modifier(PageQuestion(action: action, model: model))
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 24)
-                }
-                // Keyed by kind and title, never by position: an inserted block keeps the others as they are.
-                ForEach(TabBlock.keyed(blocks)) { keyed in
-                    BlockCard(block: keyed.item)
-                        .padding(.top, keyed.item.title == nil ? 20 : 27)
-                }
-                ForEach(destructive) { action in
-                    PageDangerRow(action: action, model: model)
-                        .padding(.top, 32)
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(page: page, rowID: model.route.row, isShape: isShape, preview: isShape ? model.preview : nil)
+                // The parts around them may move (an action's answer); the words change at once.
+                .transaction(value: page) { $0.animation = nil }
+            if phase != .blank { parts.asBars(isShape) }
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 32)
+    }
+
+    @ViewBuilder private var parts: some View {
+        if !plain.isEmpty {
+            VStack(spacing: 10) {
+                ForEach(Array(plain.enumerated()), id: \.element.id) { index, action in
+                    PageButton(action: action, tinted: !isShape && index == 0 && page.tintsFirstAction, model: model)
                         .modifier(PageQuestion(action: action, model: model))
                 }
             }
-            .padding(.top, 18)
-            .padding(.bottom, 32)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
         }
-        .accessibilityIdentifier("page.scroll")
+        // Keyed by kind and title, never by position: an inserted block keeps the others as they are.
+        ForEach(TabBlock.keyed(blocks)) { keyed in
+            BlockCard(block: keyed.item)
+                .padding(.top, keyed.item.title == nil ? 20 : 27)
+        }
+        ForEach(destructive) { action in
+            PageDangerRow(action: action, model: model)
+                .padding(.top, 32)
+                .modifier(PageQuestion(action: action, model: model))
+        }
     }
 }
 
@@ -665,26 +552,27 @@ private struct PageQuestion: ViewModifier {
 }
 
 /// A page's button: 50 pt of glass, full width, the icon before the title. The first is tinted with the accent (an
-/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, it
-/// spins and the others wait, none dimmed.
+/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, its
+/// icon (without one, its title) spins and the others wait, none dimmed.
 private struct PageButton: View {
     let action: TabAction
     let tinted: Bool
     let model: RowPageModel
 
+    @Environment(AppModel.self) private var app
+
     private var screen: TabScreen.Action { TabScreen.Action(action) }
+    private var spins: Bool { model.running == action.id || action.kind?.opens(app.openingLive) == true }
 
     var body: some View {
         Button { model.choose(action) } label: {
             HStack(spacing: 8) {
-                if model.running == action.id {
-                    ProgressView().tint(tinted ? Color.accentColor : Color(.label))
-                } else if let symbol = screen.symbol {
-                    Image(systemName: symbol)
-                }
+                if let symbol = screen.symbol { Image(systemName: symbol).spins(spins) }
                 Text(verbatim: action.title)
                     .multilineTextAlignment(.center)
+                    .spins(spins && screen.symbol == nil)
             }
+            .tint(tinted ? Color.accentColor : Color(.label))
             .font(.body.weight(.semibold))
             .foregroundStyle(tinted ? Color.accentColor : Color(.label))
             .frame(maxWidth: .infinity, minHeight: 50)
@@ -705,20 +593,15 @@ private struct PageDangerRow: View {
 
     var body: some View {
         Button(role: .destructive) { model.choose(action) } label: {
-            ZStack {
-                if model.running == action.id {
-                    ProgressView()
-                } else {
-                    Text(verbatim: action.title)
-                        .font(.body)
-                        .foregroundStyle(Color(.systemRed))
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 20)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
-            .contentShape(.rect(cornerRadius: 26))
+            Text(verbatim: action.title)
+                .font(.body)
+                .foregroundStyle(Color(.systemRed))
+                .multilineTextAlignment(.center)
+                .spins(model.running == action.id)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .padding(.horizontal, 20)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+                .contentShape(.rect(cornerRadius: 26))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
