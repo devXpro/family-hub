@@ -148,7 +148,7 @@ struct LiveOneFrameTests {
         #expect(await eventually { model.watching })
         func height(_ view: some View) -> CGFloat {
             let host = UIHostingController(rootView: view.environment(\.verticalSizeClass, compact ? .compact : .regular))
-            return host.sizeThatFits(in: CGSize(width: compact ? 750 : 393, height: .greatestFiniteMagnitude)).height
+            return host.sizeThatFits(in: CGSize(width: compact ? 750 : 393, height: CGFloat.greatestFiniteMagnitude)).height
         }
         #expect(abs(height(LiveBottomBars(bar: .watching, compact: compact)) - height(LiveBottomBar(model: model))) < 1)
     }

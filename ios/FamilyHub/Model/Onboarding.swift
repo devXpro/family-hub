@@ -274,14 +274,15 @@ final class LinkFlow: Hashable, Identifiable {
 
     /// «Продолжить» on the address check: the sheet opens.
     func confirmHub() async {
-        guard let document, let api, phase == .confirmHub else { return }
+        guard let document, let api, phase == .confirmHub, !busy else { return }
         confirmed = true
-        phase = .checking
+        busy = true
+        defer { busy = false }
         await connectThroughSheet(document: document, api: api)
     }
 
     /// A hub with app connect: the link opens in the hub's page (`/join#t=…&c=…&s=…`) instead of O4–O6. The page
-    /// redeems it and asks to connect the app; this screen's spinner stays behind the sheet.
+    /// redeems it and asks to connect the app; the screen that opened the sheet stays behind it.
     private func connectThroughSheet(document: DiscoveryDocument, api: any HubAPI) async {
         guard let model else { return }
         let connect = AppConnectFlow(origin: origin, document: document, api: api, model: model)
@@ -296,7 +297,6 @@ final class LinkFlow: Hashable, Identifiable {
             await start(quiet: true)
             return
         }
-        phase = .checking
         await finish(connect.retryAttestation(), model: model)
     }
 

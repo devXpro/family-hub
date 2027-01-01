@@ -433,9 +433,7 @@ private struct LiveWatchStrip: View {
     private var take: some View {
         Button { model.take() } label: {
             // The spinner takes the words' place, so the button keeps its width.
-            Text(L.Live.take).font(.headline).lineLimit(1)
-                .opacity(model.taking ? 0 : 1)
-                .overlay { if model.taking { ProgressView() } }
+            Text(L.Live.take).font(.headline).lineLimit(1).spins(model.taking)
         }
         .buttonStyle(HubFilledButtonStyle())
         .disabled(!model.canTake)

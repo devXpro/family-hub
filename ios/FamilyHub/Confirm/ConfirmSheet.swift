@@ -280,7 +280,7 @@ private struct RequestButtons: View {
             Task { await model.approve() }
         } label: {
             Label { Text(L.Confirm.approve) } icon: {
-                Image(systemName: "faceid").busy(working && !denying)
+                Image(systemName: "faceid").spins(working && !denying)
             }
             .opacity(request == nil ? 0 : 1)
             .frame(maxWidth: .infinity)
@@ -296,7 +296,7 @@ private struct RequestButtons: View {
             Task { await model.deny() }
         } label: {
             Text(L.Confirm.deny)
-                .busy(working && denying)
+                .spins(working && denying)
                 .opacity(request == nil ? 0 : 1)
                 .frame(maxWidth: .infinity)
         }
@@ -304,13 +304,6 @@ private struct RequestButtons: View {
         .controlSize(.large)
         .accessibilityHidden(request == nil)
         .accessibilityIdentifier("confirm.deny")
-    }
-}
-
-private extension View {
-    /// A spinner in this view's own place: what it is in does not change its size.
-    func busy(_ on: Bool) -> some View {
-        opacity(on ? 0 : 1).overlay { if on { ProgressView() } }
     }
 }
 
@@ -581,7 +574,7 @@ private struct TrustView: View {
             distrusting = false
             Task { await model.trust() }
         } label: {
-            Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid").busy(working && !distrusting) }
+            Label { Text(L.Confirm.trust) } icon: { Image(systemName: "faceid").spins(working && !distrusting) }
                 .frame(maxWidth: .infinity)
         }
         .accessibilityIdentifier("confirm.trust")
@@ -592,7 +585,7 @@ private struct TrustView: View {
             distrusting = true
             Task { await model.distrust() }
         } label: {
-            Text(L.Confirm.distrust).busy(working && distrusting).frame(maxWidth: .infinity)
+            Text(L.Confirm.distrust).spins(working && distrusting).frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -822,7 +815,7 @@ private struct ProblemView: View {
                         retrying = false
                     }
                 } label: {
-                    Text(L.Confirm.retry).busy(retrying).frame(maxWidth: .infinity)
+                    Text(L.Confirm.retry).spins(retrying).frame(maxWidth: .infinity)
                 }
                 .accentFilledButton()
                 .disabled(retrying)

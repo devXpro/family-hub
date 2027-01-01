@@ -79,10 +79,6 @@ struct FieldScanSheet: View {
                 }
         }
         .task {
-            guard DataScannerViewController.isSupported else {
-                access = .unavailable
-                return
-            }
             if access == .notDetermined {
                 access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
             }
@@ -92,9 +88,9 @@ struct FieldScanSheet: View {
 
     @ViewBuilder private var content: some View {
         switch access {
-        case .allowed where DataScannerViewController.isSupported && DataScannerViewController.isAvailable:
+        case .allowed where DataScannerViewController.isAvailable, .notDetermined:
             ZStack(alignment: .bottom) {
-                QRScannerView { code in
+                QRCameraView(isAllowed: access == .allowed) { code in
                     recognized += 1
                     onCode(code)
                 }
@@ -106,8 +102,6 @@ struct FieldScanSheet: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .padding(20)
             }
-        case .notDetermined:
-            ProgressView()
         default:
             ContentUnavailableView {
                 Label { Text(L.cameraDeniedTitle) } icon: { Image(systemName: "camera.fill") }

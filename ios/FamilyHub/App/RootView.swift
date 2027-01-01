@@ -153,20 +153,25 @@ private struct OpeningBars: View {
 struct ActiveSignInView: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var model
-    @State private var flow: SignInFlow?
+    @State private var made = Made()
 
-    var body: some View {
-        NavigationStack {
-            if let flow {
-                SignInView(flow: flow)
-            }
-        }
-        .onAppear {
-            guard flow == nil else { return }
+    /// The flow, made once by the first frame that draws it.
+    @MainActor
+    private final class Made {
+        private var flow: SignInFlow?
+
+        func flow(_ hub: ActiveHub, _ model: AppModel) -> SignInFlow {
+            if let flow { return flow }
             let fresh = SignInFlow(origin: hub.origin, hub: hub, model: model)
             flow = fresh
-            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
-            Task { await fresh.start() }
+            return fresh
         }
+    }
+
+    var body: some View {
+        let flow = made.flow(hub, model)
+        NavigationStack { SignInView(flow: flow) }
+            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
+            .onAppear { Task { await flow.start() } }
     }
 }

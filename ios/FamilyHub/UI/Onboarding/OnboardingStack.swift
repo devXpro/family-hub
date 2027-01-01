@@ -53,7 +53,7 @@ struct WelcomeView: View {
     @State private var pasteProblem: LocalizedStringResource?
 
     var body: some View {
-        OnboardingPage {
+        OnboardingPage(note: pasteProblem.map { OnboardingNote(text: $0) }) {
             HaloIcon(size: 88)
             OnboardingHeading(title: Text(L.appName), text: Text(L.welcomeText))
             let known = model.env.knownHubs().filter { origin in !model.hubs.contains { $0.origin == origin } }
@@ -76,12 +76,6 @@ struct WelcomeView: View {
                 .padding(.top, 8)
             }
         } buttons: {
-            if let pasteProblem {
-                Text(pasteProblem)
-                    .font(.footnote)
-                    .foregroundStyle(Color.dangerText)
-                    .multilineTextAlignment(.center)
-            }
             PrimaryButton(title: L.scanTitle, symbol: "qrcode.viewfinder") { onboarding.showsScanner = true }
             AdaptiveButtons {
                 PasteButton(payloadType: String.self) { strings in
@@ -160,7 +154,7 @@ struct AddressView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        OnboardingPage {
+        OnboardingPage(types: true) {
             HaloIcon(size: 72, symbol: "globe")
             if flow.asksToConfirmLink {
                 OnboardingHeading(title: Text(L.addressLinkedTitle), text: Text(L.addressLinkedText))
@@ -205,17 +199,11 @@ struct PasteLinkView: View {
     @State private var problem: LocalizedStringResource?
 
     var body: some View {
-        OnboardingPage {
+        OnboardingPage(note: problem.map { OnboardingNote(text: $0) }) {
             HaloIcon(size: 72)
             OnboardingHeading(title: Text(title), text: Text(L.pasteText))
             HubAddressLine(origin: hub)
         } buttons: {
-            if let problem {
-                Text(problem)
-                    .font(.footnote)
-                    .foregroundStyle(Color.dangerText)
-                    .multilineTextAlignment(.center)
-            }
             PasteButton(payloadType: String.self) { strings in
                 Task { @MainActor in problem = model.paste(strings.first ?? "", expected: hub) }
             }

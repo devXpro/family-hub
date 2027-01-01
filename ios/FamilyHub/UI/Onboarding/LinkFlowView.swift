@@ -1,7 +1,8 @@
 import HubKit
 import SwiftUI
 
-/// O3 → O4, O5, O6: the link is checked, then its steps run one screen at a time with dots and a back chevron.
+/// O3 → O4, O5, O6: the link is checked, then its steps run one screen at a time with dots and a back chevron. While it
+/// is checked the page is there with what is known: the icon, the address, and what happens.
 struct LinkFlowView: View {
     @Bindable var flow: LinkFlow
     @Environment(AppModel.self) private var model
@@ -9,17 +10,22 @@ struct LinkFlowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Gate(isWhole: flow.phase != .checking) { phase in
+            page(phase == .whole ? flow.phase : .checking)
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.35), value: flow.step)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(flow.phase == .redeem && (flow.index > 0 || flow.step == .done))
+    }
+
+    private func page(_ phase: LinkFlow.Phase) -> some View {
         Group {
-            switch flow.phase {
+            switch phase {
             case .checking:
-                VStack(spacing: 16) {
-                    ProgressView().controlSize(.large)
-                    Text(L.checking).foregroundStyle(.secondary)
-                    HubAddressLine(origin: flow.origin)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                hubPage(title: Text(L.appName), text: Text(L.checking), knowsHub: false)
             case .confirmHub:
-                confirmHub
+                hubPage(title: flow.document.map { Text(verbatim: $0.name) } ?? Text(L.appName),
+                        text: Text(L.confirmHubText), knowsHub: true)
             case .problem(let problem):
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
                                retry: retryable(problem) ? { await flow.retry() } : nil,
@@ -30,12 +36,8 @@ struct LinkFlowView: View {
                     .transition(slide)
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.35), value: flow.step)
-        .calmAnimation(value: flow.phase)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(flow.phase == .redeem && (flow.index > 0 || flow.step == .done))
         .toolbar {
-            if flow.phase == .redeem, flow.step != .done {
+            if phase == .redeem, flow.step != .done {
                 ToolbarItem(placement: .principal) {
                     ProgressDots(current: flow.progress.current, total: flow.progress.total)
                 }
@@ -71,15 +73,16 @@ struct LinkFlowView: View {
         }
     }
 
-    /// The address check of a hub that is not saved here: its name from discovery and its address, then «Продолжить».
-    private var confirmHub: some View {
+    /// The address check of a hub that is not saved here: its name from discovery and its address, then «Продолжить»
+    /// (its button spins behind the hub's page). The same page while the link is checked, with the buttons still waiting.
+    private func hubPage(title: Text, text: Text, knowsHub: Bool) -> some View {
         OnboardingPage {
             HaloIcon(size: 72)
-            OnboardingHeading(title: flow.document.map { Text(verbatim: $0.name) } ?? Text(L.appName),
-                              text: Text(L.confirmHubText))
+            OnboardingHeading(title: title, text: text)
             HubAddressLine(origin: flow.origin, prominent: true)
         } buttons: {
-            PrimaryButton(title: L.confirmHubContinue) { Task { await flow.confirmHub() } }
+            PrimaryButton(title: L.confirmHubContinue, busy: flow.busy) { Task { await flow.confirmHub() } }
+                .disabled(!knowsHub)
             Button { onboarding.drop(.link(flow)) } label: { Text(L.cancel) }
                 .buttonStyle(.glass)
         }
@@ -140,7 +143,7 @@ struct LinkFlowView: View {
     }
 
     private var nameStep: some View {
-        OnboardingPage {
+        OnboardingPage(types: true) {
             OnboardingHeading(title: Text(L.nameTitle), text: Text(L.nameText))
             TextField(text: $flow.name, prompt: Text(L.namePlaceholder)) { Text(L.nameLabel) }
                 .textContentType(.givenName)
@@ -159,7 +162,7 @@ struct LinkFlowView: View {
     }
 
     private var familyStep: some View {
-        OnboardingPage {
+        OnboardingPage(types: true) {
             OnboardingHeading(title: Text(L.familyTitle), text: Text(L.familyText))
             TextField(text: $flow.familyName, prompt: Text(L.familyPlaceholder)) { Text(L.familyLabel) }
                 .textContentType(.familyName)
@@ -170,9 +173,10 @@ struct LinkFlowView: View {
                 .onChange(of: flow.familyName) { _, new in
                     if new.count > LinkFlow.nameLimit { flow.familyName = String(new.prefix(LinkFlow.nameLimit)) }
                 }
-            if !flow.trimmedFamily.isEmpty {
-                Text(L.familyPreview(flow.trimmedFamily)).font(.footnote).foregroundStyle(.secondary)
-            }
+            // Its line is there before the first letter.
+            Text(L.familyPreview(flow.trimmedFamily)).font(.footnote).foregroundStyle(.secondary)
+                .opacity(flow.trimmedFamily.isEmpty ? 0 : 1)
+                .accessibilityHidden(flow.trimmedFamily.isEmpty)
             HubAddressLine(origin: flow.origin)
         } buttons: {
             PrimaryButton(title: L.next) { flow.goOn() }
@@ -181,17 +185,11 @@ struct LinkFlowView: View {
     }
 
     private var passkeyStep: some View {
-        OnboardingPage {
+        OnboardingPage(note: flow.note.map { OnboardingNote(text: noteText($0), isError: $0 != .cancelled) }) {
             HaloIcon(size: 72, symbol: model.env.biometry.symbol)
             OnboardingHeading(title: Text(passkeyTitle), text: Text(passkeyText))
             HubAddressLine(origin: flow.origin)
         } buttons: {
-            if let note = flow.note {
-                Text(noteText(note))
-                    .font(.footnote)
-                    .foregroundStyle(note == .cancelled ? Color.secondary : Color.dangerText)
-                    .multilineTextAlignment(.center)
-            }
             PrimaryButton(title: L.passkeyButton, symbol: model.env.biometry.symbol, busy: flow.busy) {
                 Task { await flow.createPasskey() }
             }
@@ -258,6 +256,8 @@ struct HubProblemView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(AppModel.self) private var model
     @State private var retrying = false
+    /// The person tapped «Повторить»: it spins. The tries of the schedule show nothing.
+    @State private var tapped = false
     /// Restarts the schedule; `retryAtOnce` makes its first try immediate (the network came back, the app returned).
     @State private var restarts = 0
     @State private var retryAtOnce = false
@@ -308,6 +308,7 @@ struct HubProblemView: View {
         retrying = true
         await retry()
         retrying = false
+        tapped = false
     }
 
     private var content: some View {
@@ -324,15 +325,14 @@ struct HubProblemView: View {
             VStack(spacing: 12) {
                 actionButton
                 if retry != nil {
-                    Button { Task { await tryAgain() } } label: {
-                        HStack(spacing: 8) {
-                            if retrying { ProgressView() }
-                            Text(L.retry)
-                        }
-                        .onAccent()
+                    Button {
+                        tapped = true
+                        Task { await tryAgain() }
+                    } label: {
+                        Text(L.retry).spins(tapped).onAccent()
                     }
                     .accentFilledButton()
-                    .disabled(retrying)
+                    .disabled(tapped)
                 }
                 if let otherHub {
                     Button(action: otherHub) { Text(L.otherHub) }.buttonStyle(.glass)

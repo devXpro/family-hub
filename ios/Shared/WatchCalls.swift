@@ -30,4 +30,12 @@ enum WatchCalls {
     static func save(_ call: LastCall, in defaults: UserDefaults) {
         defaults.set(try? JSONEncoder().encode(call), forKey: lastCallKey)
     }
+
+    static let alertsOffKey = "watch.alertsOff"
+
+    /// The last answer about the hubs' alerts here: they are wanted and the system does not show them. The screen's line
+    /// says it from its first frame; the system is asked again each time.
+    static func alertsOff(in defaults: UserDefaults) -> Bool { defaults.bool(forKey: alertsOffKey) }
+
+    static func save(alertsOff: Bool, in defaults: UserDefaults) { defaults.set(alertsOff, forKey: alertsOffKey) }
 }

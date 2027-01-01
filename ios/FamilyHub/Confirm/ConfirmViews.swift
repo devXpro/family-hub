@@ -39,8 +39,8 @@ struct ConfirmBanner: View {
                                 .background(Capsule().fill(Color.accentColor.opacity(0.15)))
                         }
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            .opacity(opening ? 0 : 1)
-                            .overlay { if opening { ProgressView().controlSize(.small) } }
+                            .spins(opening)
+                            .controlSize(.small)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)

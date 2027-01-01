@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// G2 and G3 over the tabs: the iPhone has no network, or the hub does not answer. Under the top of the screen on every
-/// tab; the device-offline banner has no button (the app reconnects by itself), the hub one offers «Повторить».
+/// tab; the device-offline banner has no button (the app reconnects by itself), the hub one offers «Повторить», which
+/// spins after the person's tap only: the retries of the schedule show nothing.
 struct ConnectionBanner: View {
     let problem: HubConnection.Problem
     let isRetrying: Bool
     let retry: @MainActor () -> Void
+    @State private var tapped = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -19,15 +21,18 @@ struct ConnectionBanner: View {
                 .accessibilityHint(Text(text))
             Spacer(minLength: 0)
             if problem == .hubUnreachable {
-                Button(action: retry) {
-                    HStack(spacing: 6) {
-                        if isRetrying { ProgressView() }
-                        Text(L.retry)
-                    }
+                Button {
+                    tapped = true
+                    retry()
+                } label: {
+                    Text(L.retry).spins(tapped)
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
-                .disabled(isRetrying)
+                .disabled(tapped)
+                .onChange(of: isRetrying) { _, running in
+                    if !running { tapped = false }
+                }
             }
         }
         .padding(.horizontal, 16)
