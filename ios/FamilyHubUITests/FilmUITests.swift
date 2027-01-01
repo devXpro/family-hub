@@ -72,9 +72,10 @@ final class FilmUITests: XCTestCase {
                 if line.event.hasPrefix("answer ") { open -= 1; last = line.ms }
                 if line.event.hasPrefix("placeholder") || line.event.hasPrefix("phase") { last = line.ms }
             }
-            if open <= 0, Date().timeIntervalSince1970 * 1000 - Double(last) > quiet * 1000 { return }
+            if open <= 0, Date().timeIntervalSince1970 * 1000 - Double(last) > quiet * 1000 { break }
             UITestLaunch.pause(0.2)
         }
+        note("still")
     }
 
     // MARK: Steps
@@ -243,7 +244,7 @@ final class FilmUITests: XCTestCase {
         tab("module.tab.again", "Diary")
         if step("module.page", id("row.today.t1")) {
             if step("module.page.edit", id("page.edit")) { close("module.page.edit") }
-            step("module.page.action", id("pageAction.snooze"))
+            step("module.page.action", least: 3.5, id("pageAction.snooze"))
             back("module.page")
         }
         if step("module.add", id("docAction.add")) { close("module.add") }
