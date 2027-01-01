@@ -56,6 +56,8 @@ final class RecoveryModel {
                 }
             }
             phase = .link(link)
+            // Under the sheet: the person's row says so when the sheet goes.
+            Task { [hub, route] in await hub.data.refresh(route == .family ? .family : .admin, maxAge: .zero) }
         } catch is CancellationError {
         } catch let error as HubError where error.code == .notFound {
             outcome = .gone

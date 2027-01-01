@@ -83,6 +83,7 @@ struct ResourcesFlowTests {
         #expect(app.ceremony.reasons.first?.contains("free up ≈ 18 GB") == true)
         let job = try #require(flow.job)
         #expect(job.outcome == nil && !flow.busy)
+        #expect(job.job?.stepRows.isEmpty == false, "the steps are there when the question goes")
         #expect(await fake.resourceCleans() == 1)
         clock.advance(10)
         await job.run(on: hub)

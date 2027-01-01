@@ -275,6 +275,32 @@ struct AdminStoreTests {
         withExtendedLifetime(app) {}
     }
 
+    @Test func anActionSpinsFromTheTapToItsJobsSheetAndOnlyOneRuns() async throws {
+        let (app, scripted, nav) = try await heldHub()
+        let school = try #require(nav.store.module("school"))
+        await scripted.hold("stop")
+        let stopping = Task { await nav.run(.stop, school) }
+        try await wait(for: scripted, "stop")
+        #expect(nav.starts(.stop, on: "school") && !nav.starts(.start, on: "school") && !nav.starts(.stop, on: "hello"))
+        #expect(nav.sheet == nil)
+        await nav.run(.rollback, school)
+        await nav.remove(school, wipe: false)
+        #expect(await scripted.count("rollback") == 0)
+        #expect(await scripted.count("removeModule") == 0)
+        await scripted.release("stop")
+        await stopping.value
+        #expect(nav.starting == nil)
+        guard case .job(let run) = nav.sheet else { Issue.record("expected the job's sheet"); return }
+        #expect(run.kind == .stop && run.moduleID == "school")
+
+        // A refusal ends it too.
+        nav.sheet = nil
+        await scripted.fail("stop", with: HubError(code: .other("busy"), status: 409))
+        await nav.run(.stop, school)
+        #expect(nav.starting == nil && nav.sheet == nil && nav.error != nil)
+        withExtendedLifetime(app) {}
+    }
+
     @Test func aDeletedFamilysSheetClosesBeforeTheFamilyIsGone() async throws {
         let (app, scripted, nav) = try await heldHub()
         let family = try #require(nav.store.accounts?.first { $0.name == "Новаки" })

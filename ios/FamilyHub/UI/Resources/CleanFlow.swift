@@ -11,7 +11,7 @@ final class CleanFlow {
     private let hub: ActiveHub
     /// The clean-up that runs, or ran; nil while the sheet asks.
     private(set) var job: JobModel?
-    /// Face ID and the hub's answer are waited for: the sheet's swipe and ✕ wait too.
+    /// Face ID, the hub's answer and the job's first state are waited for: the sheet's swipe and ✕ wait too.
     private(set) var busy = false
     /// A refusal to show in the sheet (`409 busy` in words, or the hub's error).
     private(set) var problem: String?
@@ -22,14 +22,17 @@ final class CleanFlow {
         self.job = job.map(follow)
     }
 
-    /// «Освободить»: the step-up with the size in its words, then the job.
+    /// «Освободить»: the step-up with the size in its words, then the job. The question stays until the job's steps are
+    /// known, so they take its place at once.
     func start(size: String) async {
         guard job == nil, !busy else { return }
         problem = nil
         busy = true
         defer { busy = false }
         do {
-            job = follow(try await hub.call(stepUp: L.Res.cleanStepUp(size)) { try await $0.cleanDisk() })
+            let started = follow(try await hub.call(stepUp: L.Res.cleanStepUp(size)) { try await $0.cleanDisk() })
+            await started.read(on: hub)
+            job = started
             // The card behind the sheet says that it runs.
             Task { await readDisk() }
         } catch is CancellationError {
