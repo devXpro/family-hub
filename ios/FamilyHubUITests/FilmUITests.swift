@@ -94,7 +94,7 @@ final class FilmUITests: XCTestCase {
                 all += [arguments[i], arguments[i + 1]]
             }
         }
-        app.launchArguments = all + ["-filmLog", log, "-appearance", "light", "-AppleLanguages", "(en)",
+        app.launchArguments = all + ["-filmLog", log, "-appearance", "dark", "-AppleLanguages", "(en)",
                                            "-AppleLocale", "en_US"]
         app.launch()
     }
