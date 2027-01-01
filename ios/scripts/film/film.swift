@@ -331,16 +331,17 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     // What moved within the last 100 ms, tick by tick.
     var moved = [[Box]](repeating: [], count: shots.count)
     for i in gap..<shots.count { moved[i] = film.changes(shots[i - gap].p, shots[i].p) }
-    // A spinner: a small part that keeps changing in its place for 600 ms and more.
-    var spin = [[Box]](repeating: [], count: shots.count)
-    for i in moved.indices {
-        for b in moved[i] where b.w <= 11 && b.h <= 11 {
-            var hits = 0
-            for j in max(0, i - 20)...min(shots.count - 1, i + 20) where moved[j].contains(where: { $0.w <= 11 && $0.h <= 11 && $0.meets(b) }) { hits += 1 }
-            if hits >= 20 { spin[i].append(b.grown(1)) }
+    // A spinner: a small part that keeps changing in its place for 600 ms and more. Its place is known for the whole step.
+    func small(_ b: Box) -> Bool { b.w <= 11 && b.h <= 11 }
+    var places: [Box] = []
+    for i in stride(from: 0, to: shots.count, by: 5) {
+        for b in moved[i] where small(b) && !places.contains(where: { $0.meets(b) }) {
+            let near = max(0, i - 20)...min(shots.count - 1, i + 20)
+            if near.filter({ j in moved[j].contains { small($0) && $0.meets(b.grown(1)) } }).count >= 20 { places.append(b.grown(3)) }
         }
     }
-    func still(_ i: Int) -> Bool { moved[i].allSatisfy { b in spin[i].contains { $0.meets(b) && b.w <= 11 && b.h <= 11 } } }
+    let spin = moved.map { boxes in places.filter { p in boxes.contains { small($0) && $0.meets(p) } } }
+    func still(_ i: Int) -> Bool { moved[i].allSatisfy { b in small(b) && places.contains { $0.meets(b) } } }
 
     var looks: [Look] = []
     var i = gap
