@@ -304,8 +304,7 @@ final class LinkFlow: Hashable, Identifiable {
         switch outcome {
         case .connected:
             clearPaste()
-            model.closeFlow(self)
-            model.finishRootOnboarding()
+            model.closeAll(containing: .link(self))
         case .dropped:
             model.closeFlow(self)
         case .problem(let problem):
@@ -378,9 +377,8 @@ final class LinkFlow: Hashable, Identifiable {
     /// Done: «Открыть сервисы» → the tabs, then the recovery notice (O10) when there is one.
     func finish() async {
         guard let model else { return }
-        model.closeFlow(self)
-        model.finishRootOnboarding()
         model.tab = .services
+        model.closeAll(containing: .link(self))
         await model.active?.showRecoveryNotice()
     }
 
@@ -514,7 +512,7 @@ final class SignInFlow: Hashable, Identifiable {
                 model.remember(hub.saved)
             } else {
                 await model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: true)
-                model.closeAll(containing: self)
+                model.closeAll(containing: .signIn(self))
             }
         } catch let error as PasskeyError {
             switch error {
@@ -560,7 +558,7 @@ final class SignInFlow: Hashable, Identifiable {
         case .connected:
             footnote = .normal
             hasKey = true
-            if hub == nil { model.closeAll(containing: self) }
+            if hub == nil { model.closeAll(containing: .signIn(self)) }
         case .dropped:
             footnote = .normal
         case .problem(let problem):

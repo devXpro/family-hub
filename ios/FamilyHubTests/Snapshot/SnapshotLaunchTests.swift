@@ -212,6 +212,42 @@ struct SnapshotLaunchTests {
         #expect(hub.me == nil)
     }
 
+    /// Nobody is signed in: the page is there before the hub answers anything, and signs in with what it read itself. It
+    /// stays, its button waiting, until the tabs can be drawn.
+    @Test func theSignInPageIsThereAtOnceAndStaysUntilTheTabsAre() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let me = try await fake.me()
+        let saved = SavedHub(origin: origin, name: me.account.name, personID: me.person.id, personName: me.person.name,
+                             lastUsedAt: Date())
+        await fake.forgetSession()
+        let scripted = ScriptedHub(fake)
+        let app = await TestApp.make([fake], scripted: [scripted], seeded: false)
+        app.model.remember(saved)
+        app.model.restartFromSavedHubs()
+        await app.model.start()
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .signedOut(expired: false) && hub.showsSignIn)
+        #expect(hub.document == nil, "the page asks the hub itself")
+
+        let flow = SignInFlow(origin: origin, hub: hub, model: app.model)
+        await flow.start()
+        await scripted.hold("account")
+        let signIn = Task { await flow.signIn() }
+        #expect(await eventually { await scripted.waitingAtGate("account") > 0 })
+        #expect(hub.state == .ready && hub.isOpening)
+        #expect(hub.showsSignIn && flow.busy, "no empty page between the two")
+        await scripted.release("account")
+        await signIn.value
+        #expect(!hub.showsSignIn && !hub.isOpening)
+        #expect(hub.data.isWhole(.bar) && hub.moduleTabs?.isEmpty == false)
+    }
+
+    @Test func whatIsNotTheHubsIsKnownAheadOfItsPages() async throws {
+        let app = await TestApp.make([FakeHub(scenario: .default, stepUpFresh: true, origin: origin)])
+        #expect(app.model.hubsWithSession == [origin], "the Hub page slides in whole")
+        #expect(app.model.push.knowsPermission, "and so does Notifications")
+    }
+
     // MARK: Wiping
 
     @Test func signingOutWipesTheSnapshot() async throws {

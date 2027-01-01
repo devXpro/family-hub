@@ -291,7 +291,7 @@ final class PushCenter {
         else { return }
         // A confirmation opens its sheet, on whichever hub it came from: its public routes need no session.
         if let confirm = opened.confirm {
-            confirms.open(confirm)
+            await confirms.open(confirm)
             return
         }
         // A live session of the module («Браузер ждёт вас»): its viewer, on its hub (docs/PUSH.md: `live`, else

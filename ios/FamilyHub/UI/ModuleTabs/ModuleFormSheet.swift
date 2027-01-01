@@ -73,6 +73,7 @@ struct ModuleFormSheet: View {
     /// The tab's model takes the outcome: the module's answer closes the sheet.
     let finish: (ModuleFormModel.Outcome) async -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -134,7 +135,10 @@ struct ModuleFormSheet: View {
             form.captured((note.object as? UIScreen)?.isCaptured ?? false)
         }
         .onAppear { form.readCapture() }
-        .onDisappear { form.closed() }
+        .onDisappear {
+            form.closed()
+            app.push.confirms.formGone(form.id)
+        }
     }
 
     private func stack(_ phase: ScreenPhase) -> some View {
@@ -271,7 +275,10 @@ struct ModuleFormSheet: View {
     /// ✓ (or a scanned code): the module's answer either closes the sheet, or the sheet stays as the confirmation the
     /// module asked for.
     private func submit() async {
+        // The sheet may show the confirmation it asks for: no banner for it over the tab meanwhile.
+        if form.form?.pinsField != nil { app.push.confirms.formAsks(form.id, module: form.moduleID) }
         let outcome = await form.submit()
+        if case .stays = outcome { app.push.confirms.formGone(form.id) }
         if case .done(let result) = outcome {
             if await form.take(result) { return }
             // The sheet closes before anything else shows (its sealed values wiped); a confirmation the answer names
