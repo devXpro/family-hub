@@ -4,7 +4,7 @@ import UIKit
 
 /// DEBUG: what the film of the app needs to know from inside (ios/README.md, "The film"). With `-filmLog <path>` the app
 /// appends a line per event to that file, `<wall clock, ms> <event>`: every finger that lands (`touch <x> <y>`, in
-/// points) and lifts (`lift`), every call of the fake hub (`call <name>` and `answer <name>`), and what `FlickerProbe`
+/// points) and lifts (`lift`), the keyboard as it rises, every call of the fake hub (`call <name>` and `answer <name>`), and what `FlickerProbe`
 /// records (a skeleton shown and gone). Nothing is drawn for it. With `-filmSync YES` the app shows nothing but three
 /// magenta flashes, each with its time in the log: the film is set to the wall clock by them.
 enum FilmLog {
@@ -38,6 +38,8 @@ enum FilmLog {
                                                name: UIWindow.didBecomeKeyNotification, object: nil)
         NotificationCenter.default.addObserver(windows, selector: #selector(FilmWindows.active),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(windows, selector: #selector(FilmWindows.keyboard),
+                                               name: UIResponder.keyboardWillShowNotification, object: nil)
     }
 }
 
@@ -47,6 +49,7 @@ private final class FilmWindows: NSObject {
     private var sync: FilmSync?
 
     @objc func active() { FilmLog.note("active") }
+    @objc func keyboard() { FilmLog.note("keyboard up") }
 
     @objc func becameKey(_ n: Notification) {
         guard let window = n.object as? UIWindow else { return }
