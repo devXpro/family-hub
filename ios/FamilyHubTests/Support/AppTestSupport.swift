@@ -53,10 +53,12 @@ struct TestApp {
     ///   - webSheet: the hub's page in the sheet (a `FakeWebSheet` that approves, by default).
     ///   - attester: App Attest (a `FakeAppAttester` that works, by default).
     ///   - snapshots: where the hubs' snapshots are kept (none by default).
+    ///   - settles: whether to wait for what the app reads ahead after its launch, so that a test counts from a quiet hub.
+    ///     Off for a test that holds the hub's answers from the start.
     static func make(_ hubs: [FakeHub], scripted: [ScriptedHub] = [], seeded: Bool = true,
                      ceremony: (any PasskeyCeremony)? = nil, knownHubs: [HubOrigin] = [],
                      webSheet: (any WebSheet)? = nil, attester: any AppAttester = FakeAppAttester(),
-                     snapshots: SnapshotStore? = nil) async -> TestApp {
+                     snapshots: SnapshotStore? = nil, settles: Bool = true) async -> TestApp {
         let fake = FakeCeremony()
         let presenter = RecordingPresenter()
         var env = AppEnvironment.fake(hubs: hubs, suite: "familyhub.tests.\(UUID().uuidString)",
@@ -74,6 +76,7 @@ struct TestApp {
             }
             model.restartFromSavedHubs()
             await model.start()
+            if settles { await model.active?.ahead?.value }
         }
         return TestApp(model: model, ceremony: fake, presenter: presenter, pasteboard: pasteboard)
     }

@@ -44,6 +44,7 @@ struct SnapshotLaunchTests {
         for hub in saved { app.model.remember(hub) }
         app.model.restartFromSavedHubs()
         await app.model.start()
+        await app.model.active?.ahead?.value
         return app
     }
 
@@ -313,7 +314,7 @@ struct SnapshotLaunchTests {
         let scripted = ScriptedHub(fake)
         await scripted.hold("tab")
         let began = ContinuousClock.now
-        let app = await TestApp.make([fake], scripted: [scripted])
+        let app = await TestApp.make([fake], scripted: [scripted], settles: false)
         let hub = try #require(app.model.active)
         #expect(hub.state == .ready && !hub.isOpening)
         #expect(began.duration(to: .now) < ActiveHub.tabHold + .seconds(2))

@@ -193,6 +193,8 @@ struct LiveZoomFillTests {
 
     /// Only the viewer turns: the app is portrait otherwise.
     @Test func landscapeOnlyWhileTheViewerIsUp() {
+        // The lock is the app's own: a test before this one may have opened a viewer.
+        OrientationLock.allowLandscape(false)
         #expect(OrientationLock.mask == .portrait)
         OrientationLock.allowLandscape(true)
         #expect(OrientationLock.mask.contains(.landscapeLeft))

@@ -285,7 +285,7 @@ final class ActiveHub: Identifiable {
         await Self.wait(for: bar, atMost: limit)
         await Self.wait(for: tab, atMost: min(limit - began.duration(to: .now), Self.tabHold))
         isOpening = false
-        Task {
+        ahead = Task {
             await bar.value
             await tab.value
             await readAhead()
@@ -301,6 +301,9 @@ final class ActiveHub: Identifiable {
         }
         await waiting.value
     }
+
+    /// What is read ahead now, and after the last launch or return; tests wait for it.
+    @ObservationIgnored private(set) var ahead: Task<Void, Never>?
 
     /// Reads what the tabs and the pages right behind them draw, so that each is whole when it is opened: after the
     /// launch, and when the app comes back. Quietly: a session that ended asks nobody here.
@@ -346,7 +349,7 @@ final class ActiveHub: Identifiable {
         connection.retryNow()
         refreshEpoch += 1
         await model?.push.refreshPermission()
-        Task { await readAhead() }
+        ahead = Task { await readAhead() }
         guard away >= Self.revalidateAfter, state == .ready, let model else { return }
         do {
             let verdict = try await model.discover(origin)
