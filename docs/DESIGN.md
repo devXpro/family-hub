@@ -166,8 +166,8 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
 - **The launch of the app** draws the last answers it kept, which hold the whole shape of a screen. It waits up to 600 ms
   for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced.
 - **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
-- **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, the pressed control spins; the
-  screen stays. A form that cannot be read opens as the reason and "Retry".
+- **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, on the web the pressed control spins
+  and the screen stays; in the app the sheet rises with still bars, its title and its ✓ waiting too. A form that cannot be read opens as the reason and "Retry".
 - **Newer data** that came by itself (a poll, the window in front again) changes a screen on show once, and as one picture:
   the old one fades into the new one, no row slides. Nothing happens when nothing changed.
 - **What the person does** changes the screen once: the control moves at once, and everything that follows from it comes with
