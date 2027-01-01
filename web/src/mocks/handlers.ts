@@ -17,13 +17,14 @@ import { pagesCheck, pagesPage } from './pages'
 import { configureTunnels, tunnelHandlers } from './tunnel'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
 import { cleanFreed, diskView, moduleResourcesView, resourcesView } from './resources'
+import { configureUneven, uneven, unevenDelay } from './uneven'
 
 // ---------------------------------------------------------------- state
 
 const DB_KEY = 'fh.mock.db'
 let db: MockState = seed('default', false)
 
-/** configureFromUrl seeds a scenario from `?mock=` (and `?slow=1`), or keeps the state of this tab. */
+/** configureFromUrl seeds a scenario from `?mock=` (and `?slow=1`, `?uneven=1`), or keeps the state of this tab. */
 export function configureFromUrl() {
   const q = new URLSearchParams(window.location.search)
   const asked = q.get('mock')
@@ -42,6 +43,7 @@ export function configureFromUrl() {
     db = seed(scenario ?? (import.meta.env.VITE_FH_DEMO ? 'demo' : 'default'), slow)
   }
   save()
+  configureUneven(q)
   configureTunnels()
 }
 
@@ -49,7 +51,7 @@ function save() {
   sessionStorage.setItem(DB_KEY, JSON.stringify(db))
 }
 
-const ms = (fast: number) => (db.slow ? fast * 6 : fast)
+const ms = (fast: number) => (uneven() ? 0 : db.slow ? fast * 6 : fast)
 /** The step-up window of internal/auth: a sign-in or a fresh passkey assertion. */
 const STEP_UP_MS = 5 * 60_000
 const rand = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('')
@@ -685,6 +687,10 @@ async function withPage(request: Request, id: string, lang: string, row: string,
 // ---------------------------------------------------------------- handlers
 
 export const handlers = [
+  // `?uneven=1`: every endpoint takes its own time (uneven.ts), then its handler below answers at once.
+  http.all('*', async ({ request }) => {
+    if (uneven()) await delay(unevenDelay(request.method, new URL(request.url).pathname))
+  }),
   // ------------------------------------------------ discovery (the part the module tabs read)
   // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.
   http.get('/.well-known/family-hub', () =>
@@ -2115,7 +2121,7 @@ export const handlers = [
     return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
   }),
   ...liveHandlers,
-  ...tunnelHandlers({ guard, fail, slow: () => db.slow }),
+  ...tunnelHandlers({ guard, fail, slow: () => db.slow && !uneven() }),
 ]
 
 /**
