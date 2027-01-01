@@ -10,6 +10,10 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+    inputs:
+      shard:
+        description: "One job only: unit, ui-1, ui-2, ui-3 or ui-4. Empty: all five."
+        default: ""
 
 permissions:
   contents: read
@@ -29,22 +33,12 @@ jobs:
     # `-large` or `-xlarge` label: those are billed even here.
     runs-on: xcode-27
     # About twice each job's measured time: unit 20 minutes, the UI shards 25 to 30.
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: ${{ matrix.shard == 'unit' && 45 || 75 }}
     strategy:
       # A flaky shard does not cancel the others.
       fail-fast: false
       matrix:
-        include:
-          - shard: unit
-            timeout: 45
-          - shard: ui-1
-            timeout: 75
-          - shard: ui-2
-            timeout: 75
-          - shard: ui-3
-            timeout: 75
-          - shard: ui-4
-            timeout: 75
+        shard: ${{ fromJSON(inputs.shard && format('["{0}"]', inputs.shard) || '["unit", "ui-1", "ui-2", "ui-3", "ui-4"]') }}
     env:
       SHARD: ${{ matrix.shard }}
       # The UI shards, balanced by the classes' measured times on this runner (seconds, 1 January 2027): under 20 minutes
