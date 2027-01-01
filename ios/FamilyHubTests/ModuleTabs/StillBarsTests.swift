@@ -90,6 +90,42 @@ struct StillBarsTests {
         #expect(height > 300 && abs(still - height) <= 1, "bars \(still), page \(height)")
     }
 
+    // MARK: A form's sheet
+
+    @Observable @MainActor final class Opener {
+        var form: ModuleFormModel?
+        @ObservationIgnored var closed: [Bool] = []
+    }
+
+    private struct Opening: View {
+        @Bindable var opener: Opener
+        var body: some View {
+            Color.clear.formSheet($opener.form, closed: { opener.closed.append($0) }, finish: { _ in opener.form = nil })
+        }
+    }
+
+    @Test func aFormsSheetRisesReadAndSaysWhetherItWasSent() async throws {
+        let (app, hub, _) = try await shown(Self.document)
+        let list = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model)
+        let opener = Opener()
+        let window = try await window(Opening(opener: opener).environment(hub).environment(app.model))
+        let root = try #require(window.rootViewController)
+
+        let cancelled = list.makeForm("note", title: "Add a note", opener: .document("add_note"))
+        opener.form = cancelled
+        #expect(await eventually { root.presentedViewController != nil })
+        #expect(cancelled.form != nil, "read before the sheet rose")
+        opener.form = nil
+        #expect(await eventually { opener.closed == [false] }, "nothing was sent: nobody reads again")
+
+        let sent = list.makeForm("note", title: "Add a note", opener: .document("add_note"))
+        opener.form = sent
+        #expect(await eventually { root.presentedViewController != nil })
+        _ = await sent.take(TabActionResult(toast: "Added"))
+        opener.form = nil
+        #expect(await eventually { opener.closed == [false, true] })
+    }
+
     @Test func shotsOfTheSheets() async throws {
         let (app, hub, _) = try await shown(Self.document)
         func sheet(_ enabled: Bool, _ busy: Bool) -> some View {
