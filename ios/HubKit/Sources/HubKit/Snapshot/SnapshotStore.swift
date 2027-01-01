@@ -8,9 +8,10 @@ import Foundation
 ///   the app's own (Application Support): never an app group, so the Notification Service Extensions cannot read it.
 /// - A file's name is keyed with the install's own random salt (an HMAC of the origin and of the person), so a listing
 ///   of the folder can't confirm a guessed hub.
-/// - A file carries a schema version; one of another version, one that does not decode (a damaged file, a schema
-///   change), or one that names another hub or person is deleted and ignored. A file that cannot be read (the device is
-///   locked, or there is none) is ignored and kept. `sweep` deletes the files of other versions and of no saved hub.
+/// - A file carries a schema version. Of one of another version only the tabs' shapes are taken over (`TabDocument.shape`,
+///   no words): it is replaced by a file of them, so the first launch of an update has its still bars in their places. One
+///   that does not decode (a damaged file), or one that names another hub or person, is deleted and ignored. A file that cannot be read (the device is
+///   locked, or there is none) is ignored and kept. `sweep` does the same with the files of other versions, and deletes those of no saved hub.
 /// - Bounds: a snapshot over `maxBytes` loses tab documents (the largest first) until it fits, else it is not written
 ///   and the old file goes; at most `maxFiles` files are kept (the least recently written go first).
 public actor SnapshotStore {
@@ -97,14 +98,26 @@ public actor SnapshotStore {
         let url = fileURL(origin: origin, personID: personID)
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = HubJSON.decoder()
-        guard let header = try? decoder.decode(Header.self, from: data), header.schema == Self.schemaVersion,
-              let file = try? decoder.decode(File.self, from: data),
-              file.snapshot.origin == origin, file.snapshot.personID == personID
-        else {
-            try? FileManager.default.removeItem(at: url)
-            return nil
+        if let header = try? decoder.decode(Header.self, from: data) {
+            if header.schema != Self.schemaVersion { return takeShapes(of: data, at: url) }
+            if let file = try? decoder.decode(File.self, from: data),
+               file.snapshot.origin == origin, file.snapshot.personID == personID { return file.snapshot }
         }
-        return file.snapshot
+        try? FileManager.default.removeItem(at: url)
+        return nil
+    }
+
+    /// Another version's file goes; the shapes of its tabs, if it has any, are written in its place.
+    @discardableResult
+    private func takeShapes(of data: Data, at url: URL) -> HubSnapshot? {
+        struct Old: Decodable { var snapshot: HubSnapshot.ShapesOnly }
+        try? FileManager.default.removeItem(at: url)
+        guard let old = try? HubJSON.decoder().decode(Old.self, from: data),
+              fileURL(origin: old.snapshot.origin, personID: old.snapshot.personID).lastPathComponent
+                == url.lastPathComponent,
+              let shapes = HubSnapshot(shapesOf: old.snapshot) else { return nil }
+        write(shapes)
+        return shapes
     }
 
     /// A file of this hub and person is there, readable now or not (a locked device can list it, not read it).
@@ -164,8 +177,8 @@ public actor SnapshotStore {
         for url in files() { try? FileManager.default.removeItem(at: url) }
     }
 
-    /// Deletes every file that belongs to none of `kept` (the saved hubs and their people), and every readable file of
-    /// another schema version. A file that can't be read now (a locked device) stays.
+    /// Deletes every file that belongs to none of `kept` (the saved hubs and their people), and of every readable file of
+    /// another schema version all but the shapes. A file that can't be read now (a locked device) stays.
     public func sweep(keeping kept: [(origin: HubOrigin, personID: String)]) {
         let names = Set(kept.map { fileURL(origin: $0.origin, personID: $0.personID).lastPathComponent })
         let decoder = HubJSON.decoder()
@@ -176,7 +189,7 @@ public actor SnapshotStore {
             }
             guard let data = try? Data(contentsOf: url) else { continue }
             if (try? decoder.decode(Header.self, from: data))?.schema != Self.schemaVersion {
-                try? FileManager.default.removeItem(at: url)
+                takeShapes(of: data, at: url)
             }
         }
     }

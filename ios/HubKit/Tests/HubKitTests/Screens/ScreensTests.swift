@@ -123,7 +123,7 @@ struct ScreensTests {
         var snapshot = HubSnapshot(origin: origin, personID: "per_alice")
         snapshot.serviceDetails = ["school": "down"]
         var file = try JSONSerialization.jsonObject(with: try HubJSON.encoder().encode(snapshot)) as? [String: Any] ?? [:]
-        for added in ["bundle", "none", "tunnelPhases"] { file[added] = nil }
+        for added in ["bundle", "none", "tunnelPhases", "tabShapes", "pageShapes"] { file[added] = nil }
         let data = try JSONSerialization.data(withJSONObject: file)
         let read = try HubJSON.decoder().decode(HubSnapshot.self, from: data)
         #expect(read == snapshot)

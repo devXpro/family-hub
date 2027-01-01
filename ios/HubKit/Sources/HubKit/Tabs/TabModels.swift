@@ -914,7 +914,7 @@ public struct TabAttention: Sendable, Hashable, Codable {
             String(text.map { c in
                 if c.isNewline { return "\n" }
                 if c.isWhitespace { return " " }
-                return c.unicodeScalars.first?.properties.isIdeographic == true ? "\u{4E00}" : "x"
+                return StandIn.letter(c)
             })
         }
         return TabAttention(title: masked(title), subtitle: subtitle.map(masked), tone: tone,

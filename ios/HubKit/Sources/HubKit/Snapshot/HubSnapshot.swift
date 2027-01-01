@@ -61,6 +61,11 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     public var tunnelPhases: [String: TunnelPhase]?
     /// The reads the hub has none of (`HubRead.key`): the first frame is drawn without them, not waiting for them.
     public var none: Set<String>?
+    /// The last shape of each module's tab, by module id: its sections and rows without their words (`TabDocument.shape`),
+    /// which the still bars are drawn in. It outlives the document: a module that failed, a file of another version.
+    public private(set) var tabShapes: [String: TabDocument]?
+    /// The last shape of a row's page, by module id, then by the row's section.
+    public private(set) var pageShapes: [String: [String: TabPage]]?
     public var admin = Admin()
 
     public init(origin: HubOrigin, personID: String) {
@@ -91,6 +96,8 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         self.account = account
         let withTab = Set(account.modules.filter { $0.enabled && $0.tab != nil }.map(\.id))
         tabs = tabs.filter { withTab.contains($0.key) }
+        tabShapes = tabShapes?.filter { withTab.contains($0.key) }
+        pageShapes = pageShapes?.filter { withTab.contains($0.key) }
         let listed = Set(account.modules.map(\.id))
         ownSetups = ownSetups.filter { listed.contains($0.key) }
         serviceDetails = serviceDetails.filter { listed.contains($0.key) }
@@ -106,27 +113,11 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     /// row's link is only marked (`linkHeld`), the actions the app handles itself (`copy`, `url`, `live`: a text to
     /// copy, a link, a live session) keep their id, title, icon and style without their payload (`held`), and of the
     /// attention card only its place and tone stay (`TabAttention.placeholder`); all of it comes back with the fresh
-    /// document. Nil forgets it.
+    /// document. Nil forgets it; the tab's shape stays.
     public mutating func setTab(_ moduleID: String, language: String, _ document: TabDocument?) {
-        var kept = document
-        if var doc = kept {
-            func hold(_ a: TabAction) -> TabAction {
-                guard a.copy != nil || a.url != nil || a.live != nil else { return a }
-                return TabAction(id: a.id, title: a.title, style: a.style, icon: a.icon, held: true)
-            }
-            doc.attention = doc.attention?.placeholder
-            doc.actions = doc.actions.map(hold)
-            for s in doc.sections.indices {
-                for r in doc.sections[s].rows.indices {
-                    if doc.sections[s].rows[r].url != nil {
-                        doc.sections[s].rows[r].url = nil
-                        doc.sections[s].rows[r].linkHeld = true
-                    }
-                    doc.sections[s].rows[r].actions = doc.sections[s].rows[r].actions.map(hold)
-                }
-            }
-            kept = doc
-        }
+        var kept = document?.withoutPayloads
+        if let document { tabShapes = (tabShapes ?? [:]).merging([moduleID: document.shape]) { $1 } }
+        kept?.attention = document?.attention?.placeholder
         tabs[moduleID, default: [:]][language] = kept
         if tabs[moduleID]?.isEmpty == true { tabs[moduleID] = nil }
     }
@@ -134,6 +125,40 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
     /// Forgets every tab document of a module.
     public mutating func forgetTabs(_ moduleID: String) {
         tabs[moduleID] = nil
+    }
+
+    /// The shape of a module's tab; of its document in a file that has no shapes yet.
+    public func tabShape(_ moduleID: String) -> TabDocument? {
+        tabShapes?[moduleID] ?? tabs[moduleID]?.min { $0.key < $1.key }?.value.shape
+    }
+
+    /// The most sections of a module whose pages' shapes are kept (a module may make a section a day).
+    private static let maxPageShapes = 12
+
+    /// Keeps the shape of a row's page for the next page of its section.
+    public mutating func setPageShape(_ moduleID: String, section: String, _ shape: TabPage) {
+        var shapes = pageShapes?[moduleID] ?? [:]
+        if shapes[section] == nil, shapes.count >= Self.maxPageShapes { shapes = [:] }
+        shapes[section] = shape
+        pageShapes = (pageShapes ?? [:]).merging([moduleID: shapes]) { $1 }
+    }
+
+    /// What is left of a snapshot this app does not read (another version's file): the shapes, without a word.
+    init?(shapesOf file: ShapesOnly) {
+        self.init(origin: file.origin, personID: file.personID)
+        tabShapes = file.tabs?.compactMapValues { $0.min { $0.key < $1.key }?.value.shape } ?? [:]
+        tabShapes?.merge(file.tabShapes ?? [:]) { $1 }
+        pageShapes = file.pageShapes
+        if tabShapes?.isEmpty == true, pageShapes == nil { return nil }
+    }
+
+    /// The part of any version's file that shapes are made of.
+    struct ShapesOnly: Decodable {
+        let origin: HubOrigin
+        let personID: String
+        let tabs: [String: [String: TabDocument]]?
+        let tabShapes: [String: TabDocument]?
+        let pageShapes: [String: [String: TabPage]]?
     }
 
     /// Drops tab documents, the largest first, until about `excess` bytes are gone: each document is encoded once. False
@@ -152,5 +177,38 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
             if dropped >= excess { break }
         }
         return true
+    }
+}
+
+extension TabDocument {
+    /// The document as it looks, without what a tap needs: a row's link is only marked, an action the app handles itself
+    /// is held.
+    fileprivate var withoutPayloads: TabDocument {
+        func hold(_ a: TabAction) -> TabAction {
+            guard a.copy != nil || a.url != nil || a.live != nil else { return a }
+            return TabAction(id: a.id, title: a.title, style: a.style, icon: a.icon, held: true)
+        }
+        var doc = self
+        doc.actions = doc.actions.map(hold)
+        for s in doc.sections.indices {
+            for r in doc.sections[s].rows.indices {
+                if doc.sections[s].rows[r].url != nil {
+                    doc.sections[s].rows[r].url = nil
+                    doc.sections[s].rows[r].linkHeld = true
+                }
+                doc.sections[s].rows[r].actions = doc.sections[s].rows[r].actions.map(hold)
+            }
+        }
+        if let card = doc.attention { doc.attention?.action = hold(card.action) }
+        return doc
+    }
+
+    /// A person sees no difference between the two: what differs, if anything, is where a tap leads (a file's link is a
+    /// new one every few minutes) or when the tab is read again.
+    public func looksLike(_ other: TabDocument) -> Bool {
+        var (a, b) = (withoutPayloads, other.withoutPayloads)
+        a.refreshAfter = 0
+        b.refreshAfter = 0
+        return a == b
     }
 }
