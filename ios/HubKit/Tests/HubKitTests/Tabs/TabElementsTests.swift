@@ -148,8 +148,8 @@ struct TabElementsTests {
         s.setTab("x", language: "en", doc)
         let kept = s.tab("x", language: "en")
         // The shape stays (the next launch draws nothing that moves); no payload does.
-        #expect(kept?.attention?.title == "Solve it")
-        #expect(kept?.attention?.action == TabAction(id: "screen", title: "Screen", held: true))
+        #expect(kept?.attention?.title == "xxxxx xx")
+        #expect(kept?.attention?.action == TabAction(id: "placeholder", title: "xxxxxx", held: true))
         #expect(kept?.actions == [TabAction(id: "doc", title: "Doc", held: true)])
         let actions = kept?.sections[0].rows[0].actions ?? []
         #expect(actions.map(\.id) == ["download", "copy", "screen", "delete"])
@@ -158,6 +158,26 @@ struct TabElementsTests {
         #expect(kept?.sections[0].search == .on)
         let disk = String(decoding: try HubJSON.encoder().encode(kept), as: UTF8.self)
         #expect(!disk.contains("public/f") && !disk.contains("l-0123456789abcdef"), "no payload on disk")
+    }
+
+    /// The card quotes a module or an assistant: a pairing code, an account. None of it reaches the disk, and a tap on
+    /// yesterday's card posts nothing, whatever its action was.
+    @Test func ofTheAttentionCardASnapshotKeepsOnlyItsPlace() throws {
+        var s = HubSnapshot(origin: HubOrigin("https://hub.example.net")!, personID: "per_alice")
+        let card = TabAttention(title: "Type FAKE-1234 on the phone,\nthen wait", subtitle: "请输入 4417 · since 12:18",
+                                tone: .danger, action: TabAction(id: "allow", title: "Allow Bella", icon: "check"))
+        s.setTab("x", language: "en", TabDocument(sections: [], attention: card))
+        let kept = try #require(s.tab("x", language: "en")?.attention)
+        #expect(kept.title == "xxxx xxxxxxxxx xx xxx xxxxxx\nxxxx xxxx", "the same lines, in the same width")
+        #expect(kept.subtitle == "\u{4E00}\u{4E00}\u{4E00} xxxx x xxxxx xxxxx")
+        #expect(kept.tone == .danger && kept.isPlaceholder)
+        #expect(kept.action == TabAction(id: "placeholder", title: "xxxxx xxxxx", icon: "check", held: true))
+        let data = try HubJSON.encoder().encode(s)
+        let disk = String(decoding: data, as: UTF8.self)
+        for word in ["FAKE", "1234", "4417", "allow", "Allow", "Bella"] { #expect(!disk.contains(word), "\(word) on disk") }
+        #expect(try HubJSON.decoder().decode(HubSnapshot.self, from: data).tab("x", language: "en")?.attention == kept)
+        // A card as the hub sends it is the real one.
+        #expect(!card.isPlaceholder)
     }
 
     @Test func theSessionsAdminReadsItsWorkers() throws {

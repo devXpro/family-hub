@@ -14,8 +14,10 @@ import Foundation
 /// - Bounds: a snapshot over `maxBytes` loses tab documents (the largest first) until it fits, else it is not written
 ///   and the old file goes; at most `maxFiles` files are kept (the least recently written go first).
 public actor SnapshotStore {
-    /// The version of the file's layout. A change of `HubSnapshot` that an older file would not decode into bumps it.
-    public static let schemaVersion = 1
+    /// The version of the file's layout. A change of `HubSnapshot` that an older file would not decode into bumps it, and
+    /// so does one an older app would misread (2: held actions and links, the attention card's place; an app of 1 would
+    /// post a held action).
+    public static let schemaVersion = 2
     /// The largest file written: 4 MiB (a module's tab document is at most 256 KiB by the contract).
     public static let maxBytes = 4 << 20
     /// The most snapshots kept: one per saved hub is the norm.

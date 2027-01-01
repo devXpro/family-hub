@@ -262,8 +262,8 @@ one, a badge wraps whole, an ordinary line stops at three lines and a status or 
 danger tone) wraps in full. The «⋯» and the lead centre on up to three lines and sit on the title line from four. Row,
 page and header questions are 300 pt popovers at their anchor (`QuestionPopover`), never off screen or over the tab bar;
 footers, statuses and questions never hyphenate (`noHyphenation`); row menus carry the row's title; a danger tap row is
-red. The snapshot keeps no attention card and no `copy`, `url` or `live` action. DEBUG: `-fakeTabElements
-handoff|running|empty` turns FakeHub's school tab into the sample of every element (`FakeHubElements.swift`),
+red. The snapshot keeps the attention card's place and tone, never its words (still bars until the fresh document) or its
+action, and no payload of a `copy`, `url` or `live` action. DEBUG: `-fakeTabElements handoff|running|empty` turns FakeHub's school tab into the sample of every element (`FakeHubElements.swift`),
 `-fakeTabSectionFocus YES` opens `-fakeTabSection`'s page focused, `-fakeTabScroll <section>` scrolls the tab. Tests:
 HubKit's `TabElementsTests`, the app's `TabElementsAppTests`.
 

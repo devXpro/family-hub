@@ -189,6 +189,7 @@ final class ModuleTabModel {
             // The module went away or was switched off: its document is forgotten, and the tab bar reads the account
             // again and drops the tab.
             document = nil
+            pages.clear()
             loadError = error
             hub.keep { [moduleID] in $0.forgetTabs(moduleID) }
             await hub.refreshBadges()
@@ -196,6 +197,7 @@ final class ModuleTabModel {
             // The hub's error state, never a half-drawn tab: the module may refuse this person now (only it knows), so
             // nothing of the document stays, on screen or on disk.
             document = nil
+            pages.clear()
             loadError = error
             hub.keep { [moduleID, language] in $0.setTab(moduleID, language: language, nil) }
         }

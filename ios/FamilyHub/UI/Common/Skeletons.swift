@@ -15,6 +15,24 @@ struct SkeletonBar: View {
     }
 }
 
+/// Draws a text's lines as still bars in their own place: the room the text takes, none of its words.
+struct SkeletonLines: TextRenderer {
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            let bounds = line.typographicBounds.rect
+            let bar = CGRect(x: bounds.minX, y: bounds.midY - 6, width: bounds.width, height: 12)
+            context.fill(Capsule().path(in: bar), with: .color(Color(.systemFill)))
+        }
+    }
+}
+
+extension View {
+    /// The texts inside drawn as still bars while `on` (`SkeletonLines`).
+    @ViewBuilder func skeletonLines(_ on: Bool) -> some View {
+        if on { textRenderer(SkeletonLines()) } else { self }
+    }
+}
+
 /// Bar widths that vary from line to line, the same on every draw.
 enum SkeletonWidths {
     static func title(_ i: Int) -> CGFloat { [150, 168, 124, 144, 112][i % 5] }

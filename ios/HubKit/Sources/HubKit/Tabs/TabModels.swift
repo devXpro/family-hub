@@ -891,14 +891,35 @@ public struct TabAttention: Sendable, Hashable, Codable {
     /// `warning` (also when empty or unknown) or `danger`.
     public var tone: TabTone
     public var action: TabAction
+    /// The app's snapshot only (`placeholder`): the words are stand-ins, drawn as still bars.
+    public var isPlaceholder: Bool
 
-    enum CodingKeys: String, CodingKey { case title, subtitle, tone, action }
+    enum CodingKeys: String, CodingKey { case title, subtitle, tone, action, isPlaceholder = "placeholder" }
 
-    public init(title: String, subtitle: String? = nil, tone: TabTone = .warning, action: TabAction) {
+    public init(title: String, subtitle: String? = nil, tone: TabTone = .warning, action: TabAction,
+                isPlaceholder: Bool = false) {
         self.title = title
         self.subtitle = subtitle
         self.tone = tone == .danger ? .danger : .warning
         self.action = action
+        self.isPlaceholder = isPlaceholder
+    }
+
+    /// The card as the snapshot may keep it: that one waited, its tone, and the room it took. Its words are a module's
+    /// or an assistant's own and may hold a code, so each letter becomes a stand-in of about its width (the lines break
+    /// where they did). Its action names no row, so a module could not tell a tap on yesterday's card from one on
+    /// today's: it is held, whatever it does.
+    public var placeholder: TabAttention {
+        func masked(_ text: String) -> String {
+            String(text.map { c in
+                if c.isNewline { return "\n" }
+                if c.isWhitespace { return " " }
+                return c.unicodeScalars.first?.properties.isIdeographic == true ? "\u{4E00}" : "x"
+            })
+        }
+        return TabAttention(title: masked(title), subtitle: subtitle.map(masked), tone: tone,
+                            action: TabAction(id: "placeholder", title: masked(action.title), icon: action.icon, held: true),
+                            isPlaceholder: true)
     }
 
     public init(from decoder: Decoder) throws {
@@ -907,6 +928,7 @@ public struct TabAttention: Sendable, Hashable, Codable {
         subtitle = (try? c.decodeIfPresent(String.self, forKey: .subtitle))?.flatMap { $0.isEmpty ? nil : $0 }
         tone = (try? c.decodeIfPresent(TabTone.self, forKey: .tone)) == .danger ? .danger : .warning
         action = try c.decode(TabAction.self, forKey: .action)
+        isPlaceholder = ((try? c.decodeIfPresent(Bool.self, forKey: .isPlaceholder)) ?? nil) == true
     }
 }
 

@@ -176,13 +176,16 @@ struct ScreenFramesAppTests {
         let doc = TabDocument(sections: [TabSection(id: "s", rows: [
             TabRow(id: "l", title: "L", url: "https://example.com/x"),
             TabRow(id: "c", title: "C", actions: [TabAction(id: "copy", title: "Copy", copy: "secret")]),
-        ])], attention: TabAttention(title: "A", action: TabAction(id: "go", title: "Go", url: "https://example.com")))
+        ])], attention: TabAttention(title: "Allow it?", action: TabAction(id: "allow", title: "Allow")))
         s.setTab("m", language: "en", doc)
         let screen = TabScreen(try #require(s.tab("m", language: "en")), label: "M")
         let link = try #require(screen.row(section: "s", row: "l"))
         #expect(link.routing == .link && link.hasLink && link.url == nil, "drawn as the link it will be")
         let copy = try #require(screen.row(section: "s", row: "c")?.actions.first)
         #expect(copy.isHeld && copy.kind == nil, "in place, with nothing to copy")
-        #expect(screen.attention?.action.isHeld == true, "the attention card stays where it will be")
+        let card = try #require(screen.attention, "the attention card stays where it will be")
+        #expect(card.isPlaceholder && card.title == "xxxxx xxx", "without its words")
+        #expect(card.action.isHeld, "and its button posts nothing, though the action has no payload")
+        #expect(TabScreen(doc, label: "M").attention?.isPlaceholder == false)
     }
 }

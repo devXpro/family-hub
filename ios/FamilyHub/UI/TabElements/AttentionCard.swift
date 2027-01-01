@@ -5,7 +5,8 @@ import SwiftUI
 /// pt in the 30 pt lead column), the module's title at the text column (at most three lines), the subtitle under it
 /// (it says whose words the title quotes; it wraps in full, never hyphenated), then a full-width tinted button at the
 /// card's insets with the action's icon and label. The title is never drawn as the hub's voice: no hub glyph, no hub
-/// sender.
+/// sender. At launch, before the fresh document, the card of the snapshot is its place only: still bars where the words
+/// will be, and a button that does nothing yet.
 struct AttentionCard: View {
     let attention: TabScreen.Attention
     let model: ModuleTabModel
@@ -26,12 +27,14 @@ struct AttentionCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: attention.title)
                         .font(.body)
+                        .skeletonLines(attention.isPlaceholder)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("attention.title")
                     if let subtitle = attention.subtitle {
                         Text(verbatim: subtitle)
                             .font(.subheadline)
+                            .skeletonLines(attention.isPlaceholder)
                             .foregroundStyle(Color.label2)
                             .noHyphenation()
                             .fixedSize(horizontal: false, vertical: true)
@@ -49,6 +52,7 @@ struct AttentionCard: View {
                     }
                 }
                 .font(.body.weight(.semibold))
+                .skeletonLines(attention.isPlaceholder)
             }
             .buttonStyle(HubTintedButtonStyle(fill: true, height: 50))
             .accessibilityIdentifier("attention.action")
@@ -61,6 +65,7 @@ struct AttentionCard: View {
             }
         }
         .padding(.vertical, 8)
+        .accessibilityHidden(attention.isPlaceholder)
         // The separator would start at the text column; the card has one row and none.
         .listRowSeparator(.hidden)
     }

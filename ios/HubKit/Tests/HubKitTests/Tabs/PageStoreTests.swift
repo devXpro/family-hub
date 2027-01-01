@@ -124,6 +124,115 @@ struct PageStoreTests {
         #expect(s.entry(Key(section: "s", row: "a")) == nil && s.entry(Key(section: "s", row: "c")) != nil)
     }
 
+    // MARK: A read that began before a change here is the older word
+
+    @MainActor private final class Gate {
+        var isOpen = false
+        func wait() async { while !isOpen { try? await Task.sleep(for: .milliseconds(1)) } }
+    }
+
+    /// A store whose first read (a batch, or a single one) waits for `gate` and then answers the page as it was before;
+    /// every later read answers `now`.
+    private func lateStore(_ gate: Gate, single: Bool, before: PageEntry.Status? = nil) -> (PageStore, Counter) {
+        let counter = Counter()
+        let old = TabPage(title: "before"), new = TabPage(title: "now")
+        return (PageStore(reader: PageStore.Reader(single: { key, _ in
+            counter.singles.append(key.row)
+            guard single, counter.singles.count == 1 else { return .fresh(new, rev: "r3") }
+            await gate.wait()
+            return .fresh(old, rev: "r1")
+        }, batch: single ? nil : { rows in
+            counter.batches.append(rows.map(\.row))
+            let first = counter.batches.count == 1
+            if first { await gate.wait() }
+            return rows.map { PageEntry(section: $0.section, row: $0.row, rev: first ? "r1" : "r3",
+                                        status: first ? before ?? .page(old) : .page(new)) }
+        })), counter)
+    }
+
+    private func drain(_ s: PageStore, _ key: Key) async {
+        for _ in 0..<400 where s.isLoading(key) { try? await Task.sleep(for: .milliseconds(2)) }
+        #expect(!s.isLoading(key))
+    }
+
+    @Test func aBatchThatBeganBeforeAnActionNeverReplacesItsPage() async {
+        for before: PageEntry.Status in [.page(TabPage(title: "before")), .same, .gone] {
+            let gate = Gate(), key = Key(section: "s", row: "r")
+            let (s, _) = lateStore(gate, single: false, before: before)
+            s.prefetch([(key, 1)])
+            s.markStale()
+            s.keep(TabPage(title: "after"), rev: "r2", for: key)
+            gate.isOpen = true
+            await drain(s, key)
+            #expect(s.entry(key)?.page.title == "after" && s.entry(key)?.rev == "r2" && s.isFresh(key))
+        }
+    }
+
+    @Test func aTapsReadThatBeganBeforeAnActionNeverReplacesItsPage() async throws {
+        let gate = Gate(), key = Key(section: "s", row: "r")
+        let (s, _) = lateStore(gate, single: true)
+        let read = Task { try await s.load(key) }
+        while !s.isLoading(key) { await Task.yield() }
+        s.markStale()
+        s.keep(TabPage(title: "after"), rev: "r2", for: key)
+        gate.isOpen = true
+        guard case .page(let shown) = try await read.value else { Issue.record("gone"); return }
+        #expect(shown.page.title == "after", "whoever waited gets the newer page")
+        #expect(s.entry(key)?.page.title == "after" && s.isFresh(key))
+    }
+
+    @Test func aGonePageStaysGone() async throws {
+        let gate = Gate(), key = Key(section: "s", row: "r")
+        let (batched, _) = lateStore(gate, single: false)
+        batched.prefetch([(key, 1)])
+        batched.markStale()
+        batched.drop(key)
+        let (tapped, _) = lateStore(gate, single: true)
+        let read = Task { try await tapped.load(key) }
+        while !tapped.isLoading(key) { await Task.yield() }
+        tapped.drop(key)
+        gate.isOpen = true
+        await drain(batched, key)
+        #expect(batched.entry(key) == nil)
+        #expect(try await read.value == .gone)
+        #expect(tapped.entry(key) == nil)
+    }
+
+    @Test func aReadFromBeforeAnInvalidationIsKeptAsStaleAndReadAgain() async {
+        let gate = Gate(), key = Key(section: "s", row: "r")
+        let (s, counter) = lateStore(gate, single: false)
+        s.prefetch([(key, 1)])
+        s.markStale()
+        s.prefetch([(key, 1)])
+        gate.isOpen = true
+        await drain(s, key)
+        #expect(counter.batches.count == 2, "the row waits for a batch of its own")
+        #expect(s.entry(key)?.page.title == "now" && s.isFresh(key))
+    }
+
+    @Test func aTapAfterAnInvalidationDoesNotWaitForTheOlderRead() async throws {
+        let gate = Gate(), key = Key(section: "s", row: "r")
+        let (s, counter) = lateStore(gate, single: true)
+        let old = Task { try await s.load(key) }
+        while !s.isLoading(key) { await Task.yield() }
+        s.markStale()
+        guard case .page(let shown) = try await s.load(key) else { Issue.record("gone"); return }
+        #expect(shown.page.title == "now" && counter.singles.count == 2)
+        gate.isOpen = true
+        _ = try await old.value
+        #expect(!s.isLoading(key))
+    }
+
+    @Test func nothingReadBeforeAClearIsKept() async {
+        let gate = Gate(), key = Key(section: "s", row: "r")
+        let (s, _) = lateStore(gate, single: false)
+        s.prefetch([(key, 1)])
+        s.clear()
+        gate.isOpen = true
+        await drain(s, key)
+        #expect(s.entry(key) == nil)
+    }
+
     @Test func twoCallersOfOneReadBothGetThePage() async throws {
         let hub = await hub()
         await hub.setPageLatency(.milliseconds(50))

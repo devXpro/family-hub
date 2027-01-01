@@ -21,6 +21,8 @@ struct TabScreen: Equatable {
         /// `warning` or `danger`.
         var tone: TabTone
         var action: Action
+        /// The snapshot's: its place only, the words still bars, the button without an action.
+        var isPlaceholder = false
     }
 
     struct Empty: Equatable {
@@ -208,7 +210,7 @@ struct TabScreen: Equatable {
             // The card's button is never destructive (the hub refuses it; this guards).
             action.isDestructive = false
             return Attention(title: $0.title, subtitle: $0.subtitle, tone: $0.tone == .danger ? .danger : .warning,
-                             action: action)
+                             action: action, isPlaceholder: $0.isPlaceholder)
         }
         // The app is a phone: a section's phone footer replaces its own (UI0 §1.4).
         sections = document.sections.map { section in
