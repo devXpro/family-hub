@@ -307,6 +307,16 @@ extension L.Services {
               comment: "Under a setup form's fields.")
     }
 
+    static var setupFooterNext: LocalizedStringResource {
+        .init("setup.footer.next", defaultValue: "The service checks them on the next step.", table: "Services",
+              comment: "Under the fields of a setup step that is not the last one (its button is Next, nothing is saved yet).")
+    }
+
+    static var setupRefreshFailed: LocalizedStringResource {
+        .init("setup.refresh.failed", defaultValue: "Couldn't refresh. The code may be out of date.", table: "Services",
+              comment: "Above a Retry button, on a setup step that shows a code: reading the service again failed several times in a row, so the screen stopped checking by itself.")
+    }
+
     static var setupCheck: LocalizedStringResource {
         .init("setup.check", defaultValue: "Check", table: "Services",
               comment: "Button of a setup step that only shows a code to type on another device: asks the service again whether that is done. Short, a verb.")

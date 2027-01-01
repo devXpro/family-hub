@@ -1,9 +1,10 @@
 import XCTest
 
 /// Setup codes on FakeHub's "Linked device" (`-fakeSetupCode`): the phone number, then the pairing code drawn
-/// read-only and large with its Copy button, "Check" (a PUT with no values) or the sheet's own re-read finishing it,
-/// and a sign-out that never names the code's key; and a module with nothing to set up (`-fakeNoSetup`) that has no
-/// Setup row. Dark screenshots go to `$FH_SHOTS_DIR` when the runner has it.
+/// read-only and large with its Copy button, "Check" (a GET, no PUT) or the sheet's own re-read finishing it the same
+/// way (the done card in place), reads that fail five times in a row stopping with «Couldn't refresh» and «Retry», and
+/// a sign-out that never names the code's key; and a module with nothing to set up (`-fakeNoSetup`) that has no Setup
+/// row. Dark screenshots go to `$FH_SHOTS_DIR` when the runner has it.
 @MainActor
 final class SetupCodeUITests: XCTestCase {
     override func setUp() {
@@ -36,9 +37,10 @@ final class SetupCodeUITests: XCTestCase {
     }
 
     /// The service's page with its setup sheet open, on the phone step.
-    private func launch(_ linking: String) -> (XCUIApplication, URL) {
+    private func launch(_ linking: String, waitSeconds: Int? = nil) -> (XCUIApplication, URL) {
         UITestLaunch.app(["-fakeHub", "default", "-fakeTabPins", "empty", "-fakeSetupCode", linking,
-                          "-servicesOpen", "linked", "-servicesSheet", "setup", "-appearance", "dark"])
+                          "-servicesOpen", "linked", "-servicesSheet", "setup", "-appearance", "dark"]
+                         + (waitSeconds.map { ["-setupWaitSeconds", String($0)] } ?? []))
     }
 
     /// Types the phone number and goes on to the code.
@@ -51,6 +53,7 @@ final class SetupCodeUITests: XCTestCase {
         }
         XCTAssertTrue(phone.waitForExistence(timeout: 20), "the phone step\n\(app.debugDescription)")
         XCTAssertTrue(app.staticTexts["Step 1 of 2"].exists)
+        XCTAssertTrue(app.staticTexts["The service checks them on the next step."].exists, "a first step saves nothing")
         phone.tap()
         phone.typeText("+48600000000")
         let next = element(app, "setup.submit")
@@ -64,8 +67,9 @@ final class SetupCodeUITests: XCTestCase {
         return code
     }
 
-    func testTheCodeShowsWithCopyAndCheckFinishes() throws {
-        let (app, log) = launch("check")
+    func testTheCodeShowsWithCopyAndCheckFinishesInPlace() throws {
+        // The sheet reads the step again only every 10 minutes: what it shows changes on "Check" alone.
+        let (app, log) = launch("check", waitSeconds: 600)
         passThePhoneStep(app)
         let code = code(app)
         XCTAssertTrue(app.staticTexts["Step 2 of 2"].exists)
@@ -85,17 +89,36 @@ final class SetupCodeUITests: XCTestCase {
 
         let check = element(app, "setup.check")
         XCTAssertTrue(check.exists && check.label == "Check")
-        // A few seconds go by: the sheet reads the step again, and with `check` that never links it.
-        UITestLaunch.pause(4)
-        XCTAssertTrue(code.exists, "still waiting")
         check.tap()
-        XCTAssertTrue(app.staticTexts["Settings saved"].waitForExistence(timeout: 10), "linked: the sheet closes")
-        XCTAssertTrue(waitForPuts(log, ["linked:phone", "linked:"]), "Check sends no values: \(setupPuts(log))")
+        // The same ending as the sheet's own re-read: the done card in place, no "Settings saved".
+        let done = app.staticTexts["You're signed in. To change anything, sign out and set it up again."]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "linked: the done card\n\(app.debugDescription)")
+        XCTAssertFalse(app.staticTexts["Settings saved"].exists)
+        XCTAssertFalse(element(app, "setup.code.pairing").exists)
+        XCTAssertEqual(setupPuts(log), ["linked:phone"], "Check is a read: no PUT")
+
+        element(app, "setup.close").tap()
         let row = element(app, "service.setup")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         let configured = NSPredicate(format: "label CONTAINS %@", "Done")
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: configured, object: row)], timeout: 10),
                        .completed, "the row says it is set up: \(row.label)")
+    }
+
+    func testReadsThatKeepFailingStopWithRetry() throws {
+        let (app, log) = launch("fail", waitSeconds: 1)
+        passThePhoneStep(app)
+        let code = code(app)
+        // Five failed reads a second apart, then the sheet stops reading by itself.
+        let failed = app.staticTexts["Couldn't refresh. The code may be out of date."]
+        XCTAssertTrue(failed.waitForExistence(timeout: 30), "the reads stopped\n\(app.debugDescription)")
+        XCTAssertTrue(code.exists, "the code stays: no answer said the step changed")
+        XCTAssertFalse(app.staticTexts["This screen checks again by itself every few seconds."].exists)
+        XCTAssertFalse(element(app, "setup.check").exists)
+        let retry = element(app, "setup.retry")
+        XCTAssertTrue(retry.exists && retry.label == "Retry" && retry.isEnabled)
+        shoot(app, "setup-code-refresh-failed-dark")
+        XCTAssertEqual(setupPuts(log), ["linked:phone"], "reads are GETs")
     }
 
     func testTheWaitingStepFinishesByItselfAndSignOutLeavesTheCodeOut() throws {

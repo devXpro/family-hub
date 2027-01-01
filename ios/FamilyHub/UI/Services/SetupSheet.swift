@@ -109,18 +109,24 @@ private struct SetupFormView: View {
         .calmAnimation(value: form.at?.index)
     }
 
-    /// What the waiting step's reads hang on: the step, and the app in the foreground. Any change ends the loop (a new
-    /// step, the background); the sheet's closing does too, as the view goes.
+    /// What the waiting step's reads hang on: the step, the app in the foreground, and reads that have not stopped
+    /// after failing. Any change ends the loop (a new step, the background, «Couldn't refresh»); the sheet's closing does
+    /// too, as the view goes. «Retry» starts it again.
     private var waitKey: String? {
-        guard form.isWaiting, scenePhase == .active else { return nil }
+        guard form.isWaiting, !form.readsStopped, scenePhase == .active else { return nil }
         return form.at?.step.id
     }
 
-    /// Reads the waiting step again every `SetupCode.waitSeconds` until the task is cancelled.
+    /// Reads the waiting step again every `SetupForm.waitSeconds` until the task is cancelled; at once when the step
+    /// shows again after a while (back from the background).
     private func waitLoop() async {
         guard waitKey != nil else { return }
+        var first = true
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(SetupCode.waitSeconds))
+            if !(first && form.isReadDue) {
+                try? await Task.sleep(for: .seconds(SetupForm.waitSeconds))
+            }
+            first = false
             if Task.isCancelled { return }
             await form.reread()
         }
@@ -189,7 +195,12 @@ private struct SetupFormView: View {
             } header: {
                 if form.problem == nil { intro }
             } footer: {
-                Text(form.isWaiting ? L.Services.setupWaiting : L.Services.setupFooter)
+                // A step that is not the last saves nothing yet: the service checks what was typed on the next one.
+                if !form.isWaiting {
+                    Text((form.at?.isLast ?? true) ? L.Services.setupFooter : L.Services.setupFooterNext)
+                } else if !form.readsStopped {
+                    Text(L.Services.setupWaiting)
+                }
             }
             .id(form.at?.step.id ?? "")
             if form.isWaiting { checkSection }
@@ -205,21 +216,32 @@ private struct SetupFormView: View {
         .onChange(of: form.at?.step.id) { focus = form.typedFields.first?.key }
     }
 
-    /// "Check" of a waiting step: asks the service again now (a PUT with no values).
+    /// "Check" of a waiting step: reads the setup again now (a GET). Once the step's own reads stopped after failing,
+    /// «Couldn't refresh» above «Retry», which does the same.
     private var checkSection: some View {
         Section {
+            if form.readsStopped {
+                Label {
+                    Text(L.Services.setupRefreshFailed).font(.subheadline)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityIdentifier("setup.refreshFailed")
+            }
+            let title = form.readsStopped ? L.retry : L.Services.setupCheck
             Button {
-                Task { await check() }
+                Task { await form.check() }
             } label: {
                 HStack {
                     Spacer()
-                    if form.saving { ProgressView() } else { Text(L.Services.setupCheck) }
+                    if form.saving { ProgressView() } else { Text(title) }
                     Spacer()
                 }
             }
-            .disabled(form.saving || form.clearing)
-            .accessibilityLabel(Text(L.Services.setupCheck))
-            .accessibilityIdentifier("setup.check")
+            .disabled(!form.canCheck)
+            .accessibilityLabel(Text(title))
+            .accessibilityIdentifier(form.readsStopped ? "setup.retry" : "setup.check")
         }
     }
 
@@ -287,10 +309,6 @@ private struct SetupFormView: View {
         }
     }
 
-    private func check() async {
-        if await form.check() == .saved { close(L.Services.saved) }
-    }
-
     private func clear(_ how: SetupForm.Clearing) async {
         guard await form.clear(how), let words = form.clearedWords(how) else { return }
         close(words)
@@ -298,7 +316,8 @@ private struct SetupFormView: View {
 }
 
 /// A `code` field of a setup step: its label, then the module's code, large and monospaced, with a Copy button and Copy
-/// in its context menu. A copy turns the button into a green check for 2 s (as the invite link's, since the app's
+/// in its context menu, the only ways to copy it (the text is not selectable: the system's Copy would keep it with no
+/// expiry). A copy turns the button into a green check for 2 s (as the invite link's, since the app's
 /// capsule shows under the sheet), with a light haptic, and VoiceOver hears «Copied». VoiceOver reads the code one
 /// character at a time. While the module has not given it, a spinner says it is on its way.
 struct SetupCodeRow: View {
@@ -318,7 +337,6 @@ struct SetupCodeRow: View {
                     Text(verbatim: code)
                         .font(.system(.title, design: .monospaced, weight: .semibold))
                         .kerning(2)
-                        .textSelection(.enabled)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,9 +375,10 @@ struct SetupCodeRow: View {
 
     private func copy() {
         guard let code else { return }
-        // The code is short-lived: the clipboard lets it go after 10 minutes.
+        // The code is short-lived: the clipboard lets it go after 10 minutes, and keeps it on this iPhone (Universal
+        // Clipboard would hand it to the person's other Apple devices, which may be the very device that asks for it).
         UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: code]],
-                                      options: [.expirationDate: Date().addingTimeInterval(600)])
+                                      options: [.expirationDate: Date().addingTimeInterval(600), .localOnly: true])
         copied = true
         UIAccessibility.post(notification: .announcement, argument: String(localized: L.copied))
         Task {

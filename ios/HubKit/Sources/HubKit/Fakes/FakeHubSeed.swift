@@ -242,6 +242,8 @@ extension FakeHub {
         /// The reads of its waiting step the hub still answers before a 429 `rate_limited` (with this Retry-After), as
         /// the hub's 30 a minute; nil: no limit.
         var linkReadLimit: (left: Int, retryAfter: Int)?
+        /// The reads of its waiting step answer 502 `upstream`.
+        var linkReadsFail = false
         /// Every setup PUT that reached the hub, `module:key,key` each (the keys sorted, never the values).
         var setupPuts: [String] = []
         #if !os(watchOS)
