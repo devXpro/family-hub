@@ -4,44 +4,48 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// C3: a service's setup sheet, the module's own form (`SetupForm`), read afresh each time it opens: the family's
-/// setup (the owner) or the person's own (a personal service).
+/// setup (the owner) or the person's own (a personal service). Its ✓ and its fields hang on one `ScreenPhase`, and one
+/// list holds whatever there is to show.
 struct SetupSheet: View {
     let card: ServiceCard
     let model: ServicesModel
 
-    @Environment(ActiveHub.self) private var hub
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var form: SetupForm?
+    @State private var form: SetupForm
     @State private var asksDiscard = false
 
+    init(card: ServiceCard, model: ServicesModel) {
+        self.card = card
+        self.model = model
+        _form = State(initialValue: SetupForm(card: card, hub: model.hub) { [model] in await model.setupChanged(card, $0) })
+    }
+
     var body: some View {
-        NavigationStack {
-            LoadingGate(isLoading: form == nil, count: 2) {
-                if let form { SetupFormView(form: form, close: close) }
-            }
-            .navigationTitle(Text(L.Services.setupTitle(card.name)))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // ✕, as on a module's form: with something typed it asks first.
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) {
-                        if form?.isDirty == true { asksDiscard = true } else { dismiss() }
+        Gate(isWhole: form.state != nil || form.loadError != nil) { phase in
+            NavigationStack {
+                SetupFormView(form: form, phase: phase, close: close)
+                    .navigationTitle(Text(L.Services.setupTitle(card.name)))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // ✕, as on a module's form: with something typed it asks first.
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) {
+                                if form.isDirty { asksDiscard = true } else { dismiss() }
+                            }
+                            .accessibilityIdentifier("setup.close")
+                            .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
+                                                titleVisibility: .visible) {
+                                Button(role: .destructive) { dismiss() } label: { Text(L.Forms.discard) }
+                                Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
+                            }
+                        }
                     }
-                    .accessibilityIdentifier("setup.close")
-                    .confirmationDialog(Text(L.Forms.discardTitle), isPresented: $asksDiscard,
-                                        titleVisibility: .visible) {
-                        Button(role: .destructive) { dismiss() } label: { Text(L.Forms.discard) }
-                        Button(role: .cancel) {} label: { Text(L.Forms.keepEditing) }
-                    }
-                }
             }
         }
-        .interactiveDismissDisabled(form?.isDirty == true || form?.saving == true)
+        .interactiveDismissDisabled(form.isDirty || form.saving)
         .task {
-            guard form == nil else { return }
-            let form = SetupForm(card: card, hub: hub) { [model] state in await model.setupChanged(card, state) }
-            self.form = form
+            guard form.state == nil else { return }
             await form.load()
         }
     }
@@ -52,62 +56,108 @@ struct SetupSheet: View {
     }
 }
 
-/// The form's states: loading, an error, a finished stepped setup, or the step's fields.
+/// The form's states in one list: still bars, an error, a finished stepped setup, or the step's fields.
 private struct SetupFormView: View {
     let form: SetupForm
+    let phase: ScreenPhase
     let close: (LocalizedStringResource?) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var focus: String?
     @State private var asksClear: SetupForm.Clearing?
 
+    /// The step's fields are on screen.
+    private var showsFields: Bool {
+        phase == .whole && form.state != nil && !form.isFinishedSteps && form.isDrawable
+    }
+
+    /// The sheet has a ✓: with fields to send, and before they are read unless the service is known to have none to show
+    /// (a finished stepped setup). A step of only codes has «Check» in its place.
+    private var showsSubmit: Bool { phase == .whole ? showsFields && !form.isWaiting : !form.looksFinished }
+
     var body: some View {
         @Bindable var form = form
-        LoadingGate(isLoading: form.state == nil && form.loadError == nil, count: 2) {
-            if form.state == nil {
-                if let error = form.loadError {
-                    ErrorStateView(error: error) { Task { await form.load() } }
-                }
-            } else if form.isFinishedSteps {
-                List {
-                    Section {
-                        Label {
-                            Text(form.card.isPersonal ? L.Services.donePerson : L.Services.done)
-                                .font(.subheadline)
-                        } icon: {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                        }
-                    }
-                    clearSection
-                }
-            } else if !form.isDrawable {
-                // A field of a newer contract: nothing is drawn, nothing is sent.
-                UpdateAppView()
-            } else if form.isWaiting {
-                // A step of only codes: "Check" in place of ✓, and a read again every few seconds while it shows.
-                fieldsList
-                    .task(id: waitKey) { await waitLoop() }
-            } else {
-                fieldsList
-                    .toolbar {
-                        // ✓: «Save», or «Next» on a step that is not the last (its VoiceOver label).
-                        SheetConfirmItem(enabled: form.canSubmit, busy: form.saving,
-                                         label: String(localized: (form.at?.isLast ?? true) ? L.Services.save : L.next),
-                                         id: "setup.submit") {
-                            focus = nil
-                            Task { await submit() }
-                        }
-                    }
+        List {
+            switch phase {
+            case .blank: EmptyView()
+            case .bars: bars
+            case .whole: loaded
             }
         }
+        .listSectionSpacing(20)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollsFocusIntoView($focus)
+        .allowsHitTesting(!form.saving)
+        .accessibilityIdentifier(phase == .bars ? "setup.skeleton" : "setup.list")
+        .toolbar {
+            if showsSubmit {
+                // ✓: «Save», or «Next» on a step that is not the last (its VoiceOver label).
+                SheetConfirmItem(enabled: form.canSubmit, busy: form.saving,
+                                 label: String(localized: (form.at?.isLast ?? true) ? L.Services.save : L.next),
+                                 id: "setup.submit") {
+                    focus = nil
+                    Task { await submit() }
+                }
+            }
+        }
+        // The first field of each step takes the keyboard.
+        .onChange(of: showsFields ? form.at?.step.id ?? "" : nil, initial: true) { _, step in
+            if step != nil { focus = form.typedFields.first?.key }
+        }
+        // A step of only codes is read again every few seconds while it shows.
+        .task(id: waitKey) { await waitLoop() }
         .errorAlert($form.error)
-        .calmAnimation(value: form.at?.index)
+    }
+
+    /// The place of the fields, under the words that are always there.
+    @ViewBuilder private var bars: some View {
+        if form.looksFinished {
+            Section { BarRows(count: 1) }
+        } else {
+            Section {
+                ForEach(0..<2, id: \.self) {
+                    FormBar(line: .field, seed: $0).asBars()
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                }
+            } header: {
+                Text(L.Services.setupText).font(.subheadline).textCase(nil).asBars()
+            } footer: {
+                Text(L.Services.setupFooter).asBars()
+            }
+        }
+        if form.looksConfigured { Section { BarRows(count: 1, tile: nil) } }
+    }
+
+    @ViewBuilder private var loaded: some View {
+        if form.state == nil {
+            if let error = form.loadError {
+                ErrorStateView(error: error) { Task { await form.load() } }
+                    .listRowBackground(Color.clear)
+            }
+        } else if form.isFinishedSteps {
+            Section {
+                Label {
+                    Text(form.card.isPersonal ? L.Services.donePerson : L.Services.done)
+                        .font(.subheadline)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            }
+            clearSection
+        } else if !form.isDrawable {
+            // A field of a newer contract: nothing is drawn, nothing is sent.
+            UpdateAppView()
+                .listRowBackground(Color.clear)
+        } else {
+            fields
+        }
     }
 
     /// What the waiting step's reads hang on: the step, the app in the foreground, and reads that have not stopped
     /// after failing. Any change ends the loop (a new step, the background, «Couldn't refresh»); the sheet's closing does
     /// too, as the view goes. «Retry» starts it again.
     private var waitKey: String? {
-        guard form.isWaiting, !form.readsStopped, scenePhase == .active else { return nil }
+        guard showsFields, form.isWaiting, !form.readsStopped, scenePhase == .active else { return nil }
         return form.at?.step.id
     }
 
@@ -151,63 +201,53 @@ private struct SetupFormView: View {
         .textCase(nil)
     }
 
-    private var fieldsList: some View {
-        List {
-            if let problem = form.problem {
-                Section {
-                    Label {
-                        Text(verbatim: problem).font(.subheadline)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                    .accessibilityAddTraits(.isStaticText)
-                } header: {
-                    intro
-                }
-            }
+    @ViewBuilder private var fields: some View {
+        if let problem = form.problem {
             Section {
-                ForEach(form.fields) { field in
-                    if field.type == .code {
-                        SetupCodeRow(label: SetupForm.label(field), code: form.code(field), key: field.key)
-                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
-                            .id(field.key)
-                    } else {
-                        FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
-                                                  required: field.required, autocomplete: field.autocomplete,
-                                                  isSet: field.set, help: SetupForm.help(field),
-                                                  context: "setup.\(form.card.id).\(field.key)"),
-                                 value: binding(field.key),
-                                 error: form.missing.contains(field.key) ? Text(L.Services.required)
-                                     : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
-                                 focus: $focus,
-                                 returnKey: next(after: field.key) == nil ? .done : .next,
-                                 onReturn: { focus = next(after: field.key) })
-                            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
-                            .id(field.key)
-                    }
+                Label {
+                    Text(verbatim: problem).font(.subheadline)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
+                .accessibilityAddTraits(.isStaticText)
             } header: {
-                if form.problem == nil { intro }
-            } footer: {
-                // A step that is not the last saves nothing yet: the service checks what was typed on the next one.
-                if !form.isWaiting {
-                    Text((form.at?.isLast ?? true) ? L.Services.setupFooter : L.Services.setupFooterNext)
-                } else if !form.readsStopped {
-                    Text(L.Services.setupWaiting)
+                intro
+            }
+        }
+        Section {
+            ForEach(form.fields) { field in
+                if field.type == .code {
+                    SetupCodeRow(label: SetupForm.label(field), code: form.code(field), key: field.key)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                        .id(field.key)
+                } else {
+                    FieldRow(field: FieldSpec(key: field.key, label: SetupForm.label(field), type: field.type,
+                                              required: field.required, autocomplete: field.autocomplete,
+                                              isSet: field.set, help: SetupForm.help(field),
+                                              context: "setup.\(form.card.id).\(field.key)"),
+                             value: binding(field.key),
+                             error: form.missing.contains(field.key) ? Text(L.Services.required)
+                                 : form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil,
+                             focus: $focus,
+                             returnKey: next(after: field.key) == nil ? .done : .next,
+                             onReturn: { focus = next(after: field.key) })
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+                        .id(field.key)
                 }
             }
-            .id(form.at?.step.id ?? "")
-            if form.isWaiting { checkSection }
-            clearSection
+        } header: {
+            if form.problem == nil { intro }
+        } footer: {
+            // A step that is not the last saves nothing yet: the service checks what was typed on the next one.
+            if !form.isWaiting {
+                Text((form.at?.isLast ?? true) ? L.Services.setupFooter : L.Services.setupFooterNext)
+            } else if !form.readsStopped {
+                Text(L.Services.setupWaiting)
+            }
         }
-        .listSectionSpacing(20)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .scrollDismissesKeyboard(.interactively)
-        .scrollsFocusIntoView($focus)
-        .allowsHitTesting(!form.saving)
-        .accessibilityIdentifier("setup.list")
-        .onAppear { focus = form.typedFields.first?.key }
-        .onChange(of: form.at?.step.id) { focus = form.typedFields.first?.key }
+        .id(form.at?.step.id ?? "")
+        if form.isWaiting { checkSection }
+        clearSection
     }
 
     /// "Check" of a waiting step: reads the setup again now (a GET). Once the step's own reads stopped after failing,
@@ -361,6 +401,8 @@ struct SetupCodeRow: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                // The code's own height: its Copy button's.
+                .frame(minHeight: 44)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("setup.code.\(key).pending")
             }

@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 /// One module's tab as the app knows it: the document the module wrote for this person, its rows' pages read ahead and
-/// the shapes its pages had. There is one per module (`ActiveHub.document(of:)`): the module's tab and its screen opened
+/// the shapes of its screens. There is one per module (`ActiveHub.document(of:)`): the module's tab and its screen opened
 /// from Services draw the same one, and the hub reads it ahead, so that the tab is whole when it is opened.
 @Observable
 @MainActor
@@ -22,10 +22,15 @@ final class ModuleDocument {
 
     /// The rows' pages in memory, with their revs: a tap opens a page that is already here.
     @ObservationIgnored let pages: PageStore
-    /// The tab, or one of its pages, is in front of the person.
-    @ObservationIgnored var isShown = false
-    /// The last shape of a page seen in each section: a cold page's skeleton is drawn in it.
-    @ObservationIgnored private(set) var shapes: [String: PageShape] = [:]
+    /// The tab's last shape: its still bars are drawn in it. It outlives the document.
+    @ObservationIgnored private(set) var shape: TabDocument
+    /// The last shape of a page seen in each section: a cold page's still bars.
+    @ObservationIgnored private var pageShapes: [String: TabPage]
+    /// The last shape of each form, by its id (in memory only).
+    @ObservationIgnored var formShapes: [String: FormShape] = [:]
+    /// The screens in front of the person that draw it whole, themselves or under one of their pages: the module's tab,
+    /// its screen in Services.
+    @ObservationIgnored private let viewers = NSHashTable<ModuleTabModel>.weakObjects()
     /// The rev of `document` as the hub gave it (memory only): an unchanged tab answers 304.
     @ObservationIgnored private var rev: String?
     /// The rows with a page on screen now, and the batch read that waits for them.
@@ -33,6 +38,9 @@ final class ModuleDocument {
     @ObservationIgnored private var warmTask: Task<Void, Never>?
     /// When the last answer was asked for.
     @ObservationIgnored private var asOf: ContinuousClock.Instant?
+    /// When the read began that a tab with nothing to draw waits for; nil when none does.
+    var waitingSince: ContinuousClock.Instant? { document == nil && running != nil ? runningSince : nil }
+    @ObservationIgnored private var runningSince: ContinuousClock.Instant?
     /// The read on its way; everybody who needs one waits for it. `asks`: it may ask the person to sign in again.
     @ObservationIgnored private var running: (task: Task<Void, Never>, asks: Bool)?
     /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
@@ -45,6 +53,8 @@ final class ModuleDocument {
         self.hub = hub
         // The document of the hub's snapshot first, read again by `read`.
         document = hub.snapshot?.tab(moduleID, language: language)
+        shape = hub.snapshot?.tabShape(moduleID) ?? .anyShape
+        pageShapes = hub.snapshot?.pageShapes?[moduleID] ?? [:]
         pages = PageStore(reader: PageStore.Reader(single: { [weak hub, moduleID, language] key, rev in
             guard let hub else { throw CancellationError() }
             return try await hub.call {
@@ -84,6 +94,7 @@ final class ModuleDocument {
             running = nil
         }
         running = (task, asks)
+        runningSince = .now
         await task.value
     }
 
@@ -138,19 +149,20 @@ final class ModuleDocument {
     }
 
     /// Shows a document the module wrote, only when it changed: the first one as it is, the answer to what the person did
-    /// (`isAnswer`) as one calm move, a newer one that came by itself as one picture that fades into it. Keeps it in the
-    /// hub's snapshot.
+    /// (`isAnswer`) as one calm move, a newer one that came by itself as one picture that fades into it (when a person
+    /// would see the difference). Keeps it in the hub's snapshot.
     private func keep(_ fresh: TabDocument, rev: String?, isAnswer: Bool = false) {
         self.rev = rev
         if fresh != document {
             if isAnswer {
                 withAnimation(.calmChange) { document = fresh }
-            } else if document == nil || !isShown {
+            } else if viewers.allObjects.isEmpty || document?.looksLike(fresh) != false {
                 document = fresh
             } else {
                 Dissolve.run { document = fresh }
             }
         }
+        shape = fresh.shape
         hub?.keep { [moduleID, language] in $0.setTab(moduleID, language: language, fresh) }
         warmShownRows()
     }
@@ -165,6 +177,11 @@ final class ModuleDocument {
         asOf = .now
         confirm()
         return false
+    }
+
+    /// A screen with this document came in front of the person, whole, or went.
+    func shows(_ screen: ModuleTabModel, _ on: Bool) {
+        if on { viewers.add(screen) } else { viewers.remove(screen) }
     }
 
     // MARK: Pages
@@ -195,8 +212,14 @@ final class ModuleDocument {
         document?.sections.first { $0.id == key.section }?.rows.first { $0.id == key.row }?.hashValue
     }
 
-    /// A page was shown: its section's skeleton takes its shape.
+    /// The still bars of a page of `section`.
+    func pageShape(_ section: String) -> TabPage { pageShapes[section] ?? .anyShape }
+
+    /// A page was shown: the next cold one of its section has its shape.
     func remember(_ page: TabPage, section: String) {
-        shapes[section] = PageShape(page)
+        let shape = page.shape
+        guard pageShapes[section] != shape else { return }
+        pageShapes[section] = shape
+        hub?.keep { [moduleID] in $0.setPageShape(moduleID, section: section, shape) }
     }
 }

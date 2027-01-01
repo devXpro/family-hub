@@ -9,10 +9,11 @@ import SwiftUI
 /// will be, and a button that does nothing yet.
 struct AttentionCard: View {
     let attention: TabScreen.Attention
-    let model: ModuleTabModel
+    /// Nil for the card's place (`TabBars`).
+    var model: ModuleTabModel?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
-    private var asks: Bool { model.confirmingDocument?.id == attention.action.id }
+    private var asks: Bool { model?.confirmingDocument?.id == attention.action.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -43,7 +44,7 @@ struct AttentionCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            Button { model.chooseAttention() } label: {
+            Button { model?.chooseAttention() } label: {
                 Group {
                     if let symbol = attention.action.symbol {
                         Label { Text(verbatim: attention.action.title) } icon: { Image(systemName: symbol) }
@@ -56,11 +57,11 @@ struct AttentionCard: View {
             }
             .buttonStyle(HubTintedButtonStyle(fill: true, height: 50))
             .accessibilityIdentifier("attention.action")
-            .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
+            .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model?.confirmingDocument = nil } })) {
                 Question(message: attention.action.confirm ?? "", action: attention.action.title, destructive: false) {
-                    Task { await model.confirmDocument(attention.action) }
+                    Task { await model?.confirmDocument(attention.action) }
                 } cancel: {
-                    model.confirmingDocument = nil
+                    model?.confirmingDocument = nil
                 }
             }
         }

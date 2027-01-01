@@ -66,7 +66,11 @@ extension View {
 private struct QuestionPlacement: ViewModifier {
     @Binding var isPresented: Bool
     let question: () -> Question
-    @State private var above = false
+    @State private var anchor = Anchor()
+
+    /// Where the anchor's bottom is: read when the question opens. Not a state of the view: it changes on every step of a
+    /// scroll, and nothing is drawn from it.
+    private final class Anchor { var maxY: CGFloat = 0 }
 
     /// The popover's height, and the floating tab bar's band with the home indicator.
     static let popoverHeight: CGFloat = 260
@@ -74,12 +78,14 @@ private struct QuestionPlacement: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { maxY in
-                above = Self.opensAbove(anchorMaxY: maxY, screenHeight: Self.screenHeight)
-            }
-            .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: above ? .bottom : .top) {
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { [anchor] in anchor.maxY = $0 }
+            .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds), arrowEdge: opensAbove ? .bottom : .top) {
                 QuestionView(question: question())
             }
+    }
+
+    private var opensAbove: Bool {
+        Self.opensAbove(anchorMaxY: anchor.maxY, screenHeight: Self.screenHeight)
     }
 
     /// The popover would reach the tab bar's band: it opens over its anchor.

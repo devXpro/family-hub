@@ -1,6 +1,7 @@
 import Foundation
 import HubKit
 import Observation
+import SwiftUI
 
 // C3's logic: a module's setup form, built from the module's own fields exactly as the web's `SetupSheet.tsx` builds
 // it (docs/CONTRACT.md "Setup"). Values are never sent back by the hub, so every field starts empty; a field the
@@ -96,6 +97,12 @@ final class SetupForm {
         guard let state, at != nil else { return false }
         return state.configured && state.error == nil
     }
+
+    /// What the services say before the setup is read: it is set up, and so a stepped one has no form to show.
+    var looksConfigured: Bool {
+        card.isPersonal ? hub.data[.ownSetup(card.id)] == .configured : card.module?.isSetUp == true
+    }
+    var looksFinished: Bool { looksConfigured && !steps.isEmpty }
 
     /// This step's fields (all of them without steps).
     var fields: [SetupField] {
@@ -279,8 +286,13 @@ final class SetupForm {
         }
     }
 
-    /// A new state; a new step starts a fresh form.
+    /// A new state; a new step starts a fresh form, and moves in calmly.
     private func apply(_ next: SetupState) {
+        let isNewStep = state != nil && SetupStepAt(steps: steps, current: next.step)?.step.id != shownStep
+        if isNewStep { withAnimation(.calmChange) { take(next) } } else { take(next) }
+    }
+
+    private func take(_ next: SetupState) {
         state = next
         let step = at?.step.id
         if step != shownStep {
