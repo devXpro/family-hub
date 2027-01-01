@@ -85,7 +85,7 @@ struct LiveViewer: View {
     private var moduleName: String {
         model.target.moduleName
             ?? hub.moduleScreens?.first { $0.id == model.target.module }?.label
-            ?? hub.snapshot?.account?.modules.first { $0.id == model.target.module }?.name
+            ?? hub.data[.account]?.modules.first { $0.id == model.target.module }?.name
             ?? model.target.module
     }
 

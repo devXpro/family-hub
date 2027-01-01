@@ -670,7 +670,14 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
 - **One entry:** `AppModel.openLive(module:session:moduleName:)`. A push with `live`, a tab's `live` action and
   `TabActionResult.live` call it. It waits until the hub is in use (a push may launch the app), then opens the viewer
   on a hub whose discovery says `live`; on an older hub, and for an id that is not `l-` and 16 hex digits, the module's
-  tab opens instead. `RootView` presents it over the app (`model.live`).
+  tab opens instead. `RootView` presents it over the app (`model.live`, the viewer's model).
+- **One frame:** the line opens at the tap, never before it (a new viewer closes the session's old one), and the screen
+  under it stays for the first picture, at most 300 ms (`model.openingLive`: the tapped control's spinner). The hub's
+  `session`, the module's `meta` and `state` and the first picture are one `Arrival`, shown in one turn, without a picture
+  1 s after `meta`; until then the mode is unknown and nothing goes to the page. Meanwhile still bars in the shape of
+  the module's last screen (`LiveShape` in `UserDefaults`: the page's size and the kind of bar, no address). A reconnect
+  keeps the pill, the bars, the zoom and the picture until the new line's arrival; the end keeps the bar's room; a notice
+  lies over the picture; a page of another size comes with its own first picture.
 - **The line:** HubKit's `HubClient.openLive`, a WebSocket to `/api/account/modules/{id}/live/{session}` with the app's
   session (no `Origin`, no cookies, no redirects); `no_session` signs in again through the call helper. The hub's
   first message, `session`, is the words card (plain text, the module's own attribution); `meta` gives the page's
@@ -702,7 +709,7 @@ opens in a native full-screen viewer (`FamilyHub/UI/Live/`, its words in the `Li
   app is portrait again when it closes. The chrome compacts to one row a bar; a rotation resets the zoom to 1 at the
   new size; the remote page's viewport never changes. Each mode's bottom bar is as tall as its own content, and none
   shows while the keyboard is up (T1: no field); when it changes (take, «Готово», a hand-off, the keyboard) the picture
-  re-fits once, a zoomed one keeping its scale and the page's point under the centre.
+  re-fits in one move, a zoomed one keeping its scale and the page's point under the centre.
 - **States:** by the hub's close codes (`LiveRules`): 4002 opened elsewhere («Открыть здесь»), 4001 expired, 4000
   ended (done after «Готово»), 4008 `idle` («Открыть снова»), 4003/4004 no access, 4009 unavailable («Попробовать
   снова»). A drop, the hub stopping or the background is a calm reconnect that keeps the last picture.
