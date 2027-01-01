@@ -393,6 +393,35 @@ test.describe('every page in one frame (ways in and sheets)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Services' })).toBeVisible()
   })
 
+  test('a page whose code is gone after an update of the hub is loaded from the hub, once; then our page says so', async ({ page, context }) => {
+    await open(page, '/account', 'tabs')
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+    await page.waitForTimeout(1_000)
+    const mark = () => page.evaluate(() => Object.assign(window, { __old: true }))
+    const old = () => page.evaluate(() => '__old' in window)
+    const row = page.locator('a[href="/account/notifications"]').first()
+    let gone = 1
+    let asked = 0
+    await context.route(/\/assets\/NotifyPage-.*\.js/, (r) => (asked++, gone-- > 0 ? r.fulfill({ status: 404, body: '' }) : r.continue()))
+    await mark()
+    await row.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications and calls' })).toBeVisible()
+    expect(asked).toBeGreaterThan(1)
+    expect(await old()).toBe(false)
+    expect(page.url()).toContain('/account/notifications')
+
+    // Another page, whose file never comes back.
+    await page.goto('/account')
+    await context.route(/\/assets\/ConfirmsPage-.*\.js|\/assets\/NotifyPage-.*\.js/, (r) => r.fulfill({ status: 404, body: '' }))
+    await page.evaluate(() => sessionStorage.removeItem('fh.reloaded'))
+    await expect(row).toBeVisible()
+    await mark()
+    await row.click()
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+    expect(await old()).toBe(false)
+    await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Services' })).toBeVisible()
+  })
+
   test('offline keeps the page as it is, under the banner', async ({ page }) => {
     await open(page, '/account', 'default', '&uneven=1')
     await page.waitForTimeout(SETTLE)
