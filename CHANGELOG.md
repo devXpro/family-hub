@@ -27,6 +27,8 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   they are there. A start without a network comes back by itself.
 - **Web, an app that stays open over a hub update** opens every page: one whose code is gone is loaded from the hub again. No
   tap ends on a bare error page.
+- **Web, rows open their pages again** after the hub's discovery document could not be read once (it took a reload), and the
+  update check of a module has a minute to answer.
 - **Web, a module's tab that the person may not see any more**, or that is gone, no longer shows its last content.
 - **Web, no entrances:** sign-in, setup, join and consent are there as a whole.
 - **Web, a module's update check keeps its row:** "Checking for updates…", then what there is; "What's new" is in the same row.

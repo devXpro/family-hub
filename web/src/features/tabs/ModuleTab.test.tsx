@@ -433,6 +433,16 @@ describe('rows with pages and the icon actions of the header', () => {
     expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
   })
 
+  it('a discovery that failed is asked for again, and the rows then open their pages', async () => {
+    let n = 0
+    const good = answer(true)
+    page((url) => (url === '/.well-known/family-hub' && ++n === 1 ? json({}, 502) : good(url)))
+    await screen.findByText('Paged row')
+    expect(screen.queryByRole('link', { name: /Paged row/ })).toBeNull()
+    expect(await screen.findByRole('link', { name: /Paged row/ }, { timeout: 3_000 })).toBeInTheDocument()
+    expect(n).toBe(2)
+  })
+
   it('asks discovery only for a list that has a row with a page', async () => {
     const fetch = page(() => json(doc()))
     await screen.findByText('Dishes')

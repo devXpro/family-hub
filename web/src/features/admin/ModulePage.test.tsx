@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { qk } from '@/lib/queries'
+import { fetchRelease, qk } from '@/lib/queries'
 import type { AdminModule, ModuleRelease } from '@/lib/types'
 import { ModulePage, UpdateRows } from './ModulePage'
 
@@ -110,6 +110,13 @@ describe('UpdateRows', () => {
     expect(row.querySelector('.lucide-chevron-right')).toBeNull()
     expect(row.querySelector('.w-4')).not.toBeNull()
   })
+})
+
+it('the release check has a minute: GitHub may take most of it', () => {
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
+  const limit = vi.spyOn(AbortSignal, 'timeout')
+  void fetchRelease('tasks')
+  expect(limit.mock.calls).toEqual([[60_000]])
 })
 
 describe('ModulePage', () => {
