@@ -107,11 +107,14 @@ struct SnapshotLaunchTests {
     @Test func readingAgainAppliesAChangeAndLeavesTheRestAlone() async throws {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
-        _ = try await firstLaunch(fake, store: store)
+        let (first, _) = try await firstLaunch(fake, store: store)
         try await fake.setModuleEnabled(id: "photos", enabled: false)
         _ = try await fake.renamePasskey(id: "pk_mac", name: "Work laptop")
 
-        let app = await TestApp.make([fake], snapshots: store)
+        // The hub does not answer while the app starts: what is on screen is the snapshot's.
+        let app = await relaunch([fake], saved: first.model.hubs, store: store,
+                                 conditions: FakeHub.Conditions(offline: true))
+        await fake.setConditions(FakeHub.Conditions())
         let hub = try #require(app.model.active)
         #expect(hub.state == .ready)
 
@@ -314,6 +317,7 @@ struct SnapshotLaunchTests {
         let next = try #require(app.model.active)
         #expect(next !== hub && hub.retired)
         #expect(next.shell != shell, "a tab made for the hub before would go on asking it")
+        await next.ahead?.value
         #expect(next.data.isWhole(.services) && !next.isOpening)
     }
 

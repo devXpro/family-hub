@@ -33,7 +33,9 @@ struct TestConnector: HubConnector {
         await fakes[hub.origin]?.currentSession()?.personID == hub.personID
     }
 
+    /// That person's only: somebody else may be signed in by now.
     func forgetSession(_ hub: SavedHub) async {
+        guard await hasSession(hub) else { return }
         await fakes[hub.origin]?.forgetSession()
     }
 }

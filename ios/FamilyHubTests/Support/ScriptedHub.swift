@@ -368,6 +368,7 @@ actor ScriptedHub: HubAPI {
 
     func moduleStatus(id: String) async throws -> ModuleStatus {
         intercept("moduleStatus")
+        await gate("moduleStatus")
         try check("moduleStatus")
         return try await base.moduleStatus(id: id)
     }

@@ -35,17 +35,20 @@ struct ServicesModelTests {
     }
 
     @Test func oneHangingServiceHoldsBackNeitherAPullNorASwitch() async throws {
-        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: TestOrigins.main)
+        let fake = FakeHub(scenario: .trouble, stepUpFresh: true, origin: TestOrigins.main)
         let scripted = ScriptedHub(fake)
         let app = await TestApp.make([fake], scripted: [scripted])
         let model = ServicesModel(hub: try #require(app.model.active), app: app.model)
         await model.load()
-        // The service asked why it is unwell does not answer.
-        try await fake.setModuleEnabled(id: "weather", enabled: true)
+        let diary = try #require(model.card("school"))
+        let why = try #require(model.detail(diary))
+        // The services asked why they are unwell do not answer.
         await scripted.hold("moduleStatus")
+        try await fake.setModuleEnabled(id: "photos", enabled: false)
         let began = ContinuousClock.now
         await model.load(force: true)
-        #expect(model.card("weather")?.enabled == true)
+        #expect(model.card("photos")?.enabled == false)
+        #expect(model.detail(diary) == why, "what it said before stays")
         #expect(began.duration(to: .now) < .seconds(6))
         await scripted.release("moduleStatus")
     }
