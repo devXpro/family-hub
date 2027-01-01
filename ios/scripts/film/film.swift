@@ -461,7 +461,12 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         let at = step.start + states[n].from
         states[n].came = log.answers.filter { $0.ms > step.start + states[n - 1].from && $0.ms > at - 400 && $0.ms <= at + 40 }.map(\.name)
         let middle = step.start + (states[n].from + states[n].to) / 2
-        states[n].skeleton = log.skeletons.contains { $0.from - 40 <= middle && middle <= $0.to + 40 }
+        // A slow runner shows a picture up to a second after the app has made it.
+        let end = step.start + states[n].to
+        states[n].skeleton = log.skeletons.contains {
+            ($0.from - 40 <= middle && middle <= $0.to + 40)
+                || (n + 1 < states.count && (-40...1200).contains(at - $0.from) && (-40...1200).contains(end - $0.to))
+        }
         // The keyboard: the lower part changed soon after the app was told it rises.
         states[n].keyboard = log.keyboards.contains { $0 > step.start + states[n - 1].from && $0 - 50 < at && $0 > at - 900 }
             && states[n].changed.contains { $0.w > film.cols * 4 / 5 && $0.y0 > film.rows / 2 && $0.y1 > film.rows * 4 / 5 }

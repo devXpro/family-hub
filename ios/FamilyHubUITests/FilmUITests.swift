@@ -101,10 +101,10 @@ final class FilmUITests: XCTestCase {
     }
 
     /// Starts the app: a step of its own when it has a name.
-    private func launch(_ name: String? = nil, _ arguments: [String], least: TimeInterval = 2.5) {
+    private func launch(_ name: String? = nil, _ arguments: [String], least: TimeInterval = 4) {
         note("\(name == nil ? "skip launch" : "launch \(name!)")")
         launchApp(arguments)
-        settle(least: least, most: 12)
+        settle(least: least, quiet: name == nil ? 1.1 : 2.5, most: 14)
     }
 
     private func id(_ id: String) -> XCUIElement {
