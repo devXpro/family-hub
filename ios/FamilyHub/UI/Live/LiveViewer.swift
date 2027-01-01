@@ -362,13 +362,17 @@ struct LiveBottomBars: View {
         switch bar {
         case .none: EmptyView()
         case .words:
-            line { Text(verbatim: compact ? " " : "\n").hidden().overlay(alignment: .leading) { bars } }
+            line(.top, symbol: "quote.bubble.fill") {
+                Text(verbatim: compact ? " " : "\n").font(.subheadline).hidden().overlay(alignment: .leading) { bars }
+            }
                 .modifier(LiveBarChrome(compact: compact))
                 .accessibilityHidden(true)
         case .watching:
             let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
             layout {
-                line { Text(L.Live.watching).fontWeight(.semibold).lineLimit(compact ? 2 : nil).skeletonLines(true) }
+                line(.firstTextBaseline, symbol: "eye.fill") {
+                    Text(L.Live.watching).font(.subheadline.weight(.semibold)).wraps(compact).skeletonLines(true)
+                }
                 Button {} label: { Text(L.Live.take).font(.headline).lineLimit(1).opacity(0) }
                     .buttonStyle(HubFilledButtonStyle(fill: !compact))
                     .disabled(true)
@@ -378,10 +382,12 @@ struct LiveBottomBars: View {
         }
     }
 
-    private func line(@ViewBuilder _ words: () -> some View) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle().fill(Color(.systemFill)).frame(width: 20, height: 20)
-            words().font(.subheadline)
+    /// The bar's own row with its symbol as a still dot: as tall as the real one.
+    private func line(_ alignment: VerticalAlignment, symbol: String, @ViewBuilder _ words: () -> some View)
+        -> some View {
+        HStack(alignment: alignment, spacing: 10) {
+            Image(systemName: symbol).font(.body).opacity(0).overlay { Circle().fill(Color(.systemFill)) }
+            words()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
