@@ -9,7 +9,7 @@ import SwiftUI
 enum FlickerProbe {
     #if DEBUG
     private static let file: URL? = UserDefaults.standard.string(forKey: "flickerProbe").map { URL(filePath: $0) }
-    static var isOn: Bool { file != nil }
+    static var isOn: Bool { file != nil || FilmLog.isOn }
     #endif
 
     /// A placeholder appeared, or went after `after`.
@@ -56,6 +56,7 @@ enum FlickerProbe {
     }
 
     private static func record(_ event: String) {
+        FilmLog.note(event)
         guard let file else { return }
         let line = Data("t=\(milliseconds(start.duration(to: .now))) \(event)\n".utf8)
         if let handle = try? FileHandle(forWritingTo: file) {

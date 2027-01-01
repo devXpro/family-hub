@@ -73,6 +73,7 @@ extension AppModel {
                           origin: origin)
         var env = AppEnvironment.demo(hub: hub)
         #if DEBUG
+        await DebugLaunch.film(hub)
         // Software keys behind a Face ID that always says yes, as the fake launch's: nothing in the Keychain.
         if confirms {
             env.push.keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),

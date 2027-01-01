@@ -74,7 +74,11 @@ struct ShellView: View {
             case .active:
                 // Only a real return: the system's Face ID sheet and the control centre make the scene inactive only.
                 guard let left = leftAt else { break }
+                #if DEBUG
+                let away = Duration.seconds(Date().timeIntervalSince(left) + UserDefaults.standard.double(forKey: "fakeAway"))
+                #else
                 let away = Duration.seconds(Date().timeIntervalSince(left))
+                #endif
                 leftAt = nil
                 Task {
                     async let back: Void = hub.sceneBecameActive(awayFor: away)

@@ -22,6 +22,18 @@ import UserNotifications
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
 /// - `-fakePageLatency <seconds>`: a row's page reads (single and batch) wait this long more (a cold page's skeleton).
+/// - `-fakeUneven YES`: an uneven hub: every call takes its own time (`FakePace`, 80 to 1100 ms), so the parts of one
+///   screen never arrive together; `-fakeUnevenScale <x>` stretches it.
+/// - `-fakeFilm base|changed|away`: the film's data (`FakeHub.stageFilm`, with `-fakePeople YES`): a card over the tasks;
+///   `changed`: as the hub looks a day later (other tasks, another card, one more service); `away`: it
+///   changes each time the app leaves the front. `export`: the diary's
+///   header offers to move the saved logins (the checklist). `section`: the diary has a long section whose rows' menus
+///   open a form.
+/// - `-fakeNoSnapshot YES`: the saved hub is kept and its snapshot is not: the first launch of an update.
+/// - `-fakeOldSnapshot YES`: the snapshot is one an app of 1.5.0 wrote (without the fields it did not know).
+/// - `-fakeAway <seconds>`: every time the app comes back it counts as away for that much longer.
+/// - `-filmCue YES`: what the other arguments open by themselves waits for the walk's word (`FilmLog.cue`).
+/// - `-filmLog <path>`, `-filmSync YES`: the film's own record and its flashes (`FilmLog`).
 /// - `-fakeFrames off`: an older hub without revs, batch pages and the page in answers (discovery says none).
 /// - `-flickerProbe <path>`: the app writes what each screen committed on its way to that file (`FlickerProbe`,
 ///   `FlickerUITests`).
@@ -212,6 +224,10 @@ enum DebugLaunch {
         let latency = Duration.seconds(Double(arg("fakeLatency") ?? "") ?? 0)
         // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
         let stepUp = arg("fakeStepUp")
+        if arg("fakeNoSnapshot") == "YES", let old = fakeSnapshots?.directory {
+            try? FileManager.default.removeItem(at: old)
+        }
+        if arg("fakeOldSnapshot") == "YES", let folder = fakeSnapshots?.directory { ageSnapshots(in: folder) }
         hubs = [FakeHub(scenario: scenario,
                         conditions: .init(tabPins: tabPins, confirm: hubConfirms,
                                           screenFrames: arg("fakeFrames") != "off"), stepUpFresh: stepUp == nil,
@@ -241,6 +257,19 @@ enum DebugLaunch {
                                              provider: SoftwareDeviceKeyProvider(verifier: CancelsAfterFirst()))
         }
         return AppModel(env: env)
+    }
+
+    /// `-fakeOldSnapshot`: the snapshots lose what an app of 1.5.0 did not write.
+    private static func ageSnapshots(in folder: URL) {
+        let new = ["bundle", "tunnelPhases", "tunnel_phases", "none", "tabShapes", "tab_shapes", "pageShapes", "page_shapes"]
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            guard let data = try? Data(contentsOf: file),
+                  var all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  var snapshot = all["snapshot"] as? [String: Any] else { continue }
+            for key in new { snapshot[key] = nil }
+            all["snapshot"] = snapshot
+            try? JSONSerialization.data(withJSONObject: all).write(to: file)
+        }
     }
 
     /// The fake hubs' snapshots: a folder of their own next to the real ones.
@@ -280,6 +309,25 @@ enum DebugLaunch {
         case "admin": demo.tab = .admin
         default: demo.openModule(name)
         }
+    }
+
+    /// `-fakeFilm`, `-fakeUneven` and `-filmLog`, just before the app first calls the hub: staging it took no time.
+    static func film(_ hub: FakeHub) async {
+        if arg("fakeFilm") == "export" { await hub.offerExport() }
+        if arg("fakeFilm") == "section" { await hub.offerSectionForms() }
+        if let data = arg("fakeFilm"), data != "export", data != "section" { await hub.stageFilm(changed: data == "changed") }
+        if arg("fakeFilm") == "away" {
+            // Each time the app leaves the front, the family's data becomes the other day's.
+            Task { @MainActor in
+                var changed = false
+                for await _ in NotificationCenter.default.notifications(named: UIApplication.didEnterBackgroundNotification).map({ _ in () }) {
+                    changed.toggle()
+                    await hub.stageFilm(changed: changed)
+                }
+            }
+        }
+        if arg("fakeUneven") == "YES" { await hub.setPace(FakePace(scale: Double(arg("fakeUnevenScale") ?? "") ?? 1)) }
+        await FilmLog.listen(to: hub)
     }
 
     /// Seeds the saved hubs, sets the states, opens the link and the screen the arguments name.
@@ -337,6 +385,7 @@ enum DebugLaunch {
             }
             if let module = arg("fakeNoSetup") { await hub.dropSetup(module: module) }
             await LiveDebug.prepare(hub)
+            await film(hub)
             model.restartFromSavedHubs()
             await model.start()
         }
@@ -358,6 +407,7 @@ enum DebugLaunch {
         default: break
         }
         // `-fakeLive …` (UI/Live/LiveDebug.swift): the screen viewer on the fake hub's live session.
+        if LiveDebug.state != nil { await FilmLog.cue() }
         await LiveDebug.open(model, hub: hub)
     }
 
@@ -447,6 +497,7 @@ enum DebugLaunch {
             await hub.seedSavedLogin(site: "https://login.example.com", text: text, bundle: bundle)
         }) else { return }
         guard let name = arg("fakeConfirm") else { return }
+        await FilmLog.cue()
         if name.hasPrefix("pair") {
             // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.
             switch name {
@@ -658,6 +709,7 @@ enum DebugLaunch {
         }
         await hub.forgetSession()
         await setState(hub)
+        await film(hub)
         if kind.hasPrefix("paste") {
             let hint = kind.split(separator: "-").dropFirst().first.flatMap { HubLink.Kind(rawValue: String($0)) }
             model.open(.open(hub: hub.origin, kind: hint), pastedChangeCount: nil)

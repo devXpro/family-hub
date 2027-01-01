@@ -483,5 +483,8 @@ extension AppModel {
     /// A short confirmation in the capsule with a module's own words (shown as they are).
     func showToast(verbatim text: String, symbol: String = "checkmark.circle.fill", haptic: SensoryFeedback? = .success) {
         toast = Toast(text: text, symbol: symbol, haptic: haptic)
+        #if DEBUG
+        FilmLog.note("toast")
+        #endif
     }
 }

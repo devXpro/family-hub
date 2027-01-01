@@ -131,6 +131,10 @@ public actor FakeHub: HubAPI {
     private var appConnectGrants: [AppConnectGrant] = []
     let now: @Sendable () -> Date
     private let latency: Duration
+    /// An uneven hub: every call has its own delay (`FakeHubUneven`); nil: every call waits `latency`.
+    var pace: FakePace?
+    /// Hears every call as it starts (`true`) and as its answer leaves (`false`), by name.
+    var trace: (@Sendable (_ call: String, _ starts: Bool) -> Void)?
 
     /// The step-up window.
     static let stepUpWindow: TimeInterval = 5 * 60
@@ -188,8 +192,14 @@ public actor FakeHub: HubAPI {
 
     // MARK: Gates
 
-    func gate() async throws {
+    /// Every call passes here first. `call` names it (the function's own name, or `name:id` where the calls for several
+    /// modules run side by side), for its delay on an uneven hub and for the trace.
+    func gate(_ call: String = #function) async throws {
+        let name = String(call.prefix { $0 != "(" })
+        trace?(name, true)
+        defer { trace?(name, false) }
         if latency > .zero { try await Task.sleep(for: latency) }
+        if let pace { try await Task.sleep(for: pace.delay(name)) }
         if conditions.offline { throw HubError.offline }
         if conditions.unreachable { throw HubError.unreachable(status: 502, "the hub answered 502 without JSON") }
     }
@@ -1092,7 +1102,7 @@ public actor FakeHub: HubAPI {
     public func receivedAccessChanges() -> [String] { db.accessChanges }
 
     public func setup(moduleID: String) async throws -> SetupState {
-        try await gate()
+        try await gate("setup:\(moduleID)")
         let v = try viewer()
         guard writable(v, moduleID) != nil else { throw fail(404, "not_found", "no such module") }
         try readCodeStep(v, moduleID)
@@ -1197,7 +1207,7 @@ public actor FakeHub: HubAPI {
     }
 
     public func moduleStatus(id: String) async throws -> ModuleStatus {
-        try await gate()
+        try await gate("moduleStatus:\(id)")
         let v = try viewer()
         let am = accountModule(v.account, id)
         if am.setupScope == .person {
@@ -1220,7 +1230,7 @@ public actor FakeHub: HubAPI {
     }
 
     public func moduleIcon(id: String, hash: String) async throws -> Data {
-        try await gate()
+        try await gate("moduleIcon:\(id)")
         let v = try viewer()
         let mods = v.superadmin ? db.modules : visible(to: v.account)
         guard mods.contains(where: { $0.id == id }), let icon = allIcons[id], let data = Data(base64Encoded: icon.png)

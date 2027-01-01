@@ -101,6 +101,9 @@ final class AppModel {
     func showToast(_ text: LocalizedStringResource, symbol: String = "checkmark.circle.fill",
                    haptic: SensoryFeedback? = .success, seconds: Double = 2) {
         toast = Toast(text: String(localized: text), symbol: symbol, haptic: haptic, seconds: seconds)
+        #if DEBUG
+        FilmLog.note("toast")
+        #endif
     }
 
     // MARK: Hubs
