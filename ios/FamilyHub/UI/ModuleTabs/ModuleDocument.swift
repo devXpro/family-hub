@@ -33,8 +33,8 @@ final class ModuleDocument {
     @ObservationIgnored private var warmTask: Task<Void, Never>?
     /// When the last answer was asked for.
     @ObservationIgnored private var asOf: ContinuousClock.Instant?
-    /// The read on its way; everybody who needs one waits for it.
-    @ObservationIgnored private var running: Task<Void, Never>?
+    /// The read on its way; everybody who needs one waits for it. `asks`: it may ask the person to sign in again.
+    @ObservationIgnored private var running: (task: Task<Void, Never>, asks: Bool)?
     /// A forced read was asked for while one was running: it runs once more when that one ends, so that a read begun
     /// before a confirmation or a form closed never leaves its older answer as the last word.
     @ObservationIgnored private var rereads = false
@@ -70,7 +70,10 @@ final class ModuleDocument {
     func read(force: Bool = false, maxAge: Duration = .seconds(10), asks: Bool = true) async {
         if let running {
             if force { rereads = true }
-            return await running.value
+            await running.task.value
+            // A read ahead asks nobody: it was dropped if the session ended, and the tab that is opened asks.
+            if asks, !running.asks, !isConfirmed, loadError == nil { await read(asks: true) }
+            return
         }
         if !force, document != nil, let asOf, asOf.duration(to: .now) < maxAge { return }
         let task = Task {
@@ -80,7 +83,7 @@ final class ModuleDocument {
             } while rereads
             running = nil
         }
-        running = task
+        running = (task, asks)
         await task.value
     }
 

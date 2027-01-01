@@ -11,6 +11,8 @@ struct HubDataTests {
     @MainActor
     final class Script {
         var asked: [String] = []
+        /// For each call, whether it may ask the person to sign in again.
+        var mayAsk: [Bool] = []
         private var waiting: [String: [CheckedContinuation<any Sendable, any Error>]] = [:]
         var changes: [HubData.Change] = []
         var kept = HubSnapshot(origin: HubOrigin("https://hub.example.org")!, personID: "per_alice")
@@ -51,7 +53,10 @@ struct HubDataTests {
 
         func data() -> HubData {
             HubData(host: HubData.Host(
-                call: { _, body in try await body(FakeHub()) },
+                call: { asks, body in
+                    self.mayAsk.append(asks)
+                    return try await body(FakeHub())
+                },
                 snapshot: { self.start },
                 keep: { change in change(&self.kept) },
                 show: { change, apply in
@@ -273,6 +278,24 @@ struct HubDataTests {
         await hub.answer("a", "A")
         _ = await view.value
         #expect(data.isWhole(screen))
+    }
+
+    @Test("a screen that is opened does not wait for a read ahead, which is dropped when the session ended")
+    func readsAheadAskNobody() async {
+        let hub = Script(), data = hub.data()
+        let a = hub.read("a")
+        let screen = Screen("s") { _, need in need(a) }
+        let ahead = Task { await data.refresh(screen, asks: false) }
+        await hub.settle()
+        let opened = Task { await data.refresh(screen) }
+        await hub.settle()
+        #expect(hub.asked == ["a", "a"])
+        #expect(hub.mayAsk == [false, true])
+        await hub.answer("a", "A")
+        await hub.answer("a", "A")
+        _ = await (ahead.value, opened.value)
+        #expect(data.isWhole(screen))
+        #expect(hub.changes.count == 1)
     }
 
     @Test("the own files come first: a launch's first frame has its icons")

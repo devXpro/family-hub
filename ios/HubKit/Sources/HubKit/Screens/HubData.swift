@@ -105,8 +105,8 @@ public final class HubData {
         var isConfirmed = false
         /// When the answer shown was asked for, or when the person changed it here; nil for the snapshot's.
         @ObservationIgnored var asOf: ContinuousClock.Instant?
-        /// The read on its way.
-        @ObservationIgnored var running: (asked: ContinuousClock.Instant, task: Task<Outcome, Never>)?
+        /// The read on its way, and whether it may ask the person to sign in again.
+        @ObservationIgnored var running: (asked: ContinuousClock.Instant, asks: Bool, task: Task<Outcome, Never>)?
 
         init(_ content: Content) { self.content = content }
     }
@@ -346,7 +346,8 @@ public final class HubData {
         // A read made out of another one asks for that one: both share the answer on its way.
         let read = read.source?() ?? read
         let slot = slot(read)
-        if let running = slot.running, running.asked >= notBefore { return running }
+        // One that may not ask the person is no use to a screen that needs the answer: it is dropped when the session ended.
+        if let running = slot.running, running.asked >= notBefore, running.asks || !asks { return (running.asked, running.task) }
         let asked = now()
         let task = Task { @MainActor [host] in
             let result: Outcome.Result
@@ -362,7 +363,7 @@ public final class HubData {
             if slot.running?.asked == asked { slot.running = nil }
             return Outcome(asked: asked, result: result)
         }
-        slot.running = (asked, task)
+        slot.running = (asked, asks, task)
         return (asked, task)
     }
 
