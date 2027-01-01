@@ -141,4 +141,5 @@ jobs:
           echo "::group::The walk's log"
           cat build/film.log
           echo "::endgroup::"
-          ./build/film-verdict build/film.mp4 build/film.log build/sheets --print
+          ./build/film-verdict build/film.mp4 build/film.log build/sheets --print \
+            --clean launch.first,launch.snapshot,launch.changed,launch.services.first,launch.services.snapshot,launch.services.changed,services.first,services.snapshot,services.changed,family.first,family.snapshot,family.changed,admin.first,admin.snapshot,admin.changed

@@ -1,7 +1,7 @@
 // The film's verdict (ios/README.md, "The film"): reads a screen recording of the walk (`FilmUITests`) by the walk's log
 // and says, step by step, which states the screen went through and which of them a person sees as a piece.
 //
-//   swiftc -O film.swift -o film && ./film <recording.mp4> <film.log> <out folder> [--print] [--only <step>[,<step>]]
+//   swiftc -O film.swift -o film && ./film <recording.mp4> <film.log> <out folder> [--print] [--only <step>[,<step>]] [--clean <step>[,<step>]]
 //
 // Out: `<step>.jpg` (the states side by side, the changed parts framed), `table.md`, and with `--print` both in the
 // output: the sheets as base64 between `FILMSHEET BEGIN <name>` and `FILMSHEET END <name>` (cut out by sheets.sh).
@@ -623,6 +623,21 @@ func sheet(_ v: Verdict, film: Film) -> Data? {
     return CGImageDestinationFinalize(to) ? data as Data : nil
 }
 
+/// The same states with nothing drawn over them, at the verdict's own size: for a picture to show to people.
+func strip(_ v: Verdict, film: Film) -> Data? {
+    let shown = Array(v.looks.prefix(8))
+    guard let ctx = CGContext(data: nil, width: shown.count * W, height: film.H, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    for (n, look) in shown.enumerated() {
+        if let image = rgb(look.picture, film.H) { ctx.draw(image, in: CGRect(x: n * W, y: 0, width: W, height: film.H)) }
+    }
+    let data = NSMutableData()
+    guard let image = ctx.makeImage(), let to = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+    return CGImageDestinationFinalize(to) ? data as Data : nil
+}
+
 func rgb(_ p: Picture, _ H: Int) -> CGImage? {
     var out = [UInt8](repeating: 255, count: W * H * 4)
     for i in 0..<(W * H) {
@@ -676,6 +691,11 @@ let prints = args.contains("--print")
 var only: Set<String>?
 if let i = args.firstIndex(of: "--only"), i + 1 < args.count {
     only = Set(args[i + 1].split(separator: ",").map(String.init))
+    args.removeSubrange(i...(i + 1))
+}
+var clean: Set<String> = []
+if let i = args.firstIndex(of: "--clean"), i + 1 < args.count {
+    clean = Set(args[i + 1].split(separator: ",").map(String.init))
     args.removeSubrange(i...(i + 1))
 }
 args.removeAll { $0.hasPrefix("--") }
@@ -739,19 +759,21 @@ for v in verdicts {
         print("FILM bars   \(v.step.name): \(measure(v.looks[n].picture, film: film))")
         print("FILM screen \(v.step.name): \(measure(v.looks[n + 1].picture, film: film))")
     }
-    if let jpeg = sheet(v, film: film) {
-        try jpeg.write(to: out.appending(path: "\(v.step.name).jpg"))
-        if prints {
-            print("FILMSHEET BEGIN \(v.step.name)")
-            let text = jpeg.base64EncodedString()
-            var at = text.startIndex
-            while at < text.endIndex {
-                let to = text.index(at, offsetBy: 4000, limitedBy: text.endIndex) ?? text.endIndex
-                print(text[at..<to])
-                at = to
-            }
-            print("FILMSHEET END \(v.step.name)")
+    var pictures = [(v.step.name, sheet(v, film: film))]
+    if clean.contains(v.step.name) { pictures.append(("clean." + v.step.name, strip(v, film: film))) }
+    for (name, picture) in pictures {
+        guard let jpeg = picture else { continue }
+        try jpeg.write(to: out.appending(path: "\(name).jpg"))
+        guard prints else { continue }
+        print("FILMSHEET BEGIN \(name)")
+        let text = jpeg.base64EncodedString()
+        var at = text.startIndex
+        while at < text.endIndex {
+            let to = text.index(at, offsetBy: 4000, limitedBy: text.endIndex) ?? text.endIndex
+            print(text[at..<to])
+            at = to
         }
+        print("FILMSHEET END \(name)")
     }
 }
 for m in log.missed { table += "| \(m) | NOT REACHED | | |\n" }
