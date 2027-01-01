@@ -182,6 +182,7 @@ final class FilmUITests: XCTestCase {
     private func cue(_ name: String, least: TimeInterval = 3) {
         note("cue-step \(name)")
         FileManager.default.createFile(atPath: log + ".cue", contents: nil)
+        wait(for: "cue", timeout: 15)
         settle(least: least)
     }
 
@@ -210,6 +211,14 @@ final class FilmUITests: XCTestCase {
                      "tunnel.sheet.close", "workers.limit.close"] where id(name).exists {
             id(name).tap()
             return settle(least: 1.5)
+        }
+        // The big button at the bottom of a sheet that is done.
+        for words in ["Done", "Close", "OK"] {
+            let b = app.buttons.matching(NSPredicate(format: "label == %@", words)).allElementsBoundByIndex.last { $0.isHittable }
+            if let b {
+                b.tap()
+                return settle(least: 1.5)
+            }
         }
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
         top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
@@ -430,7 +439,7 @@ final class FilmUITests: XCTestCase {
         cue("confirm.push")
         if step("confirm.trust", id("confirm.approve")) { step("confirm.done", least: 3, id("confirm.trust")) }
         launch(nil, Self.base + ["-fakeConfirm", "banner", "-filmCue", "YES"], least: 5)
-        cue("confirm.banner")
+        cue("confirm.banner", least: 6)
         step("confirm.banner.open", id("confirm.banner"))
 
         // The screen viewer: in control, and watched, then taken.

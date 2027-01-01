@@ -424,6 +424,7 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         if short, move > 200 || inBar || film.settles(states[n].picture, states[n + 1].picture, boxes)
             || film.shifted(states[n].picture, states[n + 1].picture, boxes) > 0.6 {
             states.remove(at: n)
+            n = max(1, n - 1) // the one before may be held in the same move
         } else { n += 1 }
     }
     // What goes on in its own place.
@@ -467,8 +468,11 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     }
     var after = Array(states.dropFirst())
     // The keyboard on its own beat is said apart.
-    let keyboard = after.count > 1 && after.last?.keyboard == true
-    if keyboard { after.removeLast() }
+    var keyboard = false
+    while after.count > 1, after.last?.keyboard == true {
+        after.removeLast()
+        keyboard = true
+    }
     /// How long the skeleton was up: as the app says, its first moments may pass while the page slides in.
     func up(_ look: Look) -> Double {
         let middle = step.start + (look.from + look.to) / 2
@@ -555,6 +559,28 @@ func rgb(_ p: Picture, _ H: Int) -> CGImage? {
     }
 }
 
+/// Where a picture's things are, from top to bottom, in points: the lines and the cards, for the bars against the screen
+/// they stand for.
+func measure(_ p: Picture, film: Film) -> String {
+    let k = film.points / Double(W)
+    let back = Int(p.y[(film.H / 2) * W + 2])
+    var runs: [(y0: Int, y1: Int, x0: Int, x1: Int)] = []
+    for y in (film.top * cell)..<film.H {
+        var x0 = W, x1 = -1
+        for x in 4..<(W - 8) where abs(Int(p.y[y * W + x]) - back) > 9 {
+            x0 = min(x0, x)
+            x1 = x
+        }
+        guard x1 >= 0 else { continue }
+        if let last = runs.last, last.y1 >= y - 1, abs(last.x0 - x0) < 12 || last.x0 < x0 {
+            runs[runs.count - 1] = (last.y0, y, min(last.x0, x0), max(last.x1, x1))
+        } else { runs.append((y, y, x0, x1)) }
+    }
+    return runs.filter { $0.y1 > $0.y0 }.map {
+        "y \(Int(Double($0.y0) * k))-\(Int(Double($0.y1 + 1) * k)) x \(Int(Double($0.x0) * k))-\(Int(Double($0.x1 + 1) * k))"
+    }.joined(separator: "; ")
+}
+
 /// Where on the screen, in words: the thirds of the height, in points.
 func place(_ boxes: [Box], film: Film) -> String {
     let k = film.points / Double(W) * Double(cell)
@@ -630,6 +656,10 @@ for v in verdicts {
         "+\(Int(look.from)): \(place(look.changed, film: film))\(look.came.isEmpty ? "" : " [\(look.came.joined(separator: " "))]")"
     }.joined(separator: "<br>")
     table += "| \(v.step.name) | \(v.word) | \(times) | \(came) |\n"
+    if let n = v.looks.lastIndex(where: \.skeleton), n > 0, n + 1 < v.looks.count {
+        print("FILM bars   \(v.step.name): \(measure(v.looks[n].picture, film: film))")
+        print("FILM screen \(v.step.name): \(measure(v.looks[n + 1].picture, film: film))")
+    }
     if let jpeg = sheet(v, film: film) {
         try jpeg.write(to: out.appending(path: "\(v.step.name).jpg"))
         if prints {

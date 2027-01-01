@@ -137,4 +137,8 @@ jobs:
           ls -la build/film.mp4 build/film.log
 
       - name: Verdict
-        run: ./build/film-verdict build/film.mp4 build/film.log build/sheets --print
+        run: |
+          echo "::group::The walk's log"
+          cat build/film.log
+          echo "::endgroup::"
+          ./build/film-verdict build/film.mp4 build/film.log build/sheets --print
