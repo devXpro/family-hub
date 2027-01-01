@@ -419,14 +419,19 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
     public var lead: TabLead?
     /// The id of one of `actions` that a tap on the row runs (never with `page` or `url`).
     public var tap: String?
+    /// The app's snapshot only: the row had a link, not kept on disk (`HubSnapshot.setTab`). It is drawn as a link
+    /// and opens nothing until the fresh document brings the link back.
+    public var linkHeld: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, subtitle, detail, emoji, badge, url, actions, people, page, lead, tap
+        case linkHeld = "link_held"
     }
 
     public init(id: String, title: String, subtitle: String? = nil, detail: String? = nil, emoji: String? = nil,
                 badge: TabBadge? = nil, url: String? = nil, actions: [TabAction] = [], people: [TabPerson] = [],
-                page: Bool = false, lead: TabLead? = nil, tap: String? = nil) {
+                page: Bool = false, lead: TabLead? = nil, tap: String? = nil, linkHeld: Bool = false) {
+        self.linkHeld = linkHeld
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -458,6 +463,7 @@ public struct TabRow: Sendable, Hashable, Codable, Identifiable {
         page = try c.decodeIfPresent(Bool.self, forKey: .page) ?? false
         lead = try? c.decodeIfPresent(TabLead.self, forKey: .lead)
         tap = try text(.tap)
+        linkHeld = url == nil && ((try? c.decodeIfPresent(Bool.self, forKey: .linkHeld)) ?? nil) == true
     }
 
     /// `url` when it is an https URL whose host shows in ASCII (`LinkHost`); nil for anything else (the hub refuses
@@ -536,12 +542,16 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
     /// The id of a manifest export: the iPhone app moves the row's login, or the ticked ones of the document's list,
     /// to another app (the action kind `export`); nothing is posted.
     public var export: String?
+    /// The app's snapshot only: an action the app runs itself (`copy`, `url`, `live`) whose payload is not kept on
+    /// disk (`HubSnapshot.setTab`). It is drawn where it was and does nothing until the fresh document.
+    public var held: Bool
 
-    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form, icon, copy, url, live, export }
+    enum CodingKeys: String, CodingKey { case id, title, style, confirm, form, icon, copy, url, live, export, held }
 
     public init(id: String, title: String, style: TabActionStyle = .default, confirm: String? = nil,
                 form: String? = nil, icon: String? = nil, copy: String? = nil, url: String? = nil,
-                live: String? = nil, export: String? = nil) {
+                live: String? = nil, export: String? = nil, held: Bool = false) {
+        self.held = held
         self.id = id
         self.title = title
         self.style = style
@@ -569,6 +579,8 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         url = text(.url)
         live = text(.live)
         export = text(.export)
+        held = ((try? c.decodeIfPresent(Bool.self, forKey: .held)) ?? nil) == true && copy == nil && url == nil
+            && live == nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -583,6 +595,7 @@ public struct TabAction: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(url, forKey: .url)
         try c.encodeIfPresent(live, forKey: .live)
         try c.encodeIfPresent(export, forKey: .export)
+        if held { try c.encode(held, forKey: .held) }
     }
 
     /// What a tap does that the app handles itself, with no request to the module (UI0 §1.2). The contract allows
@@ -661,12 +674,24 @@ public struct TabActionResult: Sendable, Hashable, Codable {
     /// A live session the action just made (UI0 §1.2): the app opens its viewer instead of the toast. Nil: none, a
     /// malformed id, and from a hub that predates it.
     public var live: String?
+    /// The rev of `document` (hub `tab_etag`): a later read of the same bytes is a 304.
+    public var documentRev: String?
+    /// The row's page right after the action (asked for with `page=1`, hub `tab_action_page`).
+    public var page: TabPage?
+    public var pageRev: String?
+    /// The row is gone after the action: its page goes back to the list.
+    public var pageGone: Bool
 
-    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil, live: String? = nil) {
+    public init(document: TabDocument? = nil, toast: String? = nil, confirm: String? = nil, live: String? = nil,
+                documentRev: String? = nil, page: TabPage? = nil, pageRev: String? = nil, pageGone: Bool = false) {
         self.document = document
         self.toast = toast
         self.confirm = confirm
         self.live = live
+        self.documentRev = documentRev
+        self.page = page
+        self.pageRev = pageRev
+        self.pageGone = pageGone
     }
 
     public init(from decoder: Decoder) throws {
@@ -675,9 +700,22 @@ public struct TabActionResult: Sendable, Hashable, Codable {
         toast = try c.decodeIfPresent(String.self, forKey: .toast).flatMap { $0.isEmpty ? nil : $0 }
         confirm = (try? c.decodeIfPresent(String.self, forKey: .confirm))?.flatMap { $0.isEmpty ? nil : $0 }
         live = (try? c.decodeIfPresent(String.self, forKey: .live))?.flatMap { TabAction.isLiveSession($0) ? $0 : nil }
+        func rev(_ key: CodingKeys) -> String? {
+            (try? c.decodeIfPresent(String.self, forKey: key))?.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        documentRev = document == nil ? nil : rev(.documentRev)
+        // A page that does not decode is as none: the app reads it itself.
+        page = (try? c.decodeIfPresent(TabPage.self, forKey: .page)) ?? nil
+        pageRev = page == nil ? nil : rev(.pageRev)
+        pageGone = page == nil && ((try? c.decodeIfPresent(Bool.self, forKey: .pageGone)) ?? nil) == true
     }
 
-    enum CodingKeys: String, CodingKey { case document, toast, confirm, live }
+    enum CodingKeys: String, CodingKey {
+        case document, toast, confirm, live, page
+        case documentRev = "document_rev"
+        case pageRev = "page_rev"
+        case pageGone = "page_gone"
+    }
 }
 
 /// The limits of the tab redesign's contract that the app enforces when it draws.

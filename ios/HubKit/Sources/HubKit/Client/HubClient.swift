@@ -95,7 +95,7 @@ public actor HubClient: HubAPI {
 
     /// Builds the request for `method path`. Internal for tests.
     func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
-                 authenticated: Bool = true) -> URLRequest {
+                 authenticated: Bool = true, ifNoneMatch rev: String? = nil) -> URLRequest {
         var c = URLComponents()
         c.scheme = "https"
         c.host = origin.host
@@ -116,23 +116,29 @@ public actor HubClient: HubAPI {
         if authenticated, let s = stored {
             r.setValue("Session \(s.token)", forHTTPHeaderField: "Authorization")
         }
+        if let rev {
+            // The answers are `no-store`: there is no cache entry, so the 304 reaches the app.
+            r.setValue(Revision.header(rev), forHTTPHeaderField: "If-None-Match")
+            r.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         return r
     }
 
     /// Sends a request and returns the answer of a 2xx; anything else throws `HubError`. A `no_session` answer to a
     /// request that carried the current token drops it.
     private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil,
-                      authenticated: Bool = true) async throws -> (Data, HTTPURLResponse) {
+                      authenticated: Bool = true, ifNoneMatch rev: String? = nil) async throws
+        -> (Data, HTTPURLResponse) {
         var payload: Data?
         if let body {
             payload = try HubJSON.encoder().encode(body)
         } else if method == "POST" || method == "PUT" || method == "PATCH" {
             payload = Data("{}".utf8)
         }
-        let req = request(method, path, query: query, body: payload, authenticated: authenticated)
+        let req = request(method, path, query: query, body: payload, authenticated: authenticated, ifNoneMatch: rev)
         let used = authenticated ? stored?.token : nil
         let (data, response) = try await HubTransport.send(req, session: urlSession)
-        guard (200..<300).contains(response.statusCode) else {
+        guard (200..<300).contains(response.statusCode) || rev != nil && response.statusCode == 304 else {
             let err = HubTransport.error(data: data, response: response)
             if err.code == .noSession, let used, stored?.token == used {
                 forgetSession()
@@ -147,6 +153,18 @@ public actor HubClient: HubAPI {
                                     body: (any Encodable)? = nil, authenticated: Bool = true) async throws -> T {
         let (data, response) = try await send(method, path, query: query, body: body, authenticated: authenticated)
         return try decode(type, data, response)
+    }
+
+    /// A read with the rev the app holds: `same` for a 304, else the document and the rev of its `ETag`.
+    private func revised<T: Decodable & Sendable>(_ type: T.Type, _ path: String, query: [URLQueryItem], rev: String?)
+        async throws -> Revised<T> {
+        let (data, response) = try await send("GET", path, query: query, ifNoneMatch: rev)
+        let tag = Revision.from(etag: response.value(forHTTPHeaderField: "ETag"))
+        if response.statusCode == 304 {
+            // A 304 names the rev asked for; one that names none is the same answer.
+            return .same(rev: tag ?? rev ?? "")
+        }
+        return .fresh(try decode(type, data, response), rev: tag)
     }
 
     /// A call whose answer carries nothing the caller needs (`204`, or a body that is ignored).
@@ -544,6 +562,45 @@ public actor HubClient: HubAPI {
                                URLQueryItem(name: "row", value: row)])
     }
 
+    public func tab(moduleID: String, language: String, rev: String?) async throws -> Revised<TabDocument> {
+        try await revised(TabDocument.self, "/api/account/modules/\(Self.seg(moduleID))/tab",
+                          query: [URLQueryItem(name: "lang", value: language)], rev: rev)
+    }
+
+    public func tabPage(moduleID: String, language: String, section: String, row: String, rev: String?) async throws
+        -> Revised<TabPage> {
+        try await revised(TabPage.self, "/api/account/modules/\(Self.seg(moduleID))/tab/page",
+                          query: [URLQueryItem(name: "lang", value: language),
+                                  URLQueryItem(name: "section", value: section),
+                                  URLQueryItem(name: "row", value: row)], rev: rev)
+    }
+
+    public func tabPages(moduleID: String, language: String, rows: [PageRequest]) async throws -> [PageEntry] {
+        guard (1...Self.batchRows).contains(rows.count) else {
+            throw HubError(code: .invalid, message: "a batch reads 1 to \(Self.batchRows) rows")
+        }
+        let query = [URLQueryItem(name: "lang", value: language)] + rows.map { URLQueryItem(name: "row", value: $0.query) }
+        let pages = try await call(PageBatch.self, "GET", "/api/account/modules/\(Self.seg(moduleID))/tab/pages",
+                                   query: query).pages
+        // One entry per row, in the request's order; anything else is a broken answer.
+        guard pages.count == rows.count,
+              zip(pages, rows).allSatisfy({ $0.section == $1.section && $0.row == $1.row }) else {
+            throw HubError.badAnswer(status: 200, "tab/pages: the entries do not match the rows")
+        }
+        return pages
+    }
+
+    /// The most rows one batch read takes.
+    public static let batchRows = 20
+
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest, page: Bool) async throws
+        -> TabActionResult {
+        var query = [URLQueryItem(name: "lang", value: language)]
+        if page && !request.row.isEmpty { query.append(URLQueryItem(name: "page", value: "1")) }
+        return try await call(TabActionResult.self, "POST", "/api/account/modules/\(Self.seg(moduleID))/tab/action",
+                              query: query, body: request)
+    }
+
     public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
         -> TabExportList {
         var request = request
@@ -571,9 +628,16 @@ public actor HubClient: HubAPI {
 
     public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest) async throws
         -> TabActionResult {
-        try await call(TabActionResult.self, "POST",
-                       "/api/account/modules/\(Self.seg(moduleID))/forms/\(Self.seg(formID))",
-                       query: [URLQueryItem(name: "lang", value: language)], body: request)
+        try await submitForm(moduleID: moduleID, formID: formID, language: language, request, page: false)
+    }
+
+    public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest, page: Bool)
+        async throws -> TabActionResult {
+        var query = [URLQueryItem(name: "lang", value: language)]
+        if page && !request.row.isEmpty { query.append(URLQueryItem(name: "page", value: "1")) }
+        return try await call(TabActionResult.self, "POST",
+                              "/api/account/modules/\(Self.seg(moduleID))/forms/\(Self.seg(formID))",
+                              query: query, body: request)
     }
 
     // MARK: Live sessions

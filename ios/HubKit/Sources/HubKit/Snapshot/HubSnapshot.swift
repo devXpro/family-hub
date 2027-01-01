@@ -93,19 +93,27 @@ public struct HubSnapshot: Sendable, Hashable, Codable {
         tabs[moduleID]?[language]
     }
 
-    /// Keeps a module's tab document in a language, without its rows' links (a module may put a capability in one: a
-    /// row's link comes back with the fresh document), without the attention card and without the actions the app
-    /// handles itself (`copy`, `url`, `live`: a link, a live session); nil forgets it.
+    /// Keeps a module's tab document in a language in its shape («Screen = one frame»: the next launch draws it as the
+    /// fresh one will be, nothing inserted or moved), never with what a module may put a capability or a secret in: a
+    /// row's link is only marked (`linkHeld`), and the actions the app handles itself (`copy`, `url`, `live`: a text
+    /// to copy, a link, a live session), also the attention card's, keep their id, title, icon and style without their
+    /// payload (`held`); all of it comes back with the fresh document. Nil forgets it.
     public mutating func setTab(_ moduleID: String, language: String, _ document: TabDocument?) {
         var kept = document
         if var doc = kept {
-            func local(_ a: TabAction) -> Bool { a.copy != nil || a.url != nil || a.live != nil }
-            doc.attention = nil
-            doc.actions.removeAll(where: local)
+            func hold(_ a: TabAction) -> TabAction {
+                guard a.copy != nil || a.url != nil || a.live != nil else { return a }
+                return TabAction(id: a.id, title: a.title, style: a.style, icon: a.icon, held: true)
+            }
+            if let action = doc.attention?.action { doc.attention?.action = hold(action) }
+            doc.actions = doc.actions.map(hold)
             for s in doc.sections.indices {
                 for r in doc.sections[s].rows.indices {
-                    doc.sections[s].rows[r].url = nil
-                    doc.sections[s].rows[r].actions.removeAll(where: local)
+                    if doc.sections[s].rows[r].url != nil {
+                        doc.sections[s].rows[r].url = nil
+                        doc.sections[s].rows[r].linkHeld = true
+                    }
+                    doc.sections[s].rows[r].actions = doc.sections[s].rows[r].actions.map(hold)
                 }
             }
             kept = doc

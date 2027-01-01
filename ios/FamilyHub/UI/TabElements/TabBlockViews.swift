@@ -97,7 +97,9 @@ struct StepListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+            ForEach(StableKeys.keyed(steps) { $0 }) { keyed in
+                let index = keyed.index
+                let step = keyed.item
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(verbatim: "\(index + 1)")
                         .font(.footnote.weight(.semibold).monospacedDigit())

@@ -44,6 +44,14 @@ public actor FakeHub: HubAPI {
         /// The hub serves rows' own pages and validates the new form field types (hub 1.13): discovery says
         /// `tab_pages` and `form_fields`. Off, it is an older hub.
         public var tabPages = true
+        /// «Screen = one frame» (hub v1.24.0): revs and 304s, batch pages and the page in answers (discovery
+        /// `tab_etag`, `tab_pages_batch`, `tab_action_page`). Off, it is an older hub: the app's own reads.
+        public var screenFrames = true
+        /// What the batch route answers (`FakeHubFrames`).
+        public var batch: BatchFixture = .pages
+        /// An action's or a form's answer carries the row's page when asked (`page=1`); off, it carries none, as from
+        /// a hub whose page read failed.
+        public var actionPage = true
         /// The hub offers self-deletion (gatekeeper v0.10): `GET /api/account` says `self_delete` and `DELETE /api/me`
         /// works. Off, it is an older hub: no field, and the route answers 404.
         public var selfDelete = true
@@ -64,7 +72,8 @@ public actor FakeHub: HubAPI {
                     watchAlerts: Bool = true, refusesWatchAlertToken: Bool = false,
                     tabPins: TabPinMode = .startsOn, confirm: Bool = false, tabPages: Bool = true,
                     selfDelete: Bool = true, selfDeleteRefusal: SelfDelete? = nil, bundle: Bool = true,
-                    bundleDelay: Duration = .zero, live: Bool = true) {
+                    bundleDelay: Duration = .zero, live: Bool = true, screenFrames: Bool = true) {
+            self.screenFrames = screenFrames
             self.live = live
             self.bundle = bundle
             self.bundleDelay = bundleDelay
@@ -116,7 +125,7 @@ public actor FakeHub: HubAPI {
     /// The CSRF header the discovery document names.
     public nonisolated let csrfHeader = "X-Family-Hub"
     /// The current conditions.
-    public private(set) var conditions: Conditions
+    public internal(set) var conditions: Conditions
 
     var db: State
     private var appConnectGrants: [AppConnectGrant] = []
@@ -249,7 +258,10 @@ public actor FakeHub: HubAPI {
                                            tabPages: conditions.tabPages,
                                            formFields: conditions.tabPages ? ["textarea", "emoji", "choice", "people"]
                                                                            : [],
-                                           live: conditions.live))
+                                           live: conditions.live,
+                                           tabETag: conditions.screenFrames,
+                                           tabPagesBatch: conditions.screenFrames,
+                                           tabActionPage: conditions.screenFrames))
     }
 
     public func currentSession() -> StoredSession? {

@@ -80,7 +80,7 @@ destructive ones after a divider; the leading swipe holds the first plain action
 nothing and opens no form). A section with `preview` shows its first rows and «Show all (N)», which pushes
 `SectionPageView` (the section's rows from the same document, a local search over title, subtitle and detail, the
 footer). The row page (`RowPageView`) has a 64 pt tile, a large bold title, 50 pt glass buttons (the first tinted with
-the accent, the others neutral; the running one spins and all wait), the facts in a card, each destructive action as
+the accent, the others neutral; the running one spins and the others wait, none dimmed), the facts in a card, each destructive action as
 a card row of its own, and pull to refresh; it opens with the standard push and the edge swipe goes back. DEBUG:
 `-fakeTabSection <module>:<section>` pushes a section's page and `-fakeTabSearch <text>` fills its search (`TabPolishUITests`).
 
@@ -88,11 +88,11 @@ a card row of its own, and pull to refresh; it opens with the standard push and 
 HubKit's `PeoplePalette` (a person's colour is `palette[fnv1a32(utf8(id)) % 8]`, light and dark hex, tested against the
 contract's vectors): up to two named chips, three and more as overlapped circles with the count and a localized
 "people" word. A row with `page` (and a hub that says `tab_pages`) pushes `RowPageView` (`GET …/tab/page?section=&row=`,
-read again after each action and when the app returns, not kept in the snapshot): a 64 pt emoji tile, the title, the
+read again when the app returns, kept in memory only, never in the snapshot): a 64 pt emoji tile, the title, the
 badge and subtitle, the blocks (`text` selectable, `facts`, `people`; an unknown block type is skipped) as titled cards,
 the actions as buttons (the first filled, the others plain, destructive ones as red text, `confirm` asked as for a row's
 action) and "Edit" at the top right, which opens the page's `edit` form in a sheet of the page. An action's answer
-refreshes the list behind and the page; a 404 `gone` takes the screen back. A document action with an `icon` is a round
+refreshes the list behind and the page in one commit; a 404 `gone` takes the screen back. A document action with an `icon` is a round
 icon button in the header (its title is the accessibility label). A form sheet has Cancel, the title and Save in its
 top bar; its new fields: `textarea`, `emoji` (a 60 pt tile that opens the emoji keyboard and keeps one emoji; drawn beside
 the title when the form starts with an emoji field and a text field), `choice` (segmented up to three options, else a
@@ -102,6 +102,22 @@ FakeHub's school diary into a people-and-pages sample (a "+" icon button opens a
 "Edit" on a page opens it prefilled), `-fakeTabPage school:today:t1` pushes a row's page and `-fakeTabPageEdit YES` opens
 its "Edit" form; `-fakeTabLog <path>` also writes each form's values as sent to `<path>.values`
 (`PeoplePagesUITests`).
+
+**A screen in one frame** («Screen = one frame», hub v1.24.0's discovery `tab_etag`, `tab_pages_batch`,
+`tab_action_page`; each part falls back to the older flow on a hub without its key). The person sees the old screen
+or the new one, whole. A placeholder shows only after 150 ms and then stays at least 300 ms (`LoadingGate`,
+`ScreenTiming`); the placeholders are the skeletons of the owner's pick (`Skeletons.swift`: still bars on the screen's
+own shapes): a tab's list, a cold page in the shape of its section's last page (`PageShape`), a form's cards. A row's
+page is one value, `RowPageModel.phase` (`preview`, `skeleton`, `ready`, `failed`), and its body and toolbar are both
+drawn from it. The pages of the rows on screen are read ahead in one batch (`PageStore` in HubKit: memory only, each
+copy with its rev, so a read of an unchanged page is a 304); a tap on a row with a page in memory pushes it whole, else
+the push waits up to 120 ms for it, then goes with the row's own header and the skeleton. A page read again changes in
+place without animation; a change of its structure waits while the person is busy on it. An action or a form asks the
+hub for the row's page (`page=1`): the list and the page change in one commit. The tab is read with its rev (304: nothing
+redraws). The snapshot keeps a tab's shape: a row's link and the actions the app runs itself are kept as markers
+(`linkHeld`, `held`) without their payloads, and do nothing until the fresh document. The shell animates only its
+dimming. DEBUG: `-fakePageLatency <s>` slows page reads, `-fakeFrames off` is an older hub, `-flickerProbe <path>` writes
+what each screen committed (`FlickerProbe`, read by `FlickerUITests`, which print a `FLICKER` line per check).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with
 an empty `section` and `row` (`TabActionRequest.document`). An action with `form` (a row's or the document's) opens

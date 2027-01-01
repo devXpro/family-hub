@@ -17,12 +17,8 @@ struct SetupSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let form {
-                    SetupFormView(form: form, close: close)
-                } else {
-                    LoadingRows(count: 2)
-                }
+            LoadingGate(isLoading: form == nil, count: 2) {
+                if let form { SetupFormView(form: form, close: close) }
             }
             .navigationTitle(Text(L.Services.setupTitle(card.name)))
             .navigationBarTitleDisplayMode(.inline)
@@ -66,12 +62,10 @@ private struct SetupFormView: View {
 
     var body: some View {
         @Bindable var form = form
-        Group {
+        LoadingGate(isLoading: form.state == nil && form.loadError == nil, count: 2) {
             if form.state == nil {
                 if let error = form.loadError {
                     ErrorStateView(error: error) { Task { await form.load() } }
-                } else {
-                    LoadingRows(count: 2)
                 }
             } else if form.isFinishedSteps {
                 List {

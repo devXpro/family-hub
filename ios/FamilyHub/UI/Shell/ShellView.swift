@@ -20,8 +20,11 @@ struct ShellView: View {
             // G2: nothing takes taps while the iPhone has no network. G3 leaves the content alone: the next call may
             // work, and the banner offers «Повторить».
             .disabled(problem == .deviceOffline)
-            .opacity(problem == .deviceOffline ? 0.55 : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: problem)
+            // Only the dimming is animated: a data commit made in the same turn as the problem's change (a read that
+            // answers after a blip clears the banner) is never animated by accident.
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3)) {
+                $0.opacity(problem == .deviceOffline ? 0.55 : 1)
+            }
             .sensoryFeedback(.warning, trigger: problem) { _, new in new != nil }
             .onChange(of: model.env.network.isOnline, initial: true) { _, online in
                 hub.connection.networkChanged(online: online)

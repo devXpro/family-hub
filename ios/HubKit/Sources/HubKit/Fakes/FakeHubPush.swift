@@ -101,6 +101,12 @@ extension FakeHub: PushPublicAPI {
         var pins: [String: Bool] = [:]
         /// Every tab action that reached the hub, oldest first (the hub's `POST …/tab/action`), refused ones too.
         var tabActions: [TabActionRequest] = []
+        /// The tab reads the hub answered, in order (`FakeHubFrames`): `tab`, `page <section>/<row>`, `pages <n>`.
+        var reads: [String] = []
+        /// How long a page read (single or batch) waits on top of the hub's latency.
+        var pageLatency: Duration = .zero
+        /// "<section>/<row>" whose batch entries fail (`error: upstream`).
+        var failingPages: Set<String> = []
         /// Module → its document's own actions, when a test set them (else `FakeData.docActions`).
         var docActions: [String: [TabAction]] = [:]
         /// "<module> <form>" → fields a test added to the manifest's form (a newer module's).

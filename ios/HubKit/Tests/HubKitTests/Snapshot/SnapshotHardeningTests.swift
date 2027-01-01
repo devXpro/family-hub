@@ -35,13 +35,16 @@ struct SnapshotHardeningTests {
 
     // MARK: L7
 
-    @Test func rowLinksAreNeverKept() {
+    @Test func rowLinksAreNeverKept() throws {
         let row = TabRow(id: "r1", title: "Meeting", url: "https://meet.example.com/j/1?pwd=abc")
         var s = HubSnapshot(origin: origin, personID: "per_alice")
         s.setTab("school", language: "en", TabDocument(sections: [TabSection(id: "s", rows: [row])]))
         let kept = s.tab("school", language: "en")?.sections.first?.rows.first
         #expect(kept?.title == "Meeting")
         #expect(kept?.url == nil)
+        #expect(kept?.linkHeld == true, "drawn as a link until the fresh document")
+        let disk = String(decoding: try HubJSON.encoder().encode(s.tab("school", language: "en")), as: UTF8.self)
+        #expect(!disk.contains("meet.example.com"))
     }
 
     // MARK: L5

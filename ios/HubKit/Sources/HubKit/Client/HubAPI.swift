@@ -180,6 +180,21 @@ public protocol HubAPI: Sendable {
     /// `GET /api/account/modules/{id}/tab/page?lang=&section=&row=`: a row's own page (rows with `page`; hubs whose
     /// discovery says `tab_pages`). A row that is gone for the person is 404 (`HubError.isGone`).
     func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage
+    /// The tab with the rev the app holds (`If-None-Match`, hub `tab_etag`): `same` is a 304. A hub without it answers
+    /// as `tab(moduleID:language:)`, with no rev.
+    func tab(moduleID: String, language: String, rev: String?) async throws -> Revised<TabDocument>
+    /// A row's page with the rev the app holds, as `tab(moduleID:language:rev:)`.
+    func tabPage(moduleID: String, language: String, section: String, row: String, rev: String?) async throws
+        -> Revised<TabPage>
+    /// `GET /api/account/modules/{id}/tab/pages?lang=&row=<section>/<row>[/<rev>]…` (hub `tab_pages_batch`): the pages
+    /// of 1 to 20 rows in one read, an entry per row in their order. One read of the person's limit.
+    func tabPages(moduleID: String, language: String, rows: [PageRequest]) async throws -> [PageEntry]
+    /// A row's action; with `page` (hub `tab_action_page`), the answer carries the row's page as it is after it.
+    func tabAction(moduleID: String, language: String, _ request: TabActionRequest, page: Bool) async throws
+        -> TabActionResult
+    /// A form's values; with `page`, as `tabAction(…page:)`.
+    func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest, page: Bool)
+        async throws -> TabActionResult
     /// `POST /api/account/modules/{id}/tab/export?lang=<language>` without `ids`: the logins an export action may move
     /// (the app's session only: any other is `device_required`). A module's refusal is `actionRefused` (422), as a tab
     /// action's.
@@ -374,6 +389,24 @@ extension HubAPI {
     }
     public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
         throw HubError.notImplemented("tabPage")
+    }
+    public func tab(moduleID: String, language: String, rev: String?) async throws -> Revised<TabDocument> {
+        .fresh(try await tab(moduleID: moduleID, language: language), rev: nil)
+    }
+    public func tabPage(moduleID: String, language: String, section: String, row: String, rev: String?) async throws
+        -> Revised<TabPage> {
+        .fresh(try await tabPage(moduleID: moduleID, language: language, section: section, row: row), rev: nil)
+    }
+    public func tabPages(moduleID: String, language: String, rows: [PageRequest]) async throws -> [PageEntry] {
+        throw HubError.notImplemented("tabPages")
+    }
+    public func tabAction(moduleID: String, language: String, _ request: TabActionRequest, page: Bool) async throws
+        -> TabActionResult {
+        try await tabAction(moduleID: moduleID, language: language, request)
+    }
+    public func submitForm(moduleID: String, formID: String, language: String, _ request: FormRequest, page: Bool)
+        async throws -> TabActionResult {
+        try await submitForm(moduleID: moduleID, formID: formID, language: language, request)
     }
     public func tabExportList(moduleID: String, language: String, _ request: TabExportRequest) async throws
         -> TabExportList {

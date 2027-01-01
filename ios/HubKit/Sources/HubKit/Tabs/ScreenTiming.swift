@@ -1,0 +1,17 @@
+import Foundation
+
+/// When a screen shows a placeholder («Screen = one frame»): nothing for the first 150 ms of a read, and a placeholder
+/// once shown stays at least 300 ms, so a read that lands in between never flashes it for a frame or two.
+public enum ScreenTiming {
+    /// A read shorter than this shows no placeholder at all.
+    public static let threshold: Duration = .milliseconds(150)
+    /// A placeholder, once shown, stays this long at least.
+    public static let minimumVisible: Duration = .milliseconds(300)
+    /// How long a push waits for its page before it goes with the row's header and a skeleton.
+    public static let pushHold: Duration = .milliseconds(120)
+
+    /// How much longer a placeholder shown for `shownFor` stays before the content replaces it.
+    public static func remainingHold(shownFor: Duration) -> Duration {
+        shownFor >= minimumVisible ? .zero : minimumVisible - shownFor
+    }
+}

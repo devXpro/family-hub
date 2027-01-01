@@ -21,6 +21,10 @@ import UserNotifications
 ///   no saved hub and opens that link (made on the fake hub, which then forgets its session).
 /// - `-fakeStep name|family|passkey|done`: the link's flow jumps to that step.
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
+/// - `-fakePageLatency <seconds>`: a row's page reads (single and batch) wait this long more (a cold page's skeleton).
+/// - `-fakeFrames off`: an older hub without revs, batch pages and the page in answers (discovery says none).
+/// - `-flickerProbe <path>`: the app writes what each screen committed on its way to that file (`FlickerProbe`,
+///   `FlickerUITests`).
 /// - `-fakeStepUp ask|cancel`: the fake hub asks for a step-up before a sensitive action (it is fresh by default);
 ///   `cancel` also makes the Face ID step answer "cancelled".
 /// - `-fakeAppKeyOnly YES`: Alice holds only this app's own key on the fake hub (no browser passkey), so «Connect in
@@ -209,7 +213,8 @@ enum DebugLaunch {
         // `-fakeStepUp ask|cancel`: the hub asks for a step-up before a sensitive action; `cancel` also cancels Face ID.
         let stepUp = arg("fakeStepUp")
         hubs = [FakeHub(scenario: scenario,
-                        conditions: .init(tabPins: tabPins, confirm: hubConfirms), stepUpFresh: stepUp == nil,
+                        conditions: .init(tabPins: tabPins, confirm: hubConfirms,
+                                          screenFrames: arg("fakeFrames") != "off"), stepUpFresh: stepUp == nil,
                         origin: origin, latency: latency)]
         if arg("fakeSecondHub") == "YES", let second = secondOrigin {
             hubs.append(FakeHub(scenario: .member, origin: second))
@@ -281,6 +286,7 @@ enum DebugLaunch {
     @MainActor static func stage(_ model: AppModel) async {
         guard let hub = hubs.first else { return }
         if arg("fakePeople") == "YES" { await hub.offerPeoplePages() }
+        if let seconds = arg("fakePageLatency").flatMap(Double.init) { await hub.setPageLatency(.seconds(seconds)) }
         if let sample = arg("fakeTabElements").flatMap(FakeHub.ElementsSample.init(rawValue:)) {
             await hub.offerTabElements(sample)
         }
@@ -560,13 +566,15 @@ enum DebugLaunch {
             var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
                                    selfDelete: arg("fakeSelfDelete") != "off",
                                    selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
+            c.screenFrames = arg("fakeFrames") != "off"
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms))
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                                       screenFrames: arg("fakeFrames") != "off"))
             model.env.network.set(online: true)
         }
     }
@@ -624,6 +632,7 @@ enum DebugLaunch {
         var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
                                    selfDelete: arg("fakeSelfDelete") != "off",
                                    selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
+        c.screenFrames = arg("fakeFrames") != "off"
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

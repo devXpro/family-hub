@@ -46,6 +46,7 @@ private struct ServicesRoot: View {
                     }
                 }
         }
+        .environment(\.pushRowPage) { path.append($0) }
         .task {
             await model.load()
         }
@@ -78,12 +79,14 @@ private struct ServicesList: View {
             .errorAlert($model.error)
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        LoadingGate(isLoading: model.account == nil && model.loadError == nil) { loaded }
+    }
+
+    @ViewBuilder private var loaded: some View {
         if model.account == nil {
             if let error = model.loadError {
                 ErrorStateView(error: error) { Task { await model.load(force: true) } }
-            } else {
-                LoadingRows()
             }
         } else if model.cards.isEmpty {
             ScrollView {

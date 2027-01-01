@@ -133,7 +133,7 @@ struct TabElementsTests {
         #expect(!opens("https://hub.example.net/api/browser/public/a%2Fb"))
     }
 
-    @Test func aSnapshotKeepsNoLiveSessionLinkOrCopy() {
+    @Test func aSnapshotKeepsNoLiveSessionLinkOrCopy() throws {
         var s = HubSnapshot(origin: HubOrigin("https://hub.example.net")!, personID: "per_alice")
         let doc = TabDocument(sections: [
             TabSection(id: "files", rows: [TabRow(id: "f1", title: "a.pdf", actions: [
@@ -147,10 +147,17 @@ struct TabElementsTests {
                                                                         live: "l-0123456789abcdef")))
         s.setTab("x", language: "en", doc)
         let kept = s.tab("x", language: "en")
-        #expect(kept?.attention == nil)
-        #expect(kept?.actions.isEmpty == true)
-        #expect(kept?.sections[0].rows[0].actions.map(\.id) == ["delete"])
+        // The shape stays (the next launch draws nothing that moves); no payload does.
+        #expect(kept?.attention?.title == "Solve it")
+        #expect(kept?.attention?.action == TabAction(id: "screen", title: "Screen", held: true))
+        #expect(kept?.actions == [TabAction(id: "doc", title: "Doc", held: true)])
+        let actions = kept?.sections[0].rows[0].actions ?? []
+        #expect(actions.map(\.id) == ["download", "copy", "screen", "delete"])
+        #expect(actions.allSatisfy { $0.copy == nil && $0.url == nil && $0.live == nil && $0.kind == nil })
+        #expect(actions.map(\.held) == [true, true, true, false])
         #expect(kept?.sections[0].search == .on)
+        let disk = String(decoding: try HubJSON.encoder().encode(kept), as: UTF8.self)
+        #expect(!disk.contains("public/f") && !disk.contains("l-0123456789abcdef"), "no payload on disk")
     }
 
     @Test func theSessionsAdminReadsItsWorkers() throws {

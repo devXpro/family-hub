@@ -27,10 +27,10 @@ struct ServiceView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
+        LoadingGate(isLoading: model.account == nil && !model.cards.contains { $0.id == id }) {
             if let card = model.cards.first(where: { $0.id == id }) {
                 page(card)
-            } else if model.account != nil {
+            } else {
                 ContentUnavailableView {
                     Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
                 } description: {
@@ -38,8 +38,6 @@ struct ServiceView: View {
                 } actions: {
                     Button(action: home) { Text(L.Services.home) }.buttonStyle(.glass)
                 }
-            } else {
-                LoadingRows()
             }
         }
         .errorAlert($model.error)

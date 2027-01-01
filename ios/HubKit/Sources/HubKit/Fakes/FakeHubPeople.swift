@@ -124,6 +124,12 @@ extension FakeHub {
 
     public func tabPage(moduleID: String, language: String, section: String, row: String) async throws -> TabPage {
         try await gate()
+        if db.push.pageLatency > .zero { try await Task.sleep(for: db.push.pageLatency) }
+        return try pageNow(moduleID: moduleID, section: section, row: row)
+    }
+
+    /// A row's page as the module has it now (no latency, no gate: the batch route's entries).
+    func pageNow(moduleID: String, section: String, row: String) throws -> TabPage {
         let v = try viewer()
         _ = try tabModule(v, moduleID)
         if let page = elementsPage(moduleID, section: section, row: row) { return page }

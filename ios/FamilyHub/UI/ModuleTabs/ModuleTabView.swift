@@ -30,6 +30,7 @@ private struct ModuleTabStack: View {
             ModuleTabScreen(model: model, item: item)
                 .toolbar { DemoBadgeItem() }
         }
+        .environment(\.pushRowPage) { path.append($0) }
         #if DEBUG
         .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
         .task { await ModuleTabDebug.openSection(model) { if path.isEmpty { path.append($0) } } }
@@ -46,15 +47,15 @@ struct ModuleScreenPage: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
-            ModuleScreenContent(item: item, hub: hub, app: app)
-        } else if hub.moduleScreens == nil {
-            LoadingRows()
-        } else {
-            ContentUnavailableView {
-                Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
-            } description: {
-                Text(L.error(.notFound))
+        LoadingGate(isLoading: hub.moduleScreens == nil) {
+            if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
+                ModuleScreenContent(item: item, hub: hub, app: app)
+            } else {
+                ContentUnavailableView {
+                    Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
+                } description: {
+                    Text(L.error(.notFound))
+                }
             }
         }
     }
@@ -171,7 +172,13 @@ private struct ModuleTabScreen: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    private var content: some View {
+        LoadingGate(isLoading: model.screen == nil && model.loadError == nil) { loaded } placeholder: {
+            TabListSkeleton(shows: $0)
+        }
+    }
+
+    @ViewBuilder private var loaded: some View {
         if let screen = model.screen {
             if screen.isEmpty, let attention = screen.attention {
                 // With no rows at all, the attention card is drawn above the empty state.
@@ -231,8 +238,6 @@ private struct ModuleTabScreen: View {
             }
         } else if let error = model.loadError {
             ErrorStateView(error: error) { Task { await model.load(force: true) } }
-        } else {
-            LoadingRows()
         }
     }
 }
@@ -259,6 +264,7 @@ private struct DocumentActionButton: View {
                 Text(verbatim: action.title)
             }
         }
+        .disabled(action.isHeld)
         .accessibilityIdentifier("docAction.\(action.id)")
         .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
             Question(message: action.confirm ?? "", action: action.title, destructive: action.isDestructive) {
@@ -302,6 +308,7 @@ struct TabRowView: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
     let column: LeadColumn?
+    @Environment(\.pushRowPage) private var pushRowPage
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -321,6 +328,9 @@ struct TabRowView: View {
                     model.confirming = nil
                 }
             }
+            // The pages of the rows on screen are read ahead, so a tap opens one whole.
+            .onAppear { model.rowShown(row, true) }
+            .onDisappear { model.rowShown(row, false) }
     }
 
     private var key: String { "\(row.section).\(row.id)" }
@@ -328,11 +338,8 @@ struct TabRowView: View {
     private var look: some View {
         WholePointHeight { RowContent(row: row, column: column) }
             .accessibilityIdentifier("row.\(key)")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lookHeight = $0 }
     }
 
-    /// The row's height, for where its «⋯» sits (R1: centred on up to three lines, on the title line from four on).
-    @State private var lookHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
     @ScaledMetric(relativeTo: .body) private var titleLine: CGFloat = RowGrid.titleLine
 
@@ -341,9 +348,15 @@ struct TabRowView: View {
     @ViewBuilder private var content: some View {
         switch row.routing {
         case .page:
-            NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
-                .navigationLinkIndicatorVisibility(.hidden)
-                .accessibilityHint(Text(L.Tabs.rowPageHint))
+            if let push = pushRowPage {
+                // The push waits for the page (in memory: at once; else up to 120 ms), so it opens whole.
+                Button { Task { await model.openPage(row, push: push) } } label: { look }
+                    .accessibilityHint(Text(L.Tabs.rowPageHint))
+            } else {
+                NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityHint(Text(L.Tabs.rowPageHint))
+            }
         case .link:
             Button { model.tap(row) } label: { look }
                 .buttonStyle(.plain)
@@ -367,11 +380,11 @@ struct TabRowView: View {
     /// The «⋯» trails a row that has actions and no page, link or sole tap.
     @ViewBuilder private var withMore: some View {
         if row.showsMore {
-            // Centred on a text block of up to three lines; from four on, on the title line.
-            HStack(alignment: pinsToTitle ? .top : .center, spacing: 4) {
+            // Centred on a text block of up to three lines; from four on, on the title line: decided in the layout
+            // pass that measures the text, so the «⋯» never moves in a second one.
+            RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 content
                 RowMoreMenu(row: row, model: model)
-                    .padding(.top, pinsToTitle ? titleLine - 22 : 0)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -379,9 +392,6 @@ struct TabRowView: View {
             content
         }
     }
-
-    /// The row's text runs to four lines or more: the «⋯» (44 pt) sits on its title line.
-    private var pinsToTitle: Bool { lookHeight > threeLines }
 
     private var rowBody: some View {
         withMore
@@ -406,7 +416,14 @@ struct TabRowView: View {
         } label: {
             ActionLabel(action: action)
         }
+        .disabled(action.isHeld)
     }
+}
+
+extension EnvironmentValues {
+    /// Pushes a row's page onto the stack around a module's screen (its tab's, or Services'); nil: the row is a
+    /// plain `NavigationLink`.
+    @Entry var pushRowPage: ((RowPageRoute) -> Void)?
 }
 
 /// An action's title with its icon when it has one (menus, swipes, page buttons).
@@ -440,6 +457,7 @@ struct RowActionItems: View {
         } label: {
             ActionLabel(action: action)
         }
+        .disabled(action.isHeld)
     }
 }
 
@@ -532,6 +550,54 @@ private struct WholePointHeight: Layout {
     }
 }
 
+/// A row's text and its «⋯» (44 pt), 4 pt apart: the «⋯» is centred on a text block of up to three lines and sits on
+/// the title line (its middle at `titleLine`) from four lines on (R1). One pass: the text is measured, then both are
+/// placed. The text's separator guide passes through.
+struct RowWithMore: Layout {
+    let threeLines: CGFloat
+    let titleLine: CGFloat
+    private let spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (text, more) = sizes(proposal, subviews)
+        return CGSize(width: text.width + spacing + more.width, height: height(text, more))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let (text, more) = sizes(ProposedViewSize(bounds.size), subviews)
+        let height = height(text, more)
+        let pins = text.height > threeLines
+        let textY = pins ? 0 : (height - text.height) / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + textY), anchor: .topLeading,
+                          proposal: ProposedViewSize(text))
+        let moreY = pins ? titleLine - more.height / 2 : (height - more.height) / 2
+        subviews[1].place(at: CGPoint(x: bounds.minX + text.width + spacing, y: bounds.minY + moreY),
+                          anchor: .topLeading, proposal: ProposedViewSize(more))
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .listRowSeparatorLeading, let text = subviews.first else { return nil }
+        let size = sizes(ProposedViewSize(bounds.size), subviews).text
+        return bounds.minX + text.dimensions(in: ProposedViewSize(size))[guide]
+    }
+
+    private func sizes(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (text: CGSize, more: CGSize) {
+        guard subviews.count == 2 else { return (.zero, .zero) }
+        let more = subviews[1].sizeThatFits(.unspecified)
+        let width = proposal.width.map { max(0, $0 - more.width - spacing) }
+        let text = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return (CGSize(width: width ?? text.width, height: text.height), more)
+    }
+
+    /// Centred: the taller of the two. On the title line: the «⋯» may reach above the text's top by up to half its
+    /// height less the title line, as the old stack's negative padding did, so only what is below counts.
+    private func height(_ text: CGSize, _ more: CGSize) -> CGFloat {
+        text.height > threeLines ? max(text.height, titleLine + more.height / 2) : max(text.height, more.height)
+    }
+}
+
 /// Where a row's leading and trailing elements sit (R1): centred on a text block of up to three lines, on the title
 /// line from four lines on.
 enum RowGrid {
@@ -595,7 +661,7 @@ struct RowContent: View {
                 $0.height > threeLines ? tileHalf : $0[VerticalAlignment.center]
             }
             // A row with a link ends with the open glyph, never «⋯» (R7).
-            if row.url != nil, !row.page, !typeSize.isAccessibilitySize {
+            if row.hasLink, !row.page, !typeSize.isAccessibilitySize {
                 Image(systemName: "arrow.up.forward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
