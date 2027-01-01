@@ -128,24 +128,25 @@ struct FamilySheet: View {
     @State private var busy = false
     @State private var error: (any Error)?
     /// The owner's recovery in its own sheet.
-    @State private var recovery: RecoveryModel?
+    @State private var recovery: Recovery?
     @State private var revoking: AdminOwner?
 
     /// The family as it is now.
     private var account: AdminAccount { store.accounts?.first { $0.id == opened.id } ?? opened }
 
+    private struct Recovery: Identifiable {
+        let id: String
+        let model: RecoveryModel
+    }
+
     /// The recovery's link was just made.
-    private var linkMade: Bool { if case .link = recovery?.phase { true } else { false } }
+    private var linkMade: Bool { if case .link = recovery?.model.phase { true } else { false } }
 
     var body: some View {
         SheetFrame(title: Text(verbatim: account.name), done: true) { content(account) }
         .errorAlert($error)
         .debugOpen("recovery") { if let owner = account.owners?.first { recover(owner) } }
-        .sheet(isPresented: Binding(get: { recovery != nil }, set: { if !$0 { recovery = nil } })) {
-            if let recovery {
-                RecoverySheet(model: recovery) { Task { await store.refresh() } }
-            }
-        }
+        .sheet(item: $recovery) { RecoverySheet(model: $0.model) { Task { await store.refresh() } } }
         // The row behind the sheet says it before the sheet closes.
         .onChange(of: linkMade) { _, made in if made { Task { await store.refresh() } } }
         .confirmationDialog(revoking.map { String(localized: L.Admin.recoveryRevokeConfirm($0.name)) } ?? "",
@@ -156,8 +157,8 @@ struct FamilySheet: View {
     }
 
     private func recover(_ owner: AdminOwner) {
-        recovery = RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name), route: .hub,
-                                 live: owner.recovery.link)
+        recovery = Recovery(id: owner.id, model: RecoveryModel(hub: hub, person: PersonRef(id: owner.id, name: owner.name),
+                                                              route: .hub, live: owner.recovery.link))
     }
 
     private func content(_ account: AdminAccount) -> some View {
