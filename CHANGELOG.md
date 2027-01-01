@@ -32,6 +32,8 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   update the module's page still offered it; installing a kept module again said "updated"; a page opened while the app was
   not in front stopped reading.
 - The iPhone app's screen viewer took taps as control before it knew that the screen was only watched.
+- The iPhone app, signed in again on the same hub with another person's passkey, kept the tab bar and the open tab of the
+  person before, and could show the title of a confirmation that waited for them.
 
 ## [1.25.0] - 2027-01-01
 

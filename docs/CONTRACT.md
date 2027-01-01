@@ -1743,7 +1743,8 @@ components, in the hub's look, on both. The module describes, the hub draws: no 
 - `GET /hub/v1/tab/page?section=<id>&row=<id>` (scope `tab`, the same identity and `Accept-Language`) answers the
   [page of a row](#row-pages) that says `page: true`.
 - Answer within 10 s. A module that is down, slow or breaks a rule of the document gets the hub's error state in the
-  tab, never a half-drawn one.
+  tab, never a half-drawn one. A tab that is on show already stays as it was: the next good answer replaces it, or the
+  hub's word that this person may not see it any more.
 
 **The document** (`contract.TabDocument`, version 1): a large `title` (default: the tab's label, and [nothing
 else](#what-stays-still)), `sections`, each with
