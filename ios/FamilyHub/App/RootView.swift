@@ -149,8 +149,9 @@ private struct OpeningBars: View {
                 .scrollDisabled(true)
                 .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
                     SkeletonBar(width: 132, height: 22)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity, minHeight: Self.largeTitle, alignment: .leading)
+                        .offset(y: -2)
                         .padding(.top, Self.bar)
                 }
                 .toolbar(.hidden, for: .navigationBar)

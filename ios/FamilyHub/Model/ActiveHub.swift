@@ -395,6 +395,13 @@ final class ActiveHub: Identifiable {
     /// How long a launch from the snapshot waits for the hub's answers before it draws the snapshot: about what the
     /// system's own launch animation takes.
     static let launchHold: Duration = .milliseconds(600)
+    /// The same when something waits for the person: the snapshot has the card's place only, not its words.
+    static let attentionHold: Duration = .milliseconds(1000)
+    /// The first tab of a launch from the snapshot has an attention card.
+    private var waitsForAttention: Bool {
+        guard case .module(let id) = model?.tab else { return false }
+        return document(of: id).document?.attention != nil
+    }
     /// The same with nothing to draw yet: then the screens draw their still bars.
     static let firstHold: Duration = .seconds(8)
     /// How long the tab bar waits for the first tab behind it.
@@ -412,7 +419,7 @@ final class ActiveHub: Identifiable {
         while !UIApplication.shared.isProtectedDataAvailable, !retired { try? await Task.sleep(for: .milliseconds(300)) }
         if !quiet, state == .starting, await startFromSnapshot() {
             async let checked: Void = revalidate()
-            await open(within: Self.launchHold)
+            await open(within: waitsForAttention ? Self.attentionHold : Self.launchHold)
             await checked
             return
         }

@@ -165,7 +165,8 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
   there and when it comes back to the front; the pages of the rows on screen come in one batch. Nothing it reads ahead asks
   the person to sign in again.
 - **The launch of the app** draws the last answers it kept, which hold the whole shape of a screen. It waits up to 600 ms
-  for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced.
+  for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced: a second when a card
+  waits for the person, whose words are not kept.
 - **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
 - **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, the pressed control spins and the
   screen stays; going on, back or to another control, ends the wait, and no sheet comes. Only a form whose shape the app
