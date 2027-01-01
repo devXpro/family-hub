@@ -49,14 +49,19 @@ struct PersonCircle: View {
     var ring: Color?
     var dimmed = false
     @ScaledMetric(relativeTo: .footnote) private var scale: CGFloat = 1
+    @Environment(\.drawsBars) private var drawsBars
+
+    private var fill: Color {
+        drawsBars ? Color(.systemFill) : PeoplePalette.entries[person.colorIndex].solidColor.opacity(dimmed ? 0.45 : 1)
+    }
 
     var body: some View {
         let side = size * scale.tileFactor
-        Text(verbatim: person.initial)
+        Text(verbatim: drawsBars ? "" : person.initial)
             .font(.system(size: side * 0.55, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: side, height: side)
-            .background(PeoplePalette.entries[person.colorIndex].solidColor.opacity(dimmed ? 0.45 : 1), in: .circle)
+            .background(fill, in: .circle)
             .overlay { if let ring { Circle().stroke(ring, lineWidth: 2) } }
             .accessibilityHidden(true)
     }

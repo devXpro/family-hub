@@ -2,8 +2,8 @@ import HubKit
 import SwiftUI
 
 // The skeletons of «Screen = one frame» (the owner's pick 31.12: variant A, still bars, `mockups/01`–`03`): the screen's
-// own containers and sizes, with each text a still rounded bar in the system fill, no shimmer. They show after 150 ms
-// and stay at least 300 ms (`LoadingGate`, `RowPageModel`).
+// own containers and sizes, with each text a still rounded bar in the system fill, no shimmer. When they show and how long
+// they stay is the `Gate`'s.
 
 /// A text's place: a still bar, 12 pt tall, fully rounded.
 struct SkeletonBar: View {
@@ -20,6 +20,8 @@ struct SkeletonLines: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             let bounds = line.typographicBounds.rect
+            // A meta line's «·» is no word.
+            guard bounds.width > 6 else { continue }
             let bar = CGRect(x: bounds.minX, y: bounds.midY - 6, width: bounds.width, height: 12)
             context.fill(Capsule().path(in: bar), with: .color(Color(.systemFill)))
         }
@@ -36,80 +38,68 @@ extension View {
 /// Bar widths that vary from line to line, the same on every draw.
 enum SkeletonWidths {
     static func title(_ i: Int) -> CGFloat { [150, 168, 124, 144, 112][i % 5] }
-    static func meta(_ i: Int) -> CGFloat { [44, 216, 132, 0, 148][i % 5] }
     static func header(_ i: Int) -> CGFloat { [86, 58, 102][i % 3] }
 }
 
-/// A module tab's rows before its first document (`mockups/01`), inside the tab's own list: two sections, a header bar
-/// each, rows with the 30 pt tile and a title and meta bar, the last section closing with a «Show all» bar.
-struct TabBars: View {
-    private let sections = [2, 4]
+extension EnvironmentValues {
+    /// The view draws the place of something not known yet (`asBars`): its tiles, circles and buttons are still shapes.
+    @Entry var drawsBars = false
+}
 
-    var body: some View {
-        ForEach(Array(sections.enumerated()), id: \.offset) { s, count in
-            Section {
-                ForEach(0..<count, id: \.self) { r in row(s * 4 + r) }
-                if s == sections.count - 1 {
-                    SkeletonBar(width: 40)
-                        .padding(.leading, 42)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-            } header: {
-                SkeletonBar(width: SkeletonWidths.header(s))
-            }
+extension View {
+    /// Draws a view filled with stand-ins (`TabDocument.shape`, `TabPage.shape`) as still bars: the same view with the
+    /// same sizes, so what replaces it moves nothing. Nothing in it can be tapped or is read out.
+    @ViewBuilder func asBars(_ on: Bool = true) -> some View {
+        if on {
+            textRenderer(SkeletonLines())
+                .environment(\.drawsBars, true)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            self
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L.loading))
-    }
-
-    private func row(_ i: Int) -> some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(.systemFill)).frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 10) {
-                SkeletonBar(width: SkeletonWidths.title(i))
-                if SkeletonWidths.meta(i) > 0 { SkeletonBar(width: SkeletonWidths.meta(i)) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-        }
-        .frame(minHeight: SkeletonWidths.meta(i) > 0 ? 44 : 32)
     }
 }
 
-/// A form's sheet before its fields (`mockups/03`), also across the Face ID that opens saved values: one card per
-/// field the form has (a label bar over the field's bar), or three cards before the form is read.
-struct FormSkeleton: View {
-    let shows: Bool
-    /// The form's fields once read; nil before.
-    let fields: [FormField]?
+/// A module tab's rows before its document, inside the tab's own list: the tab's last shape, drawn by the views that draw
+/// its rows.
+struct TabBars: View {
+    /// `TabDocument.shape`.
+    var shape: TabDocument = .anyShape
 
     var body: some View {
-        List {
-            if shows {
-                ForEach(Array(cards.enumerated()), id: \.offset) { i, tall in
-                    Section {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SkeletonBar(width: SkeletonWidths.header(i), height: 10)
-                            SkeletonBar(width: SkeletonWidths.title(i))
-                            if tall { Spacer(minLength: 44) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: tall ? 96 : 52, alignment: .topLeading)
-                        .padding(.vertical, 6)
-                    }
-                }
+        let screen = TabScreen(shape, label: "")
+        if let attention = screen.attention {
+            Section {
+                AttentionCard(attention: attention).asBars()
+            } header: {
+                Text(L.Tabs.attentionHeader).asBars()
             }
         }
-        .listSectionSpacing(20)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .scrollDisabled(true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L.loading))
-        .accessibilityIdentifier("form.skeleton")
-    }
-
-    /// One card per field (a text area is tall), at most six.
-    private var cards: [Bool] {
-        guard let fields, !fields.isEmpty else { return [true, false, false] }
-        return fields.prefix(6).map { $0.type == .textarea }
+        if screen.isEmpty {
+            // The empty state's picture and two lines.
+            Section {
+                VStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.systemFill)).frame(width: 48, height: 48)
+                    SkeletonBar(width: 150, height: 16)
+                    SkeletonBar(width: 220)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, screen.attention == nil ? 72 : 24)
+                .listRowBackground(Color.clear)
+                .accessibilityHidden(true)
+            }
+        }
+        ForEach(screen.sections) { section in
+            let column = LeadColumn(section)
+            Section {
+                ForEach(section.shownRows) { row in TabRowBars(row: row, column: column).asBars() }
+                if section.foldsRows { ShowAllRow(section: section, column: column).asBars() }
+            } header: {
+                SectionHeader(section: section).asBars()
+            } footer: {
+                if let footer = section.footer { Text(verbatim: footer).noHyphenation().asBars() }
+            }
+        }
     }
 }

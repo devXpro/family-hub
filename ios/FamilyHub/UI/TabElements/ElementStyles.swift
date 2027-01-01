@@ -60,7 +60,11 @@ private struct HubTintedButtonBody: View {
     let danger: Bool
     let fill: Bool
     let height: CGFloat
-    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.drawsBars) private var drawsBars
+
+    /// A button's place is grey, as a button that waits.
+    private var enabled: Bool { isEnabled && !drawsBars }
 
     var body: some View {
         configuration.label

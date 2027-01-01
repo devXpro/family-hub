@@ -56,10 +56,10 @@ final class ModuleTabModel {
 
     /// The rows' pages in memory, with their revs («Screen = one frame»): a tap opens a page that is already here.
     var pages: PageStore { source.pages }
-    /// The last shape of a page seen in each section: a cold page's skeleton is drawn in it.
-    var shapes: [String: PageShape] { source.shapes }
     /// A tap is opening a page: a second tap waits for it.
     @ObservationIgnored private var opening = false
+    /// The page a tap waited for in vain, and since when: it comes with its still bars.
+    @ObservationIgnored private var coldPage: (key: PageStore.Key, since: ContinuousClock.Instant)?
 
     private var isActing = false
 
@@ -145,11 +145,19 @@ final class ModuleTabModel {
     /// The row as the document has it, hashed: a page read for another version of the row is read again.
     func fingerprint(_ key: PageStore.Key) -> Int? { source.fingerprint(key) }
 
-    /// A page was shown: its section's skeleton takes its shape.
+    /// The still bars of a page of `section`.
+    func pageShape(_ section: String) -> TabPage { source.pageShape(section) }
+
+    /// When the person began to wait for a page that is not here.
+    func waitingSince(_ key: PageStore.Key) -> ContinuousClock.Instant? {
+        pages.entry(key) == nil && coldPage?.key == key ? coldPage?.since : nil
+    }
+
+    /// A page was shown: the next cold one of its section has its shape.
     func remember(_ page: TabPage, section: String) { source.remember(page, section: section) }
 
     /// The person tapped a row with a page: a page in memory opens at once, whole; otherwise its read starts and the
-    /// push waits for it up to 120 ms, and then goes with the row's header (the page draws its skeleton).
+    /// push waits for it, at most `ScreenTiming.pushHold`, and then goes with the row's header over the page's still bars.
     func openPage(_ row: TabScreen.Row, push: (RowPageRoute) -> Void) async {
         guard !opening else { return }
         opening = true
@@ -164,8 +172,10 @@ final class ModuleTabModel {
             return
         }
         Task { [pages, fingerprint = fingerprint(key)] in _ = try? await pages.load(key, fingerprint: fingerprint) }
-        // Whichever comes first: the page, or 120 ms (the read goes on; the page waits for it).
-        let deadline = ContinuousClock.now.advanced(by: ScreenTiming.pushHold)
+        // Whichever comes first: the page, or the deadline (the read goes on; the page waits for it).
+        let tapped = ContinuousClock.now
+        coldPage = (key, tapped)
+        let deadline = tapped.advanced(by: ScreenTiming.pushHold)
         repeat {
             try? await Task.sleep(for: .milliseconds(8))
         } while pages.entry(key) == nil && pages.isLoading(key) && ContinuousClock.now < deadline
@@ -402,6 +412,8 @@ final class ModuleTabModel {
 
     /// Opens a form of the module in a sheet, for the action that names it.
     func open(_ form: String, title: String, opener: TabActionRequest) {
+        // The tap before this one is still waiting for its sheet.
+        guard openForm == nil else { return }
         openForm = makeForm(form, title: title, opener: opener)
     }
 
