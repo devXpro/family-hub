@@ -253,7 +253,7 @@ struct SnapshotLaunchTests {
         let (document, api, me) = (try #require(hub.document), try #require(hub.api), try #require(hub.me))
         await hub.endSession(expired: false)
         let shell = hub.shell
-        fake.nextSignIn(as: me.person.id)
+        await fake.nextSignIn(as: me.person.id)
         let signedIn = try await fake.loginFinish(credential: Data())
         await app.model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: false)
         #expect(app.model.active === hub && hub.shell == shell, "the same page all the way")
