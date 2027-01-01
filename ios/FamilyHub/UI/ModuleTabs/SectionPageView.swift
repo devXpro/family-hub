@@ -23,7 +23,7 @@ struct SectionPageView: View {
         ""
         #endif
     }()
-    /// The search field has the focus: at once when the header's magnifier opened the page.
+    /// The search field has the focus. The field itself is in the bar from the first frame on.
     @State private var searching = false
 
     private var section: TabScreen.Section? { model.screen?.sections.first { $0.id == route.section } }
@@ -39,22 +39,19 @@ struct SectionPageView: View {
             .refreshable { await model.load(force: true) }
             .task {
                 guard route.focused else { return }
-                // Once the push has settled, or the field takes no focus.
+                // The keyboard comes once the push has settled: before that the field takes no focus.
                 try? await Task.sleep(for: .milliseconds(450))
                 searching = true
             }
     }
 
+    /// The tab's document is in memory, so the page is whole from its first frame; one list, whatever it holds.
     private var content: some View {
-        LoadingGate(isLoading: model.screen == nil) { loaded }
-    }
-
-    @ViewBuilder private var loaded: some View {
-        if let section {
-            let rows = section.rows(matching: query)
-            let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let column = LeadColumn(section)
-            List {
+        let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let rows = section?.rows(matching: query) ?? []
+        return List {
+            if let section {
+                let column = LeadColumn(section)
                 Section {
                     ForEach(rows) { row in
                         TabRowView(row: row, model: model, column: column)
@@ -68,23 +65,27 @@ struct SectionPageView: View {
                             .accessibilityIdentifier("sectionPage.found")
                     }
                 }
-            }
-            .listStyle(.insetGrouped)
-            // The card starts right under the search field, not a section header's height below it.
-            .contentMargins(.top, 6, for: .scrollContent)
-            .overlay {
-                if rows.isEmpty && filtering {
-                    ContentUnavailableView {
-                        Label { Text(L.Tabs.sectionNoMatches) } icon: { Image(systemName: "magnifyingglass") }
-                    }
+            } else if let error = model.loadError {
+                ErrorStateView(error: error) { Task { await model.load(force: true) } }
+                    .listRowBackground(Color.clear)
+            } else {
+                // The module's new document dropped the section.
+                ContentUnavailableView {
+                    Label { Text(L.Tabs.emptyTitle) } icon: { Image(systemName: "tray") }
                 }
-            }
-            .accessibilityIdentifier("sectionPage.\(section.id)")
-        } else {
-            // The module's new document dropped the section.
-            ContentUnavailableView {
-                Label { Text(L.Tabs.emptyTitle) } icon: { Image(systemName: "tray") }
+                .listRowBackground(Color.clear)
             }
         }
+        .listStyle(.insetGrouped)
+        // The card starts right under the search field, not a section header's height below it.
+        .contentMargins(.top, 6, for: .scrollContent)
+        .overlay {
+            if section != nil && rows.isEmpty && filtering {
+                ContentUnavailableView {
+                    Label { Text(L.Tabs.sectionNoMatches) } icon: { Image(systemName: "magnifyingglass") }
+                }
+            }
+        }
+        .accessibilityIdentifier("sectionPage.\(route.section)")
     }
 }

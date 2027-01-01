@@ -136,6 +136,30 @@ struct SnapshotStoreTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    @Test func ofAFileOfAnotherSchemaOnlyTheShapesStay() async throws {
+        let store = tempStore()
+        var old = HubSnapshot(origin: origin, personID: "per_alice")
+        old.setTab("x", language: "en", TabShapeTests.tab)
+        old.setPageShape("x", section: "logins", TabShapeTests.page.shape)
+        await store.write(old)
+        let url = store.fileURL(origin: origin, personID: "per_alice")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["schema"] = 1
+        // As the app before 1.5.0 wrote it: documents, no shapes.
+        var snapshot = try #require(json["snapshot"] as? [String: Any])
+        snapshot["tabShapes"] = nil
+        json["snapshot"] = snapshot
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+
+        await store.sweep(keeping: [(origin, "per_alice")])
+        let read = try #require(await store.read(origin: origin, personID: "per_alice"))
+        #expect(read.tabShape("x") == old.tab("x", language: "en")?.shape)
+        #expect(read.pageShapes == old.pageShapes)
+        #expect(read.tab("x", language: "en") == nil && read.document == nil && read.me == nil)
+        let disk = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        #expect(!disk.contains("Login") && !disk.contains("Bob"), "no word of it is left on disk")
+    }
+
     @Test(arguments: ["{\"schema\":1,\"snapshot\":{\"origin\":", "not json at all", "{\"schema\":1}", ""])
     func aDamagedFileIsDeletedAndIgnored(_ content: String) async throws {
         let store = tempStore()

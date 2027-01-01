@@ -49,16 +49,24 @@ struct ModuleScreenPage: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        WholeScreen(screen: .bar) { phase in
-            if phase != .whole {
-                List { if phase == .bars { TabBars() } }
-            } else if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
-                ModuleScreenContent(item: item, hub: hub, app: app)
-            } else {
-                ContentUnavailableView {
-                    Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
-                } description: {
-                    Text(L.error(.notFound))
+        // The tabs are known since the launch; a link that came before them waits with the tab bar's own read.
+        if let item = hub.moduleScreens?.first(where: { $0.id == id }) {
+            ModuleScreenContent(item: item, hub: hub, app: app)
+        } else {
+            WholeScreen(screen: .bar) { phase in
+                List {
+                    switch phase {
+                    case .blank: EmptyView()
+                    case .bars: TabBars(shape: hub.document(of: id).shape)
+                    case .whole:
+                        ContentUnavailableView {
+                            Label { Text(L.Services.notFoundTitle) } icon: { Image(systemName: "questionmark.square.dashed") }
+                        } description: {
+                            Text(L.error(.notFound))
+                        }
+                        .padding(.top, 48)
+                        .listRowBackground(Color.clear)
+                    }
                 }
             }
         }
@@ -88,8 +96,6 @@ private struct ModuleTabScreen: View {
     /// Pushed onto the Services stack, not the tab's own root: on screen while the Services tab is.
     var pushed = false
     @Environment(AppModel.self) private var app
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
 
     private var isSelected: Bool { app.tab == (pushed ? .services : .module(item.id)) }
 
@@ -104,19 +110,25 @@ private struct ModuleTabScreen: View {
         @Bindable var model = model
         // The title, the buttons and the rows come together (`ScreenPhase`).
         Gate(isWhole: model.screen != nil || model.loadError != nil,
-             isConfirmed: model.source.isConfirmed || model.loadError != nil) { phase in
-            let screen = phase == .whole ? model.screen : nil
+             isConfirmed: model.source.isConfirmed || model.loadError != nil,
+             waitingSince: model.source.waitingSince) { phase in
+            let isWhole = phase == .whole
+            let screen = isWhole ? model.screen : nil
+            let buttons = isWhole ? screen?.actions ?? [] : TabScreen(model.source.shape, label: "").actions
             content(phase)
                 .navigationTitle(Text(verbatim: screen?.title ?? item.label))
                 .toolbar {
-                    if let actions = screen?.actions, !actions.isEmpty {
+                    // The buttons have their places from the first frame on, each keeps its own (a button that comes into
+                    // the bar later is animated by the system whatever the screen does).
+                    if !buttons.isEmpty {
                         ToolbarItemGroup(placement: .primaryAction) {
-                            ForEach(actions) { action in
-                                DocumentActionButton(action: action, model: model)
+                            ForEach(Array(buttons.enumerated()), id: \.offset) { _, action in
+                                DocumentActionButton(action: action, model: model, isBar: !isWhole)
                             }
                         }
                     }
                 }
+                .onChange(of: isSelected && isWhole, initial: true) { _, shows in model.source.shows(model, shows) }
         }
             .navigationBarTitleDisplayMode(.large)
             .onChange(of: item.label) { _, label in model.label = label }
@@ -130,10 +142,7 @@ private struct ModuleTabScreen: View {
                 model.invalidate()
                 if isSelected { model.readAfterEvent() }
             }
-            .onChange(of: isSelected, initial: true) {
-                model.source.isShown = isSelected
-                if !isSelected { model.cancelFollowUps() }
-            }
+            .onChange(of: isSelected) { if !isSelected { model.cancelFollowUps() } }
             .onDisappear { model.cancelFollowUps() }
             .errorAlert($model.error)
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
@@ -146,13 +155,12 @@ private struct ModuleTabScreen: View {
             }
             .navigationDestination(for: RowPageRoute.self) { route in RowPageView(route: route, list: model) }
             .navigationDestination(for: SectionPageRoute.self) { route in SectionPageView(route: route, model: model) }
-            .sheet(item: $model.openForm, onDismiss: {
-                // A form closed, sent or not: read the document again, and twice more shortly after (the module may
-                // change it a moment later).
+            .formSheet($model.openForm, closed: { wasSent in
+                // A form was sent: read the document again, and twice more shortly after (the module may change it a
+                // moment later). A form closed unsent changed nothing.
+                guard wasSent else { return }
                 if isSelected { model.readAfterEvent() } else { model.invalidate() }
-            }) { form in
-                ModuleFormSheet(form: form) { outcome in await model.finish(outcome) }
-            }
+            }, finish: { await model.finish($0) })
             // A document export action's checklist; how an export ended, when it is more than a toast (a row's page
             // shows it from here too, as the link's question).
             .sheet(item: $model.exportList, onDismiss: { model.exportSheetClosed() }) { list in
@@ -176,12 +184,7 @@ private struct ModuleTabScreen: View {
         guard isSelected else { return }
         await model.load()
         let seconds = model.refreshAfter
-        guard seconds > 0 else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, scenePhase == .active else { continue }
-            await model.load(force: true)
-        }
+        if seconds > 0 { await pace(every: .seconds(seconds)) { await model.load(force: true) } }
     }
 
     /// One list in every phase: what is in it changes, the list stays.
@@ -190,7 +193,7 @@ private struct ModuleTabScreen: View {
             List {
                 switch phase {
                 case .blank: EmptyView()
-                case .bars: TabBars()
+                case .bars: TabBars(shape: model.source.shape)
                 case .whole: loaded
                 }
             }
@@ -249,29 +252,44 @@ private struct ModuleTabScreen: View {
     }
 }
 
+extension TabAction.Kind {
+    /// The live session of a tap on its way to the viewer (`AppModel.openingLive`): the tapped control spins in place.
+    func opens(_ target: LiveTarget?) -> Bool {
+        if case .live(let session) = self { session == target?.session } else { false }
+    }
+}
+
 /// One of the document's own actions, a button in the header: its form, or its question first, or sent at once. The
 /// question comes from the button itself, so that its popover points at it.
 private struct DocumentActionButton: View {
     let action: TabScreen.Action
     let model: ModuleTabModel
+    /// The button's place, before the document.
+    var isBar = false
+    @Environment(AppModel.self) private var app
 
-    private var asks: Bool { model.confirmingDocument?.id == action.id }
+    private var opens: Bool { action.kind?.opens(app.openingLive) == true }
+    private var asks: Bool { !isBar && model.confirmingDocument?.id == action.id }
 
     var body: some View {
         Button(role: action.isDestructive ? .destructive : nil) {
             model.chooseDocument(action)
         } label: {
             // An action with an icon is a round icon button (its title is what VoiceOver says); without, its title.
-            if let symbol = action.symbol {
+            if isBar {
+                SkeletonBar(width: action.symbol == nil ? 52 : 18, height: action.symbol == nil ? 12 : 18)
+            } else if let symbol = action.symbol {
                 // The glyph is the label colour on the glass circle; only a sheet's enabled ✓ uses the accent.
                 Image(systemName: symbol)
                     .foregroundStyle(Color(.label))
+                    .spins(opens)
                     .accessibilityLabel(Text(verbatim: action.title))
             } else {
-                Text(verbatim: action.title)
+                Text(verbatim: action.title).spins(opens)
             }
         }
         .disabled(action.isHeld)
+        .accessibilityHidden(isBar)
         .accessibilityIdentifier("docAction.\(action.id)")
         .question(isPresented: Binding(get: { asks }, set: { if !$0, asks { model.confirmingDocument = nil } })) {
             Question(message: action.confirm ?? "", action: action.title, destructive: action.isDestructive) {
@@ -316,6 +334,12 @@ struct TabRowView: View {
     let model: ModuleTabModel
     let column: LeadColumn?
     @Environment(\.openScreen) private var openScreen
+    @Environment(AppModel.self) private var app
+
+    /// The live session of one of its actions is on its way: its «⋯» spins, without one its tile.
+    private var opensLive: Bool {
+        app.openingLive != nil && row.actions.contains { $0.kind?.opens(app.openingLive) == true }
+    }
 
     /// The question up is about this row.
     private var asks: Bool {
@@ -343,7 +367,9 @@ struct TabRowView: View {
     private var key: String { "\(row.section).\(row.id)" }
 
     private var look: some View {
-        WholePointHeight { RowContent(row: row, column: column) }
+        RowLook(row: row, column: column, spins: opensLive && !row.showsMore)
+            // The list may move around it (an action's answer): its own words change at once, never through an ellipsis.
+            .transaction(value: row) { $0.animation = nil }
             .accessibilityIdentifier("row.\(key)")
     }
 
@@ -391,7 +417,7 @@ struct TabRowView: View {
             // pass that measures the text, so the «⋯» never moves in a second one.
             RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 content
-                RowMoreMenu(row: row, model: model)
+                RowMoreMenu(row: row, model: model, spins: opensLive)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -482,6 +508,7 @@ struct TitledRowActions: View {
 private struct RowMoreMenu: View {
     let row: TabScreen.Row
     let model: ModuleTabModel
+    let spins: Bool
 
     private var key: String { "\(row.section).\(row.id)" }
 
@@ -492,6 +519,7 @@ private struct RowMoreMenu: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Color.label2)
+                .spins(spins)
                 // The glyph stops growing at the first accessibility size: the 44 pt target is enough there.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(minWidth: 44, minHeight: 44)
@@ -505,6 +533,24 @@ private struct RowMoreMenu: View {
     }
 }
 
+/// A row's place before it is known (`TabBars`), with the room of its «⋯».
+struct TabRowBars: View {
+    /// A row of stand-ins.
+    let row: TabScreen.Row
+    let column: LeadColumn?
+
+    var body: some View {
+        if row.showsMore {
+            RowWithMore(threeLines: RowGrid.threeLines, titleLine: RowGrid.titleLine) {
+                RowLook(row: row, column: column)
+                Color.clear.frame(width: 44, height: 44).padding(.trailing, -12)
+            }
+        } else {
+            RowLook(row: row, column: column)
+        }
+    }
+}
+
 /// «Show all (N)» under a folded section's first rows: the body label lined up with the titles, the grey chevron, and
 /// the section's own page behind it.
 struct ShowAllRow: View {
@@ -512,6 +558,7 @@ struct ShowAllRow: View {
     let column: LeadColumn?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @Environment(\.drawsBars) private var drawsBars
 
     var body: some View {
         NavigationLink(value: SectionPageRoute(section: section.id)) {
@@ -526,8 +573,18 @@ struct ShowAllRow: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
         }
+        .navigationLinkIndicatorVisibility(drawsBars ? .hidden : .automatic)
         .accessibilityIdentifier("showAll.\(section.id)")
     }
+}
+
+/// What a row draws: its content at a whole point's height.
+private struct RowLook: View {
+    let row: TabScreen.Row
+    let column: LeadColumn?
+    var spins = false
+
+    var body: some View { WholePointHeight { RowContent(row: row, column: column, spins: spins) } }
 }
 
 /// Its content, with the height rounded up to a whole point. A row of two text lines has a fractional height, and the
@@ -622,7 +679,10 @@ extension VerticalAlignment {
 struct RowContent: View {
     let row: TabScreen.Row
     let column: LeadColumn?
+    /// A spinner in the tile's place.
+    var spins = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.drawsBars) private var drawsBars
     @ScaledMetric(relativeTo: .body) private var threeLines: CGFloat = RowGrid.threeLines
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -641,6 +701,7 @@ struct RowContent: View {
         AdaptiveHStack(alignment: .rowLead, spacing: 12) {
             if let column, row.lead != nil || row.emoji != nil || !typeSize.isAccessibilitySize {
                 RowLead(lead: row.lead, emoji: row.emoji, rowID: row.id, column: column)
+                    .spins(spins)
                     // Stacked above the title (accessibility sizes), the tile gets 8 pt more room under the card's top
                     // edge.
                     .padding(.top, typeSize.isAccessibilitySize ? 8 : 0)
@@ -666,6 +727,7 @@ struct RowContent: View {
                 Image(systemName: "arrow.up.forward")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
+                    .opacity(drawsBars ? 0 : 1)
                     .alignmentGuide(.rowLead) { $0[VerticalAlignment.center] }
                     .accessibilityHidden(true)
             }
@@ -733,6 +795,7 @@ struct RowContent: View {
 struct TabBadgeView: View {
     let badge: TabScreen.Badge
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.drawsBars) private var drawsBars
 
     var body: some View {
         Text(verbatim: badge.text)
@@ -741,7 +804,7 @@ struct TabBadgeView: View {
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .padding(.horizontal, 7)
             .padding(.vertical, 1.5)
-            .background(badge.tone.fill, in: typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 9)) : AnyShape(Capsule()))
+            .background(drawsBars ? Color.clear : badge.tone.fill, in: typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 9)) : AnyShape(Capsule()))
             .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
     }
 }

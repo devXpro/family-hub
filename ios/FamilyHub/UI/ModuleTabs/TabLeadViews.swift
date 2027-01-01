@@ -72,11 +72,16 @@ struct RowLead: View {
     let rowID: String
     let column: LeadColumn
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @Environment(\.drawsBars) private var drawsBars
 
     var body: some View {
         let side = column.side * scale.tileFactor
         Group {
-            if let lead {
+            if drawsBars, lead != nil || emoji != nil {
+                let side = (lead == nil ? 42 : 30) * scale.tileFactor
+                RoundedRectangle(cornerRadius: side / 4, style: .continuous).fill(Color(.systemFill))
+                    .frame(width: side, height: side)
+            } else if let lead {
                 LeadTile(lead: lead, rowID: rowID, side: 30 * scale.tileFactor)
             } else if let emoji {
                 Text(verbatim: emoji)
