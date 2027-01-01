@@ -2,12 +2,14 @@ import HubKit
 import SwiftUI
 
 /// The pending banner over the tabs (docs/PUSH.md, "Session routes"): the newest open confirmation waiting for the
-/// person on the active hub, its service and title; a tap opens its sheet. Read when the tabs show, every 20 s while
-/// the app is in front, when the hub answers again and after a sheet closes.
+/// person on the active hub, its service and title; a tap opens its sheet, with a spinner in the chevron's place while it
+/// is read. Read with the launch, before the tabs are drawn, then every 20 s while the app is in front, when the hub
+/// answers again and after a sheet closes.
 struct ConfirmBanner: View {
     @Environment(AppModel.self) private var model
     @Environment(ActiveHub.self) private var hub
-    @Environment(\.scenePhase) private var scenePhase
+    /// The request that was tapped is on its way.
+    @State private var opening = false
 
     var body: some View {
         let confirms = model.push.confirms
@@ -37,6 +39,8 @@ struct ConfirmBanner: View {
                                 .background(Capsule().fill(Color.accentColor.opacity(0.15)))
                         }
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            .spins(opening)
+                            .controlSize(.small)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -50,13 +54,7 @@ struct ConfirmBanner: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .calmAnimation(.smooth(duration: 0.3), value: pending.first?.id)
-        .task(id: hub.origin) {
-            while !Task.isCancelled {
-                if scenePhase == .active { await confirms.refreshPending(hub) }
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
+        .task(id: hub.origin) { await pace(every: .seconds(20)) { await confirms.refreshPending(hub) } }
         .onHubRefresh { await confirms.refreshPending(hub) }
         .onChange(of: confirms.sheet == nil) { _, closed in
             if closed { Task { await confirms.refreshPending(hub) } }
@@ -64,6 +62,9 @@ struct ConfirmBanner: View {
     }
 
     private func open(_ pending: PendingConfirm) async {
+        guard !opening else { return }
+        opening = true
+        defer { opening = false }
         let confirms = model.push.confirms
         await confirms.open(pending, on: hub, device: confirms.entry(for: hub)?.deviceID)
     }
@@ -163,15 +164,17 @@ struct ConfirmSettingsSection: View {
 struct TrustedReceiversView: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var model
-    @State private var pins: [ReceiverPin] = []
     @State private var forgetting: ReceiverPin?
+    /// Grows with a change of the pins: they are read again (from the Keychain, in the frame that draws them).
+    @State private var version = 0
 
     var body: some View {
+        let pins = version >= 0 ? model.push.confirms.pins(hub.origin) : []
         List {
             if pins.isEmpty {
                 Section { Text(L.Confirm.receiversNone).foregroundStyle(.secondary) }
             }
-            ForEach(modules, id: \.self) { module in
+            ForEach(modules(pins), id: \.self) { module in
                 Section {
                     ForEach(pins.filter { $0.module == module }) { pin in
                         VStack(alignment: .leading, spacing: 4) {
@@ -196,12 +199,13 @@ struct TrustedReceiversView: View {
         }
         .navigationTitle(Text(L.Confirm.receivers))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { pins = model.push.confirms.pins(hub.origin) }
         .confirmationDialog(Text(L.Confirm.forgetConfirm(forgetting?.name ?? "")), isPresented: forgettingShown,
                             titleVisibility: .visible, presenting: forgetting) { pin in
             Button(role: .destructive) {
-                model.push.confirms.forget(pin)
-                pins = model.push.confirms.pins(hub.origin)
+                withAnimation(.calmChange) {
+                    model.push.confirms.forget(pin)
+                    version += 1
+                }
             } label: {
                 Text(L.Confirm.forget)
             }
@@ -210,13 +214,13 @@ struct TrustedReceiversView: View {
         }
     }
 
-    private var modules: [String] {
+    private func modules(_ pins: [ReceiverPin]) -> [String] {
         var seen = Set<String>()
         return pins.map(\.module).filter { seen.insert($0).inserted }
     }
 
     private func name(of module: String) -> String {
-        hub.snapshot?.account?.modules.first { $0.id == module }?.name ?? module
+        hub.data[.account]?.modules.first { $0.id == module }?.name ?? module
     }
 
     private var forgettingShown: Binding<Bool> {

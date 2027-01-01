@@ -97,7 +97,7 @@ struct TabElementsAppTests {
         let (app, model, _) = try await ready(.handoff, live: true)
         model.chooseAttention()
         for _ in 0..<50 where app.model.live == nil { try? await Task.sleep(for: .milliseconds(20)) }
-        #expect(app.model.live?.module == "school" && app.model.live?.session == FakeHub.elementsLive)
+        #expect(app.model.live?.target.module == "school" && app.model.live?.target.session == FakeHub.elementsLive)
 
         let (oldApp, oldModel, _) = try await ready(.handoff, live: false)
         oldModel.chooseAttention()
@@ -108,7 +108,7 @@ struct TabElementsAppTests {
     @Test func anActionsAnswerWithALiveSessionOpensItInsteadOfTheToast() async throws {
         let (app, model, _) = try await ready(.running)
         await model.perform(.document("screen"))
-        #expect(app.model.live?.session == FakeHub.elementsLive)
+        #expect(app.model.live?.target.session == FakeHub.elementsLive)
         #expect(app.model.toast == nil)
     }
 

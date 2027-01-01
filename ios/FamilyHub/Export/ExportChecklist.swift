@@ -3,7 +3,8 @@ import SwiftUI
 
 // The checklist of a document export action: the module's logins as a plain native list with a checkmark each
 // (titles, subtitles), "Select all" in the bar, at most 50 ticked, and the move button pinned at the bottom. Nothing
-// secret is on it: the logins are opened only after the move's one Face ID.
+// secret is on it: the logins are opened only after the move's one Face ID. Until the list is here: still bars in its
+// shape, and the button that waits.
 
 struct ExportChecklistSheet: View {
     let model: ExportChecklistModel
@@ -13,50 +14,53 @@ struct ExportChecklistSheet: View {
 
     var body: some View {
         NavigationStack {
-            content
-                .navigationTitle(Text(verbatim: model.title))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: { Text(L.cancel) }
-                            .accessibilityIdentifier("export.cancel")
-                    }
-                    if model.phase != .loading, !model.items.isEmpty {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button { model.toggleAll() } label: {
-                                Text(model.allTicked ? L.Export.deselectAll : L.Export.selectAll)
+            Gate(isWhole: model.phase != .loading) { phase in
+                list(phase)
+                    .toolbar {
+                        if phase == .whole, !model.items.isEmpty {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button { model.toggleAll() } label: {
+                                    Text(model.allTicked ? L.Export.deselectAll : L.Export.selectAll)
+                                }
+                                .disabled(model.phase == .moving)
+                                .accessibilityIdentifier("export.all")
                             }
-                            .disabled(model.phase == .moving)
-                            .accessibilityIdentifier("export.all")
                         }
                     }
+            }
+            .navigationTitle(Text(verbatim: model.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Text(L.cancel) }
+                        .accessibilityIdentifier("export.cancel")
                 }
+            }
         }
         .interactiveDismissDisabled(model.phase == .moving)
     }
 
-    @ViewBuilder private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .ready, .moving:
-            if model.items.isEmpty {
-                ContentUnavailableView { Text(L.Export.empty) }
-            } else {
-                list
-            }
-        }
-    }
-
-    private var list: some View {
+    private func list(_ phase: ScreenPhase) -> some View {
         List {
-            Section {
-                ForEach(model.items) { item in
-                    ExportChecklistRow(item: item, ticked: model.isTicked(item.id)) { model.toggle(item.id) }
-                        .disabled(model.phase == .moving)
+            switch phase {
+            case .blank:
+                EmptyView()
+            case .bars:
+                Section { BarRows(count: 6, tile: 22, lines: 2) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(L.loading))
+            case .whole where model.items.isEmpty:
+                ContentUnavailableView { Text(L.Export.empty) }
+                    .listRowBackground(Color.clear)
+            case .whole:
+                Section {
+                    ForEach(model.items) { item in
+                        ExportChecklistRow(item: item, ticked: model.isTicked(item.id)) { model.toggle(item.id) }
+                            .disabled(model.phase == .moving)
+                    }
+                } footer: {
+                    Text(L.Export.limit(TabExportRequest.maxIDs))
                 }
-            } footer: {
-                Text(L.Export.limit(TabExportRequest.maxIDs))
             }
         }
         .listStyle(.insetGrouped)
@@ -64,21 +68,19 @@ struct ExportChecklistSheet: View {
             Button {
                 Task { await move(model.tickedIDs) }
             } label: {
-                Group {
-                    if model.phase == .moving {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text(L.Export.move(model.ticked.count)).font(.headline)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 30)
-                .onAccent()
+                Text(L.Export.move(model.ticked.count)).font(.headline)
+                    .spins(model.phase == .moving)
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .onAccent()
             }
             .accentFilledButton()
             .controlSize(.large)
             .disabled(model.ticked.isEmpty || model.phase == .moving)
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
+            // The button waits with the bars; an empty list has nothing to move.
+            .opacity(phase == .blank || (phase == .whole && model.items.isEmpty) ? 0 : 1)
             .accessibilityIdentifier("export.move")
         }
     }

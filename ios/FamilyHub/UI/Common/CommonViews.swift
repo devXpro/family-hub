@@ -257,14 +257,12 @@ private struct ClosesOnLink: ViewModifier {
 
 // MARK: The onboarding's parts
 
-/// The app's icon in a soft glow (IA `Halo`): springs in, or fades with Reduce Motion.
+/// The app's icon in a soft glow (IA `Halo`), there with its text.
 struct HaloIcon: View {
     var size: CGFloat = 88
     var symbol: String?
     var tint: Color = .accentColor
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @State private var shown = false
 
     /// The web's `--halo-mix`: 34 % in the dark theme, 22 % in the light one.
     private var haloMix: Double { colorScheme == .dark ? 0.34 : 0.22 }
@@ -290,13 +288,6 @@ struct HaloIcon: View {
             }
         }
         .frame(height: size * 1.6)
-        .scaleEffect(shown || reduceMotion ? 1 : 0.6)
-        .opacity(shown ? 1 : 0)
-        .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.5, dampingFraction: 0.7)) {
-                shown = true
-            }
-        }
         .accessibilityHidden(true)
     }
 }
@@ -331,7 +322,14 @@ struct HubAddressLine: View {
     }
 }
 
-/// The filled button at the bottom of an onboarding screen.
+extension View {
+    /// A spinner in this view's own place while `on`: the control it is in keeps its size.
+    func spins(_ on: Bool) -> some View {
+        opacity(on ? 0 : 1).overlay { if on { ProgressView() } }
+    }
+}
+
+/// The filled button at the bottom of an onboarding screen. Busy, its symbol (without one, its words) spins in place.
 struct PrimaryButton: View {
     let title: LocalizedStringResource
     var symbol: String?
@@ -341,12 +339,8 @@ struct PrimaryButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if busy {
-                    ProgressView()
-                } else if let symbol {
-                    Image(systemName: symbol)
-                }
-                Text(title)
+                if let symbol { Image(systemName: symbol).spins(busy) }
+                Text(title).spins(busy && symbol == nil)
             }
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 30)
@@ -377,8 +371,14 @@ struct ProgressDots: View {
     }
 }
 
-/// An onboarding screen's column: the content centred, the buttons in a bar above the safe area.
+/// An onboarding screen's column: the content centred, the buttons in a bar above the safe area. Nothing that comes
+/// later moves the content: a note lies over it, above the buttons, and a page with a text field starts at the top,
+/// where the keyboard does not reach.
 struct OnboardingPage<Content: View, Buttons: View>: View {
+    /// What went wrong, or what the person did; nil: nothing to say.
+    var note: OnboardingNote?
+    /// The page has a text field.
+    var types = false
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -408,9 +408,13 @@ struct OnboardingPage<Content: View, Buttons: View>: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .defaultScrollAnchor(.center)
+            .defaultScrollAnchor(types ? .top : .center)
             .safeAreaInset(edge: .bottom) {
                 buttonColumn
+                    .overlay(alignment: .top) {
+                        // Its end 12 pt above the buttons, whatever its height.
+                        if let note { note.padding(.horizontal, 24).alignmentGuide(.top) { $0[.bottom] + 12 } }
+                    }
                     .padding(.bottom, 8)
             }
         }
@@ -418,10 +422,28 @@ struct OnboardingPage<Content: View, Buttons: View>: View {
 
     private var buttonColumn: some View {
         VStack(spacing: 12) {
+            // The buttons scroll with the content here: the note has a row of its own.
+            if typeSize.isAccessibilitySize, let note { note }
             buttons
         }
         .frame(maxWidth: 420)
         .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : 24)
+    }
+}
+
+/// A short line over an onboarding's buttons, on the page's own colour where it lies over the text.
+struct OnboardingNote: View {
+    let text: LocalizedStringResource
+    var isError = true
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(isError ? Color.dangerText : Color.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .background(Color(.systemBackground), in: .rect(cornerRadius: 8))
     }
 }
 

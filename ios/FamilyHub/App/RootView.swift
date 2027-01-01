@@ -48,9 +48,9 @@ struct RootView: View {
                 .overlay { ToastOverlay().environment(model) }
         }
         // The screen viewer of a module's live session (UI/Live, `openLive`): on its own hub only.
-        .fullScreenCover(item: $model.live) { target in
-            if let hub = model.active, hub.origin == target.origin {
-                LiveViewer(target: target, hub: hub)
+        .fullScreenCover(item: $model.live) { live in
+            if let hub = model.active, hub.origin == live.target.origin {
+                LiveViewer(model: live, hub: hub)
                     .environment(model)
                     // A confirmation tapped while the screen shows opens over it (the root cannot present now).
                     .sheet(item: Binding(get: { model.push.confirms.sheet },
@@ -60,7 +60,7 @@ struct RootView: View {
             }
         }
         .onChange(of: model.active?.origin) { _, origin in
-            if let live = model.live, live.origin != origin { model.live = nil }
+            if let live = model.live, live.target.origin != origin { model.live = nil }
         }
         .onChange(of: model.linkEpoch) { model.live = nil }
     }
@@ -153,20 +153,25 @@ private struct OpeningBars: View {
 struct ActiveSignInView: View {
     let hub: ActiveHub
     @Environment(AppModel.self) private var model
-    @State private var flow: SignInFlow?
+    @State private var made = Made()
 
-    var body: some View {
-        NavigationStack {
-            if let flow {
-                SignInView(flow: flow)
-            }
-        }
-        .onAppear {
-            guard flow == nil else { return }
+    /// The flow, made once by the first frame that draws it.
+    @MainActor
+    private final class Made {
+        private var flow: SignInFlow?
+
+        func flow(_ hub: ActiveHub, _ model: AppModel) -> SignInFlow {
+            if let flow { return flow }
             let fresh = SignInFlow(origin: hub.origin, hub: hub, model: model)
             flow = fresh
-            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
-            Task { await fresh.start() }
+            return fresh
         }
+    }
+
+    var body: some View {
+        let flow = made.flow(hub, model)
+        NavigationStack { SignInView(flow: flow) }
+            // Discovery when the hub's document came from the snapshot only (else the flow is ready at once).
+            .onAppear { Task { await flow.start() } }
     }
 }

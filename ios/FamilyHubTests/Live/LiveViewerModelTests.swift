@@ -404,14 +404,14 @@ struct LiveViewerModelTests {
         #expect(await eventually { model.phase == .reconnecting })
         #expect(model.restart == .memory)
         #expect(await eventually { opener.attempts == 2 })
-        opener.last?.emitMeta()
+        opener.last?.emitMeta(state: nil)
         #expect(await eventually { model.phase == .live })
         #expect(model.restart == .memory)
         model.enterBackground()
         #expect(model.restart == .memory)
         model.enterForeground()
         #expect(await eventually { opener.attempts == 3 })
-        opener.last?.emitMeta()
+        opener.last?.emitMeta(state: nil)
         #expect(await eventually { model.phase == .live })
         #expect(model.restart == .memory)
     }
@@ -432,22 +432,23 @@ struct LiveViewerModelTests {
         #expect(model.phase == .live)
     }
 
-    /// Nothing shows once over: the end clears the line, whatever ended it.
-    @Test func anEndClearsTheRestart() async throws {
+    /// The end moves nothing, whatever ended it: the bar keeps the line's room (it is drawn empty once over), and the
+    /// module's own `ended` is no «state without the reason».
+    @Test func anEndKeepsTheRestartsRoom() async throws {
         let (model, _, line) = try await liveScreen()
         line.emitState("live", reason: "memory")
         #expect(await eventually { model.restart == .memory })
-        line.close(code: LiveClose.ended)
+        line.emitState("ended")
         #expect(await eventually { model.phase == .over(.ended) })
-        #expect(model.restart == nil)
+        #expect(model.restart == .memory && LiveBottomBar.shows(model))
 
         let (other, _, second) = try await liveScreen()
         second.emitState("live", reason: "crash")
         #expect(await eventually { other.restart == .crash && other.acceptsInput })
-        // A control screen's «Готово»: the done card at once, no line.
+        // A control screen's «Готово»: the done card at once.
         other.done()
         #expect(other.phase == .over(.done))
-        #expect(other.restart == nil)
+        #expect(other.restart == .crash && LiveBottomBar.shows(other))
     }
 
     // MARK: The input

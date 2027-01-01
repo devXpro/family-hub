@@ -17,8 +17,7 @@ struct LiveWatchModelTests {
         #expect(await eventually { opener.last != nil })
         let line = try #require(opener.last)
         line.emit(.message(.session(title: "")))
-        line.emitMeta()
-        line.emitState("watching")
+        line.emitMeta(state: "watching")
         #expect(await eventually { model.watching })
         return (model, opener, line)
     }
@@ -148,13 +147,14 @@ struct LiveWatchModelTests {
         model.start()
         #expect(await eventually { opener.last != nil })
         let line = try #require(opener.last)
-        line.emitMeta()
+        line.emitMeta(state: nil)
         line.emitState("live", reason: "handoff")
         #expect(await eventually { model.acceptsInput })
         #expect(model.controlLine == .handoff)
         model.done()
         #expect(model.phase == .over(.done))
-        #expect(model.controlLine == nil)
+        // The bar keeps what it said, drawn empty: the end moves nothing.
+        #expect(model.controlLine == .handoff && LiveBottomBar.shows(model))
         #expect(await eventually { line.closed })
     }
 
@@ -166,7 +166,6 @@ struct LiveWatchModelTests {
         #expect(await eventually { opener.last != nil })
         let line = try #require(opener.last)
         line.emitMeta()
-        line.emitState("live")
         #expect(await eventually { model.acceptsInput })
         #expect(model.controlLine == nil)
         #expect(!model.watchScreen)
@@ -206,7 +205,7 @@ struct LiveWatchModelTests {
         #expect(!model.canTake)
         #expect(await eventually { opener.attempts == 2 })
         let second = try #require(opener.last)
-        second.emitMeta()
+        second.emitMeta(state: "watching")
         #expect(await eventually { model.phase == .live })
         // The new line: the old request may be lost, so the button is usable again; still view-only.
         #expect(model.watching)

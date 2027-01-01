@@ -11,10 +11,14 @@ enum OrientationLock {
     /// The orientations the app's windows may take now.
     static var mask: UIInterfaceOrientationMask { allowsLandscape ? [.portrait, .landscape] : .portrait }
 
+    /// The viewer is about to show: it comes up the way the phone is held. The windows are not told yet, so the screen
+    /// under it does not turn first.
+    static func expectLandscape() { allowsLandscape = true }
+
     /// The viewer shows (`true`) or closes (`false`): the windows learn the new set, and on close they turn back to
     /// portrait.
     static func allowLandscape(_ allow: Bool) {
-        guard allowsLandscape != allow else { return }
+        guard allow || allowsLandscape else { return }
         allowsLandscape = allow
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {

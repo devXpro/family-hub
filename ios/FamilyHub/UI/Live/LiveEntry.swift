@@ -1,5 +1,5 @@
-import Foundation
 import HubKit
+import UIKit
 
 // The one way into the screen viewer (UI0 §1.2, §2.3): a push with `live`, a tab's `live` action and
 // `TabActionResult.live` all call `AppModel.openLive`. The viewer opens only on a hub whose discovery says `live`;
@@ -7,7 +7,12 @@ import HubKit
 // words that asked for the screen come from the hub itself once the viewer connects (its `session` message).
 
 extension AppModel {
-    /// Opens a live session of a module of the active hub: the native viewer over the app, or the module's tab.
+    /// How long a tap holds the old screen for the viewer's first picture.
+    private static let liveHold: Duration = .milliseconds(300)
+
+    /// Opens a live session of a module of the active hub: the native viewer over the app, or the module's tab. The line
+    /// is opened at once (never before the tap: a new viewer closes the session's old one); the screen under it stays
+    /// for its first picture, at most `liveHold`, and `openingLive` says which control waits.
     ///
     /// - Parameters:
     ///   - module: the module whose session it is (the tab's own module; a push's `module`).
@@ -19,6 +24,13 @@ extension AppModel {
             openModule(module)
             return
         }
+        let target = LiveTarget(origin: hub.origin, module: module, session: session, moduleName: moduleName)
+        // It shows, or opens, already: a second line would close the first.
+        guard live?.id != target.id, openingLive?.id != target.id else { return }
+        openingLive = target
+        defer { if openingLive?.id == target.id { openingLive = nil } }
+        let since = ContinuousClock.now
+        let links = linkEpoch
         // A push may launch the app: the hub in use first (else its tab, which shows the hub's own state), then its
         // discovery (a snapshot's document is never trusted for it).
         do {
@@ -32,6 +44,24 @@ extension AppModel {
             openModule(module)
             return
         }
-        live = LiveTarget(origin: hub.origin, module: module, session: session, moduleName: moduleName)
+        let viewer = LiveViewerModel(target: target, opener: ActiveHubLiveOpener(hub: hub))
+        viewer.hello = Self.hello
+        viewer.start()
+        await viewer.untilShown(atMost: Self.liveHold - since.duration(to: .now))
+        // Another screen, hub or link meanwhile: the person went on.
+        guard active === hub, openingLive?.id == target.id, linkEpoch == links, !viewer.closes else {
+            viewer.stop()
+            return
+        }
+        OrientationLock.expectLandscape()
+        live = viewer
+    }
+
+    /// The viewer's size before it is there: the window's, as it will fill it.
+    private static var hello: LiveInput? {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
+        else { return nil }
+        let size = window.bounds.inset(by: window.safeAreaInsets).size
+        return .hello(width: Int(size.width), height: Int(size.height), scale: Double(window.traitCollection.displayScale))
     }
 }

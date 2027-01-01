@@ -60,6 +60,7 @@ final class WatchAppModel {
         self.registration = registration
         self.defaults = defaults
         lastCall = WatchCalls.lastCall(in: defaults)
+        notificationsOff = WatchCalls.alertsOff(in: defaults)
         #if DEBUG
         if WatchDemo.on { lastCall = WatchDemo.lastCall() }
         #endif
@@ -84,7 +85,10 @@ final class WatchAppModel {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
             status = await center.notificationSettings().authorizationStatus
         }
-        notificationsOff = registration.alertsWanted && status == .denied
+        let off = registration.alertsWanted && status == .denied
+        guard off != notificationsOff else { return }
+        notificationsOff = off
+        WatchCalls.save(alertsOff: off, in: defaults)
     }
 }
 

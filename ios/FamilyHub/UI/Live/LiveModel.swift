@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import HubKit
 import Observation
+import SwiftUI
 
 // The native screen viewer's state (mockups FORKS.md, Part L; docs/CONTRACT.md, "Live sessions"): one viewer WebSocket
 // of a module's live session at a time, its frames decoded off the main thread (the newest wins), the person's taps,
@@ -11,6 +12,8 @@ import Observation
 // mode): no input goes until the person takes control («Взять управление», `take`), and on a screen that started so,
 // «Готово» hands the page back and the viewer stays open in watch. In control, the module's `focus` raises the phone's
 // keyboard (JOY part 2): each character goes live as `text`, Backspace, Enter and Tab as `key`.
+// «Screen = one frame»: what a line says first (`session`, `meta`, `state`, a picture) waits as one `Arrival` and is
+// shown in one turn, the first time and after every reconnect.
 
 /// What the viewer opens: a module's live session on a hub.
 struct LiveTarget: Identifiable, Hashable {
@@ -51,9 +54,9 @@ enum LiveEnd: Equatable {
 
 /// Where the viewer is.
 enum LivePhase: Equatable {
-    /// Before this viewer's first `meta`: «Подключение…» in the frame's box.
+    /// Nothing of the screen is shown yet: still bars in its last shape (`LiveShape`).
     case connecting
-    /// `meta` came: frames flow, input goes.
+    /// The screen is shown (`Arrival`): frames flow, input goes.
     case live
     /// The line went (no network, the hub restarting, the app in the background): the last picture stays, input waits,
     /// and the viewer connects again by itself.
@@ -240,6 +243,13 @@ struct ActiveHubLiveOpener: LiveOpener {
     }
 }
 
+extension LiveSize {
+    /// The picture has this size's shape (a module may send it smaller than the page).
+    func fits(_ image: CGImage) -> Bool {
+        abs(Double(image.width) / Double(max(image.height, 1)) / aspect - 1) < 0.02
+    }
+}
+
 extension ActiveHub {
     /// Returns once the hub is in use; throws `CancellationError` when it shows sign-in or a stop instead, and
     /// `unreachable` while it does not answer (the viewer tries again).
@@ -256,10 +266,38 @@ extension ActiveHub {
     }
 }
 
+/// The shape a module's screen had when it was last opened on this iPhone: what the still bars are drawn in. Sizes and a
+/// kind only, never an address or a word.
+struct LiveShape: Codable, Equatable {
+    /// What the bottom bar had.
+    enum Bar: String, Codable { case none, words, watching }
+
+    let width: Int
+    let height: Int
+    let bar: Bar
+
+    var size: LiveSize { LiveSize(width: width, height: height) }
+
+    static func key(_ module: String) -> String { "fh.live.shape.\(module)" }
+
+    static func last(of module: String, in defaults: UserDefaults) -> LiveShape? {
+        defaults.data(forKey: key(module)).flatMap { try? JSONDecoder().decode(LiveShape.self, from: $0) }
+    }
+
+    func keep(for module: String, in defaults: UserDefaults) {
+        defaults.set(try? JSONEncoder().encode(self), forKey: Self.key(module))
+    }
+}
+
 @Observable
 @MainActor
-final class LiveViewerModel {
-    let target: LiveTarget
+final class LiveViewerModel: Identifiable {
+    nonisolated let target: LiveTarget
+    nonisolated var id: String { target.id }
+    /// The screen's shape the last time, for the still bars; nil the first time.
+    let last: LiveShape?
+    /// Grows when the viewer starts again with nothing to show (`reopen` before any picture): its bars take their time.
+    private(set) var openings = 0
     private(set) var phase: LivePhase = .connecting
     /// The module's last `meta`: the frame's size, the page's title and address.
     private(set) var meta: LiveMeta?
@@ -278,8 +316,9 @@ final class LiveViewerModel {
     private(set) var closes = false
     /// The person tapped «Готово».
     private(set) var doneSent = false
-    /// Who drives the page: the module's last `live` or `watching`; control until one says otherwise.
-    private(set) var mode: LiveMode = .control
+    /// Who drives the page: the module's last `live` or `watching`; nil until it is known (no input goes, and nothing is
+    /// offered).
+    private(set) var mode: LiveMode?
     /// The assistant asked the person to step in while they watched (`live` with the reason `handoff`): the hub's line
     /// «Ассистент просит вас вмешаться» shows until the screen is back in watch.
     private(set) var handoff = false
@@ -288,8 +327,9 @@ final class LiveViewerModel {
     /// «Готово» went on a screen that started in watch: input stops until the module's `watching`.
     private(set) var handingBack = false
     /// The program behind the screen restarted (a `live`, `waiting` or `watching` with the reason `memory` or `crash`)
-    /// and the screen goes on: the hub's line says why until the module's next `state` without it, the person's
-    /// «Взять управление» or «Готово», or the end. A reconnect or the background keeps it.
+    /// and the screen goes on: the hub's line says why until the module's next `state` without it, or the person's
+    /// «Взять управление» or «Готово» back to watch. A reconnect or the background keeps it, and so does the end (the bar
+    /// keeps its height then, drawn empty).
     private(set) var restart: LiveRestartReason?
     /// The assistant's last click (`tap`), for its ripple.
     private(set) var agentTap: LiveAgentTap?
@@ -305,6 +345,13 @@ final class LiveViewerModel {
     @ObservationIgnored private var outbox: AsyncStream<LiveInput>.Continuation?
     @ObservationIgnored private var frames: LiveFrameQueue!
     @ObservationIgnored private var wasLive = false
+    /// What the line has said so far, until it is shown.
+    @ObservationIgnored private var arrival: Arrival?
+    /// A `meta` of another page size: shown with the first picture of that shape.
+    @ObservationIgnored private var nextMeta: LiveMeta?
+    /// The end of the wait for a picture.
+    @ObservationIgnored private var limit: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
     /// The hub's `session` came: any later one is ignored.
     @ObservationIgnored private var sawSession = false
     @ObservationIgnored private var attempts = 0
@@ -315,6 +362,8 @@ final class LiveViewerModel {
     @ObservationIgnored var hello: LiveInput?
     /// Scales every wait before trying again (tests make it short).
     @ObservationIgnored var delayScale = 1.0
+    /// How long what a line said waits for its picture.
+    @ObservationIgnored var pictureLimit: Duration = .seconds(1)
     /// How long the viewer keeps the line after «Готово» for the module's own close.
     @ObservationIgnored var doneGrace: Duration = .seconds(3)
     /// How long the keyboard stays up after a tap outside the field, for the module's next `focus` (a tap into another
@@ -330,30 +379,48 @@ final class LiveViewerModel {
     /// what it got, so its «n of m» is said of this.
     @ObservationIgnored private var pasteTotal: Int?
 
-    init(target: LiveTarget, opener: any LiveOpener) {
+    /// What a line says before it is shown: all of it together, in one turn.
+    private struct Arrival {
+        var title = ""
+        var meta: LiveMeta?
+        var state: LiveModuleState?
+        var focus: LiveFocus?
+        var frame: CGImage?
+
+        var isWhole: Bool { meta != nil && state != nil && frame != nil }
+    }
+
+    init(target: LiveTarget, opener: any LiveOpener, defaults: UserDefaults = .standard) {
         self.target = target
         self.opener = opener
+        self.defaults = defaults
+        last = LiveShape.last(of: target.module, in: defaults)
         frames = LiveFrameQueue { [weak self] image in
             await MainActor.run { self?.show(image) }
         }
     }
 
-    /// The frame's size: `meta`'s, else the contract's default.
-    var size: LiveSize { meta?.size ?? LiveWire.defaultSize }
+    /// The frame's size: `meta`'s, else the last time's, else the contract's default.
+    var size: LiveSize { meta?.size ?? last?.size ?? LiveWire.defaultSize }
 
     /// Input goes to the module now: the screen is live, in control, and not being handed back.
     var acceptsInput: Bool { phase == .live && mode == .control && !handingBack }
 
-    /// The picture's local zoom and pan work: the screen is live, in watch and in control alike.
-    var zoomable: Bool { phase == .live }
+    /// The picture's local zoom and pan work: in watch and in control alike, and on the last picture while the line is
+    /// away.
+    var zoomable: Bool { phase == .live || phase == .reconnecting }
+
+    /// The person's controls («Готово», ↻, the stick) have their place. They wait while the line is away (`acceptsInput`)
+    /// and do not go: a reconnect moves nothing.
+    var drives: Bool { mode == .control && !phase.isOver }
 
     /// The watch strip shows: the screen is view-only and not over.
     var watching: Bool { mode == .watching && !phase.isOver }
 
     /// The hub's line in control: the hand-off's, or on a screen that started in watch the person's own control; nil
-    /// otherwise (a control screen keeps its words card as today).
+    /// otherwise (a control screen keeps its words card as today). Kept once over: the bar is drawn empty then.
     var controlLine: LiveControlLine? {
-        guard mode == .control, !phase.isOver else { return nil }
+        guard mode == .control else { return nil }
         if handoff { return .handoff }
         return watchScreen ? .youControl : nil
     }
@@ -361,12 +428,13 @@ final class LiveViewerModel {
     /// «Взять управление» can go now.
     var canTake: Bool { phase == .live && mode == .watching && !taking }
 
-    /// The scroll stick and the keyboard button show: the person drives a live picture and the keyboard is down.
-    var showsStick: Bool { acceptsInput && frame != nil && !keyboard && !editingAddress }
+    /// The scroll stick and the keyboard button show: the person drives a picture and the keyboard is down.
+    var showsStick: Bool { drives && frame != nil && !keyboard && !editingAddress }
 
-    /// The pill's dot on an upright phone: orange after a hand-off, grey while «Взять управление» or «Готово» waits
-    /// for the module, green otherwise.
+    /// The pill's dot on an upright phone: orange after a hand-off, grey while the line is away or «Взять управление» or
+    /// «Готово» waits for the module, green otherwise.
     var statusDot: LiveStatusDot {
+        if phase == .reconnecting { return .connecting }
         if taking || handingBack { return .waiting }
         return controlLine == .handoff ? .handoff : .live
     }
@@ -381,6 +449,12 @@ final class LiveViewerModel {
         guard run == nil, !phase.isOver else { return }
         background = false
         run = Task { await self.loop() }
+    }
+
+    /// Waits until the screen can be drawn whole (or is over, or will not open), at most `time`.
+    func untilShown(atMost time: Duration) async {
+        let end = ContinuousClock.now.advanced(by: time)
+        while phase == .connecting, !closes, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
     /// The viewer goes away: the line closes normally (the session lives on).
@@ -411,6 +485,7 @@ final class LiveViewerModel {
         stop()
         attempts = 0
         phase = frame == nil ? .connecting : .reconnecting
+        if frame == nil { openings += 1 }
         start()
     }
 
@@ -459,20 +534,34 @@ final class LiveViewerModel {
             // The first one only: the title is the session's, the same on every connect.
             guard !sawSession else { return }
             sawSession = true
-            if !title.isEmpty { words = title }
+            if arrival != nil {
+                arrival?.title = title
+            } else if !title.isEmpty {
+                words = title
+            }
         case .message(.meta(let m)):
-            meta = m
-            becomeLive()
+            if arrival != nil {
+                arrival?.meta = m
+                arrived()
+            } else if frame != nil, m.size != size {
+                nextMeta = m
+                waitForPicture()
+            } else {
+                nextMeta = nil
+                meta = m
+            }
         case .message(.state(let s)):
-            // Every `state` says the restart again: one without the reason clears the line (and none shows once over).
-            if !phase.isOver { restart = s.restartReason }
             if let end = LiveRules.end(forState: s) {
                 finish(end)
-            } else if let mode = LiveRules.mode(forState: s) {
-                enter(mode, handoff: s.controlReason == .handoff)
+            } else if arrival != nil {
+                arrival?.state = s
+                arrived()
+            } else {
+                // The bars may change with it: one move.
+                withAnimation(.calmChange) { settle(s) }
             }
         case .message(.focus(let f)):
-            follow(f)
+            if arrival != nil { arrival?.focus = f } else { follow(f) }
         case .message(.frame(let jpeg)):
             let queue = frames!
             Task { await queue.submit(jpeg) }
@@ -492,17 +581,76 @@ final class LiveViewerModel {
         }
     }
 
-    private func becomeLive() {
+    // MARK: One turn
+
+    /// A part of the arrival came: shown once it is whole.
+    private func arrived() {
+        if arrival?.isWhole == true { land() } else { waitForPicture() }
+    }
+
+    /// What came is shown without a picture after `pictureLimit`.
+    private func waitForPicture() {
+        guard limit == nil else { return }
+        let time = pictureLimit
+        limit = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            guard !Task.isCancelled else { return }
+            self?.land()
+        }
+    }
+
+    /// Shows what the line said, all in this turn: the first time as the screen's first frame, after a reconnect as one
+    /// change of the screen that stayed.
+    private func land() {
+        limit?.cancel()
+        limit = nil
+        if let m = nextMeta {
+            nextMeta = nil
+            meta = m
+        }
+        guard let a = arrival else { return }
+        arrival = nil
         guard !phase.isOver else { return }
+        let isFirst = !wasLive
         wasLive = true
         attempts = 0
-        phase = .live
+        withAnimation(isFirst ? nil : .calmChange) {
+            take(a)
+            phase = .live
+        }
+        if let f = a.focus { follow(f) }
+        if isFirst, meta != nil {
+            LiveShape(width: size.width, height: size.height, bar: LiveBottomBar.kind(self))
+                .keep(for: target.module, in: defaults)
+        }
+    }
+
+    private func take(_ a: Arrival) {
+        if !a.title.isEmpty { words = a.title }
+        if let m = a.meta { meta = m }
+        if let image = a.frame { frame = image }
+        if let s = a.state {
+            settle(s)
+        } else if a.frame != nil, mode == nil {
+            // The contract puts the state before the pictures: this module says none.
+            mode = .control
+        }
+    }
+
+    /// The module's `state`, an end aside. Every one says the restart again: one without the reason clears the line.
+    private func settle(_ s: LiveModuleState) {
+        guard !phase.isOver else { return }
+        restart = s.restartReason
+        if let mode = LiveRules.mode(forState: s) {
+            enter(mode, handoff: s.controlReason == .handoff)
+        } else if mode == nil {
+            mode = .control
+        }
     }
 
     /// The module switched the screen's mode: watch clears the hand-off line and makes «Готово» a hand-back from now
     /// on; control after a hand-off shows the line.
     private func enter(_ mode: LiveMode, handoff: Bool) {
-        guard !phase.isOver else { return }
         self.mode = mode
         taking = false
         handingBack = false
@@ -518,15 +666,30 @@ final class LiveViewerModel {
     }
 
     private func show(_ image: CGImage) {
+        // Once over, the last picture stays.
+        guard !phase.isOver else { return }
+        if arrival != nil {
+            arrival?.frame = image
+            arrived()
+            return
+        }
+        // A decode that outlived its line, before anything was shown.
+        guard wasLive else { return }
+        if let m = nextMeta, m.size.fits(image) { land() }
         frame = image
-        // A frame before `meta` (the contract sends `meta` first) shows all the same.
-        if phase == .connecting || phase == .reconnecting, connection != nil { becomeLive() }
+        if mode == nil { mode = .control }
     }
 
     private func finish(_ end: LiveEnd) {
         guard !phase.isOver else { return }
-        phase = .over(end)
-        restart = nil
+        limit?.cancel()
+        limit = nil
+        // An end waits for nothing: what came before it goes with it.
+        if let a = arrival {
+            arrival = nil
+            take(a)
+        }
+        withAnimation(wasLive ? .calmChange : nil) { phase = .over(end) }
         editingAddress = false
         dropNotice()
         forgetFocus()
@@ -554,6 +717,7 @@ final class LiveViewerModel {
 
     private func attach(_ line: any LiveConnection) {
         connection = line
+        arrival = Arrival()
         // A new line: what was asked on the old one may be lost, and the module says its state again.
         taking = false
         handingBack = false
@@ -577,6 +741,10 @@ final class LiveViewerModel {
         sender = nil
         connection?.close()
         connection = nil
+        limit?.cancel()
+        limit = nil
+        arrival = nil
+        nextMeta = nil
         // The module says the focus again on the next line, after the person's next tap.
         forgetFocus()
     }
@@ -617,7 +785,7 @@ final class LiveViewerModel {
         if keyboard {
             if !onField { dropKeyboardSoon() }
         } else if onField {
-            keyboard = true
+            raise(true)
             focusCount += 1
         }
     }
@@ -637,7 +805,13 @@ final class LiveViewerModel {
         keyboardDrop?.cancel()
         focus = f
         focusCount += 1
-        keyboard = true
+        raise(true)
+    }
+
+    /// The keyboard goes up or down; the bottom bar leaves its room to it in the same move.
+    private func raise(_ up: Bool) {
+        guard keyboard != up else { return }
+        withAnimation(.calmChange) { keyboard = up }
     }
 
     /// ⌨: the keyboard up by hand (a module that reports no focus, a field it does not see as one); the traits are the
@@ -645,14 +819,14 @@ final class LiveViewerModel {
     func showKeyboard() {
         guard acceptsInput else { return }
         keyboardDrop?.cancel()
-        keyboard = true
+        raise(true)
     }
 
     /// «Скрыть», a tap beside the picture, or the keyboard going by itself: down at once. The page's field keeps its
     /// focus, and a tap on it raises the keyboard again.
     func hideKeyboard() {
         keyboardDrop?.cancel()
-        keyboard = false
+        raise(false)
     }
 
     private func dropKeyboardSoon() {
@@ -661,14 +835,14 @@ final class LiveViewerModel {
         keyboardDrop = Task { [weak self] in
             try? await Task.sleep(for: grace)
             guard !Task.isCancelled else { return }
-            self?.keyboard = false
+            self?.raise(false)
         }
     }
 
     private func forgetFocus() {
         keyboardDrop?.cancel()
         focus = nil
-        keyboard = false
+        raise(false)
     }
 
     /// Characters the keyboard inserted (one, or a paste or an SMS code at once): typed live, in pieces within the
@@ -725,7 +899,7 @@ final class LiveViewerModel {
     func take() {
         guard canTake else { return }
         taking = true
-        restart = nil
+        withAnimation(.calmChange) { restart = nil }
         send(.take)
     }
 
@@ -735,10 +909,10 @@ final class LiveViewerModel {
     func done() {
         guard acceptsInput else { return }
         doneSent = true
-        restart = nil
         send(.done)
         forgetFocus()
         if watchScreen {
+            withAnimation(.calmChange) { restart = nil }
             handingBack = true
             return
         }

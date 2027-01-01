@@ -23,8 +23,11 @@ final class ManualLiveConnection: LiveConnection, @unchecked Sendable {
         if case .closed = event { continuation.finish() }
     }
 
-    func emitMeta(title: String = "Sklep Przykład — logowanie", url: String = "https://shop.example.net/login") {
-        emit(.message(.meta(LiveMeta(size: LiveSize(width: 1280, height: 800), title: title, url: url))))
+    /// The module's first words, `meta` and `state` (nil: `meta` alone).
+    func emitMeta(title: String = "Sklep Przykład — logowanie", url: String = "https://shop.example.net/login",
+                  size: LiveSize = LiveSize(width: 1280, height: 800), state: String? = "live") {
+        emit(.message(.meta(LiveMeta(size: size, title: title, url: url))))
+        if let state { emitState(state) }
     }
 
     func close(code: Int, reason: String = "") { emit(.closed(LiveClose(code: code, reason: reason))) }
@@ -71,9 +74,13 @@ enum LiveTests {
                                    moduleName: "Browser")
 
     @MainActor
-    static func model(_ opener: ManualLiveOpener) -> LiveViewerModel {
-        let m = LiveViewerModel(target: target, opener: opener)
+    static func model(_ opener: ManualLiveOpener, defaults: UserDefaults? = nil) -> LiveViewerModel {
+        // No shape of another test's screen.
+        let m = LiveViewerModel(target: target, opener: opener,
+                                defaults: defaults ?? UserDefaults(suiteName: "live-\(UUID().uuidString)")!)
         m.delayScale = 0.01
+        // Most tests send no picture: what the line said shows soon without one.
+        m.pictureLimit = .milliseconds(30)
         m.doneGrace = .milliseconds(100)
         return m
     }

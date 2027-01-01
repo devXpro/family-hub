@@ -16,12 +16,16 @@ enum LiveStatusDot: Equatable {
     case handoff
     /// Waiting for the module's answer to «Взять управление» or «Готово»: grey.
     case waiting
+    /// The line is away and comes back by itself: grey.
+    case connecting
 }
 
 /// The pill: the lock, the domain and, while the person drives, ↻.
 struct LiveAddressPill: View {
     let url: String
-    /// Control or a hand-off: a tap edits, and ↻ shows.
+    /// Control or a hand-off: ↻ has its place.
+    let drives: Bool
+    /// A tap edits, and ↻ works (they wait while the line is away).
     let editable: Bool
     /// Landscape: a shorter pill.
     let compact: Bool
@@ -67,24 +71,27 @@ struct LiveAddressPill: View {
             .accessibilityAddTraits(editable ? .isButton : .isStaticText)
             .accessibilityRemoveTraits(editable ? [] : .isButton)
             .accessibilityIdentifier("live.address")
-            if editable {
+            if drives {
                 Button(action: reload) {
                     Image(systemName: "arrow.clockwise")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(Color(.label))
+                        .foregroundStyle(editable ? Color(.label) : Color(.tertiaryLabel))
                         .frame(width: 36, height: 36)
                         .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
+                .disabled(!editable)
                 .accessibilityLabel(Text(L.Live.reload))
                 .accessibilityIdentifier("live.reload")
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, editable ? 4 : 14)
-        .frame(height: compact ? 36 : 44)
+        .padding(.trailing, drives ? 4 : 14)
+        .frame(height: Self.height(compact))
         .background(Color(.tertiarySystemFill), in: .capsule)
     }
+
+    static func height(_ compact: Bool) -> CGFloat { compact ? 36 : 44 }
 
     /// The page's domain as the pill shows it: the host in its ASCII form (and a port), no scheme, path or user
     /// info; an address with no host shows as `LiveText.address` writes it.
@@ -126,7 +133,7 @@ struct LiveAddressPill: View {
         switch s {
         case .live: Color(.systemGreen)
         case .handoff: Color(.systemOrange)
-        case .waiting: Color(.systemGray)
+        case .waiting, .connecting: Color(.systemGray)
         }
     }
 
@@ -135,12 +142,28 @@ struct LiveAddressPill: View {
         case .live: L.Live.connected
         case .handoff: L.Live.handoff
         case .waiting: L.Live.statusWaiting
+        case .connecting: L.Live.connecting
         }
     }
 
     /// An https page: the pill shows the lock.
     static func isSecure(_ url: String) -> Bool {
         LiveText.address(url).host.hasPrefix("https://")
+    }
+}
+
+/// The pill's place before the address is known: its shape, the domain as a still bar.
+struct LiveAddressBars: View {
+    let compact: Bool
+
+    var body: some View {
+        SkeletonBar(width: 150)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .frame(height: LiveAddressPill.height(compact))
+            .background(Color(.tertiarySystemFill), in: .capsule)
+            .accessibilityElement()
+            .accessibilityLabel(Text(L.Live.connecting))
     }
 }
 
@@ -189,7 +212,7 @@ struct LiveAddressEditor: View {
     }
 }
 
-/// A `notice` as a calm line under the top bar's row; VoiceOver says it when it appears.
+/// A `notice` as a calm line over the top of the picture, which it does not move; VoiceOver says it when it appears.
 struct LiveNoticeView: View {
     let line: LiveNoticeLine
 
@@ -221,7 +244,9 @@ struct LiveNoticeView: View {
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .rect(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("live.notice")
         .onAppear { announce(text) }

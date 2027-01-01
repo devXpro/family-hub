@@ -2,27 +2,21 @@ import HubKit
 import SwiftUI
 
 /// O7: sign in to a hub with the app's key (Face ID), or through the hub's own website when this iPhone has no key for
-/// a hub that offers app connect.
+/// a hub that offers app connect. While discovery runs the page is there already: with a key here all of it is known
+/// and the button waits; without one the words and the button that depend on the hub are still bars.
 struct SignInView: View {
     let flow: SignInFlow
     @Environment(AppModel.self) private var model
     @State private var choosesHub = false
 
     var body: some View {
-        Group {
-            switch flow.phase {
-            case .checking:
-                VStack(spacing: 16) {
-                    ProgressView().controlSize(.large)
-                    HubAddressLine(origin: flow.origin)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .problem(let problem):
+        Gate(isWhole: flow.phase != .checking) { phase in
+            if phase == .whole, case .problem(let problem) = flow.phase {
                 HubProblemView(problem: problem, origin: flow.origin, document: flow.document,
                                retry: { await flow.start(quiet: true) },
                                otherHub: otherHubs.isEmpty ? nil : { choosesHub = true })
-            case .ready:
-                ready
+            } else {
+                page(phase)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -33,20 +27,35 @@ struct SignInView: View {
         }
     }
 
-    private var ready: some View {
-        OnboardingPage {
+    private func page(_ phase: ScreenPhase) -> some View {
+        let waits = phase != .whole
+        // Whether the hub's own website signs in is known with discovery only.
+        let unknown = waits && !flow.hasKey
+        return OnboardingPage(note: waits || flow.footnote == .normal ? nil
+                              : OnboardingNote(text: footnote, isError: footnoteIsError)) {
             HaloIcon(size: 72)
             OnboardingHeading(title: flow.title.map { Text(verbatim: $0) } ?? Text(L.appName),
-                              text: Text(flow.usesSite ? L.siteText : subtitle))
+                              text: Text(flow.usesSite || unknown ? L.siteText : subtitle))
+                .opacity(unknown ? 0 : 1)
+                .overlay { if unknown { heading(bars: phase == .bars) } }
             HubAddressLine(origin: flow.origin)
         } buttons: {
-            if !flow.usesSite || footnoteIsError {
-                Text(footnote)
+            // The note lies over the usual words, which keep their place.
+            if !flow.usesSite, !unknown {
+                Text(L.loginFootnote)
                     .font(.footnote)
-                    .foregroundStyle(footnoteIsError ? Color.dangerText : Color.secondary)
+                    .foregroundStyle(Color.secondary)
                     .multilineTextAlignment(.center)
+                    .opacity(flow.footnote == .normal ? 1 : 0)
+                    .accessibilityHidden(flow.footnote != .normal)
             }
-            if flow.usesSite {
+            if unknown {
+                PrimaryButton(title: L.loginButton) {}
+                    .disabled(true)
+                    .opacity(0)
+                    .overlay { if phase == .bars { Capsule().fill(Color(.systemFill)) } }
+                    .accessibilityHidden(true)
+            } else if flow.usesSite {
                 PrimaryButton(title: flow.footnote == .attestFailed ? L.retry : L.siteButton,
                               symbol: flow.footnote == .attestFailed ? "arrow.clockwise" : "safari",
                               busy: flow.busy) {
@@ -64,13 +73,30 @@ struct SignInView: View {
                               busy: flow.busy) {
                     Task { await flow.signIn() }
                 }
-                .disabled(flow.footnote == .rateLimited)
+                .disabled(waits || flow.footnote == .rateLimited)
             }
             if !otherHubs.isEmpty, flow.hub != nil {
                 Button { choosesHub = true } label: { Text(L.otherHub) }
                     .buttonStyle(.glass)
             }
         }
+    }
+
+    /// The title, which is known, over the text's two lines as bars.
+    private func heading(bars: Bool) -> some View {
+        VStack(spacing: 10) {
+            Text(L.appName).font(.title.bold())
+            if bars {
+                VStack(spacing: 10) {
+                    SkeletonBar(width: 248)
+                    SkeletonBar(width: 176)
+                }
+                .padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L.checking))
     }
 
     /// The other saved hubs, for «Другой хаб».

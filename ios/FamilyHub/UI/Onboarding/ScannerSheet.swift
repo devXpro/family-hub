@@ -30,11 +30,6 @@ struct ScannerSheet: View {
                 }
         }
         .task {
-            // A device without a camera scanner (the simulator) is not asked for the camera at all.
-            guard DataScannerViewController.isSupported else {
-                access = .unavailable
-                return
-            }
             if access == .notDetermined {
                 access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
             }
@@ -44,9 +39,9 @@ struct ScannerSheet: View {
 
     @ViewBuilder private var content: some View {
         switch access {
-        case .allowed where DataScannerViewController.isSupported && DataScannerViewController.isAvailable:
+        case .allowed where DataScannerViewController.isAvailable, .notDetermined:
             ZStack(alignment: .bottom) {
-                QRScannerView(onCode: read)
+                QRCameraView(isAllowed: access == .allowed, onCode: read)
                     .ignoresSafeArea(edges: .bottom)
                 VStack(spacing: 12) {
                     noteView
@@ -58,8 +53,6 @@ struct ScannerSheet: View {
                 .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 .padding(20)
             }
-        case .notDetermined:
-            ProgressView()
         default:
             ContentUnavailableView {
                 Label { Text(L.cameraDeniedTitle) } icon: { Image(systemName: "camera.fill") }
@@ -112,12 +105,27 @@ enum CameraAccess: Equatable {
     /// No camera that can scan: the same words without the Settings button.
     case unavailable
 
-    static var current: CameraAccess {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
+    @MainActor static var current: CameraAccess {
+        // A device without a camera scanner (the simulator) is not asked for the camera at all.
+        guard DataScannerViewController.isSupported else { return .unavailable }
+        return switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: .allowed
         case .notDetermined: .notDetermined
         case .restricted: .restricted
         default: .denied
+        }
+    }
+}
+
+/// The camera of a scanning sheet: black, as the camera is before its first picture, until the person allowed it.
+struct QRCameraView: View {
+    let isAllowed: Bool
+    let onCode: (String) -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if isAllowed { QRScannerView(onCode: onCode) }
         }
     }
 }
