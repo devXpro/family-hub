@@ -40,8 +40,14 @@ export function SheetSubmit({ form, label, loading, disabled }: { form: string; 
           {loading ? <Spinner size="sm" /> : <Check aria-hidden className="size-[22px]" strokeWidth={2.6} />}
         </button>
       ) : (
-        <Button type="submit" form={form} variant="filled" size="sm" loading={loading} disabled={disabled}>
-          {label}
+        // While it runs the button spins in its own size: nothing in the sheet's bar moves.
+        <Button type="submit" form={form} variant="filled" size="sm" disabled={disabled || loading} aria-busy={loading || undefined} aria-label={label} className={cn('relative', loading && 'disabled:opacity-100')}>
+          <span className={cn(loading && 'invisible')}>{label}</span>
+          {loading && (
+            <span className="absolute inset-0 grid place-items-center">
+              <Spinner size="sm" className="text-current" />
+            </span>
+          )}
         </Button>
       )}
     </SheetPrimary>

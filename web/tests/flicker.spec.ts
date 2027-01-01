@@ -258,6 +258,41 @@ for (const speed of ['fast', 'slow'] as const) {
       expectWhole(await record(page, () => visibleClick(page, 'a[href="/connect"]'), settle * 2), '/connect', { stable: false })
     })
 
+    test('a link to a card of Services opens at the card from the first frame, also after an earlier visit', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 440 })
+      await open(page, '/connect', 'trouble', slow)
+      await expect(page.getByRole('region', { name: 'School diary' })).toBeVisible()
+      await page.waitForTimeout(settle)
+      await page.goto('about:blank')
+      // A phone's processor: the router's own work then ends long after the page is drawn.
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+      // Where the page is in each painted frame: a resize observer runs after every callback of the frame, right before
+      // the paint, so the probe's size changes once a frame.
+      await page.addInitScript(() => {
+        const w = window as unknown as { __y: number[] }
+        w.__y = []
+        const probe = document.createElement('div')
+        probe.style.cssText = 'position:fixed;width:1px;height:1px;visibility:hidden'
+        new ResizeObserver(() => {
+          if (document.querySelector('main [data-resource]')) w.__y.push(Math.round(window.scrollY))
+        }).observe(probe)
+        const loop = () => {
+          if (!probe.isConnected) document.documentElement?.append(probe)
+          probe.style.width = probe.style.width === '1px' ? '2px' : '1px'
+          requestAnimationFrame(loop)
+        }
+        requestAnimationFrame(loop)
+      })
+      await open(page, '/connect#school', 'trouble', slow)
+      await page.waitForTimeout(settle * 3)
+      const y = await page.evaluate(() => (window as unknown as { __y: number[] }).__y)
+      expect([...new Set(y)], 'the page moved after it was drawn').toHaveLength(1)
+      const top = (await page.getByRole('region', { name: 'School diary' }).boundingBox())?.y ?? -1
+      expect(top).toBeGreaterThanOrEqual(44)
+      expect(top).toBeLessThan(120)
+    })
+
     test('a module that is not in the tab bar opens whole from Services, and the bar stays', async ({ page }) => {
       await open(page, '/connect', 'tabs-unpinned', slow)
       await expect(page.getByRole('heading', { level: 1, name: 'Services' })).toBeVisible()
