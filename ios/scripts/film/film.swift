@@ -57,7 +57,10 @@ final class Film {
 
     init(_ url: URL) { self.url = url }
 
-    /// Every picture on the 30 Hz clock: the last frame that was on screen then.
+    /// Stretches of the recording that could not be decoded (seconds): a step that meets one is not judged.
+    private(set) var holes: [(from: Double, to: Double)] = []
+
+    /// Every picture on the 30 Hz clock: the last frame that was on screen then. A damaged place is skipped.
     func read(_ each: (Double, Picture) -> Void) async throws {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure("no video track") }
@@ -67,27 +70,41 @@ final class Film {
         cols = W / cell
         rows = H / cell
         top = Int((58 / points * Double(W) / Double(cell)).rounded(.up))
-        let reader = try AVAssetReader(asset: asset)
-        let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange])
-        out.alwaysCopiesSampleData = false
-        reader.add(out)
-        guard reader.startReading() else { throw reader.error ?? Failure("the recording does not open") }
+        let end = try await asset.load(.duration).seconds
         var tick = 0
         var last: Picture?
         var frames = 0
-        while let sample = out.copyNextSampleBuffer() {
-            guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
-            let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            frames += 1
-            while let held = last, Double(tick) / hz < t - 0.001 {
-                each(Double(tick) / hz, held)
-                tick += 1
+        var from = 0.0
+        while true {
+            let reader = try AVAssetReader(asset: asset)
+            let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange])
+            out.alwaysCopiesSampleData = false
+            if from > 0 { reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600), duration: .positiveInfinity) }
+            reader.add(out)
+            guard reader.startReading() else { throw reader.error ?? Failure("the recording does not open") }
+            var reached = from
+            while let sample = out.copyNextSampleBuffer() {
+                guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+                let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                if let n = holes.indices.last, holes[n].to < 0 { holes[n].to = t }
+                frames += 1
+                reached = t
+                while let held = last, Double(tick) / hz < t - 0.001 {
+                    each(Double(tick) / hz, held)
+                    tick += 1
+                }
+                last = shrink(pixels)
             }
-            last = shrink(pixels)
+            guard reader.status == .failed else { break }
+            // Damaged here: go on a little further, as often as it takes.
+            print("FILM damaged at \(String(format: "%.1f", reached)) s: \(reader.error?.localizedDescription ?? "?")")
+            if holes.last.map({ $0.to >= 0 }) ?? true { holes.append((reached, -1)) }
+            from = max(reached, from) + 0.5
+            guard from < end else { break }
         }
+        if let n = holes.indices.last, holes[n].to < 0 { holes[n].to = end }
         if let last { for i in 0..<15 { each(Double(tick + i) / hz, last) } }
-        if reader.status == .failed { throw reader.error ?? Failure("the recording breaks off") }
         print("FILM recording: \(Int(size.width))x\(Int(size.height)), \(frames) frames, \(String(format: "%.0f", Double(tick) / hz)) s")
     }
 
@@ -752,6 +769,13 @@ if edges.count >= 6, log.flashes.count >= 6 {
     print("FILM drift at the end: \(Int(log.flashes[log.flashes.count - 1] - edges[edges.count - 1] - offset)) ms")
 }
 
+// What a damaged place touches says nothing.
+for n in verdicts.indices {
+    let s = verdicts[n].step
+    if film.holes.contains(where: { $0.from * 1000 + offset < s.end + 50 && $0.to * 1000 + offset > s.start - 400 }) {
+        verdicts[n].word = "NOT JUDGED (damaged recording)"
+    }
+}
 var table = "| step | verdict | states after the tap | what came when |\n|---|---|---|---|\n"
 for v in verdicts {
     let times = v.after.map { "+\(Int($0.from))\($0.passing ? "m" : "")\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
