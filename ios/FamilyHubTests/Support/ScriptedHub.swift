@@ -468,6 +468,7 @@ actor ScriptedHub: HubAPI {
 
     func stop(moduleID: String) async throws -> Job {
         intercept("stop")
+        await gate("stop")
         try check("stop")
         return try await base.stop(moduleID: moduleID)
     }
