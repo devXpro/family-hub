@@ -15,6 +15,8 @@
 //   whole + fade    a screen on show, then one fade of the whole picture into newer data (`Dissolve`);
 //   whole + cut     the same without a fade, allowed only where the walk changed the family's data (`changed`, `old`, `away`);
 //   PIECES    anything else, with what came when and which answers of the hub had just come.
+// `+ passing`: while the screen moved, something showed that is neither the old screen nor the new one (the sheet has the
+// picture, marked `moving`; to be looked at by eye: bars that slide in are there too, and another screen that passes by).
 // `+ keyboard` after any of them: the keyboard rose on its own beat. Not counted as states: the capsule of an action
 // (the app says when it shows), the pressed look of the control under the finger, and a picture the slow runner held for
 // a moment in the middle of a move, a number or a mark that changes in its own place on a page that says how things go
@@ -211,14 +213,22 @@ final class Film {
             } }
             if high - low > 30 { spots.append((x, y)) }
         } }
-        guard spots.count > 12 else { return 1 }
+        guard spots.count > 12 else { return isBlank(b) ? 1 : 0 } // an empty moment
         var known = [Bool](repeating: false, count: spots.count)
         for (i, s) in spots.enumerated() {
             var outside = 0
+            // The old screen may be dimmed: only where it had something of its own.
+            var low = 255, high = 0
+            for j in 0..<cell { for k in 0..<cell {
+                let v = Int(a.y[(s.y + j) * W + s.x + k])
+                low = min(low, v)
+                high = max(high, v)
+            } }
+            let dims = high - low > 20
             for j in 0..<cell { for k in 0..<cell {
                 let n = (s.y + j) * W + s.x + k
                 let v = Int(p.y[n]), va = Int(a.y[n]), vb = Int(b.y[n])
-                if v > max(va, vb) + 14 || v < min(va * 2 / 5, vb) - 14 { outside += 1 }
+                if v > max(va, vb) + 14 || v < min(dims ? va * 2 / 5 : va, vb) - 14 { outside += 1 }
             } }
             known[i] = outside <= 2
         }
@@ -388,6 +398,8 @@ struct Look {
     var skeleton = false
     var blank = false
     var keyboard = false
+    /// Not a state: a moment of a move that shows neither screen of it.
+    var passing = false
 }
 
 struct Verdict {
@@ -546,7 +558,24 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         word = "PIECES"
     }
     if keyboard { word += " + keyboard" }
-    return Verdict(step: step, word: word, looks: states)
+    // What passes by while the screen moves, and is neither the old screen nor the new one.
+    var shown = [states[0]]
+    for n in states.indices.dropFirst() {
+        defer { shown.append(states[n]) }
+        // The system's own zoom of the app from the home screen and back.
+        if (step.launch || step.back) && n == 1 { continue }
+        let from = step.start + states[n - 1].to, to = step.start + states[n].from
+        var run: [(ms: Double, part: Double, p: Picture)] = [], longest = run
+        for (i, shot) in shots.enumerated() where i % 2 == 0 && shot.ms > from + 20 && shot.ms < to - 20 {
+            let part = film.explained(shot.p, states[n - 1].picture, states[n].picture)
+            if part < 0.5 { run.append((shot.ms, part, shot.p)) } else { run = [] }
+            if run.count > longest.count { longest = run }
+        }
+        guard longest.count >= 2 else { continue }
+        shown.append(Look(from: longest[0].ms - step.start, to: longest[longest.count - 1].ms - step.start + 67, picture: longest[longest.count / 2].p, passing: true))
+        if !word.hasSuffix("passing") { word += " + passing" }
+    }
+    return Verdict(step: step, word: word, looks: shown)
 }
 
 // MARK: The sheet
@@ -584,7 +613,7 @@ func sheet(_ v: Verdict, film: Film) -> Data? {
                                   width: CGFloat(b.w) * k, height: CGFloat(b.h) * k))
             }
         }
-        let words = n == 0 ? "before" : "+\(Int(look.from)) ms, \(Int(look.to - look.from)) ms\(look.skeleton ? " sk" : "")"
+        let words = n == 0 ? "before" : "+\(Int(look.from)) ms, \(Int(look.to - look.from)) ms\(look.skeleton ? " sk" : "")\(look.passing ? " moving" : "")"
         text(words, x, 10, 13, white)
     }
     guard let image = ctx.makeImage() else { return nil }
@@ -701,7 +730,7 @@ if edges.count >= 6, log.flashes.count >= 6 {
 
 var table = "| step | verdict | states after the tap | what came when |\n|---|---|---|---|\n"
 for v in verdicts {
-    let times = v.after.map { "+\(Int($0.from))\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
+    let times = v.after.map { "+\(Int($0.from))\($0.passing ? "m" : "")\($0.skeleton ? "s" : "")\($0.blank ? "b" : "")\($0.spinners.isEmpty ? "" : "o")" }.joined(separator: ", ")
     let came = !v.word.hasPrefix("PIECES") ? "" : v.after.map { look in
         "+\(Int(look.from)): \(place(look.changed, film: film))\(look.came.isEmpty ? "" : " [\(look.came.joined(separator: " "))]")"
     }.joined(separator: "<br>")
