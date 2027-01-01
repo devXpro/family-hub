@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        # All of it: [1, 2, 3, 4]. 5 is only what changed since the last whole film.
+        part: [4, 5]
     defaults:
       run:
         shell: bash

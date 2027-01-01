@@ -301,12 +301,7 @@ final class FilmUITests: XCTestCase {
         if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
         if step("elements.page", id("row.vault.connected")) { back("elements.page") }
 
-        // A form from a row's menu on a section's own page.
-        launch(nil, Self.base + ["-fakeFilm", "section", "-fakeNoSnapshot", "YES"])
-        if step("section.page", id("showAll.wall")) {
-            if step("section.menu", id("rowActions.wall.w3")), step("section.form", button("Edit")) { close("section.form") }
-            back("section.page")
-        }
+        sectionForm()
 
         // Forms sealed to this iPhone, a pairing by the camera, the checklist of an export.
         launch(nil, Self.base + ["-fakeSavedLogins", "vault", "-fakeConfirmKeys", "YES"], least: 6)
@@ -329,12 +324,7 @@ final class FilmUITests: XCTestCase {
             if step("family.hub.add", button("Add a hub")) { close("family.hub.add") }
             back("family.hub")
         }
-        if step("family.person", row("Боб")) {
-            if step("family.person.recovery", button("Restore access")) {
-                step("family.person.recovery.link", button("Create a recovery link"))
-            }
-            close("family.person")
-        }
+        person()
         if step("family.invite", row("Invite to the family")) {
             fill(app.textFields.firstMatch, "Carlos")
             step("family.invite.link", button("Create invite"))
@@ -470,6 +460,42 @@ final class FilmUITests: XCTestCase {
         cue("family.notice")
         launch(nil, Self.base + ["-screen", "family", "-familyScreen", "farewell", "-filmCue", "YES"], least: 4)
         cue("family.farewell")
+    }
+
+    // MARK: Part 5: only what changed since the last whole film (the workflow's list of parts says which run)
+
+    func testFilm5() {
+        launch(nil, Self.full + ["-fakeUneven", "NO"])
+        roots("first", ["-fakeNoSnapshot", "YES"])
+        roots("snapshot", [])
+        roots("changed", ["-fakeFilm", "changed"])
+        launch(nil, Self.full + ["-fakeFilm", "away", "-fakeAway", "600"])
+        for (name, label) in Self.tabs {
+            tab("\(name).before-long-away", label)
+            away("\(name).long-away")
+        }
+        launch(nil, Self.full)
+        tab("family.tab", "Family")
+        person()
+        sectionForm()
+        launch(nil, Self.base + ["-fakeTabElements", "handoff"])
+        if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
+    }
+
+    private func person() {
+        guard step("family.person", row("Боб")) else { return }
+        if step("family.person.recovery", button("Restore access")) {
+            step("family.person.recovery.link", button("Create a recovery link"))
+        }
+        close("family.person")
+    }
+
+    /// A form from a row's menu on a section's own page.
+    private func sectionForm() {
+        launch(nil, Self.base + ["-fakeFilm", "section", "-fakeNoSnapshot", "YES"])
+        guard step("section.page", id("showAll.wall")) else { return }
+        if step("section.menu", id("rowActions.wall.w3")), step("section.form", button("Edit")) { close("section.form") }
+        back("section.page")
     }
 
     /// Types into a field between two steps.
