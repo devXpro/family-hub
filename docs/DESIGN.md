@@ -170,7 +170,7 @@ vaul inject `<style>` elements the CSP refuses.
 | `Sheet`, `SheetFooter`, `ActionSheet` | shared | close works without `<dialog>` support too |
 | `TextField`, `Switch`, `SwitchRow`, `SegmentedControl`, `CheckList`, `Disclosure`, `Badge` | shared | |
 | `Skeleton(Rows)`, `EmptyState`, `ErrorState`, `StepList`, `SuccessCheck`, `ProgressBar` | shared | |
-| `StatusDot`, `StatusPill`, `Spinner`, `Toaster` | shared | |
+| `StatusDot`, `StatusPill`, `Spinner`, `Toaster` | shared | on a phone the hub's stylesheet moves toasts over the tab bar (as the app's capsule), never over a large title |
 | `IconTile`, `ModuleTile`, `AppIcon` | shared | ModuleTile: the module's own icon.png or blocks (§3.1); AppIcon: blue → indigo squircle with a house and a heart |
 | `Avatar` | new | initials on a tile colour hashed from the person's id |
 | `AssistantTile` | new | ChatGPT / Claude glyph tiles |
@@ -329,11 +329,17 @@ a new try. Empty states: no services (the superadmin gets "Install a module"), n
     once, the one primary action; it asks for no passkey) and, while the sheet is open and the page visible, a GET of the setup every
     `contract.SetupWaitSeconds` (3 s; none while hidden, one at once when the page shows again). A new code replaces the
     old in place (announced politely); the next step, `configured: true` (the done line) or an `error` follow as for any
-    answer. A 429 `rate_limited` during the wait is not an error: the next read waits for `Retry-After`. "Start over"
-    stays, as on any step past the first.
+    answer, whichever read brought it: a finished wait shows the done line in place, never a toast. A 429
+    `rate_limited` during the wait is not an error: the next read waits for `Retry-After`, at most 60 s. After 5 other
+    failed reads in a row the reads stop and the sheet says "Couldn't refresh — the code may be out of date." with
+    "Try again"; the code stays until an answer says the step changed. The code cannot be selected: "Copy" is the
+    only way to copy it. "Start over" stays, as on any step past the first.
+- **Footer**: under the last step (or a setup without steps) "The service checks them by itself once you save"; under
+  a step before the last "The service checks them on the next step"; under a waiting step what the wait does.
 - **Autofill hints** (a field's `autocomplete`, CONTRACT.md "Autofill hints"; each field of the answer carries it when
   the manifest has one): the input gets that token as its `autocomplete`, in place of the `off` and the opt-outs
-  above, so a password manager offers the person's saved login for the module's service. A field without one stays
+  above, so a password manager offers the person's saved login for the module's service; `tel` also gets the phone's
+  dial pad (`type=tel`, `inputmode=tel`). A field without one stays
   as described.
 - **Reset** ("Reset setup" for a family's setup, "Sign out" for a personal one), for
   a configured module: after a confirmation sheet, a PUT with every setup key `""` but the `code` fields', which a PUT

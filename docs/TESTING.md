@@ -1002,8 +1002,12 @@ npx --prefix web playwright install chromium
   `ModuleTab.test.tsx`; the gatekeeper option in `src/App.test.tsx`), the setup sheet against a fake hub (steps, the sealed value in
   the request, its plaintext leaving the form, `key_expired`, a bad key sending nothing, error texts, the done view,
   "start over", "sign out" and "reset setup"; setup codes: the code read-only in mono with «Copy», spelled out for a
-  screen reader, its absence, "Check" as a PUT of no values, the read every 3 s of a waiting step while the sheet is
-  open and the page in view, a 429 that waits for `Retry-After`, a mixed step, the code key never sent), the card's own
+  screen reader, its absence, not selectable, a code the hub would not pass or an inherited key read as none, "Check" as
+  one more GET (never a PUT) whose done answer shows the done line with no toast, the read every 3 s of a waiting step
+  while the sheet is open and the page in view, a 429 that waits for `Retry-After` (at most 60 s) and never counts as a
+  failure, 5 failed reads in a row that stop the reads with "Couldn't refresh" and "Try again", a mixed step, the code
+  key never sent; a field keyed `constructor`; the dial pad for `autocomplete: tel`; the footer of a step before the
+  last), the card's own
   setup row (none, and never "Needs setup", for a module with `has_setup: false`; `lib/status.test.ts` `needsAttention`) and status of a personal setup, and
   (`src/features/connect/leaving.test.tsx`, the gatekeeper's /connect with the app's cards) "Sign out" of a personal
   service switched off or hidden: the owner's card of it, the bare card, nobody's "My …" row while it is off, the
@@ -1015,7 +1019,10 @@ npx --prefix web playwright install chromium
   field type (nothing sent), axe on an open form in both themes (the gatekeeper's "optional" badge is excluded in light).
 - **Playwright setup codes** (`web/tests/setup-code.spec.ts`, scenario `setup-code`, the same project and CSP): the linked
   phone's phone number through the passkey step-up, the pairing code with «Copy» (read back from the clipboard) and
-  "Check" (a PUT of `{"values":{}}`), the done line once the mock app is linked by the sheet's own reads, "Sign out" with
+  "Check" (a GET, never a PUT; the done line in place, no toast), the phone field's `type=tel` and `inputmode=tel` and
+  the footer of step 1, the code not selectable, the done line once the mock app is linked by the sheet's own reads,
+  reads that fail (the mock hook `fh.mock.setup-down` in localStorage) stopping after 5 with "Try again", a toast on a
+  phone over the tab bar and clear of the large title, "Sign out" with
   the phone's key only; the notes' card with no Setup row and "Working"; axe on the code step in both themes. With
   `FH_SHOTS_DIR=<dir>` it saves dark pictures of the code step and of the notes' card on a phone and a desktop.
 - **Playwright access** (`web/tests/access.spec.ts`, the same project and CSP): the owner of the default scenario opens "Who can use it"
