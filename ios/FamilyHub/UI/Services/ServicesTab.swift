@@ -27,6 +27,8 @@ private struct ServicesRoot: View {
     /// Any route, not only `ServicesRoute`: a module's screen pushed here pushes its own rows' and sections' pages
     /// (`RowPageRoute`, `SectionPageRoute`), as in its tab. A typed path would swallow those links.
     @State private var path = NavigationPath(ServicesDebug.path)
+    /// This stack, for `PushRowPage`.
+    @State private var stack = UUID()
 
     init(hub: ActiveHub, app: AppModel) {
         self.app = app
@@ -46,7 +48,7 @@ private struct ServicesRoot: View {
                     }
                 }
         }
-        .environment(\.pushRowPage) { path.append($0) }
+        .environment(\.pushRowPage, PushRowPage(stack: stack) { path.append($0) })
         .task {
             await model.load()
         }

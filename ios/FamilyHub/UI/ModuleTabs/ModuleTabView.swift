@@ -19,6 +19,8 @@ private struct ModuleTabStack: View {
     @State private var model: ModuleTabModel
     /// Rows' pages and sections' pages.
     @State private var path = NavigationPath()
+    /// This stack, for `PushRowPage`.
+    @State private var stack = UUID()
 
     init(item: ModuleTabItem, hub: ActiveHub, app: AppModel) {
         self.item = item
@@ -30,7 +32,7 @@ private struct ModuleTabStack: View {
             ModuleTabScreen(model: model, item: item)
                 .toolbar { DemoBadgeItem() }
         }
-        .environment(\.pushRowPage) { path.append($0) }
+        .environment(\.pushRowPage, PushRowPage(stack: stack) { path.append($0) })
         #if DEBUG
         .task { await ModuleTabDebug.openPage(model) { if path.isEmpty { path.append($0) } } }
         .task { await ModuleTabDebug.openSection(model) { if path.isEmpty { path.append($0) } } }
@@ -350,7 +352,7 @@ struct TabRowView: View {
         case .page:
             if let push = pushRowPage {
                 // The push waits for the page (in memory: at once; else up to 120 ms), so it opens whole.
-                Button { Task { await model.openPage(row, push: push) } } label: { look }
+                Button { Task { await model.openPage(row, push: push.push) } } label: { look }
                     .accessibilityHint(Text(L.Tabs.rowPageHint))
             } else {
                 NavigationLink(value: RowPageRoute(section: row.section, row: row.id)) { look }
@@ -420,10 +422,18 @@ struct TabRowView: View {
     }
 }
 
+/// Pushes a row's page onto the stack around a module's screen (its tab's, or Services'). Equal for the same stack: a
+/// bare closure is never equal to the last one, so every change of the stack's view would draw all the rows again.
+struct PushRowPage: Equatable {
+    let stack: UUID
+    let push: (RowPageRoute) -> Void
+
+    static func == (a: PushRowPage, b: PushRowPage) -> Bool { a.stack == b.stack }
+}
+
 extension EnvironmentValues {
-    /// Pushes a row's page onto the stack around a module's screen (its tab's, or Services'); nil: the row is a
-    /// plain `NavigationLink`.
-    @Entry var pushRowPage: ((RowPageRoute) -> Void)?
+    /// How a row's page is pushed; nil: the row is a plain `NavigationLink`.
+    @Entry var pushRowPage: PushRowPage?
 }
 
 /// An action's title with its icon when it has one (menus, swipes, page buttons).
