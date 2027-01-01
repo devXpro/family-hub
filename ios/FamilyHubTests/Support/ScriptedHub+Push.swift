@@ -61,6 +61,14 @@ extension ScriptedHub {
         try await base.setTabPin(moduleID: moduleID, pinned: pinned)
     }
 
+    func openLive(moduleID: String, session: String) async throws -> any LiveConnection {
+        intercept("openLive")
+        await gate("openLive")
+        try check("openLive")
+        if let liveLine { return liveLine }
+        return try await base.openLive(moduleID: moduleID, session: session)
+    }
+
     func pendingConfirms() async throws -> [PendingConfirm] {
         intercept("pendingConfirms")
         try check("pendingConfirms")

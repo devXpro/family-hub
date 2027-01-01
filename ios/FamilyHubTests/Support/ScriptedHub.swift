@@ -11,6 +11,10 @@ actor ScriptedHub: HubAPI {
     /// The attestation of every `exchangeAppConnect` call, in order (nil for a call without one).
     private(set) var attestations: [AppAttestation?] = []
 
+    /// The line `openLive` answers with; nil: the fake hub's.
+    private(set) var liveLine: (any LiveConnection)?
+    func answerLive(with line: any LiveConnection) { liveLine = line }
+
     init(_ base: FakeHub) {
         self.base = base
     }

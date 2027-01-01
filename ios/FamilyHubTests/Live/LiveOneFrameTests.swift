@@ -171,6 +171,43 @@ struct LiveOneFrameTests {
         app.model.live = nil
     }
 
+    // MARK: Another person signs in meanwhile
+
+    private func scripted() async throws -> (TestApp, ActiveHub, ScriptedHub, ManualLiveConnection) {
+        let scripted = ScriptedHub(await LiveEntryTests.hub())
+        let line = ManualLiveConnection()
+        await scripted.answerLive(with: line)
+        let app = await TestApp.make([scripted.base], scripted: [scripted])
+        return (app, try #require(app.model.active), scripted, line)
+    }
+
+    /// The session ends while the old screen waits for the first picture: no viewer, no module, and the line is closed.
+    @Test func aViewerThatOpensGoesWithItsPerson() async throws {
+        let (app, hub, scripted, line) = try await scripted()
+        let opening = Task {
+            await app.model.openLive(module: "browser", session: LiveEntryTests.session, hold: .seconds(2))
+        }
+        #expect(await eventually { await scripted.count("openLive") == 1 })
+        line.emitMeta()
+        await hub.endSession(expired: true)
+        await opening.value
+        #expect(app.model.live == nil && app.model.openingLive == nil && app.model.opensService == nil)
+        #expect(line.closed)
+    }
+
+    /// The line opens only after the person went: nobody takes it, so it is closed.
+    @Test func aLineThatOpensTooLateIsClosed() async throws {
+        let (_, hub, scripted, line) = try await scripted()
+        await scripted.hold("openLive")
+        let target = LiveTarget(origin: hub.origin, module: "browser", session: LiveEntryTests.session)
+        let opening = Task { _ = try await ActiveHubLiveOpener(hub: hub).open(target) }
+        #expect(await eventually { await scripted.waitingAtGate("openLive") == 1 })
+        await hub.endSession(expired: true)
+        await scripted.release("openLive")
+        await #expect(throws: CancellationError.self) { try await opening.value }
+        #expect(line.closed)
+    }
+
     /// A module that says nothing: the cover comes after the hold, with its bars.
     @Test func aSilentScreenOpensAfterTheHold() async throws {
         let hub = await LiveEntryTests.hub()

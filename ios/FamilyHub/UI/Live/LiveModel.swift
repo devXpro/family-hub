@@ -239,7 +239,18 @@ struct ActiveHubLiveOpener: LiveOpener {
 
     func open(_ target: LiveTarget) async throws -> any LiveConnection {
         try await hub.untilReady()
-        return try await hub.call { try await $0.openLive(moduleID: target.module, session: target.session) }
+        var line: (any LiveConnection)?
+        do {
+            return try await hub.call { api in
+                let opened = try await api.openLive(moduleID: target.module, session: target.session)
+                line = opened
+                return opened
+            }
+        } catch {
+            // It opened, but for a person who is not here any more: nobody would close it.
+            line?.close()
+            throw error
+        }
     }
 }
 
