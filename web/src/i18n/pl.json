@@ -312,6 +312,7 @@
   "module.stop.text": "Gdy jest zatrzymany, asystenci rodzin nie mogą z niego korzystać.",
   "module.update": "Zaktualizuj",
   "module.update.check": "Sprawdź ponownie",
+  "module.update.checking": "Sprawdzanie aktualizacji…",
   "module.update.latest": "Zainstalowano najnowszą wersję, {{version}}",
   "module.update.latest_commit": "Zainstalowano najnowszą wersję (commit {{commit}})",
   "module.update.news": "Co nowego",

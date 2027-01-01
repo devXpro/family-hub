@@ -1,12 +1,12 @@
-import { api, ButtonLink, CardDivider, errorText, quote, Row, seg, StatusPill, SwitchRow, toast, useAccount, useLang, useStepUp, type CardSlotProps } from '@devxpro/mcp-gatekeeper-ui'
+import { api, ButtonLink, CardDivider, errorText, quote, Row, seg, StatusPill, SwitchRow, toast, useAccount, useLang, useStepUp, type CardSlotProps, useOpening, settle, useRefresh } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { accessValue } from '@/lib/access'
-import { qk, useModuleStatus, useSetup } from '@/lib/queries'
+import { qk, useModuleStatus, useSetup, setupQuery } from '@/lib/queries'
 import { hasSetup, isPersonal, type ServiceCard } from '@/lib/setup'
-import { serviceLook, serviceTone, type ServiceLook } from '@/lib/status'
-import { canPin, hasTab, isPinned, moduleScreenPath, withPinned } from '@/lib/tabs'
+import { serviceLook, serviceTone, type ServiceLook, asksStatus, asksSetup, lookOf } from '@/lib/status'
+import { canPin, hasTab, isPinned, moduleScreenPath } from '@/lib/tabs'
 import type { AccountModule, FHAccount } from '@/lib/types'
 import { AccessSheet } from './AccessSheet'
 import { SetupSheet, SignOutRow } from './SetupSheet'
@@ -20,15 +20,13 @@ import { SetupSheet, SignOutRow } from './SetupSheet'
 
 /** useOwnSetup is the viewer's own setup state of a switched-on personal service with setup fields; idle for any other. */
 function useOwnSetup(m: AccountModule) {
-  return useSetup(m.id, isPersonal(m) && m.enabled && hasSetup(m))
+  return useSetup(m.id, asksSetup(m))
 }
 
-/** useLook is how the viewer sees service m; undefined while their own setup of a personal service loads. */
+/** useLook is how the viewer sees service m; a personal one whose setup cannot be read does not answer. */
 function useLook(m: AccountModule): ServiceLook | undefined {
   const own = useOwnSetup(m)
-  if (!isPersonal(m) || !m.enabled || !hasSetup(m)) return serviceLook(m)
-  if (own.error) return 'down'
-  return own.data && serviceLook({ ...m, configured: own.data.configured })
+  return lookOf(m, own.data) ?? (own.error ? 'down' : undefined)
 }
 
 /** ServiceStatus is the pill right of the service's name (the Badge slot); a bare card has none. */
@@ -57,9 +55,9 @@ export function ServiceDetail(props: CardSlotProps) {
 /** Detail says why a service is not well (contract.Status.detail: short, never personal data). */
 function Detail({ resource }: CardSlotProps) {
   const m = resource as AccountModule
-  const look = useLook(m)
-  const status = useModuleStatus(m.id, m.enabled && !!look && look !== 'ok')
-  if (!look || look === 'ok' || look === 'off' || !status.data?.detail) return null
+  const own = useOwnSetup(m)
+  const status = useModuleStatus(m.id, asksStatus(m, own.data))
+  if (!asksStatus(m, own.data) || !status.data?.detail) return null
   return <p className="mt-1 type-footnote text-warning-text">{status.data.detail}</p>
 }
 
@@ -69,6 +67,8 @@ function Detail({ resource }: CardSlotProps) {
  */
 export function ServiceSetup({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
+  const opening = useOpening<true>()
   const [open, setOpen] = useState(false)
   const m = resource as AccountModule
   const own = useOwnSetup(m)
@@ -80,7 +80,8 @@ export function ServiceSetup({ resource, owner }: CardSlotProps) {
     <>
       <CardDivider />
       <Row
-        onClick={() => setOpen(true)}
+        onClick={() => void opening.open(true, settle(qc, () => [setupQuery(m.id)]), () => setOpen(true))}
+        waiting={opening.waiting}
         title={personal ? t('connect.setup.mine', { module: m.title ?? m.name }) : t('connect.setup')}
         trailing={configured !== undefined && <span className={warn ? 'text-warning-text' : undefined}>{t(configured ? 'connect.setup.done' : 'connect.setup.needed')}</span>}
         chevron
@@ -107,22 +108,13 @@ export function ServiceBody(props: CardSlotProps) {
  */
 function ServiceScreen({ resource }: CardSlotProps) {
   const { t } = useTranslation()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const m = resource as AccountModule
   const pin = useMutation({
     mutationFn: (pinned: boolean) => api.put(`/me/tabs/${seg(m.id)}`, { pinned }),
-    // The switch is optimistic (DESIGN.md §7): the tab bar follows at once, and comes back on an error.
-    onMutate: async (pinned) => {
-      await qc.cancelQueries({ queryKey: qk.account })
-      const before = qc.getQueryData<FHAccount>(qk.account)
-      qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: withPinned(a.modules, m.id, pinned) })
-      return { before }
-    },
-    onError: (err, _pinned, ctx) => {
-      if (ctx?.before) qc.setQueryData(qk.account, ctx.before)
-      toast(errorText(err, t), 'warning')
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.account }),
+    // The switch moves at once (`variables`); the tab bar follows with the hub's answer.
+    onError: (err) => toast(errorText(err, t), 'warning'),
+    onSettled: () => refresh(qk.account),
   })
   if (!hasTab(m)) return null
   return (
@@ -132,7 +124,7 @@ function ServiceScreen({ resource }: CardSlotProps) {
       {canPin(m.tab) && (
         <>
           <CardDivider />
-          <SwitchRow title={t('connect.tab.pin')} checked={isPinned(m.tab)} onChange={(on) => pin.mutate(on)} disabled={pin.isPending} />
+          <SwitchRow title={t('connect.tab.pin')} checked={pin.isPending ? pin.variables : isPinned(m.tab)} onChange={(on) => pin.mutate(on)} disabled={pin.isPending} />
         </>
       )}
     </>
@@ -158,7 +150,7 @@ export function ServiceEnd(props: CardSlotProps) {
 function ServiceSwitch({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const m = resource as AccountModule
   const toggle = useMutation({
@@ -171,21 +163,10 @@ function ServiceSwitch({ resource, owner }: CardSlotProps) {
         },
         t(on ? 'stepup.action.enable' : 'stepup.action.disable', { module: quote(m.title ?? m.name, lang) }),
       ),
-    // The switch is optimistic (DESIGN.md §7): flip it at once, roll back on an error or a cancelled confirmation.
-    onMutate: async (on) => {
-      await qc.cancelQueries({ queryKey: qk.account })
-      const before = qc.getQueryData<FHAccount>(qk.account)
-      qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, enabled: on } : x)) })
-      return { before }
-    },
-    onSuccess: (done, _on, ctx) => {
-      if (!done && ctx?.before) qc.setQueryData(qk.account, ctx.before)
-    },
-    onError: (err, _on, ctx) => {
-      if (ctx?.before) qc.setQueryData(qk.account, ctx.before)
-      toast(errorText(err, t), 'warning')
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.account }),
+    // The switch moves at once (`variables`) and goes back on an error or a cancelled confirmation; what follows from it
+    // (the card's body, its setup) comes with the hub's answer, in one change.
+    onError: (err) => toast(errorText(err, t), 'warning'),
+    onSettled: () => refresh(),
   })
   if (!owner) return null
   return (
@@ -194,7 +175,7 @@ function ServiceSwitch({ resource, owner }: CardSlotProps) {
       <SwitchRow
         title={t('connect.enabled')}
         subtitle={m.enabled ? undefined : t('connect.enabled.off')}
-        checked={m.enabled}
+        checked={toggle.isPending ? toggle.variables : m.enabled}
         onChange={(on) => toggle.mutate(on)}
         disabled={toggle.isPending}
       />

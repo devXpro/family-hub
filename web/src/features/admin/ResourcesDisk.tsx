@@ -11,16 +11,14 @@ import {
   Section,
   Sheet,
   SheetFooter,
-  SkeletonRows,
   spring,
   Spinner,
   toast,
-  useDelayed,
   useLang,
   useNow,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, CircleCheck, CircleDashed, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -41,23 +39,19 @@ const GIB = 1024 ** 3
 
 type DiskQuery = ReturnType<typeof useDisk>
 
-/** DiskState is the disk answer's states around a section: the error, the skeleton, then the body. */
+/** DiskState is the body of a section, or why there is no answer about the disk. */
 function DiskState({ q, children }: { q: DiskQuery; children: (d: Disk) => ReactNode }) {
   const { t } = useTranslation()
   const lang = useLang()
   const now = useNow(30_000)
-  const showSkeleton = useDelayed(q.isPending)
+  const refresh = useRefresh()
   return (
     <div>
       {q.data && <p className="mb-3 px-4 type-subheadline text-label-2">{t('res.disk_updated', { ago: fmtRelative(q.data.measured_at, lang, now) })}</p>}
-      {q.error && !q.data ? (
-        <Section>
-          <ErrorState compact text={errorText(q.error, t)} onRetry={() => void q.refetch()} />
-        </Section>
-      ) : !q.data ? (
-        showSkeleton && (
+      {!q.data ? (
+        q.error && (
           <Section>
-            <SkeletonRows rows={3} bare />
+            <ErrorState compact text={errorText(q.error, t)} onRetry={() => refresh(qk.disk)} />
           </Section>
         )
       ) : (
@@ -240,7 +234,7 @@ function CleanCard({ d, onClean, onShow }: { d: Disk; onClean: () => void; onSho
 function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | { job: string }; onJob: (job: string) => void; onClose: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string>()
@@ -252,7 +246,7 @@ function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | {
     try {
       const res = await withStepUp(() => api.post<{ job: string }>('/admin/resources/disk/clean', {}), t('res.clean.stepup', { value }))
       if (!res) return
-      void qc.invalidateQueries({ queryKey: qk.disk })
+      await refresh(qk.disk)
       onJob(res.job)
     } catch (err) {
       toast(errorText(err, t), 'warning')
@@ -269,8 +263,8 @@ function CleanSheet({ d, open, onJob, onClose }: { d: Disk; open?: 'confirm' | {
             key={job}
             jobId={job}
             doneText={t('res.clean.done')}
-            onEnd={(j) => {
-              void qc.invalidateQueries({ queryKey: qk.disk })
+            onEnd={async (j) => {
+              await refresh(qk.disk)
               if (j.state === 'succeeded') setDone(j.id)
             }}
           />

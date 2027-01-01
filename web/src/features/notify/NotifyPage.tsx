@@ -11,14 +11,13 @@ import {
   Row,
   Section,
   seg,
-  SkeletonRows,
   Spinner,
   SwitchRow,
   toast,
   useAccount,
-  useDelayed,
   useLang,
   useNow,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { BellOff, Smartphone } from 'lucide-react'
@@ -51,14 +50,12 @@ import type { FHAccount } from '@/lib/types'
 export function NotifyPage() {
   const { t } = useTranslation()
   const notify = useNotify()
-  const showSkeleton = useDelayed(notify.isPending)
+  const refresh = useRefresh()
   return (
     <Page title={t('notify.title')} back={{ to: '/account', label: t('tab.account') }} largeTitle={false}>
       <PageTitle>{t('notify.title')}</PageTitle>
-      {notify.error && !notify.data ? (
-        <ErrorState text={errorText(notify.error, t)} onRetry={() => void notify.refetch()} />
-      ) : !notify.data ? (
-        showSkeleton && <SkeletonRows rows={3} />
+      {!notify.data ? (
+        notify.error && <ErrorState text={errorText(notify.error, t)} onRetry={() => refresh()} />
       ) : (
         <Content state={notify.data} />
       )}

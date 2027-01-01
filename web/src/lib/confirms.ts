@@ -36,7 +36,7 @@ export interface ConfirmList {
 export type Decision = 'approved' | 'denied'
 
 /** openConfirms is the confirmations that have not run out by `now` (ms): the hub drops them a little later than the clock. */
-export function openConfirms(list: ConfirmList | undefined, now: number): Confirm[] {
+export function openConfirms(list: ConfirmList | null | undefined, now: number): Confirm[] {
   return (list?.confirms ?? []).filter((c) => new Date(c.expires_at).getTime() > now)
 }
 

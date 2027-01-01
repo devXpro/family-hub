@@ -1,8 +1,9 @@
 // The skeletons of the module screens (the owner's pick, 31.12: variant A, still bars, as in the web mock-ups 05,
 // 06, 07). Each one has the exact shape of the screen it stands in for: the real cards, capsules and rows, with bars in
-// place of the words. A skeleton shows only after 150 ms and then for 300 ms at least (useSkeleton).
+// place of the words. The gatekeeper's gate shows one while an answer is missing (docs/DESIGN.md §4.1).
 
-import { cn, Skeleton } from '@devxpro/mcp-gatekeeper-ui'
+import { cn, Page, Skeleton } from '@devxpro/mcp-gatekeeper-ui'
+import { useTranslation } from 'react-i18next'
 import { FormCard } from './form-fields'
 
 /** Bar is one line of words as a bar, centred in a line box of the text's own height. */
@@ -33,7 +34,7 @@ function SkeletonCardRows({ rows, more }: { rows: number; more?: boolean }) {
 }
 
 /** TabSkeleton stands in for a module's list: two sections, each its header as a bar over a card of rows. */
-export function TabSkeleton() {
+function TabSkeleton() {
   return (
     <div aria-busy="true" className="flex flex-col gap-8">
       <section>
@@ -45,6 +46,32 @@ export function TabSkeleton() {
         <SkeletonCardRows rows={4} more />
       </section>
     </div>
+  )
+}
+
+/** TabBars is a module's screen on its way; its title is the document's own, so it is a bar. `screen`: under "Services". */
+export function TabBars({ screen }: { screen?: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <Page title="" back={screen ? { to: '/connect', label: t('tab.connect') } : undefined} largeTitle={false} busy>
+      <div className="pt-1 pb-5 type-large-title lg:pt-5">
+        <Skeleton className="inline-block h-7 w-40 align-middle" />
+      </div>
+      <TabSkeleton />
+    </Page>
+  )
+}
+
+/** ScreenBars is TabBars under "Services". */
+export const ScreenBars = () => <TabBars screen />
+
+/** SectionBars is a section's own page on its way: the search field over the rows. */
+export function SectionBars() {
+  return (
+    <Page title="" back={{ to: '/connect', label: '' }} largeTitle={false} busy>
+      <Skeleton className="mb-8 h-10 w-full rounded-md" />
+      <SkeletonCardRows rows={6} />
+    </Page>
   )
 }
 

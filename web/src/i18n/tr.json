@@ -302,6 +302,7 @@
   "module.stop.text": "Durdurulduğu sürece ailelerin asistanları onu kullanamaz.",
   "module.update": "Güncelle",
   "module.update.check": "Yeniden Denetle",
+  "module.update.checking": "Güncellemeler denetleniyor…",
   "module.update.latest": "En son sürüm olan {{version}} kurulu",
   "module.update.latest_commit": "En son sürüm kurulu (commit {{commit}})",
   "module.update.news": "Yenilikler",

@@ -20,14 +20,17 @@ import {
   Sheet,
   SheetFooter,
   Skeleton,
-  SkeletonRows,
-  Spinner,
   StatusPill,
   toast,
   useLang,
   useNow,
   usePageTitleRef,
   useStepUp,
+  settle,
+  useOpening,
+  useRefresh,
+  adminAccountsQuery,
+  BarSections,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpCircle, CircleCheck, ExternalLink, Eye, KeyRound, Play, RotateCcw, Square, Trash2, TriangleAlert } from 'lucide-react'
@@ -66,6 +69,8 @@ export function ModulePage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { withStepUp } = useStepUp()
+  const refresh = useRefresh()
+  const access = useOpening<true>()
   const modules = useAdminModules()
   const alerts = useAlerts()
   const now = useNow()
@@ -77,23 +82,10 @@ export function ModulePage() {
   const m = modules.data?.find((x) => x.id === id)
   const back = { to: '/admin', label: t('tab.admin') }
 
-  if (modules.error && !modules.data) {
-    return (
-      <Page title={t('tab.admin')} back={back} largeTitle={false}>
-        <ErrorState text={errorText(modules.error, t)} onRetry={() => void modules.refetch()} />
-      </Page>
-    )
-  }
   if (!modules.data) {
     return (
-      <Page title="" back={back} largeTitle={false}>
-        <div className="flex flex-col items-center pt-6">
-          <Skeleton className="size-16 rounded-lg" />
-          <Skeleton className="mt-4 h-8 w-40" />
-        </div>
-        <div className="mt-8">
-          <SkeletonRows rows={4} />
-        </div>
+      <Page title={t('tab.admin')} back={back} largeTitle={false}>
+        {modules.error && <ErrorState text={errorText(modules.error, t)} onRetry={() => refresh(qk.adminModules)} />}
       </Page>
     )
   }
@@ -117,7 +109,7 @@ export function ModulePage() {
     try {
       const res = await withStepUp(() => api.post<Job | undefined>(`/admin/modules/${seg(m.id)}/${action}`, {}), t(`stepup.action.${action}`, { module: name }))
       if (res === undefined) return
-      afterAction(res, action)
+      await afterAction(res, action)
     } catch (err) {
       toast(errorText(err, t), 'warning')
     }
@@ -129,21 +121,26 @@ export function ModulePage() {
         t('stepup.action.remove', { module: name }),
       )
       if (res === undefined) return
-      afterAction(res, 'remove')
+      await afterAction(res, 'remove')
     } catch (err) {
       toast(errorText(err, t), 'warning')
     }
   }
   /** afterAction opens the job's sheet; an answer without a job just refreshes the module. */
-  const afterAction = (res: Job | undefined | null, kind: string) => {
+  const afterAction = async (res: Job | undefined | null, kind: string) => {
     if (res && typeof res === 'object' && 'id' in res && res.id) {
       qc.setQueryData(qk.job(res.id), res)
       setJob({ id: res.id, kind })
     } else {
-      void qc.invalidateQueries({ queryKey: qk.adminModules })
-      if (kind === 'remove') navigate('/admin', { replace: true })
-      else toast(t('common.done'))
+      await ended(kind)
+      if (kind !== 'remove') toast(t('common.done'))
     }
+  }
+  /** ended reads the modules again once something is done with this one; a page whose module is gone closes first. */
+  const ended = async (kind: string | undefined) => {
+    if (kind !== 'remove') return refresh(qk.adminModules)
+    await qc.invalidateQueries({ queryKey: qk.adminModules, refetchType: 'none' })
+    await navigate('/admin', { replace: true })
   }
 
   const running = m.state === 'running' || m.state === 'deploying'
@@ -188,7 +185,8 @@ export function ModulePage() {
 
       <Section header={t('module.access')} className="mt-8">
         <Row
-          onClick={() => setVisibility(true)}
+          onClick={() => void access.open(true, settle(qc, () => [adminAccountsQuery]), () => setVisibility(true))}
+          waiting={access.waiting}
           iconInset
           leading={<IconTile icon={Eye} color="indigo" />}
           title={t('module.visibility')}
@@ -238,23 +236,37 @@ export function ModulePage() {
         job={job}
         module={m}
         onClose={() => setJob(undefined)}
-        onEnd={(j) => {
-          void qc.invalidateQueries({ queryKey: qk.adminModules })
-          if (j.state === 'succeeded' && job?.kind === 'remove') {
-            setJob(undefined)
-            toast(t('module.removed', { module: name }))
-            navigate('/admin', { replace: true })
-          }
+        onEnd={async (j) => {
+          const gone = j.state === 'succeeded' && job?.kind === 'remove'
+          if (gone) setJob(undefined)
+          await ended(gone ? 'remove' : undefined)
+          if (gone) toast(t('module.removed', { module: name }))
         }}
       />
     </Page>
   )
 }
 
+/** ModuleBars is the page on its way: the module's tile, name and state, then its sections. */
+export function ModuleBars() {
+  const { t } = useTranslation()
+  return (
+    <Page title="" back={{ to: '/admin', label: t('tab.admin') }} largeTitle={false} busy>
+      <div aria-hidden className="flex flex-col items-center pt-4">
+        <Skeleton className="size-16 rounded-lg" />
+        <Skeleton className="mt-4 h-6 w-40" />
+        <Skeleton className="mt-4 h-5 w-24" />
+        <Skeleton className="mt-4 h-3 w-56" />
+      </div>
+      <BarSections sections={[{ rows: 3, header: true, icon: false, subtitle: false, value: true }, { rows: 2, header: true, subtitle: false, value: true }, { rows: 3, header: true }, { rows: 5, header: true, subtitle: false }]} />
+    </Page>
+  )
+}
+
 /**
- * UpdateRows is a module's update: "Update: v1.0.0 → v1.1.0" with what is new in it, or that the latest
- * version runs, with "Check again", which reads the repo again. While the deployer is asked, and when it cannot
- * tell, it is the plain "Update" of before.
+ * UpdateRows is a module's update: "Update: v1.0.0 → v1.1.0", or that the latest version runs, with "Check again", which
+ * reads the repo again. The page does not wait for the deployer, which asks GitHub: the row has its place and its height
+ * from the first frame and only its words change; "What's new" is at its end.
  */
 export function UpdateRows({ module: m }: { module: AdminModule }) {
   const { t } = useTranslation()
@@ -274,32 +286,13 @@ export function UpdateRows({ module: m }: { module: AdminModule }) {
     }
   }
 
-  if (look.kind === 'update') {
-    return (
-      <>
-        <Row to={to} iconInset leading={<IconTile icon={ArrowUpCircle} color="blue" />} title={t('module.update.to', { from: look.from, to: look.to })} chevron />
-        {look.url && (
-          <Row
-            iconInset
-            leading={<span className="w-[30px]" />}
-            title={
-              <a href={look.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-accent-text hover:underline">
-                {t('module.update.news')}
-                <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-              </a>
-            }
-          />
-        )}
-      </>
-    )
-  }
-  if (look.kind === 'latest') {
+  const latest = look.kind === 'latest' && (look.tag ? t('module.update.latest', { version: look.tag }) : t('module.update.latest_commit', { commit: look.commit }))
+  if (latest) {
     return (
       <Row
-        iconInset
-        wrap
+        {...PLACE}
         leading={<IconTile icon={CircleCheck} color="green" />}
-        title={look.tag ? t('module.update.latest', { version: look.tag }) : t('module.update.latest_commit', { commit: look.commit })}
+        title={latest}
         trailing={
           <Button variant="plain" size="sm" loading={checking} onClick={() => void checkAgain()}>
             {t('module.update.check')}
@@ -308,17 +301,30 @@ export function UpdateRows({ module: m }: { module: AdminModule }) {
       />
     )
   }
+  const url = look.kind === 'update' ? look.url : undefined
   return (
-    <Row
-      to={to}
-      iconInset
-      leading={<IconTile icon={ArrowUpCircle} color="blue" />}
-      title={t('module.update')}
-      trailing={release.isPending ? <Spinner size="sm" /> : undefined}
-      chevron
-    />
+    <div className="fh-row relative [--row-inset:60px]">
+      <Row
+        {...PLACE}
+        to={to}
+        leading={<IconTile icon={ArrowUpCircle} color="blue" />}
+        title={look.kind === 'update' ? t('module.update.to', { from: look.from, to: look.to }) : t(release.isPending ? 'module.update.checking' : 'module.update')}
+        trailing={url && <span aria-hidden className="invisible px-4 type-subheadline">{t('module.update.news')}</span>}
+        chevron
+      />
+      {/* Over its room in the row: a link in a link is none. */}
+      {url && (
+        <a href={url} target="_blank" rel="noreferrer noopener" className="absolute inset-y-0 end-9 inline-flex items-center gap-1 px-2 type-subheadline text-accent-text hover:underline">
+          {t('module.update.news')}
+          <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+        </a>
+      )}
+    </div>
   )
 }
+
+/** The update row's place: the same height whatever it says, two lines at most. */
+const PLACE = { className: 'h-[60px]', titleClassName: 'line-clamp-2 type-subheadline', iconInset: true, wrap: true }
 
 /** AlertRows lists the families (by account id only) the module has not worked for in the last 15 minutes or more. */
 function AlertRows({ alerts }: { alerts: ModuleAlerts }) {
@@ -406,7 +412,7 @@ function RemoveSheet({ open, module: m, onClose, onRemove }: { open: boolean; mo
   )
 }
 
-function JobSheet({ job, module: m, onClose, onEnd }: { job?: OpenJob; module: AdminModule; onClose: () => void; onEnd: (j: Job) => void }) {
+function JobSheet({ job, module: m, onClose, onEnd }: { job?: OpenJob; module: AdminModule; onClose: () => void; onEnd: (j: Job) => Promise<void> }) {
   const { t } = useTranslation()
   const lang = useLang()
   const name = quote(adminName(m, lang), lang)
@@ -419,9 +425,9 @@ function JobSheet({ job, module: m, onClose, onEnd }: { job?: OpenJob; module: A
             key={job.id}
             jobId={job.id}
             doneText={t(`job.done.${job.kind}`, { module: name })}
-            onEnd={(j) => {
+            onEnd={async (j) => {
+              await onEnd(j)
               if (j.state === 'succeeded') setOk(j.id)
-              onEnd(j)
             }}
           />
           {/* Closing never stops the job; the cross closes it at any time, Done after it worked. */}

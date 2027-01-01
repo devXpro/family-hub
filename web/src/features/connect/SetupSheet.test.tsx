@@ -355,7 +355,7 @@ describe('a setup without steps (every module of before)', () => {
   it('is the form it was: every field, plain secrets, the family’s flag', async () => {
     const user = userEvent.setup()
     const h = hub('diary', { get: () => json(diaryState(false)), put: () => json(diaryState(true)) })
-    const { qc, onClose } = sheet(diary, 'owner')
+    const { onClose } = sheet(diary, 'owner')
 
     const login = await screen.findByLabelText('Login')
     const password = field('Password')
@@ -379,7 +379,7 @@ describe('a setup without steps (every module of before)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(h.puts[0].values).toEqual({ login: 'parent', password: 'secret' })
     expect(toasts()).toContain('Settings saved')
-    expect(qc.getQueryData<FHAccount>(qk.account)?.modules?.[0].configured).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === '/api/account')).toBe(false) // nothing else is on screen here
   })
 })
 
@@ -639,7 +639,7 @@ describe('a setup code', () => {
     expect(await screen.findByText("You're signed in. To change anything, sign out and set it up again.")).toBeInTheDocument()
     expect(h.gets()).toBe(3)
     expect(h.puts).toHaveLength(0)
-    expect(account).toHaveBeenCalledWith({ queryKey: qk.account })
+    expect(account).toHaveBeenCalled() // the page behind is read again
     expect(onClose).not.toHaveBeenCalled()
     expect(toasts()).toEqual([])
   })
@@ -657,7 +657,7 @@ describe('a setup code', () => {
     expect(await screen.findByText("You're signed in. To change anything, sign out and set it up again.")).toBeInTheDocument()
     expect(h.gets()).toBe(3)
     expect(screen.queryByText('K7QD-2M9X')).toBeNull()
-    expect(account).toHaveBeenCalledWith({ queryKey: qk.account })
+    expect(account).toHaveBeenCalled() // the page behind is read again
     expect(onClose).not.toHaveBeenCalled()
     expect(qc.getQueryData<SetupState>(qk.setup('linked'))?.configured).toBe(true)
     await act(() => vi.advanceTimersByTimeAsync(9000))

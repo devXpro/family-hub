@@ -76,7 +76,7 @@ describe('UpdateRows', () => {
     )
     rows(release({ state: 'latest', installed: { commit: c2, tag: 'v1.1.0', version: '1.1.0' }, latest: { commit: c2, tag: 'v1.1.0', url: page } }))
     expect(screen.getByText('The latest version, v1.1.0, is installed')).toBeInTheDocument()
-    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('link', { name: /^Update/ })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Check again' }))
     expect(fetch).toHaveBeenCalledOnce()
@@ -101,10 +101,10 @@ describe('UpdateRows', () => {
     expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
   })
 
-  it('while the deployer is asked: the plain "Update", still a link', () => {
+  it('while the deployer is asked the row says so, and has its place and its link', () => {
     vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
     rows()
-    expect(screen.getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    expect(screen.getByRole('link', { name: 'Checking for updates…' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
   })
 })
 

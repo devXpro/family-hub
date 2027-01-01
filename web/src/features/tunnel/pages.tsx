@@ -10,7 +10,7 @@ import { TunnelCard } from './TunnelCard'
 
 /** Intro is the page's line under the title, on the footnote inset; none while tunnels are unavailable. */
 function Intro({ scope, children }: { scope: TunnelScope; children: string }) {
-  const tunnel = useTunnel(scope)
+  const tunnel = useTunnel(scope, true)
   if (!tunnel.data || lookOf(tunnel.data) === 'unavailable') return null
   return <p className="px-4 pb-6 type-footnote text-label-2">{children}</p>
 }

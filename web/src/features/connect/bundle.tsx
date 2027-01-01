@@ -1,4 +1,4 @@
-import { api, CardDivider, errorText, quote, Spinner, StatusPill, Switch, toast, useAccount, useConnections, useLang, useMe, useStepUp, type CardSlotProps } from '@devxpro/mcp-gatekeeper-ui'
+import { api, CardDivider, errorText, quote, Spinner, StatusPill, Switch, toast, useAccount, useConnections, useLang, useMe, useStepUp, type CardSlotProps, useRefresh } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -80,6 +80,7 @@ function Ticks({ bundle: b }: { bundle: AccountBundle }) {
   const lang = useLang()
   const name = useServiceName()
   const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const set = useMutation({
     mutationFn: ({ ids, id }: { ids: string[]; id: string }) =>
@@ -94,7 +95,7 @@ function Ticks({ bundle: b }: { bundle: AccountBundle }) {
     onError: (err) => {
       toast(errorText(err, t), 'warning')
       // The card moved on (a service left, or stopped): read it again.
-      void qc.invalidateQueries({ queryKey: qk.bundle })
+      void refresh(qk.bundle)
     },
   })
   const waiting = set.isPending ? set.variables?.id : undefined

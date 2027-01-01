@@ -50,15 +50,22 @@ interface Put {
   body: unknown
 }
 
-/** hub answers the PUTs of access, in turn (the last answer repeats); every request is kept. */
+/** What the hub holds: card() puts the account there, an accepted PUT of access changes it. */
+let held: FHAccount | undefined
+
+/** hub answers the PUTs of access, in turn (the last answer repeats), and the account; every PUT is kept. */
 function hub(...answers: ((body: unknown) => Response)[]) {
   const puts: Put[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (init?.method === 'PUT' && String(input).endsWith('/access')) {
       const body: unknown = JSON.parse(String(init.body))
       puts.push({ url: String(input), body })
-      return (answers[Math.min(puts.length, answers.length) - 1] ?? ((b) => json(b)))(body)
+      const res = (answers[Math.min(puts.length, answers.length) - 1] ?? ((b) => json(b)))(body)
+      const access = (await res.clone().json()) as ModuleAccess
+      if (res.ok && held) held = { ...held, modules: (held.modules ?? []).map((m) => ({ ...m, access })) }
+      return res
     }
+    if (String(input) === '/api/account') return json(held)
     return json({ error: 'not_found', message: 'not found' }, 404)
   })
   return puts
@@ -76,13 +83,14 @@ function card(m: AccountModule, { owner = true, bare = false } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const you = owner ? 'p_alice' : 'p_bob'
   qc.setQueryData<Me>(qk.me, { person: { id: you, name: owner ? 'Alice' : 'Bob', role: owner ? 'owner' : 'member', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
-  qc.setQueryData<FHAccount>(qk.account, {
+  held = {
     id: 'acc_1',
     name: 'Example family',
     members: members.map((p) => ({ ...p, you: p.id === you })),
     invites: [],
     modules: [m],
-  } as FHAccount)
+  } as FHAccount
+  qc.setQueryData<FHAccount>(qk.account, held)
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>

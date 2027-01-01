@@ -14,15 +14,14 @@ import {
   seg,
   Sheet,
   shownName,
-  SkeletonRows,
   Spinner,
   Switch,
   SwitchRow,
   toast,
-  useDelayed,
   useLang,
   useNow,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleAlert, Ellipsis, Router, Upload } from 'lucide-react'
@@ -79,9 +78,8 @@ import { tunnelKey, useTunnel } from './query'
 export function TunnelCard({ scope }: { scope: TunnelScope }) {
   const { t } = useTranslation()
   const tunnel = useTunnel(scope, true)
-  const showSkeleton = useDelayed(tunnel.isPending)
-  if (tunnel.error && !tunnel.data) return <ErrorState text={errorText(tunnel.error, t)} onRetry={() => void tunnel.refetch()} />
-  if (!tunnel.data) return showSkeleton ? <SkeletonRows rows={4} /> : null
+  const refresh = useRefresh()
+  if (!tunnel.data) return tunnel.error && <ErrorState text={errorText(tunnel.error, t)} onRetry={() => refresh()} />
   return <Card state={tunnel.data} />
 }
 
@@ -95,6 +93,7 @@ function Card({ state: s }: { state: TunnelState }) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const look = lookOf(s)
   const [overrideId, setOverrideId] = useState<string>()
@@ -172,7 +171,7 @@ function Card({ state: s }: { state: TunnelState }) {
         return true
       }, t('tunnel.stepup.remove'))
       if (done === undefined) return
-      await qc.invalidateQueries({ queryKey: key })
+      await refresh(key)
       toast(t('tunnel.removed'))
     } catch (err) {
       toast(errorText(err, t), 'warning')
@@ -643,7 +642,7 @@ function ProfileSheet({
 
 function Broken({ state: s }: { state: TunnelState }) {
   const { t } = useTranslation()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const list = s.broken ?? []
   if (list.length === 0) return null
@@ -654,8 +653,7 @@ function Broken({ state: s }: { state: TunnelState }) {
         return true
       }, t('tunnel.stepup.broken'))
       if (done === undefined) return
-      qc.setQueryData<TunnelState>(tunnelKey('hub'), (old) => old && { ...old, broken: (old.broken ?? []).filter((b) => b.account !== account) })
-      void qc.invalidateQueries({ queryKey: tunnelKey('hub') })
+      await refresh(tunnelKey('hub'))
     } catch (err) {
       toast(errorText(err, t), 'warning')
     }

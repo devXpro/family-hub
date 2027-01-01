@@ -12,8 +12,9 @@ import type { TabDocument, TabPage, TabSection } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { ModuleSectionTabPage, ModuleTabPage } from './ModuleTab'
 import { QrBlock, StepsBlock } from './parts'
-import { RowTabPage } from './RowPage'
+import { RowBars, RowPage } from './RowPage'
 import { SectionView, TabView } from './TabView'
+import { Gated } from '@/test/gated'
 
 // The generic elements of the UI build and the renderer rules (docs/CONTRACT.md "Tabs").
 
@@ -246,9 +247,9 @@ function hub(at: string, answer: (url: string, init?: RequestInit) => Response) 
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[at]}>
         <Routes>
-          <Route path="tab/:id" element={<ModuleTabPage />} />
-          <Route path="tab/:id/section/:section" element={<ModuleSectionTabPage />} />
-          <Route path="tab/:id/:section/:row" element={<RowTabPage />} />
+          <Route path="tab/:id" element={<Gated path="tab/:id" page={ModuleTabPage} />} />
+          <Route path="tab/:id/section/:section" element={<Gated path="tab/:id/section/:section" page={ModuleSectionTabPage} />} />
+          <Route path="tab/:id/:section/:row" element={<Gated path="tab/:id/:section/:row" page={RowPage} Skeleton={RowBars} />} />
           <Route path="live/:module/:session" element={<p>The screen</p>} />
         </Routes>
         <Where />
