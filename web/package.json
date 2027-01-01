@@ -26,7 +26,7 @@
   "dependencies": {
     "@devxpro/mcp-gatekeeper-ui": "github:devXpro/mcp-gatekeeper#784398b904623e458349b911ef25d6f72a09a6bd",
     "@simplewebauthn/browser": "14.0.0",
-    "@tanstack/react-query": "5.107.1",
+    "@tanstack/react-query": "5.109.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "i18next": "27.1.2",
