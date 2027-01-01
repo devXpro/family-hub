@@ -22,6 +22,8 @@ final class ModuleDocument {
 
     /// The rows' pages in memory, with their revs: a tap opens a page that is already here.
     @ObservationIgnored let pages: PageStore
+    /// The tab, or one of its pages, is in front of the person.
+    @ObservationIgnored var isShown = false
     /// The last shape of a page seen in each section: a cold page's skeleton is drawn in it.
     @ObservationIgnored private(set) var shapes: [String: PageShape] = [:]
     /// The rev of `document` as the hub gave it (memory only): an unchanged tab answers 304.
@@ -132,14 +134,19 @@ final class ModuleDocument {
         if !isConfirmed { isConfirmed = true }
     }
 
-    /// Shows a document the module wrote (only when it changed: the first one as it is, a later one in one calm change)
-    /// and keeps it in the hub's snapshot.
-    private func keep(_ fresh: TabDocument, rev: String?) {
+    /// Shows a document the module wrote, only when it changed: the first one as it is, the answer to what the person did
+    /// (`isAnswer`) as one calm move, a newer one that came by itself as one picture that fades into it. Keeps it in the
+    /// hub's snapshot.
+    private func keep(_ fresh: TabDocument, rev: String?, isAnswer: Bool = false) {
         self.rev = rev
-        if document == nil || !isConfirmed {
-            document = fresh
-        } else if fresh != document {
-            withAnimation(.calmChange) { document = fresh }
+        if fresh != document {
+            if isAnswer {
+                withAnimation(.calmChange) { document = fresh }
+            } else if document == nil || !isShown {
+                document = fresh
+            } else {
+                Dissolve.run { document = fresh }
+            }
         }
         hub?.keep { [moduleID, language] in $0.setTab(moduleID, language: language, fresh) }
         warmShownRows()
@@ -151,7 +158,7 @@ final class ModuleDocument {
     func keepAnswer(_ result: TabActionResult) -> Bool {
         pages.markStale()
         guard let fresh = result.document else { return true }
-        keep(fresh, rev: result.documentRev)
+        keep(fresh, rev: result.documentRev, isAnswer: true)
         asOf = .now
         confirm()
         return false

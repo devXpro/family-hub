@@ -7,15 +7,37 @@ import SwiftUI
 // - `Screen` (HubKit, `Screens.swift`) names everything it draws; `ActiveHub.data` reads that and shows it in one change.
 // - `WholeScreen` reads the screen when it is shown, when the app comes back and every `poll`, and says how much of it
 //   there is to draw (`ScreenPhase`). The title, the toolbar and the rows all hang on that one value.
+// - A screen on show changes once per read, as one picture (`Dissolve`); what the person does moves (`calmChange`).
 // - `ScreenLink` opens a screen: the push waits for it a moment, then goes with its still bars, never with an empty page.
 //
 // A screen of rows is one `List` in every phase: its rows change, the list stays (a list that is swapped for another
 // starts again with its large title and its scroll position).
 
 extension Animation {
-    /// How a screen on show takes new data: one calm move, a short fade with Reduce Motion.
+    /// How a screen on show follows what the person did on it (a row leaves the list): one calm move, a short fade with
+    /// Reduce Motion.
     @MainActor static var calmChange: Animation {
         UIAccessibility.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .smooth(duration: 0.3)
+    }
+}
+
+/// How a screen on show takes newer data that nobody asked for with a finger (the app came back, a poll): the picture
+/// fades into the new one as a whole. No row slides under the eye.
+@MainActor
+enum Dissolve {
+    static func run(_ change: () -> Void) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        // While a finger moves the list the old picture would stand still over it.
+        guard let window = scene?.keyWindow, RunLoop.main.currentMode != .tracking else {
+            withTransaction(Transaction(animation: nil), change)
+            return
+        }
+        UIView.transition(with: window, duration: 0.22,
+                          options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
+            withTransaction(Transaction(animation: nil), change)
+            window.layoutIfNeeded()
+        }
     }
 }
 
@@ -117,6 +139,8 @@ struct WholeScreen<Content: View>: View {
             }
         }
         .refreshable { await read(.zero) }
+        .onAppear { hub.shows(screen, true) }
+        .onDisappear { hub.shows(screen, false) }
         // Shown, or the app came back (the hub answers again): read, unless that was a moment ago.
         .task(id: hub.refreshEpoch) {
             await read(.seconds(10))
@@ -193,7 +217,6 @@ struct ScreenLink<Label: View>: View {
             .contentShape(.rect)
         }
         .foregroundStyle(.primary)
-        .accessibilityAddTraits(.isLink)
     }
 
     private func open() async {

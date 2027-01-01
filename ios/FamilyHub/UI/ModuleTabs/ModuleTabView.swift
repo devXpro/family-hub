@@ -130,7 +130,10 @@ private struct ModuleTabScreen: View {
                 model.invalidate()
                 if isSelected { model.readAfterEvent() }
             }
-            .onChange(of: isSelected) { if !isSelected { model.cancelFollowUps() } }
+            .onChange(of: isSelected, initial: true) {
+                model.source.isShown = isSelected
+                if !isSelected { model.cancelFollowUps() }
+            }
             .onDisappear { model.cancelFollowUps() }
             .errorAlert($model.error)
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },

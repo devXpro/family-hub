@@ -50,11 +50,13 @@ public final class HubData {
 
     /// One change of what the screens draw.
     public struct Change: Sendable, Equatable {
-        /// The screen whose read brought it.
+        /// The screen whose read brought it; "" for the person's own change.
         public let screen: String
         public let keys: Set<String>
         /// The screen was not whole before it: this is its first frame.
         public let isFirst: Bool
+        /// The person did it here (`set`, `change`).
+        public var isOwn: Bool { screen.isEmpty }
     }
 
     /// What is known of one answer.
@@ -252,6 +254,9 @@ public final class HubData {
 
     /// The keys of everything the screen draws, as far as it is known.
     func keys(of screen: Screen) -> Set<String> { Set(needs(of: screen, draft: nil).reads.map(\.key)) }
+
+    /// The screen draws something of `keys`.
+    public func draws(_ screen: Screen, _ keys: Set<String>) -> Bool { !self.keys(of: screen).isDisjoint(with: keys) }
 
     private func needs(of screen: Screen, draft: Draft?) -> Needs {
         let needs = Needs()

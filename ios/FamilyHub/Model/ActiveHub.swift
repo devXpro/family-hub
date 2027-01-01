@@ -205,11 +205,28 @@ final class ActiveHub: Identifiable {
             document: { [weak self] in self?.document },
             snapshot: { [weak self] in self?.snapshot },
             keep: { [weak self] change in self?.keep(change) },
-            // The first frame of a screen is drawn as it is; a change of one on show moves calmly, once.
-            show: { change, apply in
-                if change.isFirst { withTransaction(Transaction(animation: nil), apply) } else { withAnimation(.calmChange, apply) }
-            },
+            show: { [weak self] change, apply in self?.show(change, apply) ?? apply() },
             changed: { [weak self] keys in self?.took(keys) }))
+    }
+
+    /// The screens in front of the person: a change of theirs is seen.
+    @ObservationIgnored private var shown: [Screen] = []
+
+    func shows(_ screen: Screen, _ on: Bool) {
+        shown.removeAll { $0 == screen }
+        if on { shown.append(screen) }
+    }
+
+    /// Shows new data: a screen's first frame as it is, the person's own change as one calm move, and what came by itself
+    /// as one picture that fades into the next.
+    private func show(_ change: HubData.Change, _ apply: () -> Void) {
+        if change.isOwn {
+            withAnimation(.calmChange, apply)
+        } else if change.isFirst || !shown.contains(where: { data.draws($0, change.keys) }) {
+            withTransaction(Transaction(animation: nil), apply)
+        } else {
+            Dissolve.run(apply)
+        }
     }
 
     /// The answers the shell draws too: the person, the tabs and their badges, in the same turn as the screens' change.
