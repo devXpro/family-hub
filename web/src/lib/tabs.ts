@@ -236,6 +236,12 @@ export interface TabDiscovery {
   form_fields?: string[]
   /** the hub serves the screen viewer of live sessions (/live/<module>/<session>) */
   live?: boolean
+  /** ETag / If-None-Match → 304 on the tab, a row's page and a form */
+  tab_etag?: boolean
+  /** GET …/tab/pages: the pages of up to 20 rows in one read */
+  tab_pages_batch?: boolean
+  /** `page=1` on an action or a form attaches the row's page after it */
+  tab_action_page?: boolean
 }
 
 /** POST /api/account/modules/{id}/tab/action: the 200 answer. */
@@ -246,6 +252,23 @@ export interface TabActionResult {
   confirm?: string
   /** a live session the action just made: its screen opens instead of the toast */
   live?: string
+  /** the rev of `document` (a hub with revisions) */
+  document_rev?: string
+  /** with `page=1`: the row's page right after the action, and its rev */
+  page?: TabPage
+  page_rev?: string
+  /** with `page=1`: the row is gone after the action */
+  page_gone?: boolean
+}
+
+/** One entry of GET …/tab/pages, in the request's order. */
+export interface TabPagesEntry {
+  section: string
+  row: string
+  status: 'page' | 'same' | 'gone' | 'error'
+  rev?: string
+  page?: TabPage
+  error?: string
 }
 
 /** The manifest's tab, as GET /api/account sends it for a module that declares one. */

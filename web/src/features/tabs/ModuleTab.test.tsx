@@ -122,7 +122,8 @@ describe('the tab page', () => {
     expect(await screen.findAllByText('Marked done')).not.toHaveLength(0)
     await waitFor(() => expect(screen.queryByText('Dishes')).not.toBeInTheDocument())
     const post = fetch.mock.calls.find(([, i]) => i?.method === 'POST')
-    expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en')
+    // A row's action asks for the row's page in the answer (`page=1`).
+    expect(String(post?.[0])).toBe('/api/account/modules/chores/tab/action?lang=en&page=1')
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ section: 'today', row: 'dishes', action: 'done' })
     expect(new Headers(post?.[1]?.headers).get('X-Family-Hub')).toBe('1')
   })

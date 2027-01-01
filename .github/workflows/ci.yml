@@ -119,6 +119,28 @@ jobs:
           npm --prefix web test
           npm --prefix web run build
 
+  # «Screen = one frame»: every screen of the flicker audit opens whole (web/tests/flicker.spec.ts): the mock build in
+  # headless Chromium, on the fast mock and on the slow one (the skeleton path). No layout shift after a tap, no
+  # skeleton under 300 ms, no title or toolbar that changes after the content, no dimmed buttons.
+  web-flicker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=smoke tests/flicker.spec.ts
+
   # Throwaway Docker containers: mongo:8.0 for internal/store, docker build for cmd/hubctl. The tests start and remove
   # them themselves; ubuntu-latest has Docker.
   integration:

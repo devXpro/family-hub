@@ -4,10 +4,10 @@ import {
   errorText,
   isApiError,
   label,
-  Skeleton,
   toast,
   useLang,
   useMe,
+  useSkeleton,
   useSticky,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
@@ -16,9 +16,11 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceOnly, UpdateNeeded } from '@/components/ui/field-input'
 import { ModalSheet, SheetSubmit } from '@/components/ui/modal-sheet'
+import { FormSkeleton } from '@/components/ui/skeletons'
 import { ChoiceField, EmojiField, FormCard, HeaderRow, PeopleField, TextareaField, TextRow } from '@/components/ui/form-fields'
 import { emojiTitleHeader, fieldOptions, formsPath, formVerdict, toLocalInput, toRfc3339, type FormDef, type FormField, type FormOpener, type FormRequest, type FormResult } from '@/lib/forms'
 import { formQuery, useForm } from '@/lib/queries'
+import type { EarlyForm } from '@/lib/screen'
 import { MAX_SEALED_BYTES, sealedBytes, sealForm, SealError } from '@/lib/sealed'
 
 // A module's form in a sheet (docs/CONTRACT.md "Forms", DESIGN.md §8.9): the fields of the manifest's form with the
@@ -33,6 +35,8 @@ export interface OpenForm {
   /** the action's own title, until the form's arrives */
   title: string
   opener: FormOpener
+  /** what was read before the sheet opened (lib/screen.ts openForm): the form, or its read on the way */
+  early?: EarlyForm
 }
 
 export interface FormSheetProps {
@@ -48,11 +52,16 @@ export interface FormSheetProps {
 export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
   const lang = useLang()
   const shown = useSticky(open)
-  const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang)
-  const title = (form.data && label(form.data.title, lang)) || shown?.title || ''
+  const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang, shown?.early)
+  // The page held the form's read up to 300 ms before the sheet opened: a placeholder now shows at once, and for 300 ms
+  // at least. The form's own title comes with its fields, in the same commit.
+  const showSkeleton = useSkeleton(!!open && form.isPending, 0)
+  // The form's own title comes with its fields, in one commit: while the card of bars stands in (a form that came after
+  // the 300 ms hold), the bar has the action's title.
+  const title = (!showSkeleton && form.data && label(form.data.title, lang)) || shown?.title || ''
   return (
     <ModalSheet open={!!open} onClose={onClose} title={title}>
-      {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} onClose={onClose} onDone={onDone} onGone={onGone} />}
+      {shown && <FormBody key={`${shown.module}/${shown.form}`} open={shown} query={form} skeleton={showSkeleton} onClose={onClose} onDone={onDone} onGone={onGone} />}
     </ModalSheet>
   )
 }
@@ -66,12 +75,14 @@ interface Problem {
 function FormBody({
   open,
   query,
+  skeleton: showSkeleton,
   onClose,
   onDone,
   onGone,
 }: {
   open: OpenForm
   query: ReturnType<typeof useForm>
+  skeleton: boolean
   onClose: () => void
   onDone: FormSheetProps['onDone']
   onGone: () => void
@@ -80,12 +91,14 @@ function FormBody({
   // The module will not open the form now (422 form_refused, also on GET): its own sentence, and no form.
   if (isApiError(query.error, 'form_refused')) return <ErrorState compact text={query.error.message} onRetry={() => void query.refetch()} />
   if (query.error) return <ErrorState compact text={errorText(query.error, t)} onRetry={() => void query.refetch()} />
-  if (!query.data) {
+  if (!query.data || showSkeleton) {
+    if (!showSkeleton) return null
+    // The card of field-shaped bars, and the ✓ already in the bar, off until the fields are there.
     return (
-      <div aria-busy="true" className="flex flex-col gap-5 pt-1">
-        <Skeleton className="h-11 w-full rounded-md" />
-        <Skeleton className="h-11 w-full rounded-md" />
-      </div>
+      <>
+        <FormSkeleton />
+        <SheetSubmit form="module-form" label={t('common.save')} disabled />
+      </>
     )
   }
   // A new key (after key_expired) replaces the data but not the form: what was typed stays.
@@ -142,7 +155,8 @@ function FormFields({ open, form, onClose, onDone, onGone }: { open: OpenForm; f
   }
 
   const post = (sent: Record<string, string>) =>
-    api.post<FormResult | undefined>(formsPath(open.module, open.form), { values: sent, ...open.opener } satisfies FormRequest, { query: { lang } })
+    // `page=1`: a form about a row brings the row's page back with the list (a hub without it ignores the parameter).
+    api.post<FormResult | undefined>(formsPath(open.module, open.form), { values: sent, ...open.opener } satisfies FormRequest, { query: { lang, ...(open.opener.row && { page: 1 }) } })
 
   const submit = async () => {
     const long = fields.filter((f) => f.type === 'sealed' && sealedBytes(values[f.key] ?? '') > MAX_SEALED_BYTES).map((f) => f.key)

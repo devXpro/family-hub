@@ -3,8 +3,10 @@
 // adds Family Hub's keys to its keys.
 
 import { api, qk as gatekeeperKeys, seg } from '@devxpro/mcp-gatekeeper-ui'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import type { ConfirmList } from './confirms'
+import { keepRev, readRevised } from './revs'
+import type { EarlyForm } from './screen'
 import { jobDone } from './status'
 import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
@@ -202,31 +204,56 @@ export function useConfirms(enabled = true) {
   })
 }
 
+/** How long a tab document or a row's page just read (or read ahead) is taken as it is, before a screen reads it again. */
+export const DOC_FRESH_MS = 5_000
+export const PAGE_FRESH_MS = 10_000
+
+/** tabDocKey is a module's tab document in a language. */
+export const tabDocKey = (id: string, lang: string) => [...qk.tab(id), lang] as const
+
+/**
+ * docQuery is a module's tab document: read with the rev of the copy held (a 304 keeps it, the same object), kept
+ * fresh for a moment so a read ahead (a tab hovered or pressed) is not read twice.
+ */
+export function docQuery(id: string, lang: string) {
+  const queryKey = tabDocKey(id, lang)
+  return {
+    queryKey,
+    queryFn: ({ client }: { client: QueryClient }) => readRevised<TabDocument>(client, queryKey, `/account/modules/${seg(id)}/tab`, { query: { lang } }),
+    staleTime: DOC_FRESH_MS,
+    // The route's loader made the screen's read (lib/screen.ts hold): its answer, an error too, is the one the screen shows.
+    retryOnMount: false,
+    structuralSharing: keepRev,
+  }
+}
+
 /**
  * useModuleTab is a module's tab document in the language the person reads. It loads again on focus and every
  * refresh_after seconds of the document while it is on screen (a hidden page does not poll).
  */
 export function useModuleTab(id: string, lang: string) {
-  return useQuery({
-    queryKey: [...qk.tab(id), lang],
-    queryFn: () => api.get<TabDocument>(`/account/modules/${seg(id)}/tab`, { query: { lang } }),
-    staleTime: 0,
-    refetchInterval: (q) => refreshMs(q.state.data),
-  })
+  return useQuery({ ...docQuery(id, lang), refetchInterval: (q) => refreshMs(q.state.data) })
 }
-
 
 /** qk.tabPage is one row's page; under the module's tab key, so whatever reads the tab again reads its pages too. */
 export const tabPageKey = (id: string, section: string, row: string, lang: string) => [...qk.tab(id), 'page', section, row, lang] as const
 
-/** useTabPage is a row's own page (GET .../tab/page): read again on focus (the app's query client retries no API error, so a 404 `gone` is answered at once). */
+/** pageQuery is a row's own page (GET .../tab/page), read with the rev of the copy held, like docQuery. */
+export function pageQuery(id: string, section: string, row: string, lang: string) {
+  const queryKey = tabPageKey(id, section, row, lang)
+  return {
+    queryKey,
+    queryFn: ({ client }: { client: QueryClient }) =>
+      readRevised<TabPage>(client, queryKey, `/account/modules/${seg(id)}/tab/page`, { query: { lang, section, row } }),
+    staleTime: PAGE_FRESH_MS,
+    retryOnMount: false,
+    structuralSharing: keepRev,
+  }
+}
+
+/** useTabPage is a row's own page: read again on focus once stale (the app's query client retries no API error, so a 404 `gone` is answered at once). */
 export function useTabPage(id: string, section: string, row: string, lang: string, enabled = true) {
-  return useQuery({
-    queryKey: tabPageKey(id, section, row, lang),
-    queryFn: () => api.get<TabPage>(`/account/modules/${seg(id)}/tab/page`, { query: { lang, section, row } }),
-    enabled,
-    staleTime: 0,
-  })
+  return useQuery({ ...pageQuery(id, section, row, lang), enabled })
 }
 
 /**
@@ -241,7 +268,14 @@ export const tabDiscovery = {
       const res = await fetch('/.well-known/family-hub', { headers: { Accept: 'application/json' } })
       if (!res.ok) return {}
       const d = (await res.json()) as TabDiscovery
-      return { tab_pages: d.tab_pages === true, form_fields: Array.isArray(d.form_fields) ? d.form_fields : [], live: d.live === true }
+      return {
+        tab_pages: d.tab_pages === true,
+        form_fields: Array.isArray(d.form_fields) ? d.form_fields : [],
+        live: d.live === true,
+        tab_etag: d.tab_etag === true,
+        tab_pages_batch: d.tab_pages_batch === true,
+        tab_action_page: d.tab_action_page === true,
+      }
     } catch {
       return {}
     }
@@ -267,12 +301,17 @@ export function formQuery(id: string, form: string, opener: FormOpener, lang: st
 
 /**
  * useForm is the form on screen. Nothing is kept once it closes, and it is not read again behind the person's back
- * (on focus or reconnecting): a new key must not arrive while they type, only when the form asks for one.
+ * (on focus, reconnecting or a remount): a new key must not arrive while they type, only when the form asks for one.
+ * `early` is what lib/screen.ts openForm held for: the form itself, or the read on its way for the first read, so nothing is read twice.
  */
-export function useForm(id: string, form: string | undefined, opener: FormOpener | undefined, lang: string) {
+export function useForm(id: string, form: string | undefined, opener: FormOpener | undefined, lang: string, early?: EarlyForm) {
+  const q = formQuery(id, form ?? '', opener ?? { section: '', row: '', action: '' }, lang)
   return useQuery({
-    ...formQuery(id, form ?? '', opener ?? { section: '', row: '', action: '' }, lang),
+    ...q,
+    queryFn: () => early?.take() ?? q.queryFn(),
+    initialData: early?.data,
     enabled: !!form && !!opener,
+    staleTime: Infinity,
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
