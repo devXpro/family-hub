@@ -137,8 +137,10 @@ struct FamilyRoot: View {
         if FamilyDebug.opensPerson {
             person = family.account?.members.first { !$0.you }
         } else if FamilyDebug.has("notice") {
+            await FilmLog.cue()
             debugNotice = await hub.ownConnections()
         } else if FamilyDebug.has("farewell") {
+            await FilmLog.cue()
             await appModel.accountDeleted()
         }
         #endif

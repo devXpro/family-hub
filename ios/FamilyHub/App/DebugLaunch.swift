@@ -29,6 +29,9 @@ import UserNotifications
 ///   changes each time the app leaves the front. `export`: the diary's
 ///   header offers to move the saved logins (the checklist).
 /// - `-fakeNoSnapshot YES`: the saved hub is kept and its snapshot is not: the first launch of an update.
+/// - `-fakeOldSnapshot YES`: the snapshot is one an app of 1.5.0 wrote (without the fields it did not know).
+/// - `-fakeAway <seconds>`: every time the app comes back it counts as away for that much longer.
+/// - `-filmCue YES`: what the other arguments open by themselves waits for the walk's word (`FilmLog.cue`).
 /// - `-filmLog <path>`, `-filmSync YES`: the film's own record and its flashes (`FilmLog`).
 /// - `-fakeFrames off`: an older hub without revs, batch pages and the page in answers (discovery says none).
 /// - `-flickerProbe <path>`: the app writes what each screen committed on its way to that file (`FlickerProbe`,
@@ -223,6 +226,7 @@ enum DebugLaunch {
         if arg("fakeNoSnapshot") == "YES", let old = fakeSnapshots?.directory {
             try? FileManager.default.removeItem(at: old)
         }
+        if arg("fakeOldSnapshot") == "YES", let folder = fakeSnapshots?.directory { ageSnapshots(in: folder) }
         hubs = [FakeHub(scenario: scenario,
                         conditions: .init(tabPins: tabPins, confirm: hubConfirms,
                                           screenFrames: arg("fakeFrames") != "off"), stepUpFresh: stepUp == nil,
@@ -252,6 +256,19 @@ enum DebugLaunch {
                                              provider: SoftwareDeviceKeyProvider(verifier: CancelsAfterFirst()))
         }
         return AppModel(env: env)
+    }
+
+    /// `-fakeOldSnapshot`: the snapshots lose what an app of 1.5.0 did not write.
+    private static func ageSnapshots(in folder: URL) {
+        let new = ["bundle", "tunnelPhases", "tunnel_phases", "none", "tabShapes", "tab_shapes", "pageShapes", "page_shapes"]
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            guard let data = try? Data(contentsOf: file),
+                  var all = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  var snapshot = all["snapshot"] as? [String: Any] else { continue }
+            for key in new { snapshot[key] = nil }
+            all["snapshot"] = snapshot
+            try? JSONSerialization.data(withJSONObject: all).write(to: file)
+        }
     }
 
     /// The fake hubs' snapshots: a folder of their own next to the real ones.
@@ -388,6 +405,7 @@ enum DebugLaunch {
         default: break
         }
         // `-fakeLive …` (UI/Live/LiveDebug.swift): the screen viewer on the fake hub's live session.
+        if LiveDebug.state != nil { await FilmLog.cue() }
         await LiveDebug.open(model, hub: hub)
     }
 
@@ -477,6 +495,7 @@ enum DebugLaunch {
             await hub.seedSavedLogin(site: "https://login.example.com", text: text, bundle: bundle)
         }) else { return }
         guard let name = arg("fakeConfirm") else { return }
+        await FilmLog.cue()
         if name.hasPrefix("pair") {
             // As after the "Pair a Mac" form on this iPhone: the Mac's code kept, another code, or nothing.
             switch name {

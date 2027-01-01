@@ -12,11 +12,13 @@
 // while the screen slides is not seen on its own. The states after the tap:
 //   whole     the old screen, the move, the new screen;
 //   skeleton  the same with one still skeleton of 300 ms or more in between;
-//   refresh   a screen drawn whole, then one change, where the walk changed the family's data (`.changed`, `.away`);
+//   whole + fade    a screen on show, then one fade of the whole picture into newer data (`Dissolve`);
+//   whole + cut     the same without a fade, allowed only where the walk changed the family's data (`changed`, `old`, `away`);
 //   PIECES    anything else, with what came when and which answers of the hub had just come.
 // `+ keyboard` after any of them: the keyboard rose on its own beat. Not counted as states: the capsule of an action
 // (the app says when it shows), the pressed look of the control under the finger, and a picture the slow runner held for
-// a moment in the middle of a move.
+// a moment in the middle of a move, a number or a mark that changes in its own place on a page that says how things go
+// now («Resources», a job), and the lines of the viewer.
 
 import AVFoundation
 import CoreText
@@ -198,10 +200,11 @@ final class Film {
     func isBlank(_ p: Picture) -> Bool {
         var counts = [Int](repeating: 0, count: 256)
         let from = top * cell * W
-        for i in from..<p.y.count { counts[Int(p.y[i])] += 1 }
+        let to = p.y.count - Int(24 / points * Double(W)) * W // without the home indicator
+        for i in from..<to { counts[Int(p.y[i])] += 1 }
         var best = 0
-        for n in 0..<254 { best = max(best, counts[n] + counts[n + 1] + counts[n + 2]) }
-        return Double(best) > 0.985 * Double(p.y.count - from)
+        for n in 0..<252 { best = max(best, counts[n...(n + 4)].reduce(0, +)) }
+        return Double(best) > 0.999 * Double(to - from)
     }
 
     func isMagenta(_ p: Picture) -> Bool {
@@ -222,6 +225,8 @@ struct Step {
     var launch: Bool
     /// The app left and came back to the front: the step starts when it is active again.
     var back = false
+    /// Opened by the walk's word, not by a finger.
+    var cued = false
     var line: Double // ms, wall clock: the walk's own line
     var start: Double // ms: the finger down, or the app's start
     var lift: Double?
@@ -262,6 +267,10 @@ struct Log {
                 shut(&steps, ms)
                 open = Step(name: p[1], launch: false, back: true, line: ms, start: ms)
             case "active": if open?.back == true { open?.start = ms }
+            case "cue-step":
+                shut(&steps, ms)
+                open = Step(name: p[1], launch: false, cued: true, line: ms, start: ms)
+            case "cue": if open?.cued == true { open?.start = ms }
             case "still": shut(&steps, ms)
             case "toast": toasts.append(ms)
             case "keyboard": keyboards.append(ms)
@@ -272,7 +281,7 @@ struct Log {
                 if let s = skeleton { skeletons.append((s, ms)) }
                 skeleton = nil
             case "touch" where p.count > 2:
-                if open?.launch == false, open?.back == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
+                if open?.launch == false, open?.back == false, open?.cued == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
                     open?.touch = (x, y)
                     open?.start = ms
                 }
@@ -377,6 +386,17 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
             states.remove(at: n)
         } else { n += 1 }
     }
+    // What goes on in its own place.
+    if ["resources", "job", "cleaning"].contains(where: step.name.contains) || step.name.hasPrefix("live") {
+        let line = 36 * Double(W) / film.points / Double(cell)
+        n = 2
+        while n < states.count {
+            let boxes = film.changes(states[n - 1].picture, states[n].picture, without: states[n - 1].spinners + states[n].spinners)
+            guard boxes.allSatisfy({ Double($0.h) <= line }) else { n += 1; continue }
+            states[n].from = states[n - 1].from
+            states.remove(at: n - 1)
+        }
+    }
     // The launch: the home screen and the empty launch screen are the old screen.
     if step.launch { while states.count > 2, states[1].blank { states.remove(at: 0) } }
     // Back from the home screen: the old screen is the app's own, as the system brings it back.
@@ -424,8 +444,10 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         word = after[0].skeleton ? "skeleton only" : "whole"
     } else if after.count == 2, after[0].skeleton {
         word = up(after[0]) >= 290 ? "skeleton" : "PIECES"
-    } else if after.count == 2, step.name.contains("changed") || step.back {
-        word = "refresh"
+    } else if after.count == 2, !after[0].blank, after[1].from - after[0].to > 130 {
+        word = "whole + fade"
+    } else if after.count == 2, step.back || ["changed", "old"].contains(where: step.name.contains) {
+        word = "whole + cut"
     } else {
         word = "PIECES"
     }

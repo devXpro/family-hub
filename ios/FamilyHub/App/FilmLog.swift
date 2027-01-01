@@ -22,6 +22,16 @@ enum FilmLog {
         _ = line.withCString { write(file, $0, strlen($0)) }
     }
 
+    /// `-filmCue YES`: what a launch argument opens by itself (the viewer, a confirmation from a push, a notice) waits for
+    /// the walk's word, the file `<log>.cue`, so the app is still on its screen when it opens.
+    static func cue() async {
+        guard isOn, UserDefaults.standard.bool(forKey: "filmCue"),
+              let path = UserDefaults.standard.string(forKey: "filmLog").map({ $0 + ".cue" }) else { return }
+        while !FileManager.default.fileExists(atPath: path) { try? await Task.sleep(for: .milliseconds(30)) }
+        try? FileManager.default.removeItem(atPath: path)
+        note("cue")
+    }
+
     /// The hub's calls go to the log.
     static func listen(to hub: FakeHub) async {
         guard isOn else { return }
