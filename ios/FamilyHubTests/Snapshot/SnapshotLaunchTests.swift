@@ -316,11 +316,13 @@ struct SnapshotLaunchTests {
         let (app, hub) = try await firstLaunch(fake, store: store)
         let document = try #require(hub.document)
         let api = try #require(hub.api)
-        let bob = SignedIn(person: MePerson(id: "per_bob", name: "Bob", role: .member, superadmin: false),
-                           account: AccountRef(id: "acc_rivera", name: "Rivera"))
+        await fake.nextSignIn(as: "per_bob")
+        let bob = try await fake.loginFinish(credential: Data())
+        #expect(bob.person.id == "per_bob")
         await app.model.adopt(bob, origin: origin, document: document, api: api, showsNotice: false)
         await app.model.active?.snapshotSettled()
         #expect(await store.read(origin: origin, personID: "per_alice") == nil)
+        #expect(app.model.active?.snapshot?.personID == "per_bob")
     }
 
     @Test func signingInToTheHubInUseMakesItsTabsAnew() async throws {
