@@ -191,9 +191,13 @@ func TestTabWithoutNewFieldsKeepsItsBytes(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, string(want), w.Body.String())
 
+	etag := w.Header().Get("ETag")
+
+	// The answer of an action adds only document_rev, the ETag GET .../tab gave for the same bytes.
 	e.caller.result = contract.TabActionResult{Toast: "Done", Document: &doc}
 	want, err = json.Marshal(e.caller.result)
 	require.NoError(t, err)
+	want = append(want[:len(want)-1], []byte(`,"document_rev":`+etag+`}`)...)
 	w = e.do(http.MethodPost, "/api/account/modules/notes/tab/action",
 		map[string]string{"section": "mine", "row": "n1", "action": "done"}, tok)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

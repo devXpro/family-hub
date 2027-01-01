@@ -109,7 +109,7 @@ type formBody struct {
 
 // getForm is GET /api/account/modules/{id}/forms/{form}?lang=<tag>&section=<id>&row=<id>&action=<id>: the form for
 // the viewer, opened by that action (section and row empty for an action of the document). It shares the tab's read
-// limit. 200 formJSON, with "device" for the app's session when the form has fields sealed to the device, and the
+// limit, and has an ETag as the tab's (rev.go). 200 formJSON, with "device" for the app's session when the form has fields sealed to the device, and the
 // module's offered "bundle" for the app's session when prefillBundle takes it (never a browser's); 422
 // form_refused when the module will not open it now.
 func (h *Handler) getForm(c *gin.Context) {
@@ -172,7 +172,7 @@ func (h *Handler) getForm(c *gin.Context) {
 	if fromApp(c) {
 		out.Bundle = h.prefillBundle(m, id, man, form, out.Fields, st.Bundle)
 	}
-	c.JSON(http.StatusOK, out)
+	h.serveDoc(c, m, revForm, []string{id, opener.Section, opener.Row, opener.Action}, langOf(c.Query("lang")), out)
 }
 
 // prefillBundle is the bundle a module offered with a form's state (docs/CONTRACT.md, "Sealed prefill") as the hub
@@ -255,7 +255,8 @@ func (h *Handler) agreeKIDs(ctx context.Context, a core.AccountID, p core.Person
 // field's "" or sealed (so a plaintext never leaves the hub), a datetime field's "" or a date-time
 // contract.ParseDatetime takes, the ids those of an action, and the bundle as checkBundle says. A form with fields
 // sealed to the device takes nothing but the app's session (403 device_required), and never a value of such a field
-// in values. 200 {document?, toast?, confirm?} (confirm as for a tab action, passConfirm); 422 form_refused with the
+// in values. 200 {document?, document_rev?, toast?, confirm?, live?} and, with page=1, the row's page, as for a tab
+// action (answer); 422 form_refused with the
 // module's sentence. CSRF and the write limit run before, as for every write under /api/account.
 func (h *Handler) postForm(c *gin.Context) {
 	started := time.Now() // an answer may name only a confirmation taken from now on (passConfirm)
@@ -310,10 +311,7 @@ func (h *Handler) postForm(c *gin.Context) {
 		h.failCall(c, m, err)
 		return
 	}
-	v := viewer(c)
-	h.colorsOf(c.Request.Context(), v.Account.ID).document(res.Document)
-	h.passConfirm(c, m, v, started, &res)
-	c.JSON(http.StatusOK, res)
+	h.answer(c, m, started, langOf(c.Query("lang")), body.Section, body.Row, res)
 }
 
 // checkBundle checks the bundle of a submission to form by viewer v (docs/CONTRACT.md, "Sealed to the device") and

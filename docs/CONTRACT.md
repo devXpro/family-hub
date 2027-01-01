@@ -1958,7 +1958,8 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
 ```
 - Actions on a page post through `POST /hub/v1/tab/action` with the page's `section` and `row` and the action's `id`
   (or open their `form` with them); the result's `document` refreshes the list, and the app then reads the page again
-  (or goes back if it answers `gone`).
+  (or goes back if it answers `gone`); a hub since v1.24.0 attaches the page to the answer itself
+  ([revisions](#revisions)).
 
 The hub checks the page with `contract.ParseTabPage` (`contract.ValidTabPage` for a value you decoded yourself, then
 `contract.CheckTabPageForms`): the rules of the document above, `version` 1, the lengths of `contract.Tab*`, a form
@@ -2045,6 +2046,37 @@ A file type is drawn as a lead in its own tint on the neutral tile, whatever the
 
 `contract.TabIcons` maps each name to its SF Symbol, its lucide icon and, for the status symbols, `status: true`, for
 the file types their `tint`.
+
+### Revisions
+
+The hub's apps draw a screen whole, once: a document that did not change is never sent or drawn again. For that the
+hub, not the module, versions every tab document, row page and form it answers (since v1.24.0). A module needs only
+one thing: **two reads with no change between them answer the same bytes.** No fresh salt, nonce or token per read; a
+link with an expiry is deterministic per expiry bucket; a GET has no side effect that changes its answer. The
+conformance suite reads the tab, and the page of its first page row, twice in a row and fails when they differ (a third
+read forgives one tick of a relative time between the first two).
+
+The apps' side, for the record (`docs/DESIGN.md`, "Tabs"):
+
+- **ETag.** `GET /api/account/modules/{id}/tab`, `…/tab/page` and `…/forms/{form}` answer `ETag: "<rev>"`, a rev of
+  22 characters `[A-Za-z0-9_-]`; an `If-None-Match` that names it (`W/` taken, weak comparison) gets **304** without a
+  body. The hub keeps no copy of any document: it asks the module as always and compares what it would send, so a 304
+  costs a tab read like a 200, and `Cache-Control: no-store` stays on both. A rev is an HMAC-SHA256 under a key the
+  hub draws at start and keeps in memory, over the account, the person, the module, the kind of document, its ids, the
+  language and the exact bytes: it is never valid for another person or module, reveals nothing of the content, and
+  changes when the hub restarts.
+- **Batch pages.** `GET /api/account/modules/{id}/tab/pages?lang=&row=<section>/<row>[/<rev>]…` (1–20 rows, no row
+  twice) answers `{"pages":[{"section","row","status","rev"?,"page"?,"error"?}]}` in the order asked: `page` (the
+  bytes and the rev of the single route), `same` (the rev asked is still the page's), `gone`, or `error` (`upstream`,
+  `internal`). The hub asks your `GET /hub/v1/tab/page` once per row with the viewer's identity, 4 at a time, the
+  whole batch within 12 s: nothing new for a module. It takes one tab read, plus one token per row of a fan-out limit
+  per person (100, refilled 300 a minute); past it, 429 `rate_limited` and no module is asked.
+- **The page in the answer.** `POST …/tab/action?page=1` and `POST …/forms/{form}?page=1` with a `section` and a
+  `row` come back with that row's page as `GET …/tab/page` would answer it right after (`page` and `page_rev`), or
+  `page_gone: true` when you answer `gone`; a page read that fails leaves both out. Every answer with a `document`
+  also has `document_rev`, the rev `GET …/tab` gives for those bytes. The page read takes no tab read (the write limit
+  covers it).
+- Discovery says `"tab_etag": true`, `"tab_pages_batch": true` and `"tab_action_page": true`.
 
 ## Forms
 
@@ -2633,6 +2665,8 @@ The deployer runs the same suite (`pkg/conformance`) in its sandbox before every
 | `usage: report` | only with `usage`: `GET /hub/v1/usage` → 200 with a JSON `Usage`: `accounts` a list (never `null`), each account once with a non-empty id, no negative `bytes` or `shared` |
 | `refuse: unsigned tab`, `refuse: wrong scope on tab` | only with `tab`: `GET /hub/v1/tab` without identity, with `scp` `status` → 401 |
 | `tab: get` | only with `tab`: `GET /hub/v1/tab` → 200 with a `TabDocument` that follows the rules, whose actions name only the manifest's forms and exports |
+| `tab: two reads, same bytes` | only with `tab`, after `tab: get`: `GET /hub/v1/tab` again → the same bytes; when they differ, a third read must equal the second ([revisions](#revisions)). The failure names the first differing byte, never the content |
+| `tab: page, two reads, same bytes` | only when `tab: page` passed: the same for that row's page |
 | `refuse: unsigned tab export`, `refuse: wrong scope on tab export`, `tab: export of an unknown action` | only with `exports`: `POST /hub/v1/tab/export` of the first export (by id) for an action `conformance-unknown-action` without identity, with `scp` `status` → 401; with `scp` `tab` → a refusal (a 4xx but 401 with `{"error","message"}`). No bundle is asked for |
 | `tab: document action icons` | a warning, never a failure (`WARN`): a document action of that document has no `icon`, so the apps draw it as a text button rather than a round glyph button |
 | `tab: attention words` | a warning, never a failure (`WARN`): the document's [attention card](#the-attention-card) has no `subtitle`, which must say whose words the title quotes when they are not the module's own |

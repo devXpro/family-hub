@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -106,6 +107,7 @@ func (r *runner) tab(ctx context.Context) {
 	}
 	r.result("tab: get", err)
 	if r.tabDoc != nil {
+		r.sameBytes(ctx, "tab: two reads, same bytes", "tab document", withScope(get, contract.ScopeTab), a.body)
 		r.actionIcons(*r.tabDoc)
 		r.attentionWords(*r.tabDoc)
 		r.tabPage(ctx, *r.tabDoc)
@@ -201,6 +203,7 @@ func (r *runner) tabPage(ctx context.Context, doc contract.TabDocument) {
 	if err == nil {
 		err = decodeJSON(a, &struct{}{})
 	}
+	pageOK := false
 	if err == nil {
 		page, perr := contract.ParseTabPage(a.body)
 		if perr == nil {
@@ -212,8 +215,12 @@ func (r *runner) tabPage(ctx context.Context, doc contract.TabDocument) {
 		if perr != nil {
 			err = fmt.Errorf("the page breaks a rule: %w", perr)
 		}
+		pageOK = perr == nil
 	}
 	r.result("tab: page", err)
+	if pageOK {
+		r.sameBytes(ctx, "tab: page, two reads, same bytes", "page", withScope(get, contract.ScopeTab), a.body)
+	}
 
 	a, err = r.do(ctx, withScope(target(section, pageUnknownRow), contract.ScopeTab))
 	if err == nil {
@@ -225,6 +232,40 @@ func (r *runner) tabPage(ctx context.Context, doc contract.TabDocument) {
 		}
 	}
 	r.result("tab: page of an unknown row", err)
+}
+
+// sameBytes checks that c, a read of a document (what) whose answer was first, answers the same bytes again
+// (docs/CONTRACT.md, "Revisions"): the hub sends an unchanged document as a 304, so a document that differs on every
+// read is drawn again on every read. When the second read differs, a third is made, and the check fails only when
+// that differs from the second too, so a relative time that ticks over between the first two reads does not fail it.
+// The failure names the first byte that differs, never the content.
+func (r *runner) sameBytes(ctx context.Context, name, what string, c call, first []byte) {
+	read := func() ([]byte, error) {
+		a, err := r.do(ctx, c)
+		if err == nil && a.status != http.StatusOK {
+			err = fmt.Errorf("another read of the %s answered %d, want 200", what, a.status)
+		}
+		return a.body, err
+	}
+	second, err := read()
+	if err == nil && !bytes.Equal(first, second) {
+		var third []byte
+		if third, err = read(); err == nil && !bytes.Equal(second, third) {
+			err = fmt.Errorf("three reads in a row of the %s answered different bytes (the last two from byte %d): "+
+				"two reads with no change between them must be byte-identical, so no fresh salt, nonce or token per "+
+				"read, and a link with an expiry deterministic per expiry bucket", what, firstDiff(second, third))
+		}
+	}
+	r.result(name, err)
+}
+
+// firstDiff is the offset of the first byte where a and b differ.
+func firstDiff(a, b []byte) int {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	return i
 }
 
 // expectRefused checks that c, which carries the identity c.scope names (none: no identity), is answered 401.

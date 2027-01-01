@@ -69,6 +69,9 @@ func TestEndToEndAppLinks(t *testing.T) {
 		"watch_alerts": true,
 		"tab_pins": true,
 		"tab_pages": true,
+		"tab_etag": true,
+		"tab_pages_batch": true,
+		"tab_action_page": true,
 		"form_fields": ["textarea", "emoji", "choice", "people"],
 		"confirm": true,
 		"live": true
