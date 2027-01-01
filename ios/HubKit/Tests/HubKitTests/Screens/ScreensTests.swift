@@ -34,8 +34,11 @@ struct ScreensTests {
         var changes: [HubData.Change] = []
         private var calls = 0
 
+        /// A phone of `hub`, which offers everything a hub can: resources, sessions, tunnels.
         init(_ hub: FakeHub, personID: String) async {
             self.hub = hub
+            await hub.offerResources()
+            await hub.offerWorkers(running: true)
             snapshot = HubSnapshot(origin: hub.origin, personID: personID)
             if case .document(let document)? = try? await hub.discovery() { self.document = document }
         }

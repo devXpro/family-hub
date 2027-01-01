@@ -30,6 +30,10 @@ struct SnapshotKeysTests {
         "has_setup",
         // Discovery's «Screen = one frame» flags (hub v1.25.0): what the hub supports, never a rev.
         "tab_etag", "tab_pages_batch", "tab_action_page",
+        // The «all in one» card: its name and address, the services' ids, names and ticks.
+        "bundle", "saved", "selected", "new", "needs_setup",
+        // The one word of each tunnel's row, the two numbers of the «Resources» row, and the reads the hub has none of.
+        "tunnelPhases", "resources", "mem", "cpu", "none",
         // A tab's shape without its payloads: a row's link is only marked (an action the app runs itself is marked
         // `held`; the scenarios' tabs have none, `TabElementsTests` checks it).
         "link_held",
@@ -50,32 +54,24 @@ struct SnapshotKeysTests {
 
     private static let clock = Date(timeIntervalSince1970: 1_796_000_000)
 
-    /// A full snapshot of one scenario: every read the app keeps, whatever the person may read.
+    /// A full snapshot of one scenario: the tabs' documents, and everything that reading every screen of the app keeps
+    /// (`HubData`), so a read that begins to keep something is seen here.
+    @MainActor
     private func snapshot(_ scenario: FakeHub.Scenario) async throws -> HubSnapshot? {
         let hub = FakeHub(scenario: scenario, origin: HubOrigin("https://hub.example.org")!, now: { Self.clock })
         guard let me = try? await hub.me() else { return nil }
-        var s = HubSnapshot(origin: hub.origin, personID: me.person.id)
-        if case .document(let document)? = try? await hub.discovery() { s.document = document }
-        s.setMe(me)
-        if let account = try? await hub.account() {
-            s.setAccount(account)
-            for module in account.modules where module.tab != nil && module.enabled {
-                s.setTab(module.id, language: "en", try? await hub.tab(moduleID: module.id, language: "en"))
-            }
-            s.ownSetups = Dictionary(uniqueKeysWithValues: account.modules.map { ($0.id, .configured) })
-            s.serviceDetails = Dictionary(uniqueKeysWithValues: account.modules.map { ($0.id, "Down.") })
+        let phone = await ScreensTests.Phone(hub, personID: me.person.id)
+        phone.snapshot.document = phone.document
+        let data = phone.launch()
+        for (screen, _) in ScreensTests.screens(superadmin: me.person.superadmin, owner: me.person.role == .owner) {
+            await data.refresh(screen)
         }
-        s.connections = try? await hub.connections()
-        s.icons = try? await hub.moduleIcons()
-        s.passkeys = try? await hub.passkeys()
-        s.deviceLinks = try? await hub.deviceLinks()
-        s.sessions = try? await hub.sessions()
-        s.notify = try? await hub.notifySettings()
-        s.admin.modules = try? await hub.adminModules()
-        s.admin.kept = try? await hub.keptModules()
-        s.admin.alerts = try? await hub.alerts()
-        s.admin.accounts = try? await hub.adminAccounts()
-        s.admin.allowlist = try? await hub.allowlist()
+        var s = phone.snapshot
+        for module in s.account?.modules ?? [] where module.tab != nil && module.enabled {
+            s.setTab(module.id, language: "en", try? await hub.tab(moduleID: module.id, language: "en"))
+        }
+        s.ownSetups = Dictionary(uniqueKeysWithValues: (s.account?.modules ?? []).map { ($0.id, .configured) })
+        s.serviceDetails = Dictionary(uniqueKeysWithValues: (s.account?.modules ?? []).map { ($0.id, "Down.") })
         return s
     }
 
@@ -90,7 +86,8 @@ struct SnapshotKeysTests {
                     continue
                 }
                 set.insert(parent == "lead" && key == "key" ? "lead.key" : key)
-                let maps = ["tabs": 2, "setup_errors": 2, "people_colors": 1, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1]
+                let maps = ["tabs": 2, "setup_errors": 2, "people_colors": 1, "serviceDetails": 1, "ownSetups": 1, "icons": 1, "note": 1,
+                            "tunnelPhases": 1]
                 let depth = maps[key] ?? (key == "title" && child is [String: Any] ? 1 : 0)
                 keys(child, mapDepth: depth, parent: key, into: &set)
             }
