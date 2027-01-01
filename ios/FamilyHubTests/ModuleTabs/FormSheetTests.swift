@@ -146,7 +146,8 @@ struct FormSheetTests {
         #expect(form.form != nil)
         s.host.openForm = nil
         #expect(await eventually { s.host.closed == [false] }, "one sheet, one end")
-        // And one that is left with the page.
+        // And one that is left with the page. (Its shape is known by now, and it would rise over its bars.)
+        s.document.formShapes = [:]
         await s.scripted.hold("form")
         _ = s.tap()
         #expect(await eventually { s.host.spins(Self.opener) })
