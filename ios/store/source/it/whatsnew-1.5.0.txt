@@ -1,0 +1,5 @@
+Le schermate ora si aprono intere, in un solo fotogramma: gli elenchi non si riempiono più a pezzi, i pulsanti non compaiono in ritardo e le righe non saltano.
+Le pagine vengono caricate in anticipo e quasi sempre si aprono subito. Con una rete lenta vedi il contorno della pagina, mai una schermata vuota.
+I servizi che si collegano a un account con un codice mostrano quel codice in «Configurazione», con «Copia».
+Alcune funzioni richiedono Family Hub 1.25.0 o successivo sul tuo server.
+Miglioramenti e correzioni.

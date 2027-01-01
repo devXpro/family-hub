@@ -1,0 +1,5 @@
+Bildschirme öffnen sich jetzt vollständig, in einem einzigen Bild: Listen bauen sich nicht mehr Stück für Stück auf, Tasten erscheinen nicht verspätet und Zeilen springen nicht.
+Seiten werden im Voraus geladen und öffnen sich meist sofort. Bei langsamem Netz siehst du den ruhigen Umriss der Seite, nie einen leeren Bildschirm.
+Dienste, die sich per Code mit einem Konto verbinden, zeigen diesen Code in der „Einrichtung“, mit „Kopieren“.
+Einige Funktionen erfordern Family Hub 1.25.0 oder neuer auf deinem Server.
+Verbesserungen und Fehlerbehebungen.

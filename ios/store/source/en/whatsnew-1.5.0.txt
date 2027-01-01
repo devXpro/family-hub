@@ -1,0 +1,5 @@
+Screens now open whole, in one frame: lists no longer fill in piece by piece, buttons don’t pop in late and rows don’t jump.
+Pages are read ahead, so most open at once. On a slow network you see a quiet outline of the page, never an empty screen.
+Services that link to an account with a code show that code in Setup, with “Copy”.
+Some features need Family Hub 1.25.0 or later on your server.
+Improvements and fixes.

@@ -1,0 +1,5 @@
+As telas agora abrem inteiras, em um único quadro: as listas não são mais preenchidas aos poucos, os botões não aparecem atrasados e as linhas não pulam.
+As páginas são carregadas com antecedência e quase sempre abrem na hora. Em uma rede lenta, você vê o contorno da página, nunca uma tela vazia.
+Os serviços que se vinculam a uma conta com um código mostram esse código em «Configuração», com «Copiar».
+Alguns recursos requerem Family Hub 1.25.0 ou posterior no seu servidor.
+Melhorias e correções.

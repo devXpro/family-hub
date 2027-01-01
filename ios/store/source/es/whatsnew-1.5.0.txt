@@ -1,0 +1,5 @@
+Las pantallas ahora se abren completas, en un solo fotograma: las listas ya no se rellenan por partes, los botones no aparecen tarde y las filas no saltan.
+Las páginas se cargan por adelantado y casi siempre se abren al instante. Con una red lenta ves el contorno de la página, nunca una pantalla vacía.
+Los servicios que se vinculan a una cuenta con un código muestran ese código en «Configuración», con «Copiar».
+Algunas funciones requieren Family Hub 1.25.0 o posterior en tu servidor.
+Mejoras y correcciones.

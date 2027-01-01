@@ -1,0 +1,5 @@
+Les écrans s’ouvrent désormais en entier, en une seule image : les listes ne se remplissent plus morceau par morceau, les boutons n’arrivent plus en retard et les lignes ne sautent plus.
+Les pages sont chargées à l’avance et s’ouvrent le plus souvent aussitôt. Sur un réseau lent, vous voyez le contour de la page, jamais un écran vide.
+Les services qui se lient à un compte avec un code affichent ce code dans « Configuration », avec « Copier ».
+Certaines fonctions nécessitent Family Hub 1.25.0 ou ultérieur sur votre serveur.
+Améliorations et corrections.

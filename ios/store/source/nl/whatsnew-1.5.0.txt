@@ -1,0 +1,5 @@
+Schermen openen nu in hun geheel, in één beeld: lijsten vullen zich niet meer stukje bij beetje, knoppen verschijnen niet te laat en rijen verspringen niet.
+Pagina’s worden vooraf geladen en openen meestal meteen. Op een traag netwerk zie je de rustige omtrek van de pagina, nooit een leeg scherm.
+Diensten die met een code aan een account worden gekoppeld, tonen die code in “Configuratie”, met “Kopieer”.
+Sommige functies vereisen Family Hub 1.25.0 of nieuwer op je server.
+Verbeteringen en fixes.

@@ -1,0 +1,5 @@
+Ekranlar artık tek karede, bütün olarak açılıyor: listeler parça parça dolmuyor, düğmeler geç belirmiyor, satırlar zıplamıyor.
+Sayfalar önceden yüklenir ve çoğu zaman hemen açılır. Yavaş ağda boş ekran yerine sayfanın sade taslağını görürsünüz.
+Bir hesaba kodla bağlanan hizmetler bu kodu «Kurulum»da, «Kopyala» düğmesiyle gösterir.
+Bazı özellikler için sunucunuzda Family Hub 1.25.0 veya üstü gerekir.
+İyileştirmeler ve düzeltmeler.

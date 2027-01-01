@@ -1,0 +1,5 @@
+Ekrany otwierają się teraz w całości, w jednej klatce: listy nie dorysowują się już po kawałku, przyciski nie pojawiają się z opóźnieniem, a wiersze nie skaczą.
+Strony wczytują się z wyprzedzeniem i najczęściej otwierają się od razu. Przy wolnej sieci widać spokojny zarys strony, nigdy pusty ekran.
+Usługi, które łączą się z kontem za pomocą kodu, pokazują ten kod w „Konfiguracji”, z przyciskiem „Kopiuj”.
+Niektóre funkcje wymagają Family Hub 1.25.0 lub nowszego na twoim serwerze.
+Ulepszenia i poprawki.

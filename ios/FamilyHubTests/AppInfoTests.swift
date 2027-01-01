@@ -13,7 +13,7 @@ struct AppInfoTests {
     }
 
     @Test func theVersionIsTwoOhOne() {
-        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "1.4.2")
+        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "1.5.0")
     }
 
     @Test func familyhubLinksOpenTheApp() throws {

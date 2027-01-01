@@ -20,6 +20,6 @@ final class AboutUITests: XCTestCase {
         let version = app.descendants(matching: .any).matching(identifier: "about.version").firstMatch
         XCTAssertTrue(version.exists, "the version row")
         XCTAssertTrue(version.label.contains("Version"), version.label)
-        XCTAssertTrue(version.label.contains("1.4.2"), version.label)
+        XCTAssertTrue(version.label.contains("1.5.0"), version.label)
     }
 }
