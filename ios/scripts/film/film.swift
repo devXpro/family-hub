@@ -409,7 +409,7 @@ struct Verdict {
     var after: [Look] { Array(looks.dropFirst()) }
 }
 
-func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: Log) -> Verdict? {
+func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: Log, left: Picture?) -> Verdict? {
     guard shots.count > 8 else { return nil }
     let gap = 3
     // What moved within the last 100 ms, tick by tick.
@@ -498,7 +498,11 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     // The launch: the home screen and the empty launch screen are the old screen.
     if step.launch { while states.count > 2, states[1].blank { states.remove(at: 0) } }
     // Back from the home screen: the old screen is the app's own, as the system brings it back.
-    if step.back, states.count > 1 { states.remove(at: 0) }
+    if step.back, states.count > 1 {
+        // Known by the picture the app was left with (`left`); the home screen before it may not have stood still at all.
+        let own = left.flatMap { left in states.firstIndex { film.changes($0.picture, left).isEmpty } }
+        states.removeFirst(own ?? 1)
+    }
     // The pressed look of the control under the finger is still the old screen.
     if let t = step.touch {
         let k = Double(W) / film.points / Double(cell)
@@ -724,7 +728,7 @@ func take(_ ms: Double, _ p: Picture) {
             shots.append((ms, p))
             return
         }
-        if let v = judge(s, shots, film: film, log: log) { verdicts.append(v) }
+        if let v = judge(s, shots, film: film, log: log, left: verdicts.last?.looks.last?.picture) { verdicts.append(v) }
         // The next step's "before" is the end of this one.
         shots = steps.count > 1 ? shots.filter { $0.ms >= steps[1].start - 400 } : []
         steps.removeFirst()
@@ -742,7 +746,7 @@ try await film.read { t, p in
         print("FILM clock: the recording started at \(Int(each[1])), spread \(Int(each[2] - each[0])) ms")
     }
 }
-if let last = steps.first, let v = judge(last, shots, film: film, log: log) { verdicts.append(v) }
+if let last = steps.first, let v = judge(last, shots, film: film, log: log, left: verdicts.last?.looks.last?.picture) { verdicts.append(v) }
 guard let offset else { throw Failure("no flashes: \(edges.count) in the recording, \(log.flashes.count) in the log") }
 if edges.count >= 6, log.flashes.count >= 6 {
     print("FILM drift at the end: \(Int(log.flashes[log.flashes.count - 1] - edges[edges.count - 1] - offset)) ms")
