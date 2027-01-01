@@ -170,7 +170,7 @@ struct ResSparkline: View {
 /// peak of the hour, the builder's cache.
 struct ResContainerRow: View {
     let container: ResourceContainer
-    /// A chart or a peak that was there once stays: the row does not change its height every few seconds.
+    /// A line that was there once (the chart, the level's words, the peak) keeps its place: only its words change.
     let keeper: RowKeeper
     var now: Date = .now
 
@@ -203,11 +203,16 @@ struct ResContainerRow: View {
                 }
                 .font(.footnote)
                 .monospacedDigit()
-                ResLevelWords(level: level)
-                if keeper.once("peak.\(container.name)", container.shownPeak != nil), let peak = container.peakMem1h {
+                if keeper.keepsLevel(of: container) {
+                    // Back to normal: the words go, their line stays.
+                    ResLevelWords(level: level == .ok ? .near : level)
+                        .opacity(level == .ok ? 0 : 1)
+                        .accessibilityHidden(level == .ok)
+                }
+                if let peak = keeper.peak(of: container) {
                     Text(L.Res.peak(ResFormat.mem(peak))).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                 }
-                if container.role == .builder, container.memCache > 0 {
+                if container.role == .builder, keeper.once("cache.\(container.name)", container.memCache > 0) {
                     Text(L.Res.cache(ResFormat.mem(container.memCache))).font(.footnote).foregroundStyle(.secondary)
                 }
             }

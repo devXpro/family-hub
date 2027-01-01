@@ -179,6 +179,23 @@ struct ResourcesLogicTests {
         #expect(ResBars.memory(next, keeper: RowKeeper()) { $0 }.first?.id == "telegram", "opened again: sorted afresh")
     }
 
+    @Test func aContainersLevelAndPeakKeepTheirLinesWhileThePageIsOpen() {
+        let keeper = RowKeeper()
+        var c = container(mem: 500, limit: 1000)
+        #expect(!keeper.keepsLevel(of: c) && keeper.peak(of: c) == nil)
+        c.mem = 800
+        c.peakMem1h = 900
+        #expect(keeper.keepsLevel(of: c) && keeper.peak(of: c) == 900)
+        // Calm again, and the peak is the memory now: the lines stay.
+        c.mem = 500
+        c.peakMem1h = 510
+        #expect(ResLevel(share: c.limitShare) == .ok && keeper.keepsLevel(of: c))
+        #expect(c.shownPeak == nil && keeper.peak(of: c) == 510)
+        c.peakMem1h = nil
+        #expect(keeper.peak(of: c) == 500)
+        #expect(!RowKeeper().keepsLevel(of: c) && RowKeeper().peak(of: c) == nil, "opened again: only what holds now")
+    }
+
     @Test func aRowGoneForAMomentComesBackToItsPlaceAndANewOneComesLast() {
         let keeper = RowKeeper()
         #expect(keeper.order("x", ["b", "a", "c"], by: \.self) == ["b", "a", "c"])
