@@ -447,11 +447,7 @@ final class FilmUITests: XCTestCase {
         if step("live.take", button("Take control")) { step("live.done", button("Done")) }
 
         // A setup in two steps, the second with a code; the key for the browser.
-        launch(nil, Self.base + ["-fakeTabPins", "empty", "-fakeSetupCode", "auto"])
-        if step("setup.service", row("Linked device")), step("setup.sheet", id("service.setup")) {
-            fill(id("field.phone"), "+48600000000")
-            step("setup.code", least: 6, id("setup.submit"))
-        }
+        setup()
         launch(nil, Self.base + ["-fakeTabPins", "empty", "-fakeAppKeyOnly", "YES"])
         if step("key.service", row("Diary")), step("key.connect", id("service.connect")) {
             step("key.browser", button("Connect in Claude", has: true))
@@ -465,21 +461,19 @@ final class FilmUITests: XCTestCase {
     // MARK: Part 5: only what changed since the last whole film (the workflow's list of parts says which run)
 
     func testFilm5() {
-        launch(nil, Self.full + ["-fakeUneven", "NO"])
-        roots("first", ["-fakeNoSnapshot", "YES"])
-        roots("snapshot", [])
-        roots("changed", ["-fakeFilm", "changed"])
-        launch(nil, Self.full + ["-fakeFilm", "away", "-fakeAway", "600"])
-        for (name, label) in Self.tabs {
-            tab("\(name).before-long-away", label)
-            away("\(name).long-away")
-        }
+        setup()
         launch(nil, Self.full)
         tab("family.tab", "Family")
         person()
         sectionForm()
-        launch(nil, Self.base + ["-fakeTabElements", "handoff"])
-        if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
+    }
+
+    private func setup() {
+        launch(nil, Self.base + ["-fakeTabPins", "empty", "-fakeSetupCode", "auto"])
+        if step("setup.service", row("Linked device")), step("setup.sheet", id("service.setup")) {
+            fill(id("field.phone"), "+48600000000")
+            step("setup.code", least: 6, id("setup.submit"))
+        }
     }
 
     private func person() {
