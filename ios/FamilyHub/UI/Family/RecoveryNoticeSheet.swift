@@ -40,9 +40,9 @@ struct NoticeConnection: Identifiable, Hashable, Sendable {
 extension ActiveHub {
     /// The signed-in person's own assistant connections (an owner reads the family's, so these are filtered).
     func ownConnections() async -> [NoticeConnection] {
-        guard let id = me?.person.id,
-              let connections = try? await call({ try await $0.connections() }) else { return [] }
-        let modules = (try? await call({ try await $0.account() }))?.modules ?? []
+        await data.refresh(.services)
+        guard let id = me?.person.id, let connections = data[.connections] else { return [] }
+        let modules = data[.account]?.modules ?? []
         return connections.filter { $0.person.id == id }.map { NoticeConnection($0, modules: modules) }
     }
 
@@ -63,6 +63,7 @@ extension ActiveHub {
             }
             if let failure { throw failure }
         }
+        await data.refresh(.services, maxAge: .zero)
     }
 }
 

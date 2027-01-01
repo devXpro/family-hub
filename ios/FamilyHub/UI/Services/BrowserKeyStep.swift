@@ -25,9 +25,9 @@ enum BrowserKeyStep {
     /// on as it would without the step.
     @MainActor
     static func isNeeded(_ hub: ActiveHub) async -> Bool {
-        guard hub.document?.gatekeeper.deviceLinks == true,
-              let passkeys = try? await hub.call({ try await $0.passkeys() })
-        else { return false }
+        guard hub.document?.gatekeeper.deviceLinks == true else { return false }
+        await hub.data.refresh(.passkeys, maxAge: .zero)
+        guard let passkeys = hub.data[.passkeys] else { return false }
         return applies(deviceLinks: true, passkeys: passkeys)
     }
 
@@ -48,8 +48,8 @@ enum BrowserKeyStep {
         } catch {
             unavailable = error == .unavailable
         }
-        let passkeys = (try? await hub.call { try await $0.passkeys() }) ?? []
-        if passkeys.contains(where: { $0.app == nil }) { return true }
+        await hub.data.refresh(.passkeys, maxAge: .zero)
+        if hub.data[.passkeys]?.contains(where: { $0.app == nil }) == true { return true }
         _ = try? await hub.call { try await $0.deleteDeviceLink(id: link.id) }
         if unavailable { throw WebSheetError.unavailable }
         return false
