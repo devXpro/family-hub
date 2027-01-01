@@ -178,6 +178,8 @@ struct Failure: Error, CustomStringConvertible {
 struct Step {
     var name: String
     var launch: Bool
+    /// The app left and came back to the front: the step starts when it is active again.
+    var back = false
     var line: Double // ms, wall clock: the walk's own line
     var start: Double // ms: the finger down, or the app's start
     var lift: Double?
@@ -212,6 +214,10 @@ struct Log {
             case "step", "launch":
                 shut(&steps, ms)
                 open = Step(name: p[1], launch: p[0] == "launch", line: ms, start: ms)
+            case "return":
+                shut(&steps, ms)
+                open = Step(name: p[1], launch: false, back: true, line: ms, start: ms)
+            case "active": if open?.back == true { open?.start = ms }
             case "skip", "end": shut(&steps, ms)
             case "miss": missed.append(p[1])
             case "app":
@@ -219,7 +225,7 @@ struct Log {
                 if let s = skeleton { skeletons.append((s, ms)) }
                 skeleton = nil
             case "touch" where p.count > 2:
-                if open?.launch == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
+                if open?.launch == false, open?.back == false, open?.touch == nil, let x = Double(p[1]), let y = Double(p[2]) {
                     open?.touch = (x, y)
                     open?.start = ms
                 }
@@ -312,6 +318,8 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
     }
     // The launch: the home screen and the empty launch screen are the old screen.
     if step.launch { while states.count > 2, states[1].blank { states.remove(at: 0) } }
+    // Back from the home screen: the old screen is the app's own, as the system brings it back.
+    if step.back, states.count > 1 { states.remove(at: 0) }
     // The pressed look of the control under the finger is still the old screen.
     if let t = step.touch {
         let k = Double(W) / film.points / Double(cell)

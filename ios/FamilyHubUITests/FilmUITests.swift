@@ -162,6 +162,15 @@ final class FilmUITests: XCTestCase {
         settle(least: least)
     }
 
+    /// Home, then back to the app.
+    private func away(_ name: String) {
+        XCUIDevice.shared.press(.home)
+        UITestLaunch.pause(1.5)
+        note("return \(name)")
+        app.activate()
+        settle(least: 2.5)
+    }
+
     private func tab(_ name: String, _ label: String) { step(name, app.tabBars.buttons[label]) }
 
     /// Back to the screen before (a step too: the list under a page must not change while it comes back).
@@ -223,6 +232,13 @@ final class FilmUITests: XCTestCase {
             back("services.bundle")
         }
 
+        // Away and back: the screen on display reads the hub again, which has changed meanwhile.
+        launch(nil, Self.full + ["-fakeFilm", "away"])
+        for (name, label) in [("module", "Diary"), ("services", "Services"), ("family", "Family"), ("admin", "Admin")] {
+            tab("\(name).before-away", label)
+            away("\(name).away")
+        }
+
         launch(nil, Self.full)
         tab("module.tab.again", "Diary")
         if step("module.page", id("row.today.t1")) {
@@ -277,6 +293,7 @@ final class FilmUITests: XCTestCase {
         if step("family.internet", id("tunnel.entry.family")) {
             if step("family.internet.module", id("tunnel.more.browser")) { close("family.internet.module") }
             if step("family.internet.profile", id("tunnel.profile")) { close("family.internet.profile") }
+            if step("family.internet.check", id("tunnel.check")) {}
             if step("family.internet.events", id("tunnel.events.all")) { close("family.internet.events") }
             back("family.internet")
         }
@@ -334,6 +351,10 @@ final class FilmUITests: XCTestCase {
             if step("admin.module.visibility", button("Who can use it")) { close("admin.module.visibility") }
             if step("admin.module.limit", id("workers.limit")) { close("admin.module.limit") }
             if step("admin.module.secrets", button("Secrets")) { close("admin.module.secrets") }
+            if step("admin.module.stop", button("Stop")) {
+                step("admin.module.job", least: 8, button("Stop"))
+                close("admin.module.job")
+            }
             if step("admin.module.remove", button("Remove")) { close("admin.module.remove") }
             back("admin.module")
         }
@@ -355,7 +376,10 @@ final class FilmUITests: XCTestCase {
         if step("admin.resources", id("admin.resources")) {
             step("admin.resources.modules", id("res.tab.modules"))
             step("admin.resources.disk", id("res.tab.disk"))
-            if step("admin.resources.clean", id("res.reclaim")) { close("admin.resources.clean") }
+            if step("admin.resources.clean", id("res.reclaim")) {
+                step("admin.resources.cleaning", least: 6, id("res.clean.go"))
+                close("admin.resources.clean")
+            }
             step("admin.resources.families", id("res.tab.families"))
             back("admin.resources")
         }
@@ -381,6 +405,8 @@ final class FilmUITests: XCTestCase {
         launch("state.signed-out", Self.base + ["-fakeSaved", "signed-out"])
         step("state.signed-out.in", least: 4, button("Sign in"))
         launch("state.unreachable", Self.base + ["-fakeState", "unreachable", "-fakeNoSnapshot", "YES"])
+        launch("state.banner", Self.base + ["-fakeBreak", "unreachable", "-fakeBreakAfter", "3", "-fakeHealAfter", "4"], least: 9)
+        launch("state.empty", ["-fakeHub", "fresh", "-fakeUneven", "YES", "-fakeNoSnapshot", "YES"])
         launch("state.too-old", Self.base + ["-fakeState", "hub-too-old", "-fakeNoSnapshot", "YES"])
         launch("state.permission", ["-fakeHub", "default", "-fakeUneven", "YES", "-fakePush", "prompt"])
 

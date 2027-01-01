@@ -53,14 +53,20 @@ extension FakeHub {
             ? TabAttention(title: "Dana is ill today: her lessons are cancelled, please pick her up before noon",
                            subtitle: "School · 7:40", tone: .danger, action: open)
             : TabAttention(title: "Bella has a maths test tomorrow", subtitle: "School · yesterday", action: open)
-        guard changed, var tasks = db.push.tasks else { return }
+        db.modules.removeAll { $0.id == "notes" }
+        db.switches.removeAll { $0.module == "notes" }
+        guard db.push.tasks != nil else { return }
+        var tasks = Self.sampleTasks
+        guard changed else {
+            db.push.tasks = tasks
+            return
+        }
         tasks.removeAll { $0.id == "t2" }
         if let i = tasks.firstIndex(where: { $0.id == "t3" }) { tasks[i].title = "Water the plants and the herbs" }
         tasks.insert(MTask(id: "t8", emoji: "🎁", title: "Wrap the present for Carlos", text: "Paper is in the hall.",
                            when: "2026-12-12T18:10:00+01:00", day: nil, people: ["alice", "dana"], alert: "call",
                            repeatRule: "none"), at: 0)
         db.push.tasks = tasks
-        guard !db.modules.contains(where: { $0.id == "notes" }) else { return }
         db.modules.append(MModuleSeed.notes(deployedAt: now().addingTimeInterval(-86_400)))
         db.switches.append(MSwitch(account: "acc_family", module: "notes", enabled: true, set: [:], healthy: true))
     }

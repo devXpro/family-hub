@@ -36,6 +36,8 @@ enum FilmLog {
         note("app")
         NotificationCenter.default.addObserver(windows, selector: #selector(FilmWindows.becameKey),
                                                name: UIWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.addObserver(windows, selector: #selector(FilmWindows.active),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 }
 
@@ -43,6 +45,8 @@ enum FilmLog {
 @MainActor
 private final class FilmWindows: NSObject {
     private var sync: FilmSync?
+
+    @objc func active() { FilmLog.note("active") }
 
     @objc func becameKey(_ n: Notification) {
         guard let window = n.object as? UIWindow else { return }
