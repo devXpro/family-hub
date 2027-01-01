@@ -71,6 +71,18 @@ extension FakeHub {
         db.switches.append(MSwitch(account: "acc_family", module: "notes", enabled: true, set: [:], healthy: true))
     }
 
+    /// The school diary gets a section longer than its preview, whose rows have a menu with a form in it: a form opened
+    /// from a section's own page.
+    public func offerSectionForms() {
+        guard let v = db.viewer.flatMap({ id in db.people.first { $0.id == id } }) else { return }
+        let actions = [TabAction(id: "edit", title: "Edit", form: FakeData.noteForm),
+                       TabAction(id: "delete", title: "Delete", style: .destructive, confirm: "Delete this note?")]
+        let rows = ["Gym shoes on Friday", "Ask about the choir", "Return the library book", "Photo day", "Paint for art class"]
+            .enumerated().map { TabRow(id: "w\($0.offset)", title: $0.element, emoji: "📝", actions: actions) }
+        let notes = TabSection(id: "wall", title: "Notes", rows: rows, preview: 2)
+        db.push.tabs["\(v.id) school"] = [notes] + tabSections(v, "school")
+    }
+
     /// The school diary's header offers «Export» (the action kind `export`), for the checklist's sheet.
     public func offerExport() {
         db.push.docActions["school"] = [TabAction(id: "export", title: "Move logins", icon: "share", export: "logins")]

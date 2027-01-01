@@ -301,6 +301,13 @@ final class FilmUITests: XCTestCase {
         if step("elements.search", id("sectionSearch.files")) { back("elements.search") }
         if step("elements.page", id("row.vault.connected")) { back("elements.page") }
 
+        // A form from a row's menu on a section's own page.
+        launch(nil, Self.base + ["-fakeFilm", "section", "-fakeNoSnapshot", "YES"])
+        if step("section.page", id("showAll.wall")) {
+            if step("section.menu", id("rowActions.wall.w3")), step("section.form", button("Edit")) { close("section.form") }
+            back("section.page")
+        }
+
         // Forms sealed to this iPhone, a pairing by the camera, the checklist of an export.
         launch(nil, Self.base + ["-fakeSavedLogins", "vault", "-fakeConfirmKeys", "YES"], least: 6)
         if step("sealed.form", id("docAction.save_login")) { close("sealed.form") }

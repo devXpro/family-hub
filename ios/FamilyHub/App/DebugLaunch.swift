@@ -27,7 +27,8 @@ import UserNotifications
 /// - `-fakeFilm base|changed|away`: the film's data (`FakeHub.stageFilm`, with `-fakePeople YES`): a card over the tasks;
 ///   `changed`: as the hub looks a day later (other tasks, another card, one more service); `away`: it
 ///   changes each time the app leaves the front. `export`: the diary's
-///   header offers to move the saved logins (the checklist).
+///   header offers to move the saved logins (the checklist). `section`: the diary has a long section whose rows' menus
+///   open a form.
 /// - `-fakeNoSnapshot YES`: the saved hub is kept and its snapshot is not: the first launch of an update.
 /// - `-fakeOldSnapshot YES`: the snapshot is one an app of 1.5.0 wrote (without the fields it did not know).
 /// - `-fakeAway <seconds>`: every time the app comes back it counts as away for that much longer.
@@ -313,7 +314,8 @@ enum DebugLaunch {
     /// `-fakeFilm`, `-fakeUneven` and `-filmLog`, just before the app first calls the hub: staging it took no time.
     static func film(_ hub: FakeHub) async {
         if arg("fakeFilm") == "export" { await hub.offerExport() }
-        if let data = arg("fakeFilm"), data != "export" { await hub.stageFilm(changed: data == "changed") }
+        if arg("fakeFilm") == "section" { await hub.offerSectionForms() }
+        if let data = arg("fakeFilm"), data != "export", data != "section" { await hub.stageFilm(changed: data == "changed") }
         if arg("fakeFilm") == "away" {
             // Each time the app leaves the front, the family's data becomes the other day's.
             Task { @MainActor in

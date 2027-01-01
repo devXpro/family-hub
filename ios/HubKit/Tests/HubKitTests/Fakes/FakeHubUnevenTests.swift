@@ -37,6 +37,16 @@ struct FakeHubUnevenTests {
         #expect(try await after.account().modules.count == before.account().modules.count + 1)
     }
 
+    @Test func aRowOfTheLongSectionOpensItsForm() async throws {
+        let hub = FakeHub()
+        await hub.offerSectionForms()
+        let wall = try #require(try await hub.tab(moduleID: "school", language: "en").sections.first)
+        #expect(wall.id == "wall" && wall.rows.count > (wall.preview ?? 0))
+        let form = try await hub.form(moduleID: "school", formID: "note", language: "en",
+                                      opener: TabActionRequest(section: "wall", row: "w3", action: "edit"))
+        #expect(form.fields.first { $0.key == "text" }?.value == "Photo day")
+    }
+
     private final class Heard: @unchecked Sendable {
         private let lock = NSLock()
         private var lines: [String] = []
