@@ -217,8 +217,8 @@ final class ActiveHub: Identifiable {
         if on { shown.append(screen) }
     }
 
-    /// Shows new data: a screen's first frame and numbers that move by themselves as they are, the person's own change as one calm move, and what came by itself
-    /// as one picture that fades into the next.
+    /// Shows new data: a screen's first frame and numbers that move by themselves as they are, the person's own change as
+    /// one calm move, and what came by itself as one picture that fades into the next.
     private func show(_ change: HubData.Change, _ apply: () -> Void) {
         if change.isOwn {
             withAnimation(.calmChange, apply)

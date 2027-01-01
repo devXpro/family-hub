@@ -28,8 +28,9 @@ enum Dissolve {
     static func run(_ change: () -> Void) {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
-        // While a finger moves the list the old picture would stand still over it.
-        guard let window = scene?.keyWindow, RunLoop.main.currentMode != .tracking else {
+        // While a finger, a push or a sheet moves the screen the old picture would stand still over it.
+        guard let window = scene?.keyWindow, RunLoop.main.currentMode != .tracking,
+              !isMoving(window.rootViewController) else {
             withTransaction(Transaction(animation: nil), change)
             return
         }
@@ -38,6 +39,13 @@ enum Dissolve {
             withTransaction(Transaction(animation: nil), change)
             window.layoutIfNeeded()
         }
+    }
+
+    /// A push, a pop or a sheet of this controller, or of one in or over it, is under way.
+    private static func isMoving(_ controller: UIViewController?) -> Bool {
+        guard let controller else { return false }
+        return controller.transitionCoordinator != nil || controller.children.contains(where: isMoving)
+            || isMoving(controller.presentedViewController)
     }
 }
 
