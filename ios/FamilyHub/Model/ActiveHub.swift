@@ -217,12 +217,12 @@ final class ActiveHub: Identifiable {
         if on { shown.append(screen) }
     }
 
-    /// Shows new data: a screen's first frame as it is, the person's own change as one calm move, and what came by itself
+    /// Shows new data: a screen's first frame and numbers that move by themselves as they are, the person's own change as one calm move, and what came by itself
     /// as one picture that fades into the next.
     private func show(_ change: HubData.Change, _ apply: () -> Void) {
         if change.isOwn {
             withAnimation(.calmChange, apply)
-        } else if change.isFirst || !shown.contains(where: { data.draws($0, change.keys) }) {
+        } else if change.isFirst || change.inPlace || !shown.contains(where: { data.draws($0, change.keys) }) {
             withTransaction(Transaction(animation: nil), apply)
         } else {
             Dissolve.run(apply)

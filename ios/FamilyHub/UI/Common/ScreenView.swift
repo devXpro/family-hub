@@ -111,18 +111,36 @@ struct Gate<Content: View>: View {
     }
 }
 
+/// Runs `read` every `every` while the app is in front, until its task is cancelled. Whether it is in front is asked each
+/// time: an environment value (`scenePhase`) that a task took along when it began never changes for it.
+@MainActor
+func pace(every: Duration, isFront: () -> Bool = { UIApplication.shared.applicationState == .active },
+          _ read: () async -> Void) async {
+    while !Task.isCancelled {
+        try? await Task.sleep(for: every)
+        if !Task.isCancelled, isFront() { await read() }
+    }
+}
+
+/// Answers of a screen that move while it shows, read at their own pace beside the rest of it.
+struct LiveRead: Equatable {
+    let screen: Screen
+    let every: Duration
+}
+
 /// A screen made of the hub's answers. `content` draws it for a phase; in `.whole` everything `screen` names is there.
 struct WholeScreen<Content: View>: View {
     let screen: Screen
     /// How often it is read while it shows and the app is in front.
     var poll: Duration?
+    /// What of it is read more often than the rest.
+    var live: LiveRead?
     /// What it draws that is not the hub's (a permission, the Keychain): waited for with the first frame, and looked at
     /// again with every read.
     var also: (@MainActor () async -> Void)?
     @ViewBuilder let content: (ScreenPhase) -> Content
 
     @Environment(ActiveHub.self) private var hub
-    @Environment(\.scenePhase) private var scenePhase
     @State private var hasAlso = false
     /// A read failed for another reason than the connection while the screen shows what it had: said once.
     @State private var told = false
@@ -144,12 +162,11 @@ struct WholeScreen<Content: View>: View {
         // Shown, or the app came back (the hub answers again): read, unless that was a moment ago.
         .task(id: hub.refreshEpoch) {
             await read(.seconds(10))
-            guard let poll else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: poll)
-                guard !Task.isCancelled, scenePhase == .active else { continue }
-                await read(.zero)
-            }
+            if let poll { await pace(every: poll) { await read(.zero) } }
+        }
+        .task(id: live) {
+            guard let live else { return }
+            await pace(every: live.every) { await hub.data.refresh(live.screen, maxAge: .zero) }
         }
         .errorAlert($error)
     }

@@ -18,9 +18,8 @@ struct ScreensTests {
         if superadmin {
             all += [(.admin, true), (.allowlist, true), (.alerts, false), (.audit(hub: true), false),
                     (.tunnel(.hub), false), (.adminModule("school"), false),
-                    (.resources(live: true, history: false, disk: true), false),
-                    (.resources(live: true, history: true, disk: false), false),
-                    (.resources(live: false, history: false, disk: true), false)]
+                    (.release("school"), false), (.afterJob(on: "school"), false), (.moduleNow("school"), false),
+                    (.resources, false), (.resourcesNow(history: false), false), (.resourcesNow(history: true), false)]
         }
         return all
     }

@@ -252,7 +252,10 @@ extension HubRead where Value == ServerResources {
     /// The server's memory and processors, and the containers': in memory only. `history`: with the last hour.
     public static func resources(history: Bool) -> Self {
         HubRead(history ? "admin.resources.history" : "admin.resources") { try await $0.resources(history: history) }
-            .with { $0.hasNone = HubError.isNone }
+            .with {
+                $0.hasNone = HubError.isNone
+                $0.inPlace = true
+            }
     }
 }
 
@@ -268,6 +271,7 @@ extension HubRead where Value == ResourcesGlance {
             }
         }.with {
             $0.hasNone = HubError.isNone
+            $0.inPlace = true
             $0.restore = { $0.admin.resources }
             $0.keep = { $0.admin.resources = $1 }
         }
@@ -285,6 +289,7 @@ extension HubRead where Value == ModuleResources {
     public static func moduleResources(_ module: String) -> Self {
         HubRead("admin.module_resources.\(module)") { try await $0.moduleResources(moduleID: module) }.with {
             $0.hasNone = HubError.isNone
+            $0.inPlace = true
             $0.patience = .milliseconds(2500)
         }
     }
@@ -293,10 +298,16 @@ extension HubRead where Value == ModuleResources {
 extension HubRead where Value == AdminWorkers {
     /// A module's sessions; none for a module without workers.
     public static func workers(_ module: String) -> Self {
-        HubRead("admin.workers.\(module)") { try await $0.adminWorkers(moduleID: module) }.with {
-            $0.hasNone = HubError.isNone
-            $0.patience = .milliseconds(2500)
-        }
+        HubRead("admin.workers.\(module)") { try await $0.adminWorkers(moduleID: module) }
+            .with { $0.hasNone = HubError.isNone }
+    }
+}
+
+extension HubRead where Value == ModuleRelease {
+    /// A module's release check, as the deployer knows it: in memory only. It may ask the repository, so no screen waits
+    /// for it: its row is there from the first frame and only its words change.
+    public static func release(_ module: String) -> Self {
+        HubRead("admin.release.\(module)") { try await $0.release(moduleID: module, refresh: false) }
     }
 }
 

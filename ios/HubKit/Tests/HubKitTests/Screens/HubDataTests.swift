@@ -89,6 +89,24 @@ struct HubDataTests {
         #expect(hub.changes == [HubData.Change(screen: "s", keys: ["a", "b", "c"], isFirst: true)])
     }
 
+    @Test("numbers that move by themselves change in place, unless something else comes with them")
+    func inPlace() async {
+        let hub = Script(), data = hub.data()
+        let number = hub.read("n") { $0.inPlace = true }, row = hub.read("r")
+        let page = Screen("page") { _, need in
+            need(number)
+            need(row)
+        }
+        let now = Screen("now") { _, need in need(number) }
+        for (screen, n, r) in [(page, "1", "A"), (now, "2", nil), (page, "3", "B"), (page, "4", "B")] as [(Screen, String, String?)] {
+            let refresh = Task { await data.refresh(screen, maxAge: .zero) }
+            await hub.answer("n", n)
+            if let r { await hub.answer("r", r) }
+            _ = await refresh.value
+        }
+        #expect(hub.changes.map(\.inPlace) == [false, true, false, true])
+    }
+
     @Test("the same answers again change nothing; a new one changes it once more")
     func again() async {
         let hub = Script(), data = hub.data()

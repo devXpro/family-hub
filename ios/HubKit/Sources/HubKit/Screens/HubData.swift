@@ -55,6 +55,8 @@ public final class HubData {
         public let keys: Set<String>
         /// The screen was not whole before it: this is its first frame.
         public let isFirst: Bool
+        /// Nothing but numbers that move by themselves (`HubRead.inPlace`).
+        public var inPlace = false
         /// The person did it here (`set`, `change`).
         public var isOwn: Bool { screen.isEmpty }
     }
@@ -429,7 +431,7 @@ public final class HubData {
     private func show(_ changes: [(read: AnyHubRead, content: Content)], screen: String, isFirst: Bool) {
         guard !changes.isEmpty else { return }
         let keys = Set(changes.map(\.read.key))
-        host.show(Change(screen: screen, keys: keys, isFirst: isFirst)) {
+        host.show(Change(screen: screen, keys: keys, isFirst: isFirst, inPlace: changes.allSatisfy(\.read.inPlace))) {
             for (read, content) in changes { slot(read).content = content }
         }
         host.keep { snapshot in

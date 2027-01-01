@@ -71,10 +71,11 @@ extension Screen {
     }
 
     public static func tunnel(_ scope: TunnelScope) -> Screen {
-        Screen("tunnel.\(scope.rawValue)") { _, need in
+        Screen("tunnel.\(scope.rawValue)") { known, need in
             need.main(.tunnel(scope))
             // The row that leads here says the same.
             need(.tunnelPhase(scope))
+            needIcons((known[.tunnel(scope)]?.modules ?? []).map(\.id), known, need)
         }
     }
 
@@ -85,8 +86,9 @@ extension Screen {
 
     // MARK: The superadmin's
 
+    /// The Admin tab. A part that cannot be read says so in its own place, so none of it is the main need.
     public static let admin = Screen("admin") { known, need in
-        need.main(.adminModules)
+        need(.adminModules)
         need(.keptModules)
         need(.alerts)
         need(.adminAccounts)
@@ -96,12 +98,14 @@ extension Screen {
         needIcons((known[.adminModules] ?? []).map(\.id) + (known[.keptModules] ?? []).map(\.id), known, need)
     }
 
-    /// An installed module. Whether it has a newer release is asked elsewhere (the deployer asks the repository): its
-    /// row is always there and only its words change.
+    /// An installed module. Whether it has a newer release is asked beside it (`release`): its row is always there and
+    /// only its words change.
     public static func adminModule(_ id: String) -> Screen {
         Screen("admin.module.\(id)") { known, need in
             need.main(.adminModules)
             need(.alerts)
+            // «Who can use it» lists the families.
+            need(.adminAccounts)
             need(.resourcesGlance)
             need(.workers(id))
             need(.moduleResources(id))
@@ -109,8 +113,35 @@ extension Screen {
         }
     }
 
+    /// A module's numbers on its page: the part that is read again every few seconds.
+    public static func moduleNow(_ id: String) -> Screen {
+        Screen("admin.module.now.\(id)") { _, need in need(.moduleResources(id)) }
+    }
+
+    /// The words of a module's update row.
+    public static func release(_ id: String) -> Screen {
+        Screen("admin.release.\(id)") { _, need in need(.release(id)) }
+    }
+
+    /// Everything a job on a module may have changed: read before its end is shown, so that the outcome, the lists and
+    /// the badges come together.
+    public static func afterJob(on id: String) -> Screen {
+        Screen("admin.job.\(id)") { known, need in
+            need(.account)
+            need(.adminModules)
+            need(.keptModules)
+            need(.alerts)
+            need(.adminAccounts)
+            if known[.adminModules]?.contains(where: { $0.id == id }) == true {
+                need(.workers(id))
+                need(.moduleResources(id))
+            }
+            needIcons([id], known, need)
+        }
+    }
+
     public static let alerts = Screen("admin.alerts") { known, need in
-        need.main(.telegram)
+        need(.telegram)
         need(.alerts)
         need(.adminModules)
         needIcons((known[.adminModules] ?? []).map(\.id), known, need)
@@ -118,14 +149,19 @@ extension Screen {
 
     public static let allowlist = Screen("admin.allowlist") { _, need in need.main(.allowlist) }
 
-    /// «Resources»: the live sections read the server, the others the disk; «Overview» draws both.
-    public static func resources(live: Bool, history: Bool, disk: Bool) -> Screen {
-        Screen("admin.resources.\(live).\(history).\(disk)") { _, need in
-            if live { need.main(.resources(history: history)) }
-            if disk { live ? need(.disk) : need.main(.disk) }
-            // The modules' names.
-            need(.adminModules)
-        }
+    /// «Resources», all four sections: switching between them waits for nothing.
+    public static let resources = Screen("admin.resources") { known, need in
+        need(.resources(history: false))
+        need(.resources(history: true))
+        need(.disk)
+        // The modules' names and tiles.
+        need(.adminModules)
+        needIcons((known[.adminModules] ?? []).map(\.id), known, need)
+    }
+
+    /// The server's numbers, read again every 2 s: with the last hour for the section that draws it.
+    public static func resourcesNow(history: Bool) -> Screen {
+        Screen("admin.resources.now.\(history)") { _, need in need(.resources(history: history)) }
     }
 
     // MARK: The root screens

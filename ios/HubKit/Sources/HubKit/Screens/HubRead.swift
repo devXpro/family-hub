@@ -18,6 +18,8 @@ public struct HubRead<Value: Sendable & Equatable>: Sendable {
     var patience: Duration?
     /// A refusal takes away what is shown: the hub may have decided that this person sees it no more.
     var forgets = false
+    /// Numbers that move by themselves (memory, a processor): they change where they stand, without a transition.
+    var inPlace = false
     /// The answer from this iPhone's own files, before the hub is asked (the icons' cache).
     var local: (@Sendable () async -> Value?)?
     /// The answer as the snapshot has it; nil: not there. Without it the answer is never written to disk.
@@ -57,6 +59,7 @@ public struct HubRead<Value: Sendable & Equatable>: Sendable {
     var erased: AnyHubRead {
         var any = AnyHubRead(key: key, ask: { [ask] api in try await ask(api) }, hasNone: hasNone, patience: patience,
                              forgets: forgets, same: { ($0 as? Value) == ($1 as? Value) })
+        any.inPlace = inPlace
         if let source {
             any.source = { source.read }
             any.reduce = source.reduce
@@ -76,6 +79,7 @@ struct AnyHubRead: Sendable {
     let patience: Duration?
     let forgets: Bool
     let same: @Sendable (any Sendable, any Sendable) -> Bool
+    var inPlace = false
     var local: (@Sendable () async -> (any Sendable)?)?
     var restore: (@Sendable (HubSnapshot) -> (any Sendable)?)?
     var keep: (@Sendable (inout HubSnapshot, (any Sendable)?) -> Void)?
