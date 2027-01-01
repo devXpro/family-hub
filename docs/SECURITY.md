@@ -1505,7 +1505,7 @@ so no message of one kind reads as another.
     given back on a refusal), so a stolen session cannot turn the 60 reads a minute into 20 times as many module
     calls. The page attached to an action's or a form's answer (`page=1`) is read with the same identity after the
     module's 200 and takes no tab read: the write limit bounds it. The log of a failed entry names the module and the
-    error, never a page or a rev.
+    error, never a page or a rev. A panic in one of a batch's calls is that entry's `internal`, not the end of the hub.
   - *Not audited.* A tab action leaves no audit entry (the module owns what the action means), and nothing about the
     person's tab content is stored by the hub (only the person's pins, next).
   - *Forms* (CONTRACT.md "Forms"). `GET /api/account/modules/{id}/forms/{form}?lang=&section=&row=&action=` and

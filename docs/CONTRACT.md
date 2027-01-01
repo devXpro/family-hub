@@ -2077,9 +2077,9 @@ The apps' side, for the record (`docs/DESIGN.md`, "Tabs"):
   per person (100, refilled 300 a minute); past it, 429 `rate_limited` and no module is asked.
 - **The page in the answer.** `POST …/tab/action?page=1` and `POST …/forms/{form}?page=1` with a `section` and a
   `row` come back with that row's page as `GET …/tab/page` would answer it right after (`page` and `page_rev`), or
-  `page_gone: true` when you answer `gone`; a page read that fails leaves both out. Every answer with a `document`
-  also has `document_rev`, the rev `GET …/tab` gives for those bytes. The page read takes no tab read (the write limit
-  covers it).
+  `page_gone: true` when you answer `gone`; a page read that fails, or takes over 3 s, leaves both out. Every answer
+  with a `document` also has `document_rev`, the rev `GET …/tab` gives for those bytes. The page read takes no tab
+  read (the write limit covers it).
 - Discovery says `"tab_etag": true`, `"tab_pages_batch": true` and `"tab_action_page": true`.
 
 ## Forms

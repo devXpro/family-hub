@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.25.0] - 2027-01-01
+
+Every screen of the web app and of the iPhone app (1.5.0) opens whole, in one frame: a person sees the old screen or
+the new one, never a list that fills in, a button that comes late or a row that jumps.
+
+### Upgrade notes
+
+- **Rebuild the hub and the deployer.** The deployer's own code did not change, but it runs the conformance suite before
+  every install and update, and only this version's has the two new checks below. `docker compose build` and
+  `docker compose up -d`; the deployer's restart restarts every module once. No `.env` change and no data step, and
+  nothing new is stored: going back to 1.24.0 needs nothing but the older images.
+- **Modules.** A module whose tab (or the page of its first row that has one) differs between two reads with no change
+  between them is refused at its next install or update. Nothing else changes for a module. The Browser module needs
+  1.5.2 for a tab that stays the same between reads: before it, a file's download link was new on every read.
+
 ### Added
 
 - **Screen = one frame: revisions, batch pages and the page in the answer** ([docs/CONTRACT.md,
@@ -15,10 +30,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
     (`page`, `same`, `gone` or `error` each, with the single route's bytes and rev), fanned out to the module's own
     `GET /hub/v1/tab/page`, 4 at a time within 12 s, plus a fan-out limit of 100 rows (300 a minute) per person.
   - `page=1` on `POST …/tab/action` and `POST …/forms/{form}` with a row attaches that row's page (`page`,
-    `page_rev`, or `page_gone`); every answer with a `document` has `document_rev`.
+    `page_rev`, or `page_gone`); every answer with a `document` has `document_rev`. The page has 3 s: past it the
+    answer goes without it.
   - Discovery: `"tab_etag"`, `"tab_pages_batch"` and `"tab_action_page"`, all `true`.
   - Conformance: `tab: two reads, same bytes` and `tab: page, two reads, same bytes` fail a module whose tab or page
     differs between two reads with no change between them (a third read forgives one tick of a relative time).
+
+### Changed
+
+- **The web app opens every screen whole** (MCP Gatekeeper v0.14.0). A tap keeps the old screen until the new one's data
+  is there, at most 300 ms; past it the new screen opens with a placeholder of its own shape, still bars that show only
+  after 150 ms and then stay at least 300 ms. The pages of the rows on screen are read ahead in one batch, so most taps
+  open at once. An action changes the list and the page in one step, and only the pressed button shows a spinner; a form
+  opens with its fields. A refresh never moves what is on screen.
+- **The contract says what a page read means** ([docs/CONTRACT.md, "Row pages"](docs/CONTRACT.md#row-pages)): the apps
+  read pages ahead of any tap, so `GET /hub/v1/tab/page` must change nothing, in the module or outside it, and does not
+  mean that the person opened the row.
 
 ## [1.24.0] - 2027-01-01
 
@@ -1441,7 +1468,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.24.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.25.0...HEAD
+[1.25.0]: https://github.com/devXpro/family-hub/compare/v1.24.0...v1.25.0
 [1.24.0]: https://github.com/devXpro/family-hub/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/devXpro/family-hub/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/devXpro/family-hub/compare/v1.21.0...v1.22.0
