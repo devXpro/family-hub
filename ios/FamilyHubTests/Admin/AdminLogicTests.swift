@@ -42,13 +42,14 @@ struct AdminLogicTests {
         #expect(UpdateLook(nil) == .plain)
         #expect(UpdateLook(release(.unknown, update: false, installed: installed, latest: nil)) == .plain)
         #expect(UpdateLook(release(.update, update: true, installed: installed, latest: latest))
-            == .update(from: "v1.0.0", to: "v1.1.0", url: URL(string: "https://example.com/r")))
+            == .update(from: "v1.0.0", to: "v1.1.0"))
         #expect(UpdateLook(release(.latest, update: false, installed: installed, latest: installed))
             == .latest(tag: "v1.0.0", commit: "aaaaaaa"))
-        // A release page that is not https is dropped; an untagged version is named by its commit.
+        #expect(webURL("https://example.com/r") != nil && webURL("javascript:alert(1)") == nil)
+        // An untagged version is named by its commit.
         let odd = ReleaseRef(commit: String(repeating: "c", count: 40), url: "javascript:alert(1)")
         #expect(UpdateLook(release(.update, update: true, installed: ReleaseRef(commit: String(repeating: "d", count: 40)), latest: odd))
-            == .update(from: "ddddddd", to: "ccccccc", url: nil))
+            == .update(from: "ddddddd", to: "ccccccc"))
     }
 
     @Test func anUpdatePlansTheTagOrTheBranch() {

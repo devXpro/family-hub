@@ -32,6 +32,10 @@ struct ScreenRuleTests {
         "Export/ExportFlow.swift": ["tabExportList", "tabExportBundles", "devices"],
         // One confirmation by its one-time id, and the list behind the banner.
         "Confirm/ConfirmCenter.swift": ["confirmDocument", "pendingConfirms"],
+        // A running job's own progress, until it ends: what it changed is read by `Screen.afterJob`.
+        "UI/Admin/AdminJobs.swift": ["job"],
+        // «Check again»: the deployer reads the repository anew, after a press.
+        "UI/Admin/AdminStore.swift": ["release"],
     ]
 
     @Test func everyScreenReadsThroughHubData() throws {

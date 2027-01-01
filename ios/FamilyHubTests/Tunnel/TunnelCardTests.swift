@@ -259,7 +259,9 @@ struct TunnelCardTests {
         let app = try await FamilyApp.make()
         let model = TunnelModel(scope: .family, hub: app.hub, app: nil)
         await model.load()
-        #expect(model.unsupported && model.state == nil && model.loadError == nil)
+        await app.hub.data.refresh(.family, maxAge: .zero)
+        #expect(model.state == nil && app.hub.data.isAnswered(.tunnel(.family)))
+        #expect(app.hub.data[.tunnelPhase(.family)] == nil)
     }
 
     @Test func aRefusedUploadListsItsProblemsAndAGoodOneAsksForTheStepUp() async throws {
@@ -312,5 +314,25 @@ struct TunnelCardTests {
         await model.setKillSwitch(false)
         #expect(model.state?.killSwitch == false && model.error == nil)
         #expect(await app.fake.tunnelWrites() == ["settings kill_switch=false"])
+    }
+
+    @Test func thePageIsWholeFromTheRowThatOpensItAndBothFollowAWrite() async throws {
+        let app = try await FamilyApp.make()
+        await app.fake.offerTunnel(.up)
+        let data = app.hub.data
+        data.reset()
+        await data.refresh(.family, maxAge: .zero)
+        let model = TunnelModel(scope: .family, hub: app.hub, app: nil)
+        #expect(data.isWhole(.tunnel(.family)), "the row's answer is the page's")
+        #expect(model.state?.phase == data[.tunnelPhase(.family)])
+
+        // The profile's sheet closes before the profile is gone.
+        var closed = false
+        await model.remove {
+            closed = true
+            #expect(model.state?.profile != nil)
+        }
+        #expect(closed && model.state?.profile == nil && model.error == nil)
+        #expect(data[.tunnelPhase(.family)] == .empty)
     }
 }

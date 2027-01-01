@@ -374,6 +374,7 @@ actor ScriptedHub: HubAPI {
 
     func adminAccounts() async throws -> [AdminAccount] {
         intercept("adminAccounts")
+        await gate("adminAccounts")
         try check("adminAccounts")
         return try await base.adminAccounts()
     }
@@ -410,6 +411,7 @@ actor ScriptedHub: HubAPI {
 
     func adminModules() async throws -> [AdminModule] {
         intercept("adminModules")
+        await gate("adminModules")
         try check("adminModules")
         return try await base.adminModules()
     }

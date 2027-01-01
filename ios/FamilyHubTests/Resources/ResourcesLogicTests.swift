@@ -137,27 +137,54 @@ struct ResourcesLogicTests {
     }()
 
     @Test func theMemoryBarIsTheModulesTheCoreTheRestAndFree() {
-        let parts = ResBars.memory(Self.sample) { $0.uppercased() }
+        let parts = ResBars.memory(Self.sample, keeper: RowKeeper()) { $0.uppercased() }
         #expect(parts.map(\.id) == ["browser", "librus", "telegram", "vault", "core", "other", "free"])
         #expect(parts.first?.name == "BROWSER")
         #expect(parts.last?.isFree == true && parts.last?.value == Double(5 * Self.gib))
     }
 
     @Test func theCPUBarMergesTheModulesUnderOnePercent() {
-        let parts = ResBars.cpu(Self.sample) { $0 }
+        let parts = ResBars.cpu(Self.sample, keeper: RowKeeper()) { $0 }
         #expect(parts.map(\.id) == ["browser", "rest", "core", "other", "free"])
         let rest = try? #require(parts.first { $0.id == "rest" })
         #expect(abs((rest?.value ?? 0) - 0.6) < 0.0001)
         if case .stripes(let colors)? = rest?.fill { #expect(colors.count == 3) } else { Issue.record("stripes") }
         #expect(abs((parts.last?.value ?? 0) - 85.7) < 0.0001, "free is 100 − the host's CPU")
-        let legend = ResBars.legend(memory: ResBars.memory(Self.sample) { $0 }, cpu: parts)
+        let legend = ResBars.legend(memory: ResBars.memory(Self.sample, keeper: RowKeeper()) { $0 }, cpu: parts)
         #expect(legend.map(\.id) == ["browser", "librus", "telegram", "vault", "core", "rest", "other", "free"])
     }
 
     @Test func aSingleSmallModuleIsNotMerged() {
         var r = Self.sample
         r.groups = Array(r.groups.prefix(3))
-        #expect(ResBars.cpu(r) { $0 }.map(\.id) == ["browser", "librus", "core", "other", "free"])
+        #expect(ResBars.cpu(r, keeper: RowKeeper()) { $0 }.map(\.id) == ["browser", "librus", "core", "other", "free"])
+    }
+
+    @Test func whileThePageIsOpenNothingChangesPlacesWhenNumbersCross() {
+        let keeper = RowKeeper()
+        _ = ResBars.memory(Self.sample, keeper: keeper) { $0 }
+        #expect(ResBars.cpu(Self.sample, keeper: keeper) { $0 }.map(\.id) == ["browser", "rest", "core", "other", "free"])
+        var next = Self.sample
+        for i in next.groups.indices {
+            switch next.groups[i].moduleID {
+            case "telegram": (next.groups[i].mem, next.groups[i].cpu) = (3000 * Self.mib, 40)
+            case "browser": (next.groups[i].mem, next.groups[i].cpu) = (10 * Self.mib, 0.1)
+            default: break
+            }
+        }
+        #expect(ResBars.memory(next, keeper: keeper) { $0 }.map(\.id)
+            == ["browser", "librus", "telegram", "vault", "core", "other", "free"])
+        // One that works hard now gets its own part; the quiet one keeps the part it had.
+        #expect(ResBars.cpu(next, keeper: keeper) { $0 }.map(\.id) == ["browser", "telegram", "rest", "core", "other", "free"])
+        #expect(ResBars.memory(next, keeper: RowKeeper()) { $0 }.first?.id == "telegram", "opened again: sorted afresh")
+    }
+
+    @Test func aRowGoneForAMomentComesBackToItsPlaceAndANewOneComesLast() {
+        let keeper = RowKeeper()
+        #expect(keeper.order("x", ["b", "a", "c"], by: \.self) == ["b", "a", "c"])
+        #expect(keeper.order("x", ["c", "b"], by: \.self) == ["b", "c"])
+        #expect(keeper.order("x", ["d", "a", "b", "c"], by: \.self) == ["b", "a", "c", "d"])
+        #expect(!keeper.once("peak", false) && keeper.once("peak", true) && keeper.once("peak", false))
     }
 
     @Test func tinyPartsAreNotDrawn() {

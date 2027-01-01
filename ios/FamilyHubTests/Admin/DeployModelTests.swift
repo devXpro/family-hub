@@ -11,15 +11,15 @@ struct DeployModelTests {
     let fake: FakeHub
     let app: TestApp
     let hub: ActiveHub
-    let store = AdminStore()
+    let store: AdminStore
 
     init() async throws {
         let clock = clock
         fake = FakeHub(stepUpFresh: true, origin: TestOrigins.main, now: { clock.now })
         app = await TestApp.make([fake])
         hub = try #require(app.model.active)
-        store.bind(hub)
-        await store.refreshModules()
+        store = AdminStore(hub: hub)
+        await store.refresh()
     }
 
     private func model(_ start: DeployStart = DeployStart()) -> DeployModel {
@@ -97,7 +97,44 @@ struct DeployModelTests {
         #expect(plan.tag == "v1.5.0")
         #expect(model.target(of: plan)?.id == "school")
         #expect(!model.isInstalled(plan))
-        #expect(model.current?.id == "school")
+        #expect(model.updating?.id == "school")
+    }
+
+    @Test func anUpdateIsPlanningFromItsFirstFrame() {
+        let model = model(DeployStart(module: "school"))
+        guard case .planning = model.phase else { Issue.record("expected planning, got \(model.phase)"); return }
+        #expect(model.updating?.repo == "github.com/example/school-module")
+    }
+
+    /// Audit bug 2: after the update the module's page went on offering the same update.
+    @Test func afterAnUpdateTheModuleNoLongerOffersIt() async throws {
+        let model = model(DeployStart(module: "school"))
+        await model.begin()
+        #expect(UpdateLook(store.release("school")) == .update(from: "v1.4.0", to: "v1.5.0"))
+        await model.deploy(try plan(model))
+        #expect(model.jobUpdates)
+        clock.advance(60)
+        await model.jobModel?.run(on: hub)
+        #expect(model.jobModel?.outcome == .succeeded)
+        #expect(UpdateLook(store.release("school")) == .plain, "an answer about the old version says nothing")
+        await store.loadRelease("school")
+        if case .latest = UpdateLook(store.release("school")) {} else { Issue.record("the new version is the latest") }
+    }
+
+    /// Audit bug 3: a kept module installed again was «updated» as soon as the modules were read after its job.
+    @Test func aKeptModuleInstalledAgainStaysAnInstall() async throws {
+        _ = try await store.remove(try #require(store.module("hello")), wipe: false)
+        clock.advance(60)
+        await store.jobEnded(on: "hello")
+        let model = model(DeployStart(module: "hello"))
+        await model.begin()
+        model.repo = "example/hello"
+        await model.submitSource()
+        await model.deploy(try plan(model))
+        clock.advance(60)
+        await model.jobModel?.run(on: hub)
+        #expect(model.jobModel?.outcome == .succeeded && store.module("hello") != nil)
+        #expect(model.updating == nil && !model.jobUpdates)
     }
 
     @Test func aPlanOfTheRunningVersionOffersNothingToDeploy() async throws {
@@ -112,7 +149,7 @@ struct DeployModelTests {
         let model = model(DeployStart(module: "weather"))
         await model.begin()
         guard case .source = model.phase else { Issue.record("expected the form"); return }
-        #expect(model.current == nil)
+        #expect(model.updating == nil)
     }
 
     @Test func installingSendsOnlyTheSecretsThatWereFilledAndFollowsTheJob() async throws {
@@ -127,7 +164,7 @@ struct DeployModelTests {
         #expect(job.job?.kind == "deploy")
         clock.advance(60)
         await job.run(on: hub)
-        #expect(model.jobEnd == .succeeded)
+        #expect(model.jobModel?.outcome == .succeeded)
         #expect(store.module("weather-mcp")?.state == .running)
     }
 
@@ -153,7 +190,7 @@ struct DeployModelTests {
         let job = try #require(model.jobModel)
         clock.advance(60)
         await job.run(on: hub)
-        #expect(model.jobEnd == .failed)
+        #expect(model.jobModel?.outcome == .failed)
         #expect(job.job?.stepRows.contains { $0.look == .failed } == true)
         await model.retryAfterFailure()
         #expect(model.jobModel == nil)
@@ -165,9 +202,8 @@ struct DeployModelTests {
         let other = FakeHub(stepUpFresh: true, origin: TestOrigins.second)
         let scriptedOther = ScriptedHub(other)
         let app = await TestApp.make([other], scripted: [scriptedOther])
-        let store = AdminStore()
         let hub = try #require(app.model.active)
-        store.bind(hub)
+        let store = AdminStore(hub: hub)
         _ = scripted
         await scriptedOther.fail("plan", with: HubError.unreachable())
         let model = DeployModel(start: DeployStart(repo: "github.com/example/hello", ref: "main"), hub: hub, store: store)
