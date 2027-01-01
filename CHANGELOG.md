@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.24.0] - 2027-01-01
+
+### Upgrade notes
+
+- **Rebuild the hub and the deployer.** The deployer checks every manifest with `pkg/contract` and runs the
+  conformance suite before a release, and only this version's know the setup field type `code`: a deployer of 1.23.0
+  or older refuses a manifest with one (`setup.type`). `docker compose build` and `docker compose up -d` replace both;
+  the deployer's restart restarts every module once. No `.env` change and no data step.
+- **Going back below 1.24.0** once a module with a `code` field is installed: the older deployer refuses that
+  manifest on every later install, update or rebuild of its image, and the older web app shows "Update the app" on its
+  setup. Put such a module back on a release without `code` fields (`hub admin module install <repo>@<tag>`) after
+  the downgrade. Nothing the hub stores needs converting: `has_setup` and `codes` are never stored.
+- Apps that predate setup codes show "Update the app" on a step with a `code` field (the rule for any unknown field
+  type); the apps of this release keep today's behaviour on a hub that sends no `has_setup`.
+
 ### Added
 
 - **Setup codes** ([docs/CONTRACT.md, "Setup codes"](docs/CONTRACT.md#setup-codes)): a setup field of the new type
@@ -1410,7 +1425,8 @@ accepts the connection only from a genuine copy of an allowed app (App Attest).
 - docs/INSTALL.md no longer describes the retired "paste" hint or the device-link sheet's app buttons.
 - The hub's version is 1.6.0.
 
-[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/devXpro/family-hub/compare/v1.24.0...HEAD
+[1.24.0]: https://github.com/devXpro/family-hub/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/devXpro/family-hub/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/devXpro/family-hub/compare/v1.21.0...v1.22.0
 [1.21.0]: https://github.com/devXpro/family-hub/compare/v1.20.1...v1.21.0
