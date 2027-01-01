@@ -10,7 +10,8 @@ import ru from '@/i18n/ru.json'
 import { qk } from '@/lib/queries'
 import type { TabDocument, TabPage } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
-import { RowModulePage, RowTabPage } from './RowPage'
+import { RowBars, RowPage } from './RowPage'
+import { Gated } from '@/test/gated'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -67,8 +68,8 @@ function screenAt(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[at]}>
         <Routes>
-          <Route path="tab/:id/:section/:row" element={<RowTabPage />} />
-          <Route path="module/:id/:section/:row" element={<RowModulePage />} />
+          <Route path="tab/:id/:section/:row" element={<Gated path="tab/:id/:section/:row" page={RowPage} Skeleton={RowBars} />} />
+          <Route path="module/:id/:section/:row" element={<Gated path="module/:id/:section/:row" page={RowPage} Skeleton={RowBars} />} />
           <Route path="tab/:id" element={<p>The list</p>} />
         </Routes>
         <Where />

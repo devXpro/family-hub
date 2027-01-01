@@ -302,6 +302,7 @@
   "module.stop.text": "Zolang hij gestopt is, kunnen de assistenten van gezinnen hem niet gebruiken.",
   "module.update": "Werk bij",
   "module.update.check": "Controleer opnieuw",
+  "module.update.checking": "Zoeken naar updates…",
   "module.update.latest": "De nieuwste versie, {{version}}, is geïnstalleerd",
   "module.update.latest_commit": "De nieuwste versie is geïnstalleerd (commit {{commit}})",
   "module.update.news": "Wat is er nieuw",

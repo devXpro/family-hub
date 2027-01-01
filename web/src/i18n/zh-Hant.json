@@ -297,6 +297,7 @@
   "module.stop.text": "停止期間，家庭的助理無法使用它。",
   "module.update": "更新",
   "module.update.check": "重新檢查",
+  "module.update.checking": "正在檢查更新…",
   "module.update.latest": "已安裝最新版本 {{version}}",
   "module.update.latest_commit": "已安裝最新版本（commit {{commit}}）",
   "module.update.news": "更新內容",

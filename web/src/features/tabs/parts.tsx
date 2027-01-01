@@ -1,8 +1,8 @@
-import { Button, ButtonLink, cn, Section } from '@devxpro/mcp-gatekeeper-ui'
+import { Button, ButtonLink, cn, Section, WarmLink } from '@devxpro/mcp-gatekeeper-ui'
 import { Copy, Search } from 'lucide-react'
 import { useMemo, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IntentLink } from '@/components/ui/intent-link'
+
 import { StatusGlyph, TabSymbol } from '@/components/ui/lead'
 import { MetaLine } from '@/components/ui/meta-line'
 import { SectionTitle } from '@/components/ui/section-title'
@@ -53,9 +53,9 @@ export function AttentionCard({ attention, to, waiting, onAction }: { attention:
 /** SearchLink is the magnifier at the end of a section's header (BB2): it opens the section's page with its search focused. */
 export function SearchLink({ to, label }: { to: string; label: string }) {
   return (
-    <IntentLink to={to} aria-label={label} title={label} className="-my-2.5 -me-2 inline-grid size-11 shrink-0 place-items-center rounded-full text-accent-text hover:bg-fill">
+    <WarmLink to={to} aria-label={label} title={label} className="-my-2.5 -me-2 inline-grid size-11 shrink-0 place-items-center rounded-full text-accent-text hover:bg-fill">
       <Search aria-hidden className="size-5" strokeWidth={2.2} />
-    </IntentLink>
+    </WarmLink>
   )
 }
 

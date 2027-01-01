@@ -11,6 +11,7 @@ import { qk } from '@/lib/queries'
 import type { TabDocument } from '@/lib/tabs'
 import type { FHAccount } from '@/lib/types'
 import { ModuleScreenPage, ModuleSectionTabPage, ModuleTabPage } from './ModuleTab'
+import { Gated } from '@/test/gated'
 
 configure({ brand: { csrfHeader: 'X-Family-Hub', storagePrefix: 'fh', icon: HouseHeart }, strings: { ru, en } })
 beforeAll(async () => {
@@ -77,8 +78,8 @@ function page(answer: (url: string, init?: RequestInit) => Response | Promise<Re
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[at]}>
         <Routes>
-          <Route path="tab/:id" element={<ModuleTabPage />} />
-          <Route path="module/:id" element={<ModuleScreenPage />} />
+          <Route path="tab/:id" element={<Gated path="tab/:id" page={ModuleTabPage} />} />
+          <Route path="module/:id" element={<Gated path="module/:id" page={ModuleScreenPage} />} />
           <Route path="connect" element={<p>Services page</p>} />
         </Routes>
         <Where />
@@ -443,8 +444,8 @@ describe('a section’s own page', () => {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[at]}>
           <Routes>
-            <Route path="tab/:id" element={<ModuleTabPage />} />
-            <Route path="tab/:id/section/:section" element={<ModuleSectionTabPage />} />
+            <Route path="tab/:id" element={<Gated path="tab/:id" page={ModuleTabPage} />} />
+            <Route path="tab/:id/section/:section" element={<Gated path="tab/:id/section/:section" page={ModuleSectionTabPage} />} />
           </Routes>
           <Where />
         </MemoryRouter>

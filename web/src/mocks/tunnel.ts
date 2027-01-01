@@ -6,6 +6,7 @@
 // All data is invented: example.net hosts and RFC 5737 addresses.
 
 import { delay, http, HttpResponse } from 'msw'
+import { uneven } from './uneven'
 import type { TunnelModule, TunnelProblem, TunnelSession, TunnelState } from '@/lib/tunnel'
 
 export const TUNNEL_STATES = ['empty', 'connecting', 'up', 'off', 'down-blocked', 'down-direct', 'error', 'profile-error', 'unavailable'] as const
@@ -281,7 +282,7 @@ async function body<T>(request: Request): Promise<T> {
 }
 
 export function tunnelHandlers({ guard, fail, slow }: Deps) {
-  const ms = (n: number) => (slow() ? n * 6 : n)
+  const ms = (n: number) => (uneven() ? 0 : slow() ? n * 6 : n)
   const scoped = (prefix: string, scope: 'family' | 'hub') => {
     const need = scope === 'hub' ? { superadmin: true } : { owner: true }
     const get = () => (scope === 'hub' ? hub : family)

@@ -11,19 +11,17 @@ import {
   RowValue,
   Section,
   seg,
-  SkeletonRows,
   toast,
-  useDelayed,
   useLang,
   useNow,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { useQueryClient } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageTitle } from '@/components/ui/page-title'
-import { canApproveHere, openConfirms, type Confirm, type ConfirmList, type Decision } from '@/lib/confirms'
+import { canApproveHere, openConfirms, type Confirm, type Decision } from '@/lib/confirms'
 import { qk, useConfirms } from '@/lib/queries'
 
 // "Confirmations" (/account/confirmations, docs/PUSH.md "Confirmations", DESIGN.md §8.11): the questions that services
@@ -35,15 +33,13 @@ export function ConfirmsPage() {
   const { t } = useTranslation()
   const confirms = useConfirms()
   const now = useNow(10_000)
-  const showSkeleton = useDelayed(confirms.isPending)
+  const refresh = useRefresh()
   const items = openConfirms(confirms.data, now)
   return (
     <Page title={t('confirms.title')} back={{ to: '/account', label: t('tab.account') }} largeTitle={false}>
       <PageTitle>{t('confirms.title')}</PageTitle>
       {confirms.error && !confirms.data ? (
-        <ErrorState text={errorText(confirms.error, t)} onRetry={() => void confirms.refetch()} />
-      ) : !confirms.data ? (
-        showSkeleton && <SkeletonRows rows={3} />
+        <ErrorState text={errorText(confirms.error, t)} onRetry={() => refresh()} />
       ) : items.length === 0 ? (
         <EmptyState compact icon={ShieldCheck} title={t('confirms.empty.title')} text={t('confirms.empty.text')} />
       ) : (
@@ -69,13 +65,10 @@ const REFUSALS: Record<string, string> = {
 function ConfirmCard({ confirm: c, now }: { confirm: Confirm; now: number }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const [busy, setBusy] = useState<Decision>()
   const web = canApproveHere(c)
-
-  const forget = () =>
-    qc.setQueryData<ConfirmList>(qk.confirms, (l) => l && { ...l, confirms: (l.confirms ?? []).filter((x) => x.id !== c.id) })
 
   const decide = async (decision: Decision) => {
     setBusy(decision)
@@ -87,14 +80,13 @@ function ConfirmCard({ confirm: c, now }: { confirm: Confirm; now: number }) {
       // Denying needs nothing but the session; approving asks for a fresh passkey first (403 step_up_required).
       const done = decision === 'approved' ? await withStepUp(send, t('stepup.action.confirm', { module: c.module_name })) : await send()
       if (!done) return
-      forget()
+      await refresh(qk.confirms)
       toast(t(decision === 'approved' ? 'confirms.approved' : 'confirms.denied'))
-      void qc.invalidateQueries({ queryKey: qk.confirms })
     } catch (err) {
       const known = Object.keys(REFUSALS).find((code) => isApiError(err, code))
       toast(known ? t(REFUSALS[known]) : errorText(err, t), 'warning')
       // Whatever the refusal, the list is stale: read it again.
-      if (known) void qc.invalidateQueries({ queryKey: qk.confirms })
+      if (known) await refresh(qk.confirms)
     } finally {
       setBusy(undefined)
     }

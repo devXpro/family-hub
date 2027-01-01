@@ -4,7 +4,6 @@ import {
   cn,
   ErrorState,
   errorText,
-  fade,
   inlineSign,
   label,
   Page,
@@ -13,17 +12,17 @@ import {
   Row,
   Section,
   seg,
-  Skeleton,
   Spinner,
   spring,
   TextField,
   useLang,
   useNow,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, ShieldOff, TriangleAlert } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -60,7 +59,7 @@ export function DeployPage() {
   const latest = updateRef(release.data)
   // Until a step is taken, an update starts with the plan of the latest release, once the deployer has said which.
   const [taken, setStep] = useState<Step>()
-  const waiting = !taken && !!updating && (modules.isPending || (!!current && release.isPending))
+  const waiting = !taken && !!current && release.isPending
   const step: Step = taken ?? (current && latest ? { kind: 'plan', source: { repo: current.repo, ref: latest } } : { kind: 'source' })
   const title = current ? t('deploy.update.title', { module: quote(adminName(current, lang), lang) }) : t('deploy.title')
   // Each step starts at its top, with the large title in view: the page may still be scrolled from the step before,
@@ -72,9 +71,8 @@ export function DeployPage() {
 
   return (
     <Page title={title} back={current ? { to: `/admin/modules/${encodeURIComponent(current.id)}`, label: adminName(current, lang) } : { to: '/admin', label: t('tab.admin') }}>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={waiting ? 'waiting' : step.kind} initial={{ opacity: 0, x: 16 * inlineSign() }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={spring.smooth}>
-          {waiting && <Skeleton className="h-48 w-full rounded-lg" />}
+      <motion.div key={waiting ? 'plan' : step.kind} initial={taken ? { x: 16 * inlineSign() } : false} animate={{ x: 0 }} transition={spring.smooth}>
+          {waiting && current && <Planning source={{ repo: current.repo, ref: '' }} />}
           {!waiting && step.kind === 'source' && (
             <SourceForm initial={step.source ?? (current ? { repo: current.repo, ref: 'main' } : undefined)} onPlan={(source) => go({ kind: 'plan', source })} />
           )}
@@ -89,8 +87,7 @@ export function DeployPage() {
           {step.kind === 'job' && (
             <Deploying jobId={step.jobId} id={step.id} name={step.name} updating={!!updating} onRetry={() => go({ kind: 'plan', source: step.source })} />
           )}
-        </motion.div>
-      </AnimatePresence>
+      </motion.div>
     </Page>
   )
 }
@@ -211,7 +208,8 @@ export function PlanView({
       />
     )
   }
-  if (!plan.data) return <Planning source={source} />
+  // The plan says what runs now as well: the two come together.
+  if (!plan.data || (target && release.isPending)) return <Planning source={updating ? { ...source, ref: '' } : source} />
 
   const p: PlanResponse = plan.data
   const m: Manifest = p.manifest
@@ -274,9 +272,7 @@ export function PlanView({
   return (
     <div>
       <div className="flex flex-col items-center text-center">
-        <motion.span initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring.success}>
-          <ModuleTile id={m.id} size="lg" />
-        </motion.span>
+        <ModuleTile id={m.id} size="lg" />
         <h2 className="mt-3 type-title-2">{m.name || m.id}</h2>
         <p dir="ltr" className="mt-0.5 font-mono text-[13px] text-label-2">
           {m.id} · v{m.version}
@@ -403,7 +399,8 @@ function Planning({ source }: { source: Source }) {
       <Spinner size="lg" />
       <p className="type-headline">{t('deploy.planning')}</p>
       <p dir="ltr" className="font-mono text-[13px] text-label-2">
-        {source.repo}@{source.ref}
+        {source.repo}
+        {source.ref && `@${source.ref}`}
       </p>
       <p className="type-footnote text-label-2 tabular-nums" aria-live="off">
         {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
@@ -420,7 +417,7 @@ function Fact({ title, children }: { title: string; children: ReactNode }) {
 function Deploying({ jobId, id, name, updating, onRetry }: { jobId: string; id: string; name: string; updating: boolean; onRetry: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const navigate = useNavigate()
   const [ended, setEnded] = useState<Job['state']>()
   return (
@@ -431,15 +428,13 @@ function Deploying({ jobId, id, name, updating, onRetry }: { jobId: string; id: 
       <JobView
         jobId={jobId}
         doneText={t(updating ? 'deploy.job.updated' : 'deploy.job.installed', { module: quote(name, lang) })}
-        onEnd={(job) => {
+        onEnd={async (job) => {
+          await refresh()
           setEnded(job.state)
-          void qc.invalidateQueries({ queryKey: qk.adminModules })
-          void qc.invalidateQueries({ queryKey: qk.account })
         }}
       />
-      <AnimatePresence>
         {ended && (
-          <motion.div className="mt-8 flex flex-col gap-2" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={fade.fast}>
+          <div className="mt-8 flex flex-col gap-2">
             {ended === 'succeeded' ? (
               <>
                 <Button variant="filled" size="lg" onClick={() => navigate(`/admin/modules/${encodeURIComponent(id)}`, { replace: true })}>
@@ -457,9 +452,8 @@ function Deploying({ jobId, id, name, updating, onRetry }: { jobId: string; id: 
                 </Button>
               </>
             )}
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </div>
   )
 }

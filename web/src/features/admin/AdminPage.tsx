@@ -10,17 +10,16 @@ import {
   Row,
   RowValue,
   Section,
-  SkeletonRows,
   StatusDot,
-  useDelayed,
   useLang,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { Bell, Gauge, History, ListChecks, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
 import { HubTunnelRow } from '@/features/tunnel/entry'
 import { alertsOf, resourceAlerts } from '@/lib/alerts'
-import { useAdminModules, useAlerts, useAllowlist, useResources } from '@/lib/queries'
+import { qk, useAdminModules, useAlerts, useAllowlist, useResources } from '@/lib/queries'
 import { fmtBytes, fmtCpu } from '@/lib/resources'
 import { moduleTone } from '@/lib/status'
 import { adminName } from '@/lib/tabs'
@@ -36,17 +35,15 @@ export function AdminPage() {
   const modules = useAdminModules()
   const allowlist = useAllowlist()
   const alerts = useAlerts()
-  const showModules = useDelayed(modules.isPending)
+  const refresh = useRefresh()
 
   return (
     <Page title={t('admin.title')}>
       <FamiliesSection />
 
       <Section header={t('admin.modules')} id="admin-modules">
-        {modules.error && !modules.data ? (
-          <ErrorState compact text={errorText(modules.error, t)} onRetry={() => void modules.refetch()} />
-        ) : !modules.data ? (
-          showModules ? <SkeletonRows rows={2} bare /> : <div className="min-h-[68px]" />
+        {!modules.data ? (
+          modules.error && <ErrorState compact text={errorText(modules.error, t)} onRetry={() => refresh(qk.adminModules)} />
         ) : modules.data.length === 0 ? (
           <EmptyState
             compact

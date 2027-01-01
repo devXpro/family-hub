@@ -1,4 +1,4 @@
-import { Row, Section, useLang, useNow } from '@devxpro/mcp-gatekeeper-ui'
+import { Row, Section, useLang, useNow, useSticky } from '@devxpro/mcp-gatekeeper-ui'
 import { Gauge } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useModuleResources } from '@/lib/queries'
@@ -12,8 +12,8 @@ export function ModuleResources({ id }: { id: string }) {
   const { t } = useTranslation()
   const lang = useLang()
   const now = useNow(60_000)
-  const q = useModuleResources(id)
-  const r = q.data
+  // Live numbers never take the block away: whether there is one is the page's to say, when it opens.
+  const r = useSticky(useModuleResources(id).data)
   if (!r?.disk) return null
   const mem = (n: number) => fmtBytes(n, lang)
   const disk = [t('res.part.image', { value: mem(r.disk.image) }), r.disk.db > 0 && t('res.part.db', { value: mem(r.disk.db) }), r.disk.files > 0 && t('res.part.files', { value: mem(r.disk.files) })]

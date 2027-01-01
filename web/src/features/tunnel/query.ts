@@ -1,4 +1,4 @@
-import { api, useMe } from '@devxpro/mcp-gatekeeper-ui'
+import { api, useMe, type Read } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery } from '@tanstack/react-query'
 import { tunnelPath, type TunnelScope, type TunnelState } from '@/lib/tunnel'
 
@@ -11,14 +11,20 @@ export const tunnelKey = (scope: TunnelScope) => ['tunnel', scope] as const
 const APPLYING_MS = 3_000
 const FRESH_MS = 30_000
 
-/** useTunnel reads the tunnel's state; `poll` (the open card) reads it again while it is shown. */
-export function useTunnel(scope: TunnelScope, poll = false) {
+/** tunnelQuery is the tunnel's state; on its own page (`live`) the card reads it again in place. */
+export const tunnelQuery = (scope: TunnelScope, live = false): Read<TunnelState> => ({
+  queryKey: tunnelKey(scope),
+  queryFn: () => api.get<TunnelState>(tunnelPath(scope)),
+  live,
+})
+
+export function useTunnel(scope: TunnelScope, live = false) {
   return useQuery({
-    queryKey: tunnelKey(scope),
-    queryFn: () => api.get<TunnelState>(tunnelPath(scope)),
+    ...tunnelQuery(scope, live),
+    refetchOnMount: live,
     refetchInterval: (q) => {
       const s = q.state.data
-      if (!poll || !s?.profile) return false
+      if (!live || !s?.profile) return false
       return !s.applied || s.status?.state === 'applying' ? APPLYING_MS : FRESH_MS
     },
   })

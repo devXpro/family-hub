@@ -279,6 +279,7 @@
   "module.stop.text": "Пока модуль остановлен, ассистенты семей не смогут им пользоваться.",
   "module.update": "Обновить",
   "module.update.check": "Проверить снова",
+  "module.update.checking": "Проверяем обновления…",
   "module.update.latest": "Установлена последняя версия {{version}}",
   "module.update.latest_commit": "Установлена последняя версия (коммит {{commit}})",
   "module.update.news": "Что нового",

@@ -14,11 +14,10 @@ import {
   seg,
   Spinner,
   toast,
-  SKELETON_DELAY_MS,
   useAccount,
   useLang,
   usePageTitleRef,
-  useSkeleton,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type RefObject } from 'react'
@@ -30,7 +29,7 @@ import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { applyAnswer, heldTooLong, readFormEarly, samePerson, seedRow } from '@/lib/screen'
+import { applyAnswer, readFormEarly, samePerson, seedRow } from '@/lib/screen'
 import {
   actionKind,
   badgeClass,
@@ -63,24 +62,11 @@ import { PageBodySkeleton, PageHeaderSkeleton } from '@/components/ui/skeletons'
 // title, the subtitle and the badge), its buttons (the first action tinted when it is a plain one, the others neutral, every one with its
 // icon), the module's blocks (text, facts, people; one of a type this app does not know is skipped), the destructive
 // actions as their own card and "Edit". Every string
-// is a React text node. The screen is drawn whole («screen = one frame»): the route holds the old screen until the page
-// is in the cache (up to 300 ms); after that the header comes from the list's row and the body is a skeleton of its
-// shape until the page swaps in. An action's answer carries the new page and the list (one change on screen); a hub
-// without that reads the page again. Once the module says the row is gone, the person is taken back to the list.
+// is a React text node. While the page is on its way its header comes from the list's row, over bars of its shape (RowBars).
+// An action's answer carries the new page and the list (one change on screen); a hub without that reads the page again. Once the module says the row is gone, the person is taken back to the list.
 
-/** RowTabPage is /tab/:id/:section/:row: the page of a row of a module that is in the tab bar. */
-export function RowTabPage() {
-  const { id = '' } = useParams()
-  return <RowPageScreen key={id} />
-}
-
-/** RowModulePage is /module/:id/:section/:row: the same page for a module that is not in the tab bar. */
-export function RowModulePage() {
-  const { id = '' } = useParams()
-  return <RowPageScreen key={id} />
-}
-
-function RowPageScreen() {
+/** RowPage is /tab/:id/:section/:row, and /module/:id/:section/:row for a module that is not in the tab bar. */
+export function RowPage() {
   const { id = '', section = '', row = '' } = useParams()
   const { t } = useTranslation()
   const lang = useLang()
@@ -88,15 +74,9 @@ function RowPageScreen() {
   const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
   const base = m ? moduleScreenPath(m) : `/tab/${id}`
   const navigate = useNavigate()
-  const discovery = useTabDiscovery()
-  const pagesOn = discovery.data?.tab_pages === true
-  // The page is read alongside the discovery (no waterfall on a deep link); a hub without pages sends the person back below.
-  const page = useTabPage(id, section, row, lang, discovery.isPending || pagesOn)
-  // After a hold that ran out the person has waited already: the skeleton shows at once.
-  const [delay] = useState(() => (heldTooLong() ? 0 : SKELETON_DELAY_MS))
-  const showSkeleton = useSkeleton(page.isPending, delay)
-  // The row of the cached list: its header (title, subtitle, lead, badge) is drawn while the page is on its way.
-  const seed = seedRow(qc, id, lang, section, row)
+  const pagesOn = useTabDiscovery().data?.tab_pages === true
+  const page = useTabPage(id, section, row, lang)
+  const refresh = useRefresh()
   const [asking, setAsking] = useState<{ action: TabAction }>()
   const form = useFormOpening(id)
   const [opening, setOpening] = useState<string>()
@@ -109,14 +89,14 @@ function RowPageScreen() {
 
   // The row is gone (the module says `gone`): back to the list, which reads the tab again on arrival. What is on screen
   // stays until the list is there: a <Navigate> would draw nothing meanwhile.
-  const gone = !discovery.isPending && isApiError(page.error, 'gone')
+  const gone = isApiError(page.error, 'gone')
   useEffect(() => {
     if (gone) void navigate(base, { replace: true })
   }, [gone, base, navigate])
 
   // A hub without pages never sent a row with one: the way here is a stale link.
-  if (!discovery.isPending && !pagesOn) return <Navigate to={base} replace />
-  const err = discovery.isPending ? null : page.error
+  if (!pagesOn) return <Navigate to={base} replace />
+  const err = page.error
   if (!gone && isApiError(err) && err.status === 404) return <NotFoundPage />
   if (isApiError(err) && err.status === 403) {
     return (
@@ -134,7 +114,7 @@ function RowPageScreen() {
     )
   }
 
-  const reload = () => qc.invalidateQueries({ queryKey: tabPageKey(id, section, row, lang) })
+  const reload = () => refresh(tabPageKey(id, section, row, lang))
   const docKey = [...qk.tab(id), lang]
 
   /** settle applies an action's or a form's answer: the list and the page in one change; a page the hub did not attach is read again. */
@@ -215,12 +195,12 @@ function RowPageScreen() {
     if (action.form && actionKind(action) === 'form') readFormEarly(qc, id, action.form, { section, row, action: action.id }, lang)
   }
 
-  // While the skeleton shows, the page waits for it to end (it never flashes); the toolbar's «Edit» comes with the body.
-  const p = showSkeleton ? undefined : page.data
+  const p = page.data
+  if (gone && !p) return <RowBars />
   const edit = p?.edit?.form ? p.edit : undefined
   return (
     <Page
-      title={p?.title ?? seed?.title ?? label}
+      title={p?.title ?? label}
       back={back}
       largeTitle={false}
       trailing={
@@ -244,21 +224,8 @@ function RowPageScreen() {
         )
       }
     >
-      {err && !gone && !p ? (
-        <ErrorState text={errorText(err, t)} onRetry={() => void page.refetch()} />
-      ) : !p ? (
-        // The header from the list's row (the same title, subtitle, lead and badge), the body a skeleton of its shape.
-        (seed || showSkeleton || gone) && (
-          <div aria-busy="true">
-            {seed && <PageHeader page={{ version: 1, title: seed.title, subtitle: seed.subtitle, lead: seed.lead, emoji: seed.emoji, badge: seed.badge }} rowId={row} />}
-            {(showSkeleton || gone) && (
-              <>
-                {!seed && <PageHeaderSkeleton />}
-                <PageBodySkeleton />
-              </>
-            )}
-          </div>
-        )
+      {!p ? (
+        err && <ErrorState text={errorText(err, t)} onRetry={reload} />
       ) : (
         <div aria-busy={busy}>
           <PageHeader page={p} rowId={row} />
@@ -297,6 +264,23 @@ function RowPageScreen() {
         }}
         onCancel={() => setOpening(undefined)}
       />
+    </Page>
+  )
+}
+
+/** RowBars is the page on its way: the header from the list's row (the same title, subtitle, lead and badge) over bars. */
+export function RowBars() {
+  const { id = '', section = '', row = '' } = useParams()
+  const { t } = useTranslation()
+  const lang = useLang()
+  const qc = useQueryClient()
+  const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
+  const seed = seedRow(qc, id, lang, section, row)
+  const label = m?.tab ? tabLabel(m.tab, lang) : ''
+  return (
+    <Page title={seed?.title ?? ''} back={{ to: m ? moduleScreenPath(m) : `/tab/${id}`, label: label || t('tab.connect') }} largeTitle={false} busy>
+      {seed ? <PageHeader page={{ version: 1, title: seed.title, subtitle: seed.subtitle, lead: seed.lead, emoji: seed.emoji, badge: seed.badge }} rowId={row} /> : <PageHeaderSkeleton />}
+      <PageBodySkeleton />
     </Page>
   )
 }

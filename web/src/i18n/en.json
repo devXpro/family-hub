@@ -271,6 +271,7 @@
   "module.stop.text": "While it's stopped, the families' assistants can't use it.",
   "module.update": "Update",
   "module.update.check": "Check again",
+  "module.update.checking": "Checking for updates…",
   "module.update.latest": "The latest version, {{version}}, is installed",
   "module.update.latest_commit": "The latest version is installed (commit {{commit}})",
   "module.update.news": "What's new",

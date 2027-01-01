@@ -302,6 +302,7 @@
   "module.stop.text": "Enquanto estiver parado, os assistentes das famílias não podem usá-lo.",
   "module.update": "Atualizar",
   "module.update.check": "Verificar de novo",
+  "module.update.checking": "Verificando atualizações…",
   "module.update.latest": "A versão mais recente, {{version}}, está instalada",
   "module.update.latest_commit": "A versão mais recente está instalada (commit {{commit}})",
   "module.update.news": "Novidades",

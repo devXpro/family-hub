@@ -13,14 +13,13 @@ import {
   Section,
   Sheet,
   SheetFooter,
-  SkeletonRows,
   StatusDot,
   SwitchRow,
   TextField,
   toast,
-  useDelayed,
   useLang,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, CircleCheck, HardDrive, Send, Server } from 'lucide-react'
@@ -45,7 +44,7 @@ export function AlertsPage() {
   const modules = useAdminModules()
   const [editing, setEditing] = useState(false)
   const [sending, setSending] = useState(false)
-  const showSkeleton = useDelayed(alerts.isPending)
+  const refresh = useRefresh()
   const active = moduleAlerts(alerts.data)
   const nameOf = (id: string) => {
     const m = modules.data?.find((x) => x.id === id)
@@ -89,10 +88,8 @@ export function AlertsPage() {
       <WatchedSection />
 
       <Section header={t('alerts.active')} footer={active.length > 0 ? t('alerts.footer') : undefined} className="mt-8">
-        {alerts.error && !alerts.data ? (
-          <ErrorState compact text={errorText(alerts.error, t)} onRetry={() => void alerts.refetch()} />
-        ) : !alerts.data ? (
-          showSkeleton && <SkeletonRows rows={2} bare />
+        {!alerts.data ? (
+          alerts.error && <ErrorState compact text={errorText(alerts.error, t)} onRetry={() => refresh(qk.alerts)} />
         ) : active.length === 0 ? (
           <EmptyState compact icon={CircleCheck} title={t('alerts.empty')} text={t('alerts.empty.text')} />
         ) : (
@@ -189,7 +186,7 @@ export function WatchedSection() {
   const { withStepUp } = useStepUp()
   const telegram = useTelegram()
   const modules = useAdminModules()
-  const showSkeleton = useDelayed(telegram.isPending || modules.isPending)
+  const refresh = useRefresh()
   const watched = telegram.data?.watched ?? []
   const toggle = useMutation({
     mutationFn: ({ name, on, next }: { name: string; on: boolean; next: string[] }) =>
@@ -217,21 +214,11 @@ export function WatchedSection() {
     ...installed.map((m) => ({ id: m.id, name: adminName(m, lang), missing: false })),
     ...watched.filter((id) => !installed.some((m) => m.id === id)).map((id) => ({ id, name: id, missing: true })),
   ]
-  const failed = (telegram.error && !telegram.data) || (modules.error && !modules.data)
 
   return (
     <Section id="alerts-watched" header={t('alerts.watched')} footer={t('alerts.watched.footer')} className="mt-8">
-      {failed ? (
-        <ErrorState
-          compact
-          text={errorText(telegram.error ?? modules.error, t)}
-          onRetry={() => {
-            void telegram.refetch()
-            void modules.refetch()
-          }}
-        />
-      ) : !telegram.data || !modules.data ? (
-        showSkeleton && <SkeletonRows rows={2} bare />
+      {!telegram.data || !modules.data ? (
+        (telegram.error ?? modules.error) && <ErrorState compact text={errorText(telegram.error ?? modules.error, t)} onRetry={() => refresh()} />
       ) : rows.length === 0 ? (
         <EmptyState compact icon={Bell} title={t('admin.modules.empty.title')} />
       ) : (

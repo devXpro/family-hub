@@ -4,6 +4,7 @@
 import type { Tone } from '@devxpro/mcp-gatekeeper-ui'
 import { hasSetup, isPersonal } from './setup'
 import type { AccountModule, Job, JobStep, ModuleState } from './types'
+import type { SetupState } from './types'
 
 /** ServiceLook is how a family sees one of its services on /connect. */
 export type ServiceLook = 'off' | 'setup' | 'down' | 'ok'
@@ -14,6 +15,21 @@ export function serviceLook(m: Pick<AccountModule, 'enabled' | 'configured' | 'h
   if (!m.configured && hasSetup(m)) return 'setup'
   if (!m.healthy) return 'down'
   return 'ok'
+}
+
+/** asksSetup: a card of m shows the viewer's own setup (a personal service that is on and has setup fields). */
+export const asksSetup = (m: AccountModule) => isPersonal(m) && m.enabled && hasSetup(m)
+
+/** lookOf is how the viewer sees service m; `own` is their own setup of a personal one, undefined when it is not known. */
+export function lookOf(m: AccountModule, own: SetupState | undefined): ServiceLook | undefined {
+  if (!asksSetup(m)) return serviceLook(m)
+  return own && serviceLook({ ...m, configured: own.configured })
+}
+
+/** asksStatus: the card says why m is not well. */
+export const asksStatus = (m: AccountModule, own: SetupState | undefined) => {
+  const look = lookOf(m, own)
+  return m.enabled && !!look && look !== 'ok'
 }
 
 /**

@@ -1,8 +1,8 @@
-import { cn, EmptyState, Section, Spinner } from '@devxpro/mcp-gatekeeper-ui'
+import { cn, EmptyState, LIT, Section, Spinner, WarmLink } from '@devxpro/mcp-gatekeeper-ui'
 import { ChevronRight, Ellipsis, ExternalLink, Inbox } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IntentLink } from '@/components/ui/intent-link'
+
 import { EmojiTile, LeadTile } from '@/components/ui/lead'
 import { MetaLine } from '@/components/ui/meta-line'
 import { PeopleChips } from '@/components/ui/people'
@@ -27,7 +27,6 @@ import {
   type TabRow,
   type TabSection,
 } from '@/lib/tabs'
-import { LIT } from '@/lib/screen'
 import { usePhoneLayout } from '@/lib/tabui'
 import { AttentionCard, SearchField, SearchLink } from './parts'
 
@@ -205,11 +204,11 @@ function ShowAllRow({ column, total, to }: { column: 0 | 30 | 42; total: number;
   const { t } = useTranslation()
   return (
     <div className={cn('fh-row flex', INSET[column])}>
-      <IntentLink to={to} className={cn('flex min-h-[52px] min-w-0 flex-1 items-center gap-3 ps-5 pe-5 text-start outline-offset-[-2px]', PRESSED)}>
+      <WarmLink to={to} className={cn('flex min-h-[52px] min-w-0 flex-1 items-center gap-3 ps-5 pe-5 text-start outline-offset-[-2px]', PRESSED)}>
         {column > 0 && <span aria-hidden className={cn('shrink-0', SLOT[column])} />}
         <span className="min-w-0 flex-1 type-body">{t('tabpage.show_all', { total })}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-label-3 rtl:-scale-x-100" strokeWidth={2.75} />
-      </IntentLink>
+      </WarmLink>
     </div>
   )
 }
@@ -337,9 +336,9 @@ function TabRowView({
       }
     >
       {to ? (
-        <IntentLink to={to} className={classes}>
+        <WarmLink to={to} className={classes}>
           {inner}
-        </IntentLink>
+        </WarmLink>
       ) : link ? (
         <button type="button" onClick={() => onOpenUrl(row)} className={classes}>
           {inner}

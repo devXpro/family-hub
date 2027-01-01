@@ -297,6 +297,7 @@
   "module.stop.text": "停止期间，家庭的助手无法使用它。",
   "module.update": "更新",
   "module.update.check": "重新检查",
+  "module.update.checking": "正在检查更新…",
   "module.update.latest": "已安装最新版本 {{version}}",
   "module.update.latest_commit": "已安装最新版本（commit {{commit}}）",
   "module.update.news": "更新内容",

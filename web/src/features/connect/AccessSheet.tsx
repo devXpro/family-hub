@@ -1,11 +1,10 @@
-import { api, Button, CheckList, errorText, quote, Section, seg, Sheet, SheetFooter, shownName, spring, toast, useLang, useStepUp, type Member } from '@devxpro/mcp-gatekeeper-ui'
-import { useQueryClient } from '@tanstack/react-query'
+import { api, Button, CheckList, errorText, quote, Section, seg, Sheet, SheetFooter, shownName, spring, toast, useLang, useStepUp, type Member, useRefresh } from '@devxpro/mcp-gatekeeper-ui'
 import { Check, Lock } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { qk } from '@/lib/queries'
-import type { AccountModule, FHAccount, ModuleAccess } from '@/lib/types'
+import type { AccountModule, ModuleAccess } from '@/lib/types'
 
 // Who may use a service (DESIGN.md §8.4): the owner's choice between the whole family and selected people, saved with
 // PUT /api/account/modules/{id}/access after a step-up. Built like the superadmin's visibility sheet.
@@ -24,7 +23,7 @@ export function AccessSheet({ open, module: m, members, onClose }: { open: boole
 function AccessForm({ module: m, members, onDone }: { module: AccountModule; members: Member[]; onDone: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const owners = members.filter((p) => p.role === 'owner').sort((a, b) => Number(b.you) - Number(a.you))
   const others = members.filter((p) => p.role !== 'owner')
@@ -39,10 +38,9 @@ function AccessForm({ module: m, members, onDone }: { module: AccountModule; mem
       const body = mode === 'all' ? { mode } : { mode, people: others.filter((p) => chosen.includes(p.id)).map((p) => p.id) }
       const stored = await withStepUp(() => api.put<ModuleAccess>(`/account/modules/${seg(m.id)}/access`, body), t('stepup.action.access', { module: quote(m.title ?? m.name, lang) }))
       if (!stored) return
-      qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, access: stored } : x)) })
-      void qc.invalidateQueries({ queryKey: qk.account })
-      toast(t('common.saved'))
       onDone()
+      await refresh(qk.account)
+      toast(t('common.saved'))
     } catch (err) {
       toast(errorText(err, t), 'warning')
     } finally {

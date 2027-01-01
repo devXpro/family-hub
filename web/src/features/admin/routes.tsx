@@ -9,6 +9,9 @@ import { ResourcesPage } from './ResourcesPage'
 
 // The superadmin's pages, loaded lazily (family members never download them) and kept from everyone else.
 
+export { ModuleBars } from './ModulePage'
+export { ResourcesBars } from './ResourcesPage'
+
 export function AdminHome() {
   return (
     <AdminOnly>

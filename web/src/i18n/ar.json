@@ -321,6 +321,7 @@
   "module.stop.text": "ما دامت متوقفة، لا تستطيع مساعدات العائلات استخدامها.",
   "module.update": "تحديث",
   "module.update.check": "افحص مرة أخرى",
+  "module.update.checking": "جارٍ التحقق من التحديثات…",
   "module.update.latest": "أحدث إصدار، {{version}}، مثبّت",
   "module.update.latest_commit": "أحدث إصدار مثبّت (commit {{commit}})",
   "module.update.news": "الجديد",

@@ -9,15 +9,14 @@ import {
   Sheet,
   SheetFooter,
   shownName,
-  SkeletonRows,
   spring,
   SwitchRow,
   toast,
   useAdminAccounts,
   useLang,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -40,7 +39,7 @@ export function VisibilitySheet({ open, module: m, onClose }: { open: boolean; m
 function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const accounts = useAdminAccounts()
   const [all, setAll] = useState(m.visibility.all)
@@ -56,10 +55,9 @@ function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: ()
         return true
       }, t('stepup.action.visibility', { module: quote(adminName(m, lang), lang) }))
       if (!done) return
-      qc.setQueryData<AdminModule[]>(qk.adminModules, (l) => l?.map((x) => (x.id === m.id ? { ...x, visibility } : x)))
-      void qc.invalidateQueries({ queryKey: qk.adminModules })
-      toast(t('common.saved'))
       onDone()
+      await refresh(qk.adminModules)
+      toast(t('common.saved'))
     } catch (err) {
       toast(errorText(err, t), 'warning')
     } finally {
@@ -76,7 +74,7 @@ function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: ()
         {!all && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring.smooth} className="overflow-hidden">
             <Section header={t('module.visibility.families')} className="mt-6">
-              {accounts.data ? (
+              {accounts.data && (
                 <CheckList<string>
                   multiple
                   label={t('module.visibility.families')}
@@ -84,8 +82,6 @@ function VisibilityForm({ module: m, onDone }: { module: AdminModule; onDone: ()
                   selected={chosen}
                   onToggle={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
                 />
-              ) : (
-                <SkeletonRows rows={2} subtitle={false} icon={false} bare />
               )}
             </Section>
           </motion.div>

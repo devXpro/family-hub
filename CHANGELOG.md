@@ -17,10 +17,18 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   tabs, pages and forms, the setup sheets, the screen viewer, confirmations, the sign-in). A launch waits up to 600 ms for
   the hub's answers before it draws the last ones it kept, the other tabs are read ahead, and still bars have the last shape
   of the screen they stand for. Newer data that comes by itself fades in as one picture; no row slides.
+- **The web app**: every page is on it, Family and its pages, Admin, sign-in, setup, join and consent too. A route names
+  everything its page draws from; the page is mounted when all of it is known, and a placeholder of its shape stands in
+  until then.
+- **Web, newer data changes a page once**, and the old picture fades into the new one; nothing happens when nothing changed.
+  What the person does changes the page once, with the hub's answer.
+- **Web, no entrances:** sign-in, setup, join and consent are there as a whole.
+- **Web, a module's update check keeps its row:** "Checking for updates…", then what there is; "What's new" is in the same row.
+- **Web, a service's setup and "Who can use it" open with their content**, the pressed row waiting; "Connect a device" asks for the
+  passkey first and opens with the link.
 - **The contract says what a tab read means** ([docs/CONTRACT.md, "Tabs"](docs/CONTRACT.md#tabs)): the apps read a person's
   tabs when they start or come back to the front, so `GET /hub/v1/tab` has no side effect and does not mean that the person
   looked.
-
 - **The contract says what of a tab stays still** ([docs/CONTRACT.md, "What stays
   still"](docs/CONTRACT.md#what-stays-still)): the title is the tab's label, what waits for the person is the attention
   card, ids and the list's shape do not follow the clock, and a module that has just started shows the last known state.
@@ -34,6 +42,8 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
 - The iPhone app's screen viewer took taps as control before it knew that the screen was only watched.
 - The iPhone app, signed in again on the same hub with another person's passkey, kept the tab bar and the open tab of the
   person before, and could show the title of a confirmation that waited for them.
+- **Web, Admin → Alerts** said that Telegram is not set up until its answer came, and the consent page told an owner to ask
+  the owner.
 
 ## [1.25.0] - 2027-01-01
 

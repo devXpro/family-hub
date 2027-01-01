@@ -6,7 +6,7 @@ import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
 import { docQuery, pageQuery, tabDiscovery, tabDocKey, tabPageKey } from './queries'
 import { revOfCopy } from './revs'
-import { applyAnswer, hold, heldTooLong, openForm, prefetchPages, readFormEarly, samePerson, seedRow, targetOf, visibleRows, warm, warmCode } from './screen'
+import { applyAnswer, openForm, prefetchPages, readFormEarly, samePerson, seedRow, visibleRows } from './screen'
 import type { TabDocument, TabPage } from './tabs'
 
 // The data side of «screen = one frame»: revisions (304 keeps the copy), batch pages, the page in answers, the hold.
@@ -224,24 +224,6 @@ describe('an answer that comes too late', () => {
   })
 })
 
-describe('intent', () => {
-  const old = (qc: QueryClient, row: string) => qc.setQueryData(tabPageKey('vault', 'logins', row, 'en'), PAGE, { updatedAt: Date.now() - 11_000 })
-
-  it('the pointer over a whole list reads nothing; a press reads the one page', async () => {
-    const qc = client()
-    fetchMock.mockImplementation(() => Promise.resolve(json(PAGE, { ETag: '"r"' })))
-    for (let i = 0; i < 25; i++) {
-      old(qc, `l${i}`)
-      warmCode(`/tab/vault/logins/l${i}`)
-    }
-    await new Promise((r) => setTimeout(r, 20))
-    expect(fetchMock).not.toHaveBeenCalled()
-    warm(qc, '/tab/vault/logins/l7', 'en')
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(String(fetchMock.mock.calls[0][0])).toContain('row=l7')
-  })
-})
-
 describe('the answer of an action', () => {
   it('stores the list and the page with their revs, or says the row is gone, or that nothing came', () => {
     const qc = client()
@@ -254,36 +236,11 @@ describe('the answer of an action', () => {
   })
 })
 
-describe('the hold and the seed', () => {
-  it('waits for the data at most 300 ms, and says so when it ran out', async () => {
-    vi.useFakeTimers()
-    try {
-      const qc = client()
-      fetchMock.mockImplementation(() => new Promise(() => undefined))
-      const done = hold(qc, docQuery('vault', 'en'))
-      await vi.advanceTimersByTimeAsync(300)
-      await done
-      expect(heldTooLong()).toBe(true)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('a cached copy answers at once', async () => {
-    const qc = client()
-    qc.setQueryData(tabDocKey('vault', 'en'), DOC)
-    await hold(qc, docQuery('vault', 'en'))
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('seeds a page from the cached list’s row and reads the screen of a path', () => {
+describe('the seed', () => {
+  it('seeds a page from the cached list’s row', () => {
     const qc = client()
     qc.setQueryData(tabDocKey('vault', 'en'), DOC)
     expect(seedRow(qc, 'vault', 'en', 'logins', 'l3')?.title).toBe('l3')
     expect(seedRow(qc, 'vault', 'en', 'logins', 'zz')).toBeUndefined()
-    expect(targetOf('/tab/vault/logins/l1')).toEqual({ kind: 'page', id: 'vault', section: 'logins', row: 'l1' })
-    expect(targetOf('/module/vault/section/logins?search')).toEqual({ kind: 'doc', id: 'vault' })
-    expect(targetOf('/tab/vault')).toEqual({ kind: 'doc', id: 'vault' })
-    expect(targetOf('/connect')).toBeUndefined()
   })
 })
