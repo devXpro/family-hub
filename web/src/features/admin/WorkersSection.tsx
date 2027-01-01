@@ -17,6 +17,7 @@ import {
   useLang,
   useNow,
   useStepUp,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleStop } from 'lucide-react'
@@ -26,6 +27,7 @@ import { MetaLine } from '@/components/ui/meta-line'
 import { PersonCircle } from '@/components/ui/people'
 import { dialogsClosed } from '@/lib/dialogs'
 import type { AdminWorker, AdminWorkers } from '@/lib/types'
+import { qk, workersQuery } from '@/lib/queries'
 
 // The sessions of a module that declares workers, for the superadmin on the module's page (/admin/modules/:id,
 // FORKS.md Part W, the picks WA2 and WB1): how many may run at once (a value row that opens a picker sheet, then
@@ -33,23 +35,6 @@ import type { AdminWorker, AdminWorkers } from '@/lib/types'
 // name, the meta line «family · since 12:10 · stays open until 13:00» (it breaks between its parts and never starts a
 // line with «·»), and a stop glyph button that opens the stop confirmation, then step-up. A module without workers
 // (404) shows nothing.
-
-const workersKey = (id: string) => ['admin', 'modules', id, 'workers'] as const
-
-/** useWorkers is the module's workers; null for a module that declares none (404). */
-function useWorkers(id: string) {
-  return useQuery({
-    queryKey: workersKey(id),
-    queryFn: async () => {
-      try {
-        return await api.get<AdminWorkers>(`/admin/modules/${seg(id)}/workers`)
-      } catch (err) {
-        if (isApiError(err) && err.status === 404) return null
-        throw err
-      }
-    },
-  })
-}
 
 /** isHeld: the module holds the worker open into the future (`hold_until`, display only). */
 const isHeld = (w: Pick<AdminWorker, 'hold_until'>, now: number): boolean => !!w.hold_until && Date.parse(w.hold_until) > now
@@ -59,8 +44,9 @@ export function WorkersSection({ moduleId }: { moduleId: string }) {
   const lang = useLang()
   const now = useNow()
   const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
-  const q = useWorkers(moduleId)
+  const q = useQuery(workersQuery(moduleId))
   const [stopping, setStopping] = useState<AdminWorker>()
   const [picker, setPicker] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -78,7 +64,7 @@ export function WorkersSection({ moduleId }: { moduleId: string }) {
       // The picker closes first: the step-up sheet must not cross-fade over it.
       await dialogsClosed()
       const next = await withStepUp(() => api.put<AdminWorkers>(`/admin/modules/${seg(moduleId)}/workers`, { limit }), t('stepup.action.workers_limit'))
-      if (next) qc.setQueryData(workersKey(moduleId), next)
+      if (next) qc.setQueryData(qk.workers(moduleId), next)
     } catch (err) {
       toast(errorText(err, t), 'warning')
     } finally {
@@ -92,11 +78,11 @@ export function WorkersSection({ moduleId }: { moduleId: string }) {
       await dialogsClosed()
       const done = await withStepUp(() => api.post(`/admin/modules/${seg(moduleId)}/workers/${seg(x.id)}/stop`, {}), t('stepup.action.worker_stop', { name: x.person }))
       if (done === undefined) return
-      qc.setQueryData<AdminWorkers | null>(workersKey(moduleId), (old) => old && { ...old, workers: (old.workers ?? []).map((y) => (y.id === x.id ? { ...y, state: 'stopping' } : y)) })
+      qc.setQueryData<AdminWorkers | null>(qk.workers(moduleId), (old) => old && { ...old, workers: (old.workers ?? []).map((y) => (y.id === x.id ? { ...y, state: 'stopping' } : y)) })
       toast(t('workers.stopped'))
     } catch (err) {
       toast(errorText(err, t), 'warning')
-      if (isApiError(err) && err.status === 404) void qc.invalidateQueries({ queryKey: workersKey(moduleId) })
+      if (isApiError(err) && err.status === 404) void refresh(qk.workers(moduleId))
     }
   }
 

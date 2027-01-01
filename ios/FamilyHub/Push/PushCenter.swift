@@ -90,6 +90,8 @@ final class PushCenter {
     private(set) var decision: Decision?
     /// What the system says about notifications (read again when the settings page shows and on foreground).
     private(set) var permission: PushPermission = .notDetermined
+    /// The system said so in this run.
+    private(set) var knowsPermission = false
     /// The permission screen is up, for this hub (the first one that sends pushes).
     var prompt: HubOrigin?
     /// The hubs this iPhone was removed from on the settings page: not registered again until the person turns it on.
@@ -214,6 +216,7 @@ final class PushCenter {
 
     func refreshPermission() async {
         permission = await parts.system.permission()
+        knowsPermission = true
     }
 
     // MARK: Registration
@@ -288,7 +291,7 @@ final class PushCenter {
         else { return }
         // A confirmation opens its sheet, on whichever hub it came from: its public routes need no session.
         if let confirm = opened.confirm {
-            confirms.open(confirm)
+            await confirms.open(confirm)
             return
         }
         // A live session of the module («Браузер ждёт вас»): its viewer, on its hub (docs/PUSH.md: `live`, else

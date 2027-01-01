@@ -1,4 +1,4 @@
-import { EmptyState, ErrorState, errorText, Page, Rich, Row, Section, SkeletonRows, useDelayed } from '@devxpro/mcp-gatekeeper-ui'
+import { EmptyState, ErrorState, errorText, Page, Rich, Row, Section, useRefresh } from '@devxpro/mcp-gatekeeper-ui'
 import { ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAllowlist } from '@/lib/queries'
@@ -23,14 +23,12 @@ function parseEntry(pattern: string): Entry {
 export function AllowlistPage() {
   const { t } = useTranslation()
   const allowlist = useAllowlist()
-  const showSkeleton = useDelayed(allowlist.isPending)
+  const refresh = useRefresh()
   const patterns = allowlist.data?.patterns ?? []
   return (
     <Page title={t('allowlist.title')} back={{ to: '/admin', label: t('tab.admin') }}>
-      {allowlist.error && !allowlist.data ? (
-        <ErrorState text={errorText(allowlist.error, t)} onRetry={() => void allowlist.refetch()} />
-      ) : !allowlist.data ? (
-        showSkeleton && <SkeletonRows rows={2} subtitle={false} icon={false} />
+      {!allowlist.data ? (
+        allowlist.error && <ErrorState text={errorText(allowlist.error, t)} onRetry={() => refresh()} />
       ) : patterns.length === 0 ? (
         <EmptyState icon={ListChecks} title={t('allowlist.empty')} text={<Footer />} />
       ) : (

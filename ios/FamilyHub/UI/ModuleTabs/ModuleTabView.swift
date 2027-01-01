@@ -140,7 +140,11 @@ private struct ModuleTabScreen: View {
                 model.invalidate()
                 if isSelected { model.readAfterEvent() }
             }
-            .onChange(of: isSelected) { if !isSelected { model.cancelFollowUps() } }
+            .onChange(of: isSelected) {
+                guard !isSelected else { return }
+                model.cancelFollowUps()
+                model.leaveForm()
+            }
             .onDisappear { model.cancelFollowUps() }
             .errorAlert($model.error)
             .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.linking != nil },
@@ -153,12 +157,7 @@ private struct ModuleTabScreen: View {
             }
             .navigationDestination(for: RowPageRoute.self) { route in RowPageView(route: route, list: model) }
             .navigationDestination(for: SectionPageRoute.self) { route in SectionPageView(route: route, model: model) }
-            .formSheet($model.openForm, closed: { wasSent in
-                // A form was sent: read the document again, and twice more shortly after (the module may change it a
-                // moment later). A form closed unsent changed nothing.
-                guard wasSent else { return }
-                if isSelected { model.readAfterEvent() } else { model.invalidate() }
-            }, finish: { await model.finish($0) })
+            .moduleForms(model)
             // A document export action's checklist; how an export ended, when it is more than a toast (a row's page
             // shows it from here too, as the link's question).
             .sheet(item: $model.exportList, onDismiss: { model.exportSheetClosed() }) { list in
@@ -257,6 +256,18 @@ extension TabAction.Kind {
     }
 }
 
+extension View {
+    /// The sheet of the forms that the rows and the buttons of a tab's page open. Each page that draws them has it: a form
+    /// comes up over the page it was tapped on.
+    func moduleForms(_ model: ModuleTabModel) -> some View {
+        formSheet(model, closed: { wasSent in
+            // A form was sent: read the document again, and twice more shortly after (the module may change it a moment
+            // later). A form closed unsent changed nothing.
+            if wasSent { model.readAfterEvent() }
+        }, finish: { await model.finish($0) })
+    }
+}
+
 /// One of the document's own actions, a button in the header: its form, or its question first, or sent at once. The
 /// question comes from the button itself, so that its popover points at it.
 private struct DocumentActionButton: View {
@@ -266,7 +277,7 @@ private struct DocumentActionButton: View {
     var isBar = false
     @Environment(AppModel.self) private var app
 
-    private var opens: Bool { action.kind?.opens(app.openingLive) == true }
+    private var spins: Bool { action.kind?.opens(app.openingLive) == true || model.spins(.document(action.id)) }
     private var asks: Bool { !isBar && model.confirmingDocument?.id == action.id }
 
     var body: some View {
@@ -280,10 +291,10 @@ private struct DocumentActionButton: View {
                 // The glyph is the label colour on the glass circle; only a sheet's enabled ✓ uses the accent.
                 Image(systemName: symbol)
                     .foregroundStyle(Color(.label))
-                    .spins(opens)
+                    .spins(spins)
                     .accessibilityLabel(Text(verbatim: action.title))
             } else {
-                Text(verbatim: action.title).spins(opens)
+                Text(verbatim: action.title).spins(spins)
             }
         }
         .disabled(action.isHeld)
@@ -334,9 +345,14 @@ struct TabRowView: View {
     @Environment(\.openScreen) private var openScreen
     @Environment(AppModel.self) private var app
 
-    /// The live session of one of its actions is on its way: its «⋯» spins, without one its tile.
-    private var opensLive: Bool {
-        app.openingLive != nil && row.actions.contains { $0.kind?.opens(app.openingLive) == true }
+    /// The live session or the form of one of its actions is on its way: its «⋯» spins, without one its tile (without that,
+    /// its title).
+    private var spins: Bool {
+        guard app.openingLive != nil || model.formWait?.spins == true else { return false }
+        return row.actions.contains {
+            $0.kind?.opens(app.openingLive) == true
+                || model.spins(TabActionRequest(section: row.section, row: row.id, action: $0.id))
+        }
     }
 
     /// The question up is about this row.
@@ -365,7 +381,7 @@ struct TabRowView: View {
     private var key: String { "\(row.section).\(row.id)" }
 
     private var look: some View {
-        RowLook(row: row, column: column, spins: opensLive && !row.showsMore)
+        RowLook(row: row, column: column, spins: spins && !row.showsMore)
             // The list may move around it (an action's answer): its own words change at once, never through an ellipsis.
             .transaction(value: row) { $0.animation = nil }
             .accessibilityIdentifier("row.\(key)")
@@ -415,7 +431,7 @@ struct TabRowView: View {
             // pass that measures the text, so the «⋯» never moves in a second one.
             RowWithMore(threeLines: threeLines, titleLine: titleLine) {
                 content
-                RowMoreMenu(row: row, model: model, spins: opensLive)
+                RowMoreMenu(row: row, model: model, spins: spins)
             }
             // The separator runs to the list's trailing inset, as on rows without «⋯».
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
@@ -679,7 +695,7 @@ extension VerticalAlignment {
 struct RowContent: View {
     let row: TabScreen.Row
     let column: LeadColumn?
-    /// A spinner in the tile's place.
+    /// A spinner in the tile's place, or the title's in a row without one.
     var spins = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.drawsBars) private var drawsBars
@@ -712,6 +728,7 @@ struct RowContent: View {
                     .foregroundStyle(titleColor)
                     .readableLineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .spins(spins && (column == nil || row.lead == nil && row.emoji == nil))
                 if hasFacts || !row.people.isEmpty { meta }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

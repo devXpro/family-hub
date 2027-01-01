@@ -67,6 +67,21 @@ struct FamilyModelTests {
         #expect(try await app.fake.account().invites.isEmpty)
     }
 
+    /// What the person made is in the list under the sheet that shows it, not a moment after the sheet is gone.
+    @Test func anInviteAndADeviceLinkAreInTheirListsBeforeTheSheetCloses() async throws {
+        let app = try await FamilyApp.make(stepUpFresh: true)
+        let invite = InviteModel(hub: app.hub)
+        invite.name = "Carlos"
+        await invite.create()
+        #expect(invite.created != nil)
+        #expect(await eventually { app.hub.data[.account]?.invites.contains { $0.name == "Carlos" } == true })
+
+        let links = app.hub.data[.deviceLinks]?.count ?? 0
+        let link = DeviceLinkModel(hub: app.hub)
+        await link.make()
+        #expect(await eventually { app.hub.data[.deviceLinks]?.count == links + 1 })
+    }
+
     @Test func aFailedFirstReadShowsItsError() async throws {
         let app = try await FamilyApp.make()
         app.hub.data.reset()

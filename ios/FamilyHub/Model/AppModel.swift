@@ -74,6 +74,8 @@ final class AppModel {
     /// The demo that runs in place of this model's screens, nil when none (Model/Demo.swift). Set by `enterDemo` and
     /// `leaveDemo` only.
     var demo: AppModel?
+    /// The demo was asked for and its first screen is being made.
+    var startsDemo = false
     /// Set on a demo's own model: how it leaves the demo (the model that started it clears it).
     var leavesDemo: (@MainActor () -> Void)?
     /// This is the demo's model: its hub is a FakeHub in memory, and nothing it does leaves the device.
@@ -191,6 +193,12 @@ final class AppModel {
                               personName: signedIn.person.name, lastUsedAt: env.now())
         env.savedHubs.save(record)
         reloadHubs()
+        if let active, active.origin == origin, active.showsSignIn {
+            // Its sign-in page is the screen: the same hub goes on, so the page stays until the tabs can be drawn.
+            landOnLeftmost()
+            await active.signedIn(signedIn, as: record, document: document, api: api, showsNotice: showsNotice)
+            return
+        }
         let hub = ActiveHub(saved: record, model: self, document: document, api: api)
         active = hub
         landOnLeftmost()
@@ -259,9 +267,9 @@ final class AppModel {
         env.forgetKeys(hub.origin, hub.document)
         env.savedHubs.remove(hub.origin)
         reloadHubs()
-        active = nil
         farewellIsPerson = person
         showsFarewell = true
+        active = nil
     }
 
     /// «Закрыть» on the farewell: the next saved hub's sign-in, else the welcome (O1).
@@ -278,6 +286,16 @@ final class AppModel {
     /// Whether a saved hub has a session here («Вход не выполнен» in S1 otherwise).
     func hasSession(_ hub: SavedHub) async -> Bool {
         await env.connector.hasSession(hub)
+    }
+
+    /// The saved hubs with a session here, for S1; nil until they were looked up (`lookUpSessions`, which the app does
+    /// ahead of the page).
+    private(set) var hubsWithSession: Set<HubOrigin>?
+
+    func lookUpSessions() async {
+        var found: Set<HubOrigin> = []
+        for saved in hubs where await hasSession(saved) { found.insert(saved.origin) }
+        if found != hubsWithSession { hubsWithSession = found }
     }
 
     func reloadHubs() {
@@ -303,10 +321,11 @@ final class AppModel {
         }
     }
 
-    /// Closes the onboarding a sign-in is in, after it succeeded.
-    func closeAll(containing flow: SignInFlow) {
-        if let open = onboarding, open.steps.contains(.signIn(flow)) { onboarding = nil }
-        if let root = rootOnboarding, root.steps.contains(.signIn(flow)) { finishRootOnboarding() }
+    /// Closes the onboarding a step is in, after it succeeded: the tabs take the screen from that very page, with no way
+    /// back through the steps before it.
+    func closeAll(containing step: Onboarding.Step) {
+        if let open = onboarding, open.steps.contains(step) { onboarding = nil }
+        if let root = rootOnboarding, root.steps.contains(step) { finishRootOnboarding() }
     }
 
     /// «Добавить хаб» (S1): O1 in a sheet.

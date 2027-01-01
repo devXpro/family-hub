@@ -37,6 +37,8 @@ final class InviteModel {
         do {
             created = try await hub.call(stepUp: L.Family.stepUpInvite) { try await $0.createInvite(InviteRequest(name: name)) }
             madeFor = name
+            // Under the sheet: the list has the invite when the sheet goes.
+            Task { await hub.data.refresh(.family, maxAge: .zero) }
         } catch is CancellationError {
         } catch {
             self.error = ErrorWords.text(for: error)

@@ -107,11 +107,14 @@ struct SnapshotLaunchTests {
     @Test func readingAgainAppliesAChangeAndLeavesTheRestAlone() async throws {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
-        _ = try await firstLaunch(fake, store: store)
+        let (first, _) = try await firstLaunch(fake, store: store)
         try await fake.setModuleEnabled(id: "photos", enabled: false)
         _ = try await fake.renamePasskey(id: "pk_mac", name: "Work laptop")
 
-        let app = await TestApp.make([fake], snapshots: store)
+        // The hub does not answer while the app starts: what is on screen is the snapshot's.
+        let app = await relaunch([fake], saved: first.model.hubs, store: store,
+                                 conditions: FakeHub.Conditions(offline: true))
+        await fake.setConditions(FakeHub.Conditions())
         let hub = try #require(app.model.active)
         #expect(hub.state == .ready)
 
@@ -212,6 +215,58 @@ struct SnapshotLaunchTests {
         #expect(hub.me == nil)
     }
 
+    /// Nobody is signed in: the page is there before the hub answers anything, and signs in with what it read itself. It
+    /// stays, its button waiting, until the tabs can be drawn.
+    @Test func theSignInPageIsThereAtOnceAndStaysUntilTheTabsAre() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let me = try await fake.me()
+        let saved = SavedHub(origin: origin, name: me.account.name, personID: me.person.id, personName: me.person.name,
+                             lastUsedAt: Date())
+        await fake.forgetSession()
+        let scripted = ScriptedHub(fake)
+        let app = await TestApp.make([fake], scripted: [scripted], seeded: false)
+        app.model.remember(saved)
+        app.model.restartFromSavedHubs()
+        await app.model.start()
+        let hub = try #require(app.model.active)
+        #expect(hub.state == .signedOut(expired: false) && hub.showsSignIn)
+        #expect(hub.document == nil, "the page asks the hub itself")
+
+        let flow = SignInFlow(origin: origin, hub: hub, model: app.model)
+        await flow.start()
+        await scripted.hold("account")
+        let signIn = Task { await flow.signIn() }
+        #expect(await eventually { await scripted.waitingAtGate("account") > 0 })
+        #expect(hub.state == .ready && hub.isOpening)
+        #expect(hub.showsSignIn && flow.busy, "no empty page between the two")
+        await scripted.release("account")
+        await signIn.value
+        #expect(!hub.showsSignIn && !hub.isOpening)
+        #expect(hub.data.isWhole(.bar) && hub.moduleTabs?.isEmpty == false)
+    }
+
+    /// The hub's own website signs the person in (`AppConnectFlow`): the page that opened it stays too.
+    @Test func aSignInElsewhereGoesOnWithTheHubWhosePageIsTheScreen() async throws {
+        let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
+        let app = await TestApp.make([fake])
+        let hub = try #require(app.model.active)
+        let (document, api, me) = (try #require(hub.document), try #require(hub.api), try #require(hub.me))
+        await hub.endSession(expired: false)
+        let shell = hub.shell
+        await fake.nextSignIn(as: me.person.id)
+        let signedIn = try await fake.loginFinish(credential: Data())
+        await app.model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: false)
+        #expect(app.model.active === hub && hub.shell == shell, "the same page all the way")
+        #expect(hub.state == .ready && !hub.showsSignIn)
+        #expect(hub.saved.lastUsedAt == app.model.hubs.first?.lastUsedAt)
+    }
+
+    @Test func whatIsNotTheHubsIsKnownAheadOfItsPages() async throws {
+        let app = await TestApp.make([FakeHub(scenario: .default, stepUpFresh: true, origin: origin)])
+        #expect(app.model.hubsWithSession == [origin], "the Hub page slides in whole")
+        #expect(app.model.push.knowsPermission, "and so does Notifications")
+    }
+
     // MARK: Wiping
 
     @Test func signingOutWipesTheSnapshot() async throws {
@@ -278,6 +333,7 @@ struct SnapshotLaunchTests {
         let next = try #require(app.model.active)
         #expect(next !== hub && hub.retired)
         #expect(next.shell != shell, "a tab made for the hub before would go on asking it")
+        await next.ahead?.value
         #expect(next.data.isWhole(.services) && !next.isOpening)
     }
 

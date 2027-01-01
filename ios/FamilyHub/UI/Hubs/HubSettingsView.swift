@@ -7,21 +7,15 @@ struct HubSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(ActiveHub.self) private var hub
     @Environment(\.openURL) private var openURL
-    /// The saved hubs with a session in the Keychain; nil until it was looked up.
-    @State private var signedIn: Set<HubOrigin>?
     @State private var removing: SavedHub?
 
     var body: some View {
-        Gate(isWhole: signedIn != nil) { phase in
+        Gate(isWhole: model.hubsWithSession != nil) { phase in
             List { if phase == .whole { rows } }
         }
         .navigationTitle(Text(L.hubTitle))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: model.hubs) {
-            var found: Set<HubOrigin> = []
-            for saved in model.hubs where await model.hasSession(saved) { found.insert(saved.origin) }
-            signedIn = found
-        }
+        .task(id: model.hubs) { await model.lookUpSessions() }
     }
 
     @ViewBuilder private var rows: some View {
@@ -62,7 +56,7 @@ struct HubSettingsView: View {
                 } label: {
                     HStack {
                         HubRow(name: saved.name, origin: saved.origin,
-                               subtitle: signedIn?.contains(saved.origin) == true ? nil : Text(L.hubSignedOut))
+                               subtitle: model.hubsWithSession?.contains(saved.origin) == true ? nil : Text(L.hubSignedOut))
                         if saved.origin == hub.origin {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))

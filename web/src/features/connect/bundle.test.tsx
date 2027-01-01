@@ -1,4 +1,4 @@
-import { AppProvider, configure, ConnectPage, ConsentPage, dismissToast, i18n, StepUpProvider, toastStore, type Connection, type Me } from '@devxpro/mcp-gatekeeper-ui'
+import { AppProvider, configure, ConnectPage, ConsentPage, dismissToast, i18n, StepUpProvider, toastStore, type Connection, type Me, makeQueryClient } from '@devxpro/mcp-gatekeeper-ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -92,7 +92,7 @@ function hub(h: Hub) {
 }
 
 function page() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = makeQueryClient()
   qc.setQueryData(qk.me, me)
   return render(
     <QueryClientProvider client={qc}>

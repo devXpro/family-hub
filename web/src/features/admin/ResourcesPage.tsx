@@ -1,11 +1,11 @@
-import { cn, ErrorState, errorText, languageInfo, Page, Section, SegmentedControl, SkeletonRows, spring, useDelayed, useIsDesktop, useLang, useNow } from '@devxpro/mcp-gatekeeper-ui'
+import { cn, ErrorState, errorText, languageInfo, Page, Section, SegmentedControl, spring, useIsDesktop, useLang, useNow, PageBars, useRefresh, Skeleton } from '@devxpro/mcp-gatekeeper-ui'
 import { AnimatePresence, motion } from 'motion/react'
 import { Boxes, ChevronDown, Gauge, HardDrive, Users, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
-import { useAdminModules, useDisk, useResourceHistory, useResources } from '@/lib/queries'
+import { qk, useAdminModules, useDisk, useResourceHistory, useResources } from '@/lib/queries'
 import {
   colorMap,
   CORE_COLOR,
@@ -119,23 +119,47 @@ function useStableColors(ids: string[]): Record<string, string> {
   return kept.key === key ? kept.map : colorMap(ids)
 }
 
-/** Live is the live answer's states: an error (the deployer is down: 503), the skeleton, then the section. */
+/** ResourcesBars is the page on its way: the sections' switch and a tall card. */
+export function ResourcesBars() {
+  const { t } = useTranslation()
+  const desktop = useIsDesktop()
+  return (
+    <PageBars title={t('res.title')} back={{ to: '/admin', label: t('tab.admin') }} sections={[]}>
+      {desktop && <Skeleton className="mb-6 h-9 w-full max-w-[520px] rounded-md" />}
+      <Skeleton className="mb-3 ms-4 h-3 w-52" />
+      <div className="flex flex-col gap-5 rounded-lg bg-surface-1 px-4 py-5">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex flex-col gap-3">
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-7 w-40" />
+            <Skeleton className="h-5 w-full" />
+          </div>
+        ))}
+      </div>
+      {/* the sub-tabs over the tab bar */}
+      {!desktop && (
+        <div className="fixed inset-x-0 bottom-[var(--tab-bar-clear,0px)] z-30 flex h-[46px] items-center justify-around material hairline-t border-b border-separator">
+          {TABS.map((x) => (
+            <Skeleton key={x.id} className="h-3 w-16" />
+          ))}
+        </div>
+      )}
+    </PageBars>
+  )
+}
+
+/** Live is the section, or why there is no live answer (the deployer is down: 503). */
 function Live({ q, render }: { q: ReturnType<typeof useResources>; render: (r: Resources) => ReactNode }) {
   const { t } = useTranslation()
-  const showSkeleton = useDelayed(q.isPending)
-  if (q.error && !q.data) {
-    return (
-      <Section>
-        <ErrorState compact text={errorText(q.error, t)} onRetry={() => void q.refetch()} />
-      </Section>
-    )
-  }
+  const refresh = useRefresh()
   if (!q.data) {
-    return showSkeleton ? (
-      <Section>
-        <SkeletonRows rows={4} bare />
-      </Section>
-    ) : null
+    return (
+      q.error && (
+        <Section>
+          <ErrorState compact text={errorText(q.error, t)} onRetry={() => refresh(qk.resources)} />
+        </Section>
+      )
+    )
   }
   return <>{render(q.data)}</>
 }
@@ -271,7 +295,7 @@ function ModulesPart({ r, look }: { r: Resources; look: Look }) {
   const { t } = useTranslation()
   const lang = useLang()
   const now = useNow(60_000)
-  const history = useResourceHistory(true)
+  const history = useResourceHistory()
   const mods = moduleGroups(r)
   const core = coreGroup(r)
   const maxModule = Math.max(1, ...mods.map((g) => g.mem))

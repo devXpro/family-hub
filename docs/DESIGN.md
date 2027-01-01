@@ -23,8 +23,8 @@ the family sees most — `/consent`, `/connect`, `/login`, `/join`, `/setup` —
 6. **Every screen has all its states:** loading (skeletons after 150 ms), empty, error with retry, hub offline.
 7. **Dark first.** Dark is the default; light and "match system" are equals.
 8. **Russian first.** RU is the default for Russian, Ukrainian and Belarusian browsers, EN is complete. Copy is short.
-9. **Alive, not busy.** Entrances spring in once (the hero icon, then the title, then the content); answers land with a
-   check; nothing loops except spinners.
+9. **Alive, not busy.** A screen is there as a whole (§4.1), with no entrance of its own; answers land with a check;
+   nothing loops except spinners.
 
 ## 2. Information architecture
 
@@ -134,15 +134,16 @@ from 1024 px). Gutter 16 / 20 / 32 px; content column 720 px; rows 44 px (60 wit
 | `spring.snappy` | spring 0.22 s, bounce 0.12 | presses, switches, segmented thumb, toasts, progress dots |
 | `spring.smooth` | spring 0.32 s | push navigation, lists, disclosures, step changes |
 | `spring.sheet` | spring 0.38 s, bounce 0.1 | sheets and dialogs |
-| `spring.success` | spring 0.5 s, bounce 0.35 | checkmarks, hero icons, the consent badge |
+| `spring.success` | spring 0.5 s, bounce 0.35 | checkmarks, the consent badge |
 | `fade.fast` | 0.15 s ease-out | tab switches, scrims, banners |
 
 Hub specifics:
-- **Halo + Rise.** Hero screens (sign-in, setup, join, consent) spring the icon in over a growing glow, then rise the
-  title, the text and the button in a 60 ms cascade.
-- **Consent hero.** The assistant and the module slide in from the sides while a dotted link draws between them; a
-  link badge pops in. Allow turns the badge into a green check and the glow green; Deny into a gray cross.
-- **Setup and join.** Steps slide 24 px (forward or back); the progress dots stretch the current one.
+- **Halo.** The icon of a hero screen (sign-in, setup, join, consent) stands in a still glow. Nothing of the screen comes in
+  after it: no cascade, no spring.
+- **Consent hero.** The assistant and the module side by side, a dotted link and a link badge between them. Allow turns the
+  badge into a green check and the glow green; Deny into a gray cross.
+- **Setup and join.** A step slides in 24 px (forward or back) in the frame the last one leaves; the progress dots stretch
+  the current one.
 - **Never `AnimatePresence mode="popLayout"`:** motion injects a `<style>` element for it, which the CSP refuses.
 
 ### 4.1 Screen = one frame
@@ -164,11 +165,13 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
   there and when it comes back to the front; the pages of the rows on screen come in one batch. Nothing it reads ahead asks
   the person to sign in again.
 - **The launch of the app** draws the last answers it kept, which hold the whole shape of a screen. It waits up to 600 ms
-  for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced.
+  for the hub's answers first, so that yesterday's list is not shown for a moment and then replaced: a second when a card
+  waits for the person, whose words are not kept.
 - **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
-- **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, on the web the pressed control spins
-  and the screen stays; in the app the sheet rises with still bars, its title and its ✓ waiting too. A form that
-  cannot be read opens as the reason and "Retry".
+- **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, the pressed control spins and the
+  screen stays; going on, back or to another control, ends the wait, and no sheet comes. Only a form whose shape the app
+  knows from an earlier opening rises then with its still bars, its title and its ✓ waiting too. A form that cannot be read
+  opens as the reason and "Retry".
 - **Newer data** that came by itself (a poll, the window in front again) changes a screen on show once, and as one picture:
   the old one fades into the new one, no row slides. Nothing happens when nothing changed.
 - **A failed read** takes nothing away that is on show, except when the hub says that the person may not see it any more.
@@ -178,7 +181,12 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
   the hub's answer. A page or a sheet closes before the thing it shows is gone. Only the pressed button spins; the others
   wait without dimming, and the spinner takes no room that was not there.
 
-The web: `web/src/lib/screen.ts`, filmed on every page by `web/tests/flicker.spec.ts`. The app:
+The web: a route names what its page draws from (`reads` in `web/src/routes.tsx`; the gatekeeper's own pages in its
+`ui/src/app/routes.tsx`), and the gatekeeper's gate does the rest (its `ui/README.md`, "Screens"). The type of a route asks for
+the list, and the mock build tells of a read a page starts without naming it. `web/tests/oneframe.spec.ts` films every page,
+its errors and its refreshes, on a hub whose answers each take their own time; `flicker.spec.ts` the module screens in detail.
+Two things keep their place instead of being waited for: the update check of a module (it asks GitHub; only the words of its
+row change) and numbers that are live (resources, a job, a tunnel that applies). The app:
 `ios/HubKit/Sources/HubKit/Screens` and `ios/FamilyHub/UI/Common/ScreenView.swift`, checked for every screen by
 `ScreensTests` and filmed by the `ios-film` workflow. A new screen is added to those lists first.
 
@@ -214,7 +222,7 @@ vaul inject `<style>` elements the CSP refuses.
 | `CopyField` | shared | offers line breaks after each `/`, so an address wraps between its parts |
 | `InviteLink` | new | QR code (lazy `qrcode` chunk), the link with copy, the share sheet, the expiry |
 | `PasskeyButton`, `PasskeyGlyph` | shared | Face ID on iPhone and iPad, Touch ID on a Mac, a key elsewhere |
-| `Halo`, `Rise` | new | the hero glow and the entrance cascade (§4) |
+| `Halo` | new | the hero glow (§4) |
 | `Page` (nav bar + large title) | shared | the inline title fades in as the large title scrolls away |
 
 ## 7. Data behaviour
@@ -228,7 +236,8 @@ vaul inject `<style>` elements the CSP refuses.
 - `403 step_up_required` → the step-up sheet, then the action runs once more; cancel drops it silently.
 - Passkey ceremonies: every `begin` answers `{options}` (the publicKey options; a whole `{publicKey}` object is also
   accepted), every `finish` takes `{credential}` only.
-- Optimistic only for switches (a service on/off); everything else waits with the button in its loading state.
+- Only the control itself moves at once (a switch); everything that follows from it comes with the hub's answer, in one
+  change (`useRefresh`). Everything else waits with the button in its loading state.
 
 ## 8. Screens
 

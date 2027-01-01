@@ -13,23 +13,21 @@ import {
   Row,
   Section,
   Sheet,
-  Skeleton,
   Spinner,
-  SKELETON_DELAY_MS,
   toast,
   useAccount,
   useLang,
-  useSkeleton,
+  useRefresh,
   seg,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useParams, useSearchParams } from 'react-router'
-import { InlineTitle, PageTitle } from '@/components/ui/page-title'
+import { PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
-import { applyAnswer, heldTooLong, prefetchPages, samePerson, visibleRows } from '@/lib/screen'
+import { applyAnswer, prefetchPages, samePerson, visibleRows } from '@/lib/screen'
 import {
   actionKind,
   hasAnyPage,
@@ -55,7 +53,6 @@ import type { FHAccount } from '@/lib/types'
 import { copyWithToast } from '@/lib/tabui'
 import { useOpenLive } from '@/features/live/useOpenLive'
 import { isLiveSession } from '@/lib/live'
-import { TabSkeleton } from '@/components/ui/skeletons'
 import { FormSheet } from './FormSheet'
 import { useFormOpening } from './useFormOpening'
 import { SectionView, TabView } from './TabView'
@@ -76,29 +73,28 @@ interface Pick {
  * pinned the module (a link made before, or an unpinned tab), it moves to /module/:id, the same screen without a tab.
  */
 export function ModuleTabPage() {
-  // A new module id remounts the page, so its sheets and confirmations never leak between modules.
   const { id = '' } = useParams()
   const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
   if (m && hasTab(m) && !isPinned(m.tab)) return <Navigate to={`/module/${id}`} replace />
-  return <ModuleTab key={id} id={id} />
+  return <ModuleTab id={id} />
 }
 
 /** ModuleScreenPage is /module/:id: any module's screen, pinned or not, under "Services" with a way back. */
 export function ModuleScreenPage() {
   const { id = '' } = useParams()
-  return <ModuleTab key={id} id={id} screen />
+  return <ModuleTab id={id} screen />
 }
 
 /** ModuleSectionTabPage is /tab/:id/section/:section: one section of a module's tab, with every row and a local search ("Show all"). */
 export function ModuleSectionTabPage() {
   const { id = '', section = '' } = useParams()
-  return <ModuleTab key={id} id={id} section={section} />
+  return <ModuleTab id={id} section={section} />
 }
 
 /** ModuleSectionScreenPage is /module/:id/section/:section: the same page for a module that is not in the tab bar. */
 export function ModuleSectionScreenPage() {
   const { id = '', section = '' } = useParams()
-  return <ModuleTab key={id} id={id} screen section={section} />
+  return <ModuleTab id={id} screen section={section} />
 }
 
 /** `section`: the id of the section whose own page this is; absent: the whole document. */
@@ -111,13 +107,8 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   const tab = mod?.tab
   const doc = useModuleTab(id, lang)
   // Only a list with a row that has a page needs to know whether this hub serves pages.
-  const discoveryQuery = useTabDiscovery(hasAnyPage(doc.data))
-  const discovery = discoveryQuery.data
-  // After a hold that ran out the person has waited already: the skeleton shows at once.
-  const [delay] = useState(() => (heldTooLong() ? 0 : SKELETON_DELAY_MS))
-  // A list with pages is drawn once the hub has said it serves them, so its rows never turn into links later.
-  const pending = doc.isPending || (hasAnyPage(doc.data) && discoveryQuery.isPending)
-  const showSkeleton = useSkeleton(pending, delay)
+  const discovery = useTabDiscovery(hasAnyPage(doc.data)).data
+  const refresh = useRefresh()
   const [menu, setMenu] = useState<{ section: string; row: TabRow }>()
   const [asking, setAsking] = useState<Pick>()
   // The link that waits for the person's yes: a row's `url`, or an action's that is not the module's own public file (R9).
@@ -130,9 +121,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   // A row with a page links to it, under this module's own screen (its tab, or "/module" without one).
   const pageTo = (sectionId: string, row: TabRow) => (hasPage(row, discovery) ? rowPagePath(mod ?? { id }, sectionId, row.id) : undefined)
   const sectionTo = (sectionId: string) => sectionPagePath(mod ?? { id }, sectionId)
-  // What the screen draws: the document once it is there and no skeleton has to finish first.
-  const shownDoc = showSkeleton || pending ? undefined : doc.data
-  const { icons, buttons } = splitHeaderActions(shownDoc?.actions)
+  const { icons, buttons } = splitHeaderActions(doc.data?.actions)
   const key = [...qk.tab(id), lang]
   // The screen without a tab hangs under "Services", where its card is; a section's page hangs under its tab or screen.
   const base = mod ? moduleScreenPath(mod) : `/tab/${id}`
@@ -159,14 +148,14 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
       )
       if (!still()) return
       applyAnswer(qc, id, lang, { section: sectionId, row }, res)
-      if (!res?.document) await qc.invalidateQueries({ queryKey: key })
+      if (!res?.document) await refresh(key)
       done(res)
     } catch (err) {
       if (!still()) return
       // A refusal carries the module's own sentence; anything else the hub's words.
       toast(isApiError(err, 'action_refused') ? err.message : errorText(err, t), 'warning')
       // The row or the tab may be gone meanwhile: read it again.
-      if (isApiError(err) && (err.status === 403 || err.status === 404)) void qc.invalidateQueries({ queryKey: key })
+      if (isApiError(err) && (err.status === 403 || err.status === 404)) void refresh(key)
     } finally {
       setBusy(false)
     }
@@ -207,7 +196,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     const opener = form.form?.opener ?? { section: '', row: '' }
     form.close()
     applyAnswer(qc, id, lang, opener, res)
-    if (!res?.document) await qc.invalidateQueries({ queryKey: key })
+    if (!res?.document) await refresh(key)
     done(res)
   }
 
@@ -248,15 +237,13 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   /** The document's own control whose form is on its way spins in its place. */
   const own = form.waiting?.row === '' ? form.waiting.action : undefined
   const spins = (a: TabAction) => own === a.id
-  const content = err && !doc.data ? (
-    <ErrorState text={errorText(err, t)} onRetry={() => void doc.refetch()} />
-  ) : !shownDoc ? (
-    showSkeleton && <TabSkeleton />
+  const content = !doc.data ? (
+    err && <ErrorState text={errorText(err, t)} onRetry={() => refresh(key)} />
   ) : (
     <div aria-busy={busy}>{sectionDoc ? (
         <SectionView s={sectionDoc} focusSearch={params.has('search')} {...handlers} />
       ) : (
-        <TabView doc={shownDoc} sectionTo={sectionTo} liveTo={(session) => livePath(id, session)} onAttention={(action) => choose({ section: '', row: '', action })} waitingAction={own} {...handlers} />
+        <TabView doc={doc.data} sectionTo={sectionTo} liveTo={(session) => livePath(id, session)} onAttention={(action) => choose({ section: '', row: '', action })} waitingAction={own} {...handlers} />
       )}</div>
   )
   const menuItems = menuActions(menu?.row.actions)
@@ -277,23 +264,13 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     })
 
   return (
-    // The titles are the document's own: while it is on its way the large title keeps its place (a bar with the skeleton),
-    // so a label never swaps for the document's words.
-    <Page title={(section !== undefined ? sectionDoc?.title : shownDoc?.title) || (shownDoc ? label : '')} back={back} largeTitle={false}>
-      {section !== undefined ? (
-        <InlineTitle />
-      ) : (
+    <Page title={(section !== undefined ? sectionDoc?.title : doc.data?.title) || label} back={back} largeTitle={false} inlineTitle={section !== undefined}>
+      {section === undefined && (
         <>
           {/* The large title, with the document's icon actions as round buttons at its end (the label is the action's title). */}
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              {shownDoc ? (
-                (shownDoc.title || label) && <PageTitle>{shownDoc.title || label}</PageTitle>
-              ) : (
-                <PageTitle>
-                  <Skeleton className={cn('inline-block h-7 w-40 align-middle', !showSkeleton && 'invisible')} />
-                </PageTitle>
-              )}
+              {(doc.data?.title || label) && <PageTitle>{doc.data?.title || label}</PageTitle>}
             </div>
             {icons.length > 0 && (
               <div className="flex shrink-0 gap-2 pt-1 lg:pt-4">
@@ -345,7 +322,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
           {menuRows(menuItems.destructive)}
         </Section>
       </Sheet>
-      <FormSheet open={form.form} onClose={form.close} onDone={(res) => void formDone(res)} onGone={() => void qc.invalidateQueries({ queryKey: key })} />
+      <FormSheet open={form.form} onClose={form.close} onDone={(res) => void formDone(res)} onGone={() => void refresh(key)} />
       <ActionSheet
         open={!!asking}
         title={asking?.action.confirm ?? ''}

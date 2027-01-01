@@ -1,8 +1,9 @@
-// TanStack Query hooks for Family Hub's own GETs (DESIGN.md §7): a module's setup and status and the deployer's. The
-// gatekeeper's hooks (me, account, connections, …) and the query client come from @devxpro/mcp-gatekeeper-ui; `qk`
-// adds Family Hub's keys to its keys.
+// Family Hub's own reads (DESIGN.md §4.1, §7), each named once: a module's setup and status, the deployer's, the tabs'
+// documents. A route names those its page draws from (App.tsx), and the gatekeeper's gate reads them; the hooks here
+// only look at the answers. The gatekeeper's own (me, account, connections, …) come from @devxpro/mcp-gatekeeper-ui;
+// `qk` adds Family Hub's keys to its keys.
 
-import { api, qk as gatekeeperKeys, seg } from '@devxpro/mcp-gatekeeper-ui'
+import { api, later, optional, qk as gatekeeperKeys, seg, type Read } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import type { ConfirmList } from './confirms'
 import { keepRev, readRevised } from './revs'
@@ -12,7 +13,7 @@ import type { NotifyState } from './notify'
 import { formsPath, type FormDef, type FormOpener } from './forms'
 import { refreshMs, type TabDiscovery, type TabDocument, type TabPage } from './tabs'
 import type { Disk, ModuleResources, Resources } from './resources'
-import type { AccountBundle, AdminAlert, AdminModule, Allowlist, Job, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
+import type { AccountBundle, AdminAlert, AdminModule, AdminWorkers, Allowlist, Job, ModuleRelease, ModuleStatus, PlanResponse, SetupState, TelegramSettings } from './types'
 
 export const qk = {
   ...gatekeeperKeys,
@@ -27,8 +28,11 @@ export const qk = {
   resources: ['admin', 'resources'] as const,
   resourcesHistory: ['admin', 'resources', 'history'] as const,
   disk: ['admin', 'resources', 'disk'] as const,
+  workers: (id: string) => ['admin', 'modules', id, 'workers'] as const,
+  /** under adminModules, so whatever refreshes the modules refreshes this list too */
+  kept: ['admin', 'modules', 'kept'] as const,
   moduleResources: (id: string) => ['admin', 'modules', id, 'resources'] as const,
-  job:(id: string) => ['job', id] as const,
+  job: (id: string) => ['job', id] as const,
   plan: (repo: string, ref: string) => ['plan', repo, ref] as const,
   icons: ['icons'] as const,
   bundle: ['bundle'] as const,
@@ -39,23 +43,24 @@ export const qk = {
   form: (id: string, form: string, opener: FormOpener, lang: string) => ['form', id, form, opener.section, opener.row, opener.action, lang] as const,
 }
 
+export const setupQuery = (id: string) => ({ queryKey: qk.setup(id), queryFn: () => api.get<SetupState>(`/account/modules/${seg(id)}/setup`) })
+
 /**
  * useSetup is a module's setup state; with `every` (ms for a state, or false) it reads it again on that beat while the
  * page is in view (the open waiting step of a setup sheet).
  */
 export function useSetup(id: string, enabled = true, every?: (state: SetupState | undefined, error: Error | null) => number | false) {
   return useQuery({
-    queryKey: qk.setup(id),
-    queryFn: () => api.get<SetupState>(`/account/modules/${seg(id)}/setup`),
+    ...setupQuery(id),
     enabled,
-    staleTime: 0,
     ...(every && { refetchInterval: (q: { state: { data: SetupState | undefined; error: Error | null } }) => every(q.state.data, q.state.error) }),
   })
 }
 
-export function useModuleStatus(id: string, enabled = true) {
-  return useQuery({ queryKey: qk.status(id), queryFn: () => api.get<ModuleStatus>(`/account/modules/${seg(id)}/status`), enabled })
-}
+/** statusQuery is why a module is unwell; its card is whole without it. */
+export const statusQuery = (id: string) => optional({ queryKey: qk.status(id), queryFn: () => api.get<ModuleStatus>(`/account/modules/${seg(id)}/status`) })
+
+export const useModuleStatus = (id: string, enabled = true) => useQuery({ ...statusQuery(id), enabled })
 
 /** The short content hash of GET /api/account/icons, which the icon's URL carries. */
 const ICON_HASH = /^[0-9a-f]{16}$/
@@ -79,10 +84,10 @@ async function loadPicture(url: string) {
 }
 
 /**
- * iconsQuery is the hash of every module icon whose tile the viewer sees, by module id, once their pictures are there:
- * the tiles of a screen show them together, never one by one.
+ * iconsQuery is the hash of every module icon whose tile the viewer sees, by module id, once their pictures are there.
+ * The frame waits for it (App.tsx), so a tile has its picture from its first frame.
  */
-export const iconsQuery = {
+export const iconsQuery = optional({
   queryKey: qk.icons,
   queryFn: async () => {
     const icons = (await api.get<Record<string, string> | null>('/account/icons')) ?? {}
@@ -91,7 +96,7 @@ export const iconsQuery = {
     return icons
   },
   staleTime: 60_000,
-}
+})
 
 /** useModuleIcons is iconsQuery: one query for every tile. */
 export function useModuleIcons() {
@@ -99,106 +104,94 @@ export function useModuleIcons() {
 }
 
 /**
- * useBundle is the person's card of the one connector (GET /api/account/bundle). Only the services page asks for it
- * (`fetch`, from lib/bundle.ts's useBundleExtra, and lib/screen.ts ahead of it): the server asks each service whether it
- * is set up, so nothing else does. Without `fetch` it follows the cache. A hub without the bundle answers 404 (an error,
- * and no card, with no second try before the next visit).
+ * bundleQuery is the person's card of the one connector (GET /api/account/bundle). Only the services page names it: the
+ * server asks each service whether it is set up. A hub without the bundle has no such route: no card.
  */
-export function useBundle({ fetch = false }: { fetch?: boolean } = {}) {
-  return useQuery({ ...bundleQuery, enabled: fetch })
+export const bundleQuery = optional({ queryKey: qk.bundle, queryFn: () => api.get<AccountBundle>('/account/bundle') })
+
+export const useBundle = () => useQuery(bundleQuery)
+
+export const adminModulesQuery = { queryKey: qk.adminModules, queryFn: async () => (await api.get<AdminModule[] | null>('/admin/modules')) ?? [] }
+
+export const useAdminModules = (enabled = true) => useQuery({ ...adminModulesQuery, enabled })
+
+/** KeptModule is a module that is not installed, whose families' data is kept (GET /api/admin/modules/kept). */
+export interface KeptModule {
+  id: string
+  kept_in: number
 }
 
-/** fetchBundle reads the person's card (the server asks each service whether it is set up). */
-export function fetchBundle() {
-  return api.get<AccountBundle>('/account/bundle')
-}
+export const keptQuery = optional({ queryKey: qk.kept, queryFn: async () => (await api.get<KeptModule[] | null>('/admin/modules/kept')) ?? [] })
 
-/**
- * bundleQuery is the card as the services page reads it: on every visit, ahead of it (the route's loader, and once after
- * the sign-in), and its answer, a refusal too, is the one that visit shows.
- */
-export const bundleQuery = { queryKey: qk.bundle, queryFn: fetchBundle, staleTime: 5_000, retry: false, retryOnMount: false }
-
-export function useAdminModules() {
-  return useQuery({ queryKey: qk.adminModules, queryFn: async () => (await api.get<AdminModule[] | null>('/admin/modules')) ?? [] })
-}
+/** workersQuery is a module's workers; null for a module that declares none. */
+export const workersQuery = (id: string) => optional({ queryKey: qk.workers(id), queryFn: () => api.get<AdminWorkers>(`/admin/modules/${seg(id)}/workers`) })
 
 /** fetchRelease asks the deployer whether module id has an update; refresh reads the repo again. */
 export function fetchRelease(id: string, refresh = false) {
   return api.get<ModuleRelease>(`/admin/modules/${seg(id)}/release`, refresh ? { query: { refresh: 1 } } : undefined)
 }
 
-/** useRelease is fetchRelease of module id; the deployer keeps its read of the repo for about a minute. */
+/**
+ * useRelease is fetchRelease of module id; the deployer keeps its read of the repo for about a minute. It asks GitHub, so
+ * no page waits for it: what it says has its place from the first frame.
+ */
 export function useRelease(id: string, enabled = true) {
-  return useQuery({ queryKey: qk.release(id), queryFn: () => fetchRelease(id), enabled, staleTime: 30_000, retry: false, refetchOnWindowFocus: false })
+  return useQuery({ queryKey: qk.release(id), queryFn: () => fetchRelease(id), enabled, staleTime: 30_000, retry: false, refetchOnMount: true, retryOnMount: true, ...later })
 }
 
-/** useAlerts is the active admin alerts of every kind (`?kinds=all`: the modules' and the resources'); the hub checks every minute, so it asks again as often. */
-export function useAlerts(enabled = true) {
-  return useQuery({
-    queryKey: qk.alerts,
-    queryFn: async () => (await api.get<AdminAlert[] | null>('/admin/alerts', { query: { kinds: 'all' } })) ?? [],
-    enabled,
-    refetchInterval: 60_000,
-  })
+/** alertsQuery is the active admin alerts of every kind (`?kinds=all`: the modules' and the resources'); the hub checks every minute, so it is asked as often. */
+export const alertsQuery: Read<AdminAlert[]> = {
+  queryKey: qk.alerts,
+  queryFn: async () => (await api.get<AdminAlert[] | null>('/admin/alerts', { query: { kinds: 'all' } })) ?? [],
+  every: () => 60_000,
 }
 
-export function useTelegram() {
-  return useQuery({ queryKey: qk.telegram, queryFn: () => api.get<TelegramSettings>('/admin/alerts/telegram') })
-}
+export const useAlerts = (enabled = true) => useQuery({ ...alertsQuery, enabled })
 
-export function useAllowlist() {
-  return useQuery({ queryKey: qk.allowlist, queryFn: () => api.get<Allowlist>('/admin/allowlist') })
-}
+export const telegramQuery = { queryKey: qk.telegram, queryFn: () => api.get<TelegramSettings>('/admin/alerts/telegram') }
+
+export const useTelegram = () => useQuery(telegramQuery)
+
+export const allowlistQuery = { queryKey: qk.allowlist, queryFn: () => api.get<Allowlist>('/admin/allowlist') }
+
+export const useAllowlist = () => useQuery(allowlistQuery)
+
+/** Live numbers: their hook reads them again in place, from its first moment on. */
+const live = (every: number) => ({ refetchInterval: every, staleTime: every, refetchOnMount: true, retry: false as const })
 
 /**
- * useResources is the server's and the hub's memory and CPU (GET /api/admin/resources): every 2 s while `live` (the
- * «Обзор» and «Модули» sections are on screen; never in a hidden tab), with `?watch=1` so the deployer samples fast,
- * else read once without it and kept 10 s (the admin row). No retries: 503 `deployer_unavailable` is an answer, not a
- * hiccup.
+ * resourcesQuery is the server's and the hub's memory and CPU (GET /api/admin/resources), with `watch` as «Обзор» and
+ * «Модули» show it: every 2 s (never in a hidden tab), `?watch=1` so the deployer samples fast. No retries: 503
+ * `deployer_unavailable` is an answer, not a hiccup.
  */
-export function useResources(live: boolean) {
-  return useQuery({
-    queryKey: qk.resources,
-    queryFn: () => api.get<Resources>('/admin/resources', live ? { query: { watch: '1' } } : undefined),
-    refetchInterval: live ? 2000 : false,
-    staleTime: live ? 0 : 10_000,
-    retry: false,
-  })
+export const resourcesQuery = (watch: boolean): Read<Resources> => ({
+  queryKey: qk.resources,
+  queryFn: () => api.get<Resources>('/admin/resources', watch ? { query: { watch: '1' } } : undefined),
+  live: watch,
+})
+
+export const useResources = (watch: boolean) => useQuery({ ...resourcesQuery(watch), ...(watch ? live(2_000) : { retry: false }) })
+
+/** historyQuery is the containers' last hour (`?history=1`), for the sparklines of «Модули»: every 30 s. */
+export const historyQuery: Read<Resources | null> = {
+  ...optional({ queryKey: qk.resourcesHistory, queryFn: () => api.get<Resources>('/admin/resources', { query: { history: '1' } }) }),
+  live: true,
 }
 
-/** useResourceHistory is the containers' last hour (`?history=1`), for the sparklines of «Модули»: every 30 s. */
-export function useResourceHistory(enabled: boolean) {
-  return useQuery({
-    queryKey: qk.resourcesHistory,
-    queryFn: () => api.get<Resources>('/admin/resources', { query: { history: '1' } }),
-    enabled,
-    refetchInterval: enabled ? 30_000 : false,
-    retry: false,
-  })
-}
+export const useResourceHistory = () => useQuery({ ...historyQuery, ...live(30_000) })
 
-/** useDisk is the disk (GET /api/admin/resources/disk): measured every few minutes, so read on open and every 60 s. */
-export function useDisk(enabled = true) {
-  return useQuery({
-    queryKey: qk.disk,
-    queryFn: () => api.get<Disk>('/admin/resources/disk'),
-    enabled,
-    refetchInterval: enabled ? 60_000 : false,
-    staleTime: 0,
-    retry: false,
-  })
-}
+/** diskQuery is the disk (GET /api/admin/resources/disk): the hub measures it every few minutes. */
+export const diskQuery: Read<Disk> = { queryKey: qk.disk, queryFn: () => api.get<Disk>('/admin/resources/disk'), every: () => 60_000 }
 
-/** useModuleResources is one module's memory, CPU, disk and containers, for the block on its admin page (every 5 s). */
-export function useModuleResources(id: string) {
-  return useQuery({
-    queryKey: qk.moduleResources(id),
-    queryFn: () => api.get<ModuleResources>(`/admin/modules/${seg(id)}/resources`),
-    refetchInterval: 5000,
-    retry: false,
-  })
-}
+export const useDisk = () => useQuery({ ...diskQuery, retry: false })
+
+/** moduleResourcesQuery is one module's memory, CPU, disk and containers, for the block on its admin page (every 5 s). */
+export const moduleResourcesQuery = (id: string): Read<ModuleResources | null> => ({
+  ...optional({ queryKey: qk.moduleResources(id), queryFn: () => api.get<ModuleResources>(`/admin/modules/${seg(id)}/resources`) }),
+  live: true,
+})
+
+export const useModuleResources = (id: string) => useQuery({ ...moduleResourcesQuery(id), ...live(5_000) })
 
 /** useJob polls a deployer job every second until it ends. */
 export function useJob(id: string | undefined) {
@@ -208,6 +201,7 @@ export function useJob(id: string | undefined) {
     enabled: !!id,
     staleTime: 0,
     refetchInterval: (q) => (jobDone(q.state.data) ? false : 1000),
+    ...later,
   })
 }
 
@@ -218,29 +212,23 @@ export function usePlan(repo: string, ref: string, enabled: boolean) {
     queryFn: () => api.post<PlanResponse>('/admin/modules/plan', { repo, ref }),
     enabled,
     staleTime: 60_000,
-    refetchOnWindowFocus: false,
+    retryOnMount: true,
+    ...later,
   })
 }
 
-/** useNotify is the viewer's switches and devices (GET /api/me/notify); it also says whether the hub can send pushes. */
-export function useNotify() {
-  return useQuery({ queryKey: qk.notify, queryFn: () => api.get<NotifyState>('/me/notify') })
-}
+/** notifyQuery is the viewer's switches and devices (GET /api/me/notify); it also says whether the hub can send pushes. */
+export const notifyQuery = { queryKey: qk.notify, queryFn: () => api.get<NotifyState>('/me/notify') }
+
+export const useNotify = () => useQuery(notifyQuery)
 
 /**
- * useConfirms is the viewer's open confirmations (GET /api/me/confirms), read again every 15 s while the page is on
- * screen: they live for minutes. A hub older than the route answers 404, which reads as "none" (no retry, no row).
+ * confirmsQuery is the viewer's open confirmations (GET /api/me/confirms), asked every 15 s while a page is on screen:
+ * they live for minutes. A hub older than the route has none.
  */
-export function useConfirms(enabled = true) {
-  return useQuery({
-    queryKey: qk.confirms,
-    queryFn: () => api.get<ConfirmList>('/me/confirms'),
-    enabled,
-    retry: false,
-    staleTime: 0,
-    refetchInterval: 15_000,
-  })
-}
+export const confirmsQuery = optional<ConfirmList>({ queryKey: qk.confirms, queryFn: () => api.get<ConfirmList>('/me/confirms'), every: () => 15_000 })
+
+export const useConfirms = () => useQuery(confirmsQuery)
 
 /** How long a tab document or a row's page just read (or read ahead) is taken as it is, before a screen reads it again. */
 export const DOC_FRESH_MS = 5_000
@@ -259,19 +247,15 @@ export function docQuery(id: string, lang: string) {
     queryKey,
     queryFn: ({ client }: { client: QueryClient }) => readRevised<TabDocument>(client, queryKey, `/account/modules/${seg(id)}/tab`, { query: { lang } }),
     staleTime: DOC_FRESH_MS,
-    // The route's loader made the screen's read (lib/screen.ts hold): its answer, an error too, is the one the screen shows.
     retryOnMount: false,
     structuralSharing: keepRev,
+    /** the document says how often it wants to be read (refresh_after) */
+    every: refreshMs,
   }
 }
 
-/**
- * useModuleTab is a module's tab document in the language the person reads. It loads again on focus and every
- * refresh_after seconds of the document while it is on screen (a hidden page does not poll).
- */
-export function useModuleTab(id: string, lang: string) {
-  return useQuery({ ...docQuery(id, lang), refetchInterval: (q) => refreshMs(q.state.data) })
-}
+/** useModuleTab is a module's tab document in the language the person reads. */
+export const useModuleTab = (id: string, lang: string) => useQuery(docQuery(id, lang))
 
 /** qk.tabPage is one row's page; under the module's tab key, so whatever reads the tab again reads its pages too. */
 export const tabPageKey = (id: string, section: string, row: string, lang: string) => [...qk.tab(id), 'page', section, row, lang] as const
@@ -289,10 +273,8 @@ export function pageQuery(id: string, section: string, row: string, lang: string
   }
 }
 
-/** useTabPage is a row's own page: read again on focus once stale (the app's query client retries no API error, so a 404 `gone` is answered at once). */
-export function useTabPage(id: string, section: string, row: string, lang: string, enabled = true) {
-  return useQuery({ ...pageQuery(id, section, row, lang), enabled })
-}
+/** useTabPage is a row's own page. */
+export const useTabPage = (id: string, section: string, row: string, lang: string) => useQuery(pageQuery(id, section, row, lang))
 
 /**
  * tabDiscovery is the query of what the hub says about module tabs in its discovery document (`tab_pages`,
@@ -323,10 +305,7 @@ export const tabDiscovery = {
   retry: false,
 }
 
-/** useTabDiscovery reads tabDiscovery; `enabled` is false for a list that has no row with a page, which needs no answer. */
-export function useTabDiscovery(enabled = true) {
-  return useQuery({ ...tabDiscovery, enabled })
-}
+export const useTabDiscovery = (enabled = true) => useQuery({ ...tabDiscovery, enabled })
 
 /** formQuery reads a form of module id with the ids of its opener (the hub passes them to the module), in language lang. */
 export function formQuery(id: string, form: string, opener: FormOpener, lang: string) {
@@ -352,7 +331,6 @@ export function useForm(id: string, form: string | undefined, opener: FormOpener
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...later,
   })
 }

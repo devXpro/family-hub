@@ -1,18 +1,58 @@
 import HubKit
 import SwiftUI
 
+/// A form that was tapped for and whose sheet is not up yet.
+struct FormWait: Equatable {
+    /// The control that was pressed.
+    let opener: TabActionRequest
+    /// It spins: the form takes longer than a moment, and nobody knows yet what its sheet looks like.
+    var spins = false
+}
+
+/// A screen whose controls open forms: a module's tab, a row's page.
+@MainActor
+protocol FormHost: AnyObject, Observable {
+    /// The form tapped for: its sheet is up, or on its way (`formWait`).
+    var openForm: ModuleFormModel? { get set }
+    var formWait: FormWait? { get set }
+}
+
+extension FormHost {
+    /// A control was pressed (nil: one that opens no form). The one that waits for its form already takes no second tap;
+    /// another one takes its place.
+    func takesTap(_ opener: TabActionRequest?) -> Bool {
+        guard let formWait else { return true }
+        if formWait.opener == opener { return false }
+        leaveForm()
+        return true
+    }
+
+    /// The person went on before the sheet was up: it does not come any more, nor does the Face ID of its saved values.
+    func leaveForm() {
+        guard formWait != nil else { return }
+        openForm?.closed()
+        openForm = nil
+        formWait = nil
+    }
+
+    /// The control `opener` names spins.
+    func spins(_ opener: TabActionRequest) -> Bool { formWait?.spins == true && formWait?.opener == opener }
+}
+
 extension View {
-    /// Shows a module's form in a sheet. The tap reads the form, and the sheet rises once it is here, at most
-    /// `ScreenTiming.pushHold` later: most forms open whole. `closed` says whether the form was sent before its sheet
-    /// went; `finish` takes the outcome of a submit.
-    func formSheet(_ form: Binding<ModuleFormModel?>, closed: @escaping (_ wasSent: Bool) -> Void = { _ in },
-                   finish: @escaping (ModuleFormModel.Outcome) async -> Void) -> some View {
-        modifier(FormSheetPresenter(form: form, closed: closed, finish: finish))
+    /// Shows a module's form in a sheet. The tap reads the form, and the sheet rises once it is here: most forms open
+    /// whole. One that takes longer than `ScreenTiming.pushHold` rises with its still bars when its shape is known from the
+    /// last time; else the pressed control spins and the screen stays until the form is read, or cannot be. Leaving the
+    /// screen meanwhile ends the wait. `closed` says whether the form was sent before its sheet went; `finish` takes the
+    /// outcome of a submit.
+    func formSheet<Host: FormHost>(_ host: Host, closed: @escaping (_ wasSent: Bool) -> Void = { _ in },
+                                   finish: @escaping (ModuleFormModel.Outcome) async -> Void) -> some View {
+        modifier(FormSheetPresenter(host: host, closed: closed, finish: finish))
     }
 }
 
-private struct FormSheetPresenter: ViewModifier {
-    @Binding var form: ModuleFormModel?
+private struct FormSheetPresenter<Host: FormHost>: ViewModifier {
+    let host: Host
     let closed: (Bool) -> Void
     let finish: (ModuleFormModel.Outcome) async -> Void
 
@@ -27,11 +67,12 @@ private struct FormSheetPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: form?.id) { await rise() }
-            .sheet(item: Binding(get: { form?.id == risen?.form.id ? form : nil }, set: { form = $0 }), onDismiss: {
+            .task(id: host.openForm?.id) { await rise() }
+            .sheet(item: Binding(get: { host.openForm?.id == risen?.form.id ? host.openForm : nil },
+                                 set: { host.openForm = $0 }), onDismiss: {
                 // Sent: its answer came back, or it went out and nobody knows what came of it.
                 let wasSent = risen.map { $0.wasSent || $0.form.answer != nil } ?? false
-                if form == nil { risen = nil }
+                if host.openForm == nil { risen = nil }
                 closed(wasSent)
             }) { form in
                 ModuleFormSheet(form: form, waitingSince: risen?.tapped) { outcome in
@@ -42,14 +83,27 @@ private struct FormSheetPresenter: ViewModifier {
     }
 
     private func rise() async {
-        guard let form, risen?.form.id != form.id else { return }
+        // Of two pages of a stack with the same host the one in front takes the form (`task` runs there alone).
+        guard let form = host.openForm, risen?.form.id != form.id, host.formWait == nil else { return }
         let tapped = ContinuousClock.now
+        host.formWait = FormWait(opener: form.opener)
         Task { await form.load() }
-        while form.form == nil && form.loadError == nil && tapped.duration(to: .now) < ScreenTiming.pushHold {
+        let isKnown = form.hub.document(of: form.moduleID).formShapes[form.formID] != nil
+        while form.form == nil && form.loadError == nil {
+            if tapped.duration(to: .now) >= ScreenTiming.pushHold {
+                if isKnown { break }
+                if host.formWait?.spins == false { host.formWait?.spins = true }
+            }
             try? await Task.sleep(for: .milliseconds(8))
-            if Task.isCancelled { return }
+            guard !Task.isCancelled else {
+                // The screen went away (another tab, a page over it, back): nothing may come up over what is there now.
+                if host.openForm?.id == form.id { host.leaveForm() }
+                return
+            }
         }
+        guard host.openForm?.id == form.id else { return }
         risen = Risen(form: form, tapped: tapped)
+        host.formWait = nil
     }
 }
 
@@ -73,6 +127,7 @@ struct ModuleFormSheet: View {
     /// The tab's model takes the outcome: the module's answer closes the sheet.
     let finish: (ModuleFormModel.Outcome) async -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -134,7 +189,10 @@ struct ModuleFormSheet: View {
             form.captured((note.object as? UIScreen)?.isCaptured ?? false)
         }
         .onAppear { form.readCapture() }
-        .onDisappear { form.closed() }
+        .onDisappear {
+            form.closed()
+            app.push.confirms.formGone(form.id)
+        }
     }
 
     private func stack(_ phase: ScreenPhase) -> some View {
@@ -271,7 +329,10 @@ struct ModuleFormSheet: View {
     /// ✓ (or a scanned code): the module's answer either closes the sheet, or the sheet stays as the confirmation the
     /// module asked for.
     private func submit() async {
+        // The sheet may show the confirmation it asks for: no banner for it over the tab meanwhile.
+        if form.form?.pinsField != nil { app.push.confirms.formAsks(form.id, module: form.moduleID) }
         let outcome = await form.submit()
+        if case .stays = outcome { app.push.confirms.formGone(form.id) }
         if case .done(let result) = outcome {
             if await form.take(result) { return }
             // The sheet closes before anything else shows (its sealed values wiped); a confirmation the answer names

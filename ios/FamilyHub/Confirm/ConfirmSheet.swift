@@ -6,7 +6,7 @@ import SwiftUI
 /// countdown; with a bundle its expected
 /// values and its receiver (name, fingerprint, whether trusted and since when), or that the values will show here.
 /// «Approve» and «Deny», nothing that approves several at once. Every text of the module is drawn verbatim. From a push
-/// the request is still on its way: nothing for a moment, then still bars in its shape, then all of it.
+/// it rises with the request, or with still bars in its shape when that takes longer.
 struct ConfirmSheet: View {
     let model: ConfirmSheetModel
     let close: () -> Void
@@ -14,7 +14,8 @@ struct ConfirmSheet: View {
 
     var body: some View {
         NavigationStack {
-            Gate(isWhole: model.phase != .loading) { phase in
+            // The tap waited for it already (`ConfirmCenter.open`): its bars come with the sheet.
+            Gate(isWhole: model.phase != .loading, waitingSince: .now - ScreenTiming.threshold) { phase in
                 ConfirmContent(model: model, screen: phase, close: close)
                     .navigationTitle(Text(L.Confirm.title))
                     .navigationBarTitleDisplayMode(.inline)

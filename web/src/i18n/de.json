@@ -302,6 +302,7 @@
   "module.stop.text": "Solange es gestoppt ist, können die Assistenten der Familien es nicht nutzen.",
   "module.update": "Aktualisieren",
   "module.update.check": "Erneut prüfen",
+  "module.update.checking": "Nach Updates wird gesucht …",
   "module.update.latest": "Die neueste Version, {{version}}, ist installiert",
   "module.update.latest_commit": "Die neueste Version ist installiert (Commit {{commit}})",
   "module.update.news": "Neuerungen",

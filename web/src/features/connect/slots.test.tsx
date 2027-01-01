@@ -178,13 +178,19 @@ const chores: AccountModule = {
 
 /** card renders the body of a service's card with the account in the cache (as the page reads it) and answers the pin. */
 function card(m: AccountModule, answer: (init?: RequestInit) => Response, owner = false) {
+  let held = { id: 'acc_1', name: 'Example family', members: [], invites: [], modules: [m] } as FHAccount
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    if (String(input) === '/api/me/tabs/chores' && init?.method === 'PUT') return answer(init)
+    if (String(input) === '/api/me/tabs/chores' && init?.method === 'PUT') {
+      const res = answer(init)
+      if (res.ok) held = { ...held, modules: [{ ...m, tab: m.tab && { ...m.tab, pinned: (JSON.parse(String(init.body)) as { pinned: boolean }).pinned } }] }
+      return res
+    }
+    if (String(input) === '/api/account') return json(held)
     return json({ error: 'not_found', message: 'not found' }, 404)
   })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   qc.setQueryData<Me>(qk.me, { person: { id: 'per_1', name: 'Member', role: owner ? 'owner' : 'member', superadmin: false }, account: { id: 'acc_1', name: 'Example family' } })
-  qc.setQueryData<FHAccount>(qk.account, { id: 'acc_1', name: 'Example family', members: [], invites: [], modules: [m] } as FHAccount)
+  qc.setQueryData<FHAccount>(qk.account, held)
   const view = render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
@@ -242,10 +248,11 @@ describe('ServiceBody: the screen of a module with a tab', () => {
       return new Response(null, { status: 204 })
     })
     await user.click(screen.getByRole('switch', { name: 'Show in tab bar' }))
-    expect(pinnedInCache(qc)).toBe(true)
-    expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked()
-    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked())
     await waitFor(() => expect(sent).toEqual({ pinned: true }))
+    // The tab bar and the link follow with the hub's answer.
+    await waitFor(() => expect(pinnedInCache(qc)).toBe(true))
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tab/chores')
     expect(screen.getByRole('switch', { name: 'Show in tab bar' })).toBeChecked()
   })
 

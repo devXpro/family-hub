@@ -18,7 +18,8 @@ struct NotifySettingsView: View {
     var body: some View {
         @Bindable var model = model
         // The system's permission decides whether a card stands on top: looked at with the hub's answer.
-        WholeScreen(screen: .notify, also: { [push = model.push] in await push.refreshPermission() }) { phase in
+        WholeScreen(screen: .notify, also: { [push = model.push] in await push.refreshPermission() },
+                    knowsAlso: model.push.knowsPermission) { phase in
             List {
                 switch phase {
                 case .blank: EmptyView()

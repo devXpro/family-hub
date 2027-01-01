@@ -21,12 +21,13 @@ enum BrowserKeyStep {
         return !passkeys.contains { $0.app == nil }
     }
 
-    /// Whether the active hub's person needs the step now. A failed read of the passkeys says no: the connection goes
-    /// on as it would without the step.
+    /// Whether the active hub's person needs the step now. The keys the app read a moment ago will do (it reads them when
+    /// it starts and each time it comes back), so the tap is answered at once. A failed read of the passkeys says no: the
+    /// connection goes on as it would without the step.
     @MainActor
     static func isNeeded(_ hub: ActiveHub) async -> Bool {
         guard hub.document?.gatekeeper.deviceLinks == true else { return false }
-        await hub.data.refresh(.passkeys, maxAge: .zero)
+        await hub.data.refresh(.passkeys, maxAge: .seconds(60))
         guard let passkeys = hub.data[.passkeys] else { return false }
         return applies(deviceLinks: true, passkeys: passkeys)
     }

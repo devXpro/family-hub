@@ -16,12 +16,13 @@ import {
   useLang,
   useStepUp,
   useSticky,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModuleTile } from '@/components/ui/tile'
-import { qk } from '@/lib/queries'
+import { qk, keptQuery } from '@/lib/queries'
 import type { Job } from '@/lib/types'
 import { JobView } from './JobView'
 
@@ -29,28 +30,10 @@ import { JobView } from './JobView'
 // cannot delete everything until the superadmin erases that data or installs the module again. Only ids and counts:
 // the superadmin never learns which families.
 
-export interface KeptModule {
-  id: string
-  /** how many families still have the module's data */
-  kept_in: number
-}
-
-// Under qk.adminModules, so whatever refreshes the modules refreshes this list too.
-const keptKey = [...qk.adminModules, 'kept'] as const
-
-function useKeptModules() {
-  return useQuery({
-    queryKey: keptKey,
-    queryFn: async () => (await api.get<KeptModule[] | null>('/admin/modules/kept')) ?? [],
-    // An optional section: a hub without the route shows nothing rather than an error.
-    retry: false,
-  })
-}
-
 /** KeptModules is the "not deployed, data kept" section of /admin; nothing at all while the list is empty. */
 export function KeptModules() {
   const { t } = useTranslation()
-  const kept = useKeptModules()
+  const kept = useQuery(keptQuery)
   const [open, setOpen] = useState<string | null>(null)
   const list = kept.data ?? []
   if (list.length === 0) return null
@@ -95,6 +78,7 @@ function WipeBody({ id, onDone }: { id: string; onDone: () => void }) {
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -103,10 +87,7 @@ function WipeBody({ id, onDone }: { id: string; onDone: () => void }) {
   const [ok, setOk] = useState(false)
   const name = quote(id, lang)
 
-  const wiped = () => {
-    void qc.invalidateQueries({ queryKey: qk.adminModules })
-    toast(t('admin.kept.wiped', { module: name }))
-  }
+  const wiped = () => refresh(qk.adminModules).then(() => toast(t('admin.kept.wiped', { module: name })))
   const wipe = async () => {
     setBusy(true)
     setError(undefined)
@@ -122,8 +103,8 @@ function WipeBody({ id, onDone }: { id: string; onDone: () => void }) {
         setJob(res.job.id)
         return
       }
-      wiped()
       onDone()
+      await wiped()
     } catch (err) {
       setError(errorText(err, t))
     } finally {
@@ -137,12 +118,10 @@ function WipeBody({ id, onDone }: { id: string; onDone: () => void }) {
         <JobView
           jobId={job}
           doneText={t('job.done.wipe', { module: name })}
-          onEnd={(j) => {
-            void qc.invalidateQueries({ queryKey: qk.adminModules })
-            if (j.state === 'succeeded') {
-              setOk(true)
-              wiped()
-            }
+          onEnd={async (j) => {
+            if (j.state !== 'succeeded') return refresh(qk.adminModules)
+            await wiped()
+            setOk(true)
           }}
         />
         {/* Closing never stops the job; Done after it worked. */}

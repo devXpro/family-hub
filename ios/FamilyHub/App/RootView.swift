@@ -9,7 +9,11 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         ZStack {
-            if let root = model.rootOnboarding {
+            if model.showsFarewell {
+                // In the place of the tabs, so that they fade into it: nothing is left to draw under a cover.
+                FarewellView()
+                    .transition(.opacity)
+            } else if let root = model.rootOnboarding {
                 OnboardingStack(onboarding: root)
                     .transition(.opacity)
             } else if let hub = model.active {
@@ -19,6 +23,7 @@ struct RootView: View {
             }
         }
         .calmAnimation(.smooth(duration: 0.35), value: model.rootOnboarding == nil)
+        .calmAnimation(.smooth(duration: 0.35), value: model.showsFarewell)
         .overlay { ToastOverlay() }
         // A tapped alert's link outside its hub: its host first, as a tab's links (PushCenter.openNotification).
         .alert(Text(L.Tabs.linkTitle), isPresented: Binding(get: { model.push.linking != nil },
@@ -36,10 +41,6 @@ struct RootView: View {
         }
         .sheet(item: presented(sheet: true)) { onboarding in
             OnboardingStack(onboarding: onboarding)
-                .environment(model)
-        }
-        .fullScreenCover(isPresented: $model.showsFarewell) {
-            FarewellView()
                 .environment(model)
         }
         .fullScreenCover(item: presented(sheet: false)) { onboarding in
@@ -83,26 +84,7 @@ struct ActiveHubView: View {
 
     var body: some View {
         Group {
-            switch hub.state {
-            case .starting, .connecting, .ready:
-                // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
-                // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
-                Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub) { phase in
-                    switch phase {
-                    case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
-                    case .bars: OpeningBars()
-                    case .whole: ShellView()
-                    }
-                }
-            case .unreachable(let error):
-                problem(.offline(error))
-            case .blocked(let verdict):
-                problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
-            case .failed(let error):
-                problem(.failed(error))
-            case .signedOut:
-                ActiveSignInView(hub: hub)
-            }
+            if hub.showsSignIn { ActiveSignInView(hub: hub) } else { screen }
         }
         .environment(hub)
         // The permission screen, once (PushCenter.hubReady).
@@ -114,6 +96,30 @@ struct ActiveHubView: View {
             ForEach(model.hubs.filter { $0.origin != hub.origin }) { other in
                 Button { Task { await model.activate(other) } } label: { Text(verbatim: "\(other.name) · \(other.origin.host)") }
             }
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch hub.state {
+        case .starting, .connecting, .ready:
+            // The launch's background, then the tabs with their first screen. Still bars only when this iPhone knows
+            // nothing of the hub yet: with a snapshot the wait is short, and the snapshot is drawn at its end.
+            Gate(isWhole: hub.state == .ready && !hub.isOpening, hasBars: hub.awaitsHub,
+                 waitingSince: hub.waitingSince) { phase in
+                switch phase {
+                case .blank: Color(.systemGroupedBackground).ignoresSafeArea()
+                case .bars: OpeningBars()
+                case .whole: ShellView()
+                }
+            }
+        case .unreachable(let error):
+            problem(.offline(error))
+        case .blocked(let verdict):
+            problem(LinkProblem(verdict: verdict, origin: hub.origin), document: verdict.document)
+        case .failed(let error):
+            problem(.failed(error))
+        case .signedOut:
+            EmptyView() // `showsSignIn`
         }
     }
 
@@ -144,8 +150,9 @@ private struct OpeningBars: View {
                 .scrollDisabled(true)
                 .safeAreaInset(edge: .top, alignment: .leading, spacing: 0) {
                     SkeletonBar(width: 132, height: 22)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity, minHeight: Self.largeTitle, alignment: .leading)
+                        .offset(y: -2)
                         .padding(.top, Self.bar)
                 }
                 .toolbar(.hidden, for: .navigationBar)

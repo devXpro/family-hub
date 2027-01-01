@@ -16,7 +16,8 @@ struct SignInView: View {
                                retry: { await flow.start(quiet: true) },
                                otherHub: otherHubs.isEmpty ? nil : { choosesHub = true })
             } else {
-                page(phase)
+                // Asked again after a problem: the button waits again, there is no document to sign in with.
+                page(flow.phase == .checking && phase == .whole ? .bars : phase)
             }
         }
         .navigationBarTitleDisplayMode(.inline)

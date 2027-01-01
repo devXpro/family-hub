@@ -1,14 +1,13 @@
-import { Disclosure, ErrorState, errorText, Skeleton, spring, StepList, SuccessCheck, type StepItem } from '@devxpro/mcp-gatekeeper-ui'
+import { Disclosure, ErrorState, errorText, Skeleton, StepList, SuccessCheck, type StepItem } from '@devxpro/mcp-gatekeeper-ui'
 import { TriangleAlert } from 'lucide-react'
-import { motion } from 'motion/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useJob } from '@/lib/queries'
 import { stepStates } from '@/lib/status'
 import type { Job } from '@/lib/types'
 
 // A deployer job (deployapi.Job): its steps as a StepList, the build and check log under "Build log", and the outcome.
-// useJob polls it every second until it ends.
+// useJob polls it every second until it ends. What the page behind shows of it is read before the outcome is said.
 
 /** stepWord is the human word of a deployer step; unknown names are shown as they are. */
 function useStepWord() {
@@ -16,17 +15,18 @@ function useStepWord() {
   return (name: string) => t(`job.step.${name}`, { defaultValue: name.charAt(0).toUpperCase() + name.slice(1).replace(/[_-]/g, ' ') })
 }
 
-export function JobView({ jobId, doneText, onEnd }: { jobId: string; doneText: string; onEnd?: (job: Job) => void }) {
+export function JobView({ jobId, doneText, onEnd }: { jobId: string; doneText: string; onEnd?: (job: Job) => unknown }) {
   const { t } = useTranslation()
   const job = useJob(jobId)
   const word = useStepWord()
   const ended = useRef(false)
+  const [told, setTold] = useState(false)
   const j = job.data
 
   useEffect(() => {
     if (!j || ended.current || (j.state !== 'succeeded' && j.state !== 'failed')) return
     ended.current = true
-    onEnd?.(j)
+    void Promise.resolve(onEnd?.(j)).finally(() => setTold(true))
   }, [j, onEnd])
 
   if (job.error && !j) return <ErrorState compact text={errorText(job.error, t)} onRetry={() => void job.refetch()} />
@@ -56,17 +56,17 @@ export function JobView({ jobId, doneText, onEnd }: { jobId: string; doneText: s
 
   return (
     <div className="flex flex-col">
-      {j.state === 'succeeded' && (
-        <motion.div className="flex flex-col items-center pt-2 pb-6 text-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring.smooth}>
+      {told && j.state === 'succeeded' && (
+        <div className="flex flex-col items-center pt-2 pb-6 text-center">
           <SuccessCheck />
           <p className="mt-4 type-title-3" role="status">
             {doneText}
           </p>
-        </motion.div>
+        </div>
       )}
       {j.state === 'queued' && <p className="mb-4 type-subheadline text-label-2">{t('job.queued')}</p>}
       {steps.length > 0 ? <StepList steps={steps} /> : j.state !== 'succeeded' && <p className="type-subheadline text-label-2">{t('job.waiting')}</p>}
-      {j.state === 'failed' && (
+      {told && j.state === 'failed' && (
         <div role="alert" className="mt-6 flex gap-3 rounded-lg bg-fill p-4">
           <TriangleAlert aria-hidden className="size-6 shrink-0 text-warning" />
           <p className="type-body">

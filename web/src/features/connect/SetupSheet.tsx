@@ -14,15 +14,15 @@ import {
   seg,
   Sheet,
   SheetFooter,
-  Skeleton,
   spring,
   toast,
   useLang,
   useMe,
   useStepUp,
   useSticky,
+  useRefresh,
 } from '@devxpro/mcp-gatekeeper-ui'
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, CircleCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
@@ -30,10 +30,10 @@ import { useTranslation } from 'react-i18next'
 import { CodeField } from '@/components/ui/code-field'
 import { FieldInput, UpdateNeeded } from '@/components/ui/field-input'
 import { setupFieldKnown } from '@/lib/forms'
-import { qk, useSetup } from '@/lib/queries'
+import { qk, useSetup, setupQuery } from '@/lib/queries'
 import { MAX_SEALED_BYTES, seal, SealError, sealedBytes } from '@/lib/sealed'
 import { clearKeys, codeOf, isCode, isPersonal, SETUP_WAIT_FAILS, setupErrorText, stepFields, stepOf, turnedAway, waiting, waitMs, type StepAt } from '@/lib/setup'
-import type { AccountModule, FHAccount, SetupField, SetupState } from '@/lib/types'
+import type { AccountModule, SetupField, SetupState } from '@/lib/types'
 
 // The setup form of one service (docs/SECURITY.md §4 "Setup"; DESIGN.md §8.4): the module's own fields, e.g. the
 // school portal's login and password; the owner's for the family, or with a personal setup (setup_scope "person")
@@ -61,18 +61,9 @@ type SetupTarget = Pick<AccountModule, 'id' | 'name' | 'title' | 'setup_scope'>
 
 const setupPath = (m: SetupTarget) => `/account/modules/${seg(m.id)}/setup`
 
-/** saved keeps the caches in step with a setup answer; a personal setup is the viewer's own, not the family's. */
-function saved(qc: QueryClient, m: SetupTarget, state: SetupState) {
-  qc.setQueryData(qk.setup(m.id), state)
-  if (!isPersonal(m)) {
-    qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: (a.modules ?? []).map((x) => (x.id === m.id ? { ...x, configured: state.configured } : x)) })
-  }
-  void qc.invalidateQueries({ queryKey: qk.account })
-}
-
 function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: boolean; onDone: () => void }) {
   const { t } = useTranslation()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   // Reads that failed in a row (a 429 aside, which only waits), counted once per read; a good read starts again at 0.
   const [reads, setReads] = useState({ failures: 0, error: 0, data: 0 })
   const failures = reads.failures
@@ -81,15 +72,15 @@ function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: b
   if (setup.dataUpdatedAt !== reads.data) setReads({ failures: 0, error: setup.errorUpdatedAt, data: setup.dataUpdatedAt })
   else if (setup.errorUpdatedAt !== reads.error) setReads({ ...reads, error: setup.errorUpdatedAt, failures: failures + (turnedAway(setup.error) ? 0 : 1) })
   const at = setup.data && stepOf(m, setup.data)
-  // A read that finds a waiting step done keeps the account in step, as a save does; the sheet shows the done line.
+  // A read that finds a waiting step done reads the page again, as a save does; the sheet shows the done line.
   const wasWaiting = useRef(false)
   useEffect(() => {
     const s = setup.data
     if (!s) return
     const before = wasWaiting.current
     wasWaiting.current = waiting(m, s)
-    if (before && s.configured && !s.error) saved(qc, m, s)
-  }, [setup.data, m, qc])
+    if (before && s.configured && !s.error) void refresh(undefined, [[setupQuery(m.id), s]])
+  }, [setup.data, m, refresh])
   // A step the module moves to slides in from its side (1 forward, -1 back) and takes the focus; the first one shown
   // does neither.
   const [shownIndex, setShownIndex] = useState(at?.index)
@@ -100,15 +91,9 @@ function SetupForm({ module: m, open, onDone }: { module: AccountModule; open: b
   }
 
   // A read of a waiting step that fails keeps the step on screen: the next one may well answer.
-  if (setup.error && !(setup.data && waiting(m, setup.data))) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => void setup.refetch()} />
-  if (!setup.data) {
-    return (
-      <div aria-busy="true" className="flex flex-col gap-5 pt-1">
-        <Skeleton className="h-11 w-full rounded-md" />
-        <Skeleton className="h-11 w-full rounded-md" />
-      </div>
-    )
-  }
+  if (setup.error && !(setup.data && waiting(m, setup.data))) return <ErrorState compact text={errorText(setup.error, t)} onRetry={() => setup.refetch()} />
+  // The sheet opens once its setup was read (ServiceSetup).
+  if (!setup.data) return null
   const state = setup.data
   const fields = state.fields ?? []
   // A finished stepped setup has no form: to change anything, the person resets it and goes through the steps again.
@@ -164,6 +149,7 @@ function StepForm({
   const { t } = useTranslation()
   const lang = useLang()
   const qc = useQueryClient()
+  const refresh = useRefresh()
   const me = useMe().data
   const { withStepUp } = useStepUp()
   const [values, setValues] = useState<Record<string, string>>({})
@@ -180,18 +166,21 @@ function StepForm({
   const save = useMutation({
     // A setup write needs a fresh passkey (step-up); withStepUp asks for it only when the hub does.
     mutationFn: (v: Record<string, string>) => withStepUp(() => api.put<SetupState>(setupPath(m), { values: v }), t('stepup.action.setup', { module: quote(m.title ?? m.name, lang) })),
-    onSuccess: (next, sent) => {
+    onSuccess: async (next, sent) => {
       if (!next) return // the confirmation was cancelled: the form keeps what was typed (sealed values are gone already)
-      saved(qc, m, next)
+      if (next.configured && !next.error) {
+        onDone()
+        await refresh(undefined, [[setupQuery(m.id), next]])
+        toast(t('setup.saved'))
+        return
+      }
+      await refresh(qk.account, [[setupQuery(m.id), next]])
       // Forget what was sent (values are never shown back); keep anything typed while the module was checking.
       setValues((cur) => Object.fromEntries(Object.entries(cur).filter(([k, v]) => sent[k] !== v)))
       if (next.error === 'key_expired') {
         // The module's key changed meanwhile: fetch the new one and ask for the sealed values again.
         setNotice('key_expired')
         void qc.invalidateQueries({ queryKey: qk.setup(m.id) })
-      } else if (next.configured && !next.error) {
-        toast(t('setup.saved'))
-        onDone()
       }
     },
     onError: (err) => toast(errorText(err, t), 'warning'),
@@ -337,17 +326,18 @@ function StepForm({
  */
 function useClear(m: SetupTarget, fields: SetupField[] | undefined, action: string, onCleared: () => void) {
   const { t } = useTranslation()
-  const qc = useQueryClient()
+  const refresh = useRefresh()
   const { withStepUp } = useStepUp()
   return useMutation({
     mutationFn: async () => {
       const keys = clearKeys(fields ?? (await api.get<SetupState>(setupPath(m))).fields ?? [])
       return withStepUp(() => api.put<SetupState>(setupPath(m), { values: Object.fromEntries(keys.map((k) => [k, ''])) }), action)
     },
-    onSuccess: (next) => {
+    onSuccess: async (next) => {
       if (!next) return // the confirmation was cancelled
-      saved(qc, m, next)
+      // The sheet, or the card that had only "Sign out", closes before what it shows is gone.
       onCleared()
+      await refresh(undefined, [[setupQuery(m.id), next]])
     },
     onError: (err) => toast(errorText(err, t), 'warning'),
   })

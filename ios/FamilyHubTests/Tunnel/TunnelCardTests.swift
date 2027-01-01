@@ -321,6 +321,8 @@ struct TunnelCardTests {
         await app.fake.offerTunnel(.up)
         let data = app.hub.data
         data.reset()
+        // As the app reads its tabs ahead (the services name the icons).
+        await data.refresh(.services)
         await data.refresh(.family, maxAge: .zero)
         let model = TunnelModel(scope: .family, hub: app.hub, app: nil)
         #expect(data.isWhole(.tunnel(.family)), "the row's answer is the page's")

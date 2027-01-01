@@ -319,6 +319,8 @@ final class DeviceLinkModel {
         phase = .making
         do {
             phase = .link(try await hub.call(stepUp: L.Family.stepUpDeviceLink) { try await $0.createDeviceLink() })
+            // Under the sheet: the link waits in the list when the sheet goes.
+            Task { await hub.data.refresh(.passkeys, maxAge: .zero) }
         } catch is CancellationError {
             cancelled = true
         } catch let error as HubError {

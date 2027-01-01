@@ -17,13 +17,14 @@ import { pagesCheck, pagesPage } from './pages'
 import { configureTunnels, tunnelHandlers } from './tunnel'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
 import { cleanFreed, diskView, moduleResourcesView, resourcesView } from './resources'
+import { configureUneven, uneven, unevenDelay } from './uneven'
 
 // ---------------------------------------------------------------- state
 
 const DB_KEY = 'fh.mock.db'
 let db: MockState = seed('default', false)
 
-/** configureFromUrl seeds a scenario from `?mock=` (and `?slow=1`), or keeps the state of this tab. */
+/** configureFromUrl seeds a scenario from `?mock=` (and `?slow=1`, `?uneven=1`), or keeps the state of this tab. */
 export function configureFromUrl() {
   const q = new URLSearchParams(window.location.search)
   const asked = q.get('mock')
@@ -42,6 +43,7 @@ export function configureFromUrl() {
     db = seed(scenario ?? (import.meta.env.VITE_FH_DEMO ? 'demo' : 'default'), slow)
   }
   save()
+  configureUneven(q)
   configureTunnels()
 }
 
@@ -49,7 +51,7 @@ function save() {
   sessionStorage.setItem(DB_KEY, JSON.stringify(db))
 }
 
-const ms = (fast: number) => (db.slow ? fast * 6 : fast)
+const ms = (fast: number) => (uneven() ? 0 : db.slow ? fast * 6 : fast)
 /** The step-up window of internal/auth: a sign-in or a fresh passkey assertion. */
 const STEP_UP_MS = 5 * 60_000
 const rand = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join('')
@@ -685,6 +687,10 @@ async function withPage(request: Request, id: string, lang: string, row: string,
 // ---------------------------------------------------------------- handlers
 
 export const handlers = [
+  // `?uneven=1`: every endpoint takes its own time (uneven.ts), then its handler below answers at once.
+  http.all('*', async ({ request }) => {
+    if (uneven()) await delay(unevenDelay(request.method, new URL(request.url).pathname))
+  }),
   // ------------------------------------------------ discovery (the part the module tabs read)
   // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.
   http.get('/.well-known/family-hub', () =>
@@ -2115,7 +2121,7 @@ export const handlers = [
     return HttpResponse.json(auditOut(db.audit.filter((e) => !e.account), new URL(request.url)))
   }),
   ...liveHandlers,
-  ...tunnelHandlers({ guard, fail, slow: () => db.slow }),
+  ...tunnelHandlers({ guard, fail, slow: () => db.slow && !uneven() }),
 ]
 
 /**
@@ -2149,6 +2155,27 @@ async function setupState(v: MPerson, moduleId: string): Promise<SetupState> {
 function telegramOut() {
   return { chat_id: db.telegram?.chat_id ?? '', token_set: !!db.telegram?.token, watched: db.watched ?? [] }
 }
+
+/**
+ * changeAll is for the browser tests: somebody else changed what many pages show (a new person, a passkey, a module that
+ * failed, an alert, a repo on the list), so the next refresh of a page has news in several of its answers at once.
+ */
+export function changeAll() {
+  const v = viewer()
+  const account = v?.account ?? 'acc_family'
+  db.people.push({ id: 'per_new', account, name: 'Frank', role: 'member', superadmin: false, joined_at: nowIso() })
+  db.passkeys.push({ id: 'pk_new', person: v?.id ?? 'per_alice', name: 'iPad', created_at: nowIso() })
+  db.sessions.push({ id: 'ses_new222222222222222', person: v?.id ?? 'per_alice', kind: 'browser', client: 'Firefox', platform: 'Windows', created_at: nowIso(), last_seen_at: nowIso() })
+  db.accounts.push({ id: 'acc_new', name: 'The Whites', created_at: nowIso() })
+  db.allowlist.push('github.com/example/new-module@main')
+  db.modules = db.modules.map((m, i) => (i === 0 ? { ...m, state: 'failed' } : m))
+  db.switches = db.switches.map((s) => ({ ...s, healthy: false }))
+  db.alerts = [...db.alerts, { kind: 'module', module: db.modules[0]?.id ?? 'school', account, since: nowIso() }]
+  save()
+}
+
+/** failHandler is for the browser tests: every answer of the hub is a failure of its own (not offline). */
+export const failHandler = http.all('/api/*', ({ request }) => (new URL(request.url).pathname === '/api/me' ? undefined : fail(500, 'internal', 'internal error')))
 
 /** setOffline is for the browser tests: every API call fails as if the hub were down. */
 export const offlineHandler = http.all('/api/*', () => HttpResponse.error())

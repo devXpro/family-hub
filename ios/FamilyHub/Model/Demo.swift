@@ -56,7 +56,9 @@ extension AppModel {
     /// confirmations, so its forms sealed to the iPhone and its pairing run. Returns the demo's hub.
     @discardableResult
     func enterDemo(confirms: Bool = false) async -> FakeHub? {
-        guard demo == nil, !isDemo else { return nil }
+        guard demo == nil, !isDemo, !startsDemo else { return nil }
+        startsDemo = true
+        defer { startsDemo = false }
         // The demo's family speaks the app's language: its English words are the keys of DemoContent.xcstrings (a word
         // that has no translation stays English), its dates are written in the app's language. Set before the hub is
         // made, which builds the demo's data.
@@ -80,8 +82,9 @@ extension AppModel {
         #endif
         let model = AppModel(env: env)
         model.leavesDemo = { [weak self] in self?.leaveDemo() }
-        demo = model
+        // The welcome stays, its button spinning, until the demo's first screen can be drawn.
         await model.start()
+        demo = model
         return hub
     }
 
