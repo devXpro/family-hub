@@ -67,10 +67,19 @@ struct ModuleTabListTests {
     }
 
     @Test func theAppOpensOnTheLeftmostTabOnceItKnowsThem() async throws {
-        let (app, hub) = try await ready()
-        #expect(app.model.tab == .services)
-        #expect(hub.moduleTabs == nil)
-        await hub.refreshBadges()
+        let fake = FakeHub(scenario: .default, stepUpFresh: true)
+        let scripted = ScriptedHub(fake)
+        await scripted.hold("account")
+        let app = await TestApp.make([fake], scripted: [scripted], seeded: false)
+        await app.model.seedFake(fake, at: Date())
+        app.model.restartFromSavedHubs()
+        let start = Task { await app.model.start() }
+        #expect(await eventually { await scripted.waitingAtGate("account") == 1 })
+        let hub = try #require(app.model.active)
+        #expect(hub.isOpening, "nothing is on show while the tab bar is not known")
+        await scripted.release("account")
+        await start.value
+        #expect(hub.state == .ready && !hub.isOpening)
         let tabs = try #require(hub.moduleTabs)
         #expect(!tabs.isEmpty)
         #expect(app.model.tab == .module(tabs[0].id))
@@ -141,7 +150,6 @@ struct ModuleTabListTests {
         app.model.tab = .family
         let other = try #require(app.model.hubs.first { $0.origin == TestOrigins.second })
         await app.model.activate(other)
-        #expect(app.model.tab == .services)
         let next = try #require(app.model.active)
         #expect(next.origin == TestOrigins.second)
         await next.refreshBadges()

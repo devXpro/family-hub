@@ -54,6 +54,7 @@ struct StillBarsTests {
     private func shown(_ document: TabDocument) async throws -> (TestApp, ActiveHub, ModuleTabItem) {
         let app = await TestApp.make([FakeHub(scenario: .default, stepUpFresh: true)])
         let hub = try #require(app.model.active)
+        await app.settle()
         _ = hub.document(of: "school").keepAnswer(TabActionResult(document: document))
         let item = ModuleTabItem(id: "school", label: "Diary", symbol: "book")
         app.model.tab = .module("school")
@@ -76,6 +77,7 @@ struct StillBarsTests {
         await fake.offerPeoplePages()
         let app = await TestApp.make([fake])
         let hub = try #require(app.model.active)
+        await app.settle()
         let list = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model)
         await list.load(force: true)
         let route = RowPageRoute(section: "today", row: "t1")

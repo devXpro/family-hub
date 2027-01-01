@@ -17,6 +17,7 @@ struct ModuleFormTests {
                        scripted: ScriptedHub? = nil) async throws -> (TestApp, ModuleTabModel, FakeHub) {
         let app = await TestApp.make([fake], scripted: scripted.map { [$0] } ?? [])
         let hub = try #require(app.model.active)
+        await app.settle(scripted)
         let model = ModuleTabModel(moduleID: "school", label: "Diary", hub: hub, app: app.model, language: "en")
         await model.load()
         return (app, model, fake)
