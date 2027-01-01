@@ -269,7 +269,7 @@ private struct SetupFormView: View {
             } label: {
                 HStack {
                     Spacer()
-                    if form.saving { ProgressView() } else { Text(title) }
+                    Text(title).spins(form.saving)
                     Spacer()
                 }
             }
@@ -317,7 +317,7 @@ private struct SetupFormView: View {
     private func centred(_ title: LocalizedStringResource) -> some View {
         HStack {
             Spacer()
-            if form.clearing { ProgressView() } else { Text(title) }
+            Text(title).spins(form.clearing)
             Spacer()
         }
     }

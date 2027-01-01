@@ -552,26 +552,27 @@ private struct PageQuestion: ViewModifier {
 }
 
 /// A page's button: 50 pt of glass, full width, the icon before the title. The first is tinted with the accent (an
-/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, it
-/// spins and the others wait, none dimmed.
+/// accent title and glyph) when `TabPage.tintsFirstAction`, the others neutral (the label colour). While one runs, its
+/// icon (without one, its title) spins and the others wait, none dimmed.
 private struct PageButton: View {
     let action: TabAction
     let tinted: Bool
     let model: RowPageModel
 
+    @Environment(AppModel.self) private var app
+
     private var screen: TabScreen.Action { TabScreen.Action(action) }
+    private var spins: Bool { model.running == action.id || action.kind?.opens(app.openingLive) == true }
 
     var body: some View {
         Button { model.choose(action) } label: {
             HStack(spacing: 8) {
-                if model.running == action.id {
-                    ProgressView().tint(tinted ? Color.accentColor : Color(.label))
-                } else if let symbol = screen.symbol {
-                    Image(systemName: symbol)
-                }
+                if let symbol = screen.symbol { Image(systemName: symbol).spins(spins) }
                 Text(verbatim: action.title)
                     .multilineTextAlignment(.center)
+                    .spins(spins && screen.symbol == nil)
             }
+            .tint(tinted ? Color.accentColor : Color(.label))
             .font(.body.weight(.semibold))
             .foregroundStyle(tinted ? Color.accentColor : Color(.label))
             .frame(maxWidth: .infinity, minHeight: 50)
@@ -592,20 +593,15 @@ private struct PageDangerRow: View {
 
     var body: some View {
         Button(role: .destructive) { model.choose(action) } label: {
-            ZStack {
-                if model.running == action.id {
-                    ProgressView()
-                } else {
-                    Text(verbatim: action.title)
-                        .font(.body)
-                        .foregroundStyle(Color(.systemRed))
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 20)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
-            .contentShape(.rect(cornerRadius: 26))
+            Text(verbatim: action.title)
+                .font(.body)
+                .foregroundStyle(Color(.systemRed))
+                .multilineTextAlignment(.center)
+                .spins(model.running == action.id)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .padding(.horizontal, 20)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+                .contentShape(.rect(cornerRadius: 26))
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 20)
