@@ -154,7 +154,7 @@ describe('the form sheet', () => {
   it('draws the title, description, notice and every field type, with the prefill and the autocomplete tokens', async () => {
     hub({})
     // The form read before the sheet opened (openForm): its own title from the first frame.
-    sheet({ ...opener(), early: { data: formDef(), take: () => undefined } })
+    sheet({ ...opener(), early: { data: formDef() } })
     expect(await screen.findByRole('heading', { name: 'Add a login' })).toBeInTheDocument()
     expect(screen.getByText('The assistant can sign in for you.')).toBeInTheDocument()
     expect(screen.getByText('Changes reach every device.')).toBeInTheDocument()

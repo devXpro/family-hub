@@ -145,6 +145,24 @@ Hub specifics:
 - **Setup and join.** Steps slide 24 px (forward or back); the progress dots stretch the current one.
 - **Never `AnimatePresence mode="popLayout"`:** motion injects a `<style>` element for it, which the CSP refuses.
 
+### 4.1 Screen = one frame
+
+A person sees the old screen or the new one, whole. `web/tests/flicker.spec.ts` films every screen and checks it, in a
+phone's browser, on a fast and a slow network.
+
+- **A tap** keeps the old screen, the pressed row lit, until the new screen's data and code are here: at most 300 ms (the
+  routes' loaders). Past that the new screen opens with a placeholder of its own shape.
+- **A placeholder** is still bars in the place of the text. It shows after 150 ms, at once when the old screen was held
+  already, and then stays at least 300 ms.
+- **Ahead of the tap:** the pages of the rows on screen in one batch, a tab on hover or press, and once the first screen
+  has settled the services page and the code of the module screens. A hover over a row reads nothing.
+- **Sign-in:** its page stays, the button waiting, until the first screen can be drawn. "/" is never drawn.
+- **Forms:** the sheet opens with its own title and fields. When they take over 150 ms, the pressed control spins; the
+  screen stays. A form that cannot be read opens as the reason and "Retry".
+- **Icons** of the tiles come together, in one frame.
+- **An action** changes the list and the page in one step. Only its button spins; the others wait without dimming.
+- **A refresh** never moves what is on screen.
+
 ## 5. Layout
 
 | Width | Shell |
@@ -198,7 +216,8 @@ vaul inject `<style>` elements the CSP refuses.
 ### 8.1 Sign in — `/login`
 
 The app icon in its halo, "Family Hub", "Sign in with Face ID" (Touch ID or a passkey, by platform), one filled button,
-a footnote. States: waiting (`login.waiting`), cancelled (gray footnote), refused (`400 invalid`: red footnote "This passkey doesn't open the hub…"), rate-limited (disabled for `Retry-After`), no WebAuthn in this browser. After it: `next` or `/connect`.
+a footnote. States: waiting (`login.waiting`), cancelled (gray footnote), refused (`400 invalid`: red footnote "This passkey doesn't open the hub…"), rate-limited (disabled for `Retry-After`), no WebAuthn in this browser. After it: `next`, or the first tab; the page
+stays until that screen is ready (§4.1).
 
 
 ### 8.2 First run and invites — `/setup`, `/join`

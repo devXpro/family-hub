@@ -1,8 +1,29 @@
-import { api, currentLang, DEFAULT_TABS, GatekeeperApp, i18n, makeQueryClient, Splash, useAccount, useLang, useNow, type ConnectSlots, type ConsentSlots, type Me, type PageHandle, type TabDef } from '@devxpro/mcp-gatekeeper-ui'
+import {
+  accountQuery,
+  api,
+  currentLang,
+  DEFAULT_TABS,
+  GatekeeperApp,
+  i18n,
+  isApiError,
+  makeQueryClient,
+  seg,
+  SKELETON_DELAY_MS,
+  Splash,
+  useAccount,
+  useLang,
+  useNow,
+  type Account,
+  type ConnectSlots,
+  type ConsentSlots,
+  type Me,
+  type PageHandle,
+  type TabDef,
+} from '@devxpro/mcp-gatekeeper-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ShieldHalf } from 'lucide-react'
 import { useCallback, useEffect, useMemo, type ComponentType } from 'react'
-import type { LoaderFunctionArgs, RouteObject } from 'react-router'
+import { replace, type LoaderFunctionArgs, type RouteObject } from 'react-router'
 import { ModuleTile } from '@/components/ui/tile'
 import { CardBadge, CardBodyEnd, CardBodyStart, CardEnd, CardNote, GroupTile } from '@/features/connect/bundle'
 import { InstallModule } from '@/features/connect/slots'
@@ -13,8 +34,8 @@ import { bundleResourceName, useBundleDescription, useBundleExtra } from '@/lib/
 import { readAppLinks } from '@/lib/applinks'
 import { openConfirms } from '@/lib/confirms'
 import { personColorOf } from '@/lib/people'
-import { docQuery, pageQuery, qk, tabDiscovery, useAlerts, useConfirms } from '@/lib/queries'
-import { hold, warm } from '@/lib/screen'
+import { docQuery, pageQuery, qk, tabDiscovery, tabDocKey, useAlerts, useConfirms } from '@/lib/queries'
+import { heldTooLong, hold, holdServices, ready, warm, warmAhead } from '@/lib/screen'
 import { isPersonal, serviceCards } from '@/lib/setup'
 import { needsAttention, serviceLook } from '@/lib/status'
 import { registerTabLabels, tabDefs } from '@/lib/tabs'
@@ -51,7 +72,17 @@ const queryClient = makeQueryClient()
 // bar, back and forward, a deep link.
 // The discovery (which rows have pages) is part of a list's first draw, so it is held for too.
 const holdDoc = ({ params }: LoaderFunctionArgs) => hold(queryClient, docQuery(params.id ?? '', currentLang()), tabDiscovery)
-const holdPage = ({ params }: LoaderFunctionArgs) => hold(queryClient, pageQuery(params.id ?? '', params.section ?? '', params.row ?? '', currentLang()), tabDiscovery)
+/** holdPage: a row that turns out gone sends the person to its list (`under`), read again, without its page on the way. */
+const holdPage =
+  (under: 'tab' | 'module') =>
+  async ({ params }: LoaderFunctionArgs) => {
+    const id = params.id ?? ''
+    const q = pageQuery(id, params.section ?? '', params.row ?? '', currentLang())
+    await hold(queryClient, q, tabDiscovery)
+    if (!isApiError(queryClient.getQueryState(q.queryKey)?.error, 'gone')) return null
+    void queryClient.invalidateQueries({ queryKey: tabDocKey(id, currentLang()), exact: true })
+    return replace(`/${under}/${seg(id)}`)
+  }
 
 const tabs: TabDef[] = [...DEFAULT_TABS, { id: 'admin', root: '/admin', icon: ShieldHalf, label: 'tab.admin', superadmin: true }]
 
@@ -64,8 +95,8 @@ const routes: RouteObject[] = [
   lazyPage('tab/:id/section/:section', { page: 'tab/section', depth: 1 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionTabPage, holdDoc),
   lazyPage('module/:id/section/:section', { page: 'module/section', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/ModuleTab')).ModuleSectionScreenPage, holdDoc),
   // A row's own page, under its module's screen.
-  lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage, holdPage),
-  lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage, holdPage),
+  lazyPage('tab/:id/:section/:row', { page: 'tab/row', depth: 1 }, async () => (await import('@/features/tabs/RowPage')).RowTabPage, holdPage('tab')),
+  lazyPage('module/:id/:section/:row', { page: 'module/row', tab: 'connect', depth: 2 }, async () => (await import('@/features/tabs/RowPage')).RowModulePage, holdPage('module')),
   lazyPage('account/notifications', { page: 'account/notifications', tab: 'account', depth: 1 }, async () => (await import('@/features/notify/NotifyPage')).NotifyPage),
   lazyPage('account/confirmations', { page: 'account/confirmations', tab: 'account', depth: 1 }, async () => (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage),
   // The tunnel card (FORKS.md Part T): a family owner's «Family internet» and the superadmin's «Hub tunnel».
@@ -99,6 +130,9 @@ export const connect: ConnectSlots = {
   // The card «All in one» (the one connector «Family Hub») after the services, from two services on; its connections
   // are named «Family Hub» wherever they are listed.
   useExtra: useBundleExtra,
+  // The page opens from what was read ahead, or after a hold of the old screen (loaders, below).
+  placeholderDelay: () => (heldTooLong() ? 0 : SKELETON_DELAY_MS),
+  placeholderIntroKey: 'connect.intro.bundle',
   resourceName: bundleResourceName,
   // A member cannot set a family's service up: the footnote says so instead of the usual hint. A personal setup is
   // everyone's own.
@@ -162,8 +196,28 @@ function useModuleTabs(): TabDef[] {
   useEffect(() => {
     for (const d of defs) warm(qc, d.root, lang)
   }, [defs, lang, qc])
+  // Once the first screen has settled: the code of the module screens and what the services page draws.
+  useEffect(() => {
+    const id = setTimeout(() => warmAhead(qc), AHEAD_MS)
+    return () => clearTimeout(id)
+  }, [qc])
   return defs
 }
+
+/** AHEAD_MS: how long after the frame is up the screens the person may open next are read ahead. */
+const AHEAD_MS = 400
+
+/** home is where "/" leads: the first tab of the bar, which the account names. */
+const home = (account: Account) => tabDefs((account as FHAccount).modules)[0]?.root ?? '/connect'
+
+/** prepare reads the screen the person lands on after a sign-in, while the sign-in page still waits. */
+const prepare = async (to: string) => {
+  const account = await queryClient.ensureQueryData(accountQuery)
+  await ready(queryClient, to === '/' ? home(account) : to, currentLang())
+}
+
+/** The services page is held for what its cards draw. */
+const loaders = { connect: () => holdServices(queryClient) }
 
 /** prefetch is the shell's intent slot (a tab hovered, pressed or focused): that screen's code and data are read ahead. */
 const prefetch = (to: string) => warm(queryClient, to, currentLang())
@@ -193,6 +247,9 @@ export function App() {
       setupDoneTo="/admin"
       usePersonColor={usePersonColor}
       prefetch={prefetch}
+      prepare={prepare}
+      home={home}
+      loaders={loaders}
       queryClient={queryClient}
       {...(appLinks && { appLinks })}
     />

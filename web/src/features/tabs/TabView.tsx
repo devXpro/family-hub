@@ -1,4 +1,4 @@
-import { cn, EmptyState, Section } from '@devxpro/mcp-gatekeeper-ui'
+import { cn, EmptyState, Section, Spinner } from '@devxpro/mcp-gatekeeper-ui'
 import { ChevronRight, Ellipsis, ExternalLink, Inbox } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +27,7 @@ import {
   type TabRow,
   type TabSection,
 } from '@/lib/tabs'
+import { LIT } from '@/lib/screen'
 import { usePhoneLayout } from '@/lib/tabui'
 import { AttentionCard, SearchField, SearchLink } from './parts'
 
@@ -51,6 +52,8 @@ export interface RowHandlers {
   onTap: (section: string, row: TabRow, action: TabAction) => void
   /** the route of a row's page, for a row that has one and a hub that serves pages; undefined: the row has no page here */
   pageTo?: (section: string, row: TabRow) => string | undefined
+  /** the form of one of the row's actions is on its way: its «…» spins, and a row that opens it on a tap stays lit */
+  isWaiting?: (section: string, row: TabRow) => boolean
 }
 
 export interface TabViewProps extends RowHandlers {
@@ -61,14 +64,17 @@ export interface TabViewProps extends RowHandlers {
   liveTo?: (session: string) => string | undefined
   /** the attention card's action when it is no live screen: run it like a document action */
   onAttention?: (action: TabAction) => void
+  /** the document's own action whose form is on its way: the attention card's button spins when it is its */
+  waitingAction?: string
 }
 
-export function TabView({ doc, sectionTo, liveTo, onAttention, ...handlers }: TabViewProps) {
+export function TabView({ doc, sectionTo, liveTo, onAttention, waitingAction, ...handlers }: TabViewProps) {
   const { t } = useTranslation()
   const attention = doc.attention && (
     <AttentionCard
       attention={doc.attention}
       to={doc.attention.action.live ? liveTo?.(doc.attention.action.live) : undefined}
+      waiting={waitingAction === doc.attention.action.id}
       onAction={() => doc.attention && onAttention?.(doc.attention.action)}
     />
   )
@@ -251,6 +257,7 @@ function TabRowView({
   onOpenUrl,
   onActions,
   onTap,
+  isWaiting,
 }: {
   section: string
   row: TabRow
@@ -259,6 +266,7 @@ function TabRowView({
 } & RowHandlers) {
   const { t } = useTranslation()
   const phone = usePhoneLayout()
+  const waiting = isWaiting?.(section, row) ?? false
   // Only an https URL with a host is ever offered; the hub checks it too, so anything else is just a row. A page wins over a URL.
   const link = !to && !!hostOf(row.url)
   const actions = row.actions ?? []
@@ -337,7 +345,7 @@ function TabRowView({
           {inner}
         </button>
       ) : tap ? (
-        <button type="button" onClick={() => onTap(section, row, tap)} className={classes}>
+        <button type="button" aria-busy={waiting || undefined} onClick={() => onTap(section, row, tap)} className={cn(classes, waiting && LIT)}>
           {inner}
         </button>
       ) : (
@@ -357,7 +365,7 @@ function TabRowView({
             tall && !floating && 'mt-[3.5px] self-start',
           )}
         >
-          <Ellipsis aria-hidden className="size-5" strokeWidth={2.4} />
+          {waiting ? <Spinner size="sm" className="text-current" /> : <Ellipsis aria-hidden className="size-5" strokeWidth={2.4} />}
         </button>
       )}
     </div>

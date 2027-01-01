@@ -19,7 +19,7 @@ import { copyWithToast, qrPath, usePhoneLayout } from '@/lib/tabui'
  * button on the tab's row margins (20) with the action's icon and label. It never speaks with the hub's voice: the glyph and the
  * words are the module's. A live action is a link to the hub's own viewer route; any other kind goes to `onAction`.
  */
-export function AttentionCard({ attention, to, onAction }: { attention: TabAttention; to?: string; onAction: () => void }) {
+export function AttentionCard({ attention, to, waiting, onAction }: { attention: TabAttention; to?: string; /** its form is on its way: the button spins */ waiting?: boolean; onAction: () => void }) {
   const { t } = useTranslation()
   const tone = attentionTone(attention)
   const icon = attention.action.icon && <TabSymbol name={attention.action.icon} className="size-5" strokeWidth={2.1} />
@@ -41,7 +41,7 @@ export function AttentionCard({ attention, to, onAction }: { attention: TabAtten
             {attention.action.title}
           </ButtonLink>
         ) : (
-          <Button variant="tinted" size="md" className="min-h-11 w-full" icon={icon} onClick={onAction}>
+          <Button variant="tinted" size="md" className="min-h-11 w-full" icon={icon} loading={waiting} onClick={onAction}>
             {attention.action.title}
           </Button>
         )}

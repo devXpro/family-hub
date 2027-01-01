@@ -35,7 +35,7 @@ export interface OpenForm {
   /** the action's own title, until the form's arrives */
   title: string
   opener: FormOpener
-  /** what was read before the sheet opened (lib/screen.ts openForm): the form, or its read on the way */
+  /** what was read before the sheet opened (lib/screen.ts openForm): the form, or why it could not be read */
   early?: EarlyForm
 }
 
@@ -53,11 +53,9 @@ export function FormSheet({ open, onClose, onDone, onGone }: FormSheetProps) {
   const lang = useLang()
   const shown = useSticky(open)
   const form = useForm(shown?.module ?? '', shown?.form, shown?.opener, lang, shown?.early)
-  // The page held the form's read up to 300 ms before the sheet opened: a placeholder now shows at once, and for 300 ms
-  // at least. The form's own title comes with its fields, in the same commit.
-  const showSkeleton = useSkeleton(!!open && form.isPending, 0)
-  // The form's own title comes with its fields, in one commit: while the card of bars stands in (a form that came after
-  // the 300 ms hold), the bar has the action's title.
+  // The screen read the form before the sheet opened (useFormOpening), so its title and its fields are its first frame,
+  // or the reason they are not there. A sheet opened without that read shows its placeholder at once, for 300 ms at least.
+  const showSkeleton = useSkeleton(!!open && form.isLoading, 0)
   const title = (!showSkeleton && form.data && label(form.data.title, lang)) || shown?.title || ''
   return (
     <ModalSheet open={!!open} onClose={onClose} title={title}>
@@ -88,9 +86,10 @@ function FormBody({
   onGone: () => void
 }) {
   const { t } = useTranslation()
+  const error = query.error ?? (query.data ? undefined : open.early?.error)
   // The module will not open the form now (422 form_refused, also on GET): its own sentence, and no form.
-  if (isApiError(query.error, 'form_refused')) return <ErrorState compact text={query.error.message} onRetry={() => void query.refetch()} />
-  if (query.error) return <ErrorState compact text={errorText(query.error, t)} onRetry={() => void query.refetch()} />
+  if (isApiError(error, 'form_refused')) return <ErrorState compact text={error.message} onRetry={() => void query.refetch()} />
+  if (error) return <ErrorState compact text={errorText(error, t)} onRetry={() => void query.refetch()} />
   if (!query.data || showSkeleton) {
     if (!showSkeleton) return null
     // The card of field-shaped bars, and the ✓ already in the bar, off until the fields are there.

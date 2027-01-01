@@ -30,7 +30,7 @@ import { PeopleBlock } from '@/components/ui/people'
 import { SectionTitle } from '@/components/ui/section-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, tabPageKey, useTabDiscovery, useTabPage } from '@/lib/queries'
-import { applyAnswer, heldTooLong, openForm, readFormEarly, samePerson, seedRow } from '@/lib/screen'
+import { applyAnswer, heldTooLong, readFormEarly, samePerson, seedRow } from '@/lib/screen'
 import {
   actionKind,
   badgeClass,
@@ -53,7 +53,8 @@ import {
 import type { FHAccount } from '@/lib/types'
 import { useOpenLive } from '@/features/live/useOpenLive'
 import { isLiveSession } from '@/lib/live'
-import { FormSheet, type OpenForm } from './FormSheet'
+import { FormSheet } from './FormSheet'
+import { useFormOpening } from './useFormOpening'
 import { copyWithToast, usePhoneLayout } from '@/lib/tabui'
 import { QrBlock, StepsBlock } from './parts'
 import { PageBodySkeleton, PageHeaderSkeleton } from '@/components/ui/skeletons'
@@ -97,7 +98,7 @@ function RowPageScreen() {
   // The row of the cached list: its header (title, subtitle, lead, badge) is drawn while the page is on its way.
   const seed = seedRow(qc, id, lang, section, row)
   const [asking, setAsking] = useState<{ action: TabAction }>()
-  const [form, setForm] = useState<OpenForm>()
+  const form = useFormOpening(id)
   const [opening, setOpening] = useState<string>()
   const [busy, setBusy] = useState(false)
   // The action that is running: its button shows the spinner; the others take no tap meanwhile, at full opacity.
@@ -194,16 +195,13 @@ function RowPageScreen() {
         return
     }
     if (action.form) {
-      // The sheet opens with its fields: the form is read first (at most 300 ms), the page stays meanwhile.
-      const form = action.form
-      const opener = { section, row, action: action.id }
-      void openForm(qc, id, form, opener, lang).then((early) => setForm({ module: id, form, title: action.title, opener, early }))
+      void form.open(action.form, action.title, { section, row, action: action.id })
     } else if (action.confirm) setAsking({ action })
     else void run(action)
   }
 
   const formDone = async (res: FormResult | undefined) => {
-    setForm(undefined)
+    form.close()
     await settle(res)
   }
 
@@ -227,9 +225,16 @@ function RowPageScreen() {
             disabled={busy}
             onPointerDown={() => pressed(edit)}
             onClick={() => choose(edit)}
-            className="h-11 rounded-full bg-surface-1 px-4 text-label type-body hover:opacity-75"
+            aria-busy={form.waiting?.action === edit.id || undefined}
+            className="relative h-11 rounded-full bg-surface-1 px-4 text-label type-body hover:opacity-75"
           >
-            {edit.title || t('tabpage.edit')}
+            {/* While its form is on its way the button spins in its own size. */}
+            <span className={cn(form.waiting?.action === edit.id && 'invisible')}>{edit.title || t('tabpage.edit')}</span>
+            {form.waiting?.action === edit.id && (
+              <span className="absolute inset-0 grid place-items-center">
+                <Spinner size="sm" className="text-current" />
+              </span>
+            )}
           </button>
         )
       }
@@ -252,16 +257,16 @@ function RowPageScreen() {
       ) : (
         <div aria-busy={busy}>
           <PageHeader page={p} rowId={row} />
-          <Actions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} onPress={pressed} />
+          <Actions actions={p.actions ?? []} busy={busy} running={running ?? form.waiting?.action} onChoose={choose} onPress={pressed} />
           {knownBlocks(p.blocks).map((b, i) => (
             <Section key={i} id={`page-block-${i}`} className="mt-6" header={b.title && <SectionTitle>{b.title}</SectionTitle>} label={b.title ? undefined : t('tabpage.section')}>
               <Block block={b} />
             </Section>
           ))}
-          <DestructiveActions actions={p.actions ?? []} busy={busy} running={running} onChoose={choose} onPress={pressed} />
+          <DestructiveActions actions={p.actions ?? []} busy={busy} running={running ?? form.waiting?.action} onChoose={choose} onPress={pressed} />
         </div>
       )}
-      <FormSheet open={form} onClose={() => setForm(undefined)} onDone={(res) => void formDone(res)} onGone={() => void reload()} />
+      <FormSheet open={form.form} onClose={form.close} onDone={(res) => void formDone(res)} onGone={() => void reload()} />
       <ActionSheet
         open={!!asking}
         title={asking?.action.confirm ?? ''}

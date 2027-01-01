@@ -57,29 +57,67 @@ export function useModuleStatus(id: string, enabled = true) {
   return useQuery({ queryKey: qk.status(id), queryFn: () => api.get<ModuleStatus>(`/account/modules/${seg(id)}/status`), enabled })
 }
 
-/** useModuleIcons is the hash of every module icon whose tile the viewer sees, by module id (one query for every tile). */
+/** The short content hash of GET /api/account/icons, which the icon's URL carries. */
+const ICON_HASH = /^[0-9a-f]{16}$/
+/** ICONS_MS: the longest the list of icons waits for its pictures; the late ones then show when they come. */
+const ICONS_MS = 4_000
+
+/** iconUrl is the address of a module's icon; undefined for a hash of another shape. Its hash is in it, so the browser keeps the picture. */
+export const iconUrl = (id: string, hash: string | undefined) => (hash && ICON_HASH.test(hash) ? `/api/account/icons/${seg(id)}?v=${hash}` : undefined)
+
+/** The pictures loaded so far, kept decoded: a tile drawn later has its picture in its first frame. */
+const pictures = new Map<string, HTMLImageElement>()
+
+/** loadPicture ends when the picture at url can be drawn at once, or cannot be had (its tile falls back to the letter block). */
+async function loadPicture(url: string) {
+  if (pictures.has(url)) return
+  const img = new Image()
+  pictures.set(url, img)
+  img.src = url
+  // jsdom has no decode().
+  await img.decode?.().catch(() => undefined)
+}
+
+/**
+ * iconsQuery is the hash of every module icon whose tile the viewer sees, by module id, once their pictures are there:
+ * the tiles of a screen show them together, never one by one.
+ */
+export const iconsQuery = {
+  queryKey: qk.icons,
+  queryFn: async () => {
+    const icons = (await api.get<Record<string, string> | null>('/account/icons')) ?? {}
+    const urls = Object.entries(icons).flatMap(([id, hash]) => iconUrl(id, hash) ?? [])
+    await Promise.race([Promise.all(urls.map(loadPicture)), new Promise((r) => setTimeout(r, ICONS_MS))])
+    return icons
+  },
+  staleTime: 60_000,
+}
+
+/** useModuleIcons is iconsQuery: one query for every tile. */
 export function useModuleIcons() {
-  return useQuery({
-    queryKey: qk.icons,
-    queryFn: async () => (await api.get<Record<string, string> | null>('/account/icons')) ?? {},
-    staleTime: 60_000,
-  })
+  return useQuery(iconsQuery)
 }
 
 /**
  * useBundle is the person's card of the one connector (GET /api/account/bundle). Only the services page asks for it
- * (`fetch`, from lib/bundle.ts's useBundleExtra): the server asks each service whether it is set up, so nothing else
- * does. Without `fetch` it follows the cache. A hub without the bundle answers 404 (an error, and no card, with no
- * second try before the next visit).
+ * (`fetch`, from lib/bundle.ts's useBundleExtra, and lib/screen.ts ahead of it): the server asks each service whether it
+ * is set up, so nothing else does. Without `fetch` it follows the cache. A hub without the bundle answers 404 (an error,
+ * and no card, with no second try before the next visit).
  */
 export function useBundle({ fetch = false }: { fetch?: boolean } = {}) {
-  return useQuery({ queryKey: qk.bundle, queryFn: fetchBundle, enabled: fetch, staleTime: 0, retry: false })
+  return useQuery({ ...bundleQuery, enabled: fetch })
 }
 
-/** fetchBundle reads the person's card (the server asks each service whether it is set up, so only the services page does). */
+/** fetchBundle reads the person's card (the server asks each service whether it is set up). */
 export function fetchBundle() {
   return api.get<AccountBundle>('/account/bundle')
 }
+
+/**
+ * bundleQuery is the card as the services page reads it: on every visit, ahead of it (the route's loader, and once after
+ * the sign-in), and its answer, a refusal too, is the one that visit shows.
+ */
+export const bundleQuery = { queryKey: qk.bundle, queryFn: fetchBundle, staleTime: 5_000, retry: false, retryOnMount: false }
 
 export function useAdminModules() {
   return useQuery({ queryKey: qk.adminModules, queryFn: async () => (await api.get<AdminModule[] | null>('/admin/modules')) ?? [] })
@@ -302,15 +340,15 @@ export function formQuery(id: string, form: string, opener: FormOpener, lang: st
 /**
  * useForm is the form on screen. Nothing is kept once it closes, and it is not read again behind the person's back
  * (on focus, reconnecting or a remount): a new key must not arrive while they type, only when the form asks for one.
- * `early` is what lib/screen.ts openForm held for: the form itself, or the read on its way for the first read, so nothing is read twice.
+ * `early` is what lib/screen.ts openForm read before the sheet opened: the form, or why it could not be read.
  */
 export function useForm(id: string, form: string | undefined, opener: FormOpener | undefined, lang: string, early?: EarlyForm) {
   const q = formQuery(id, form ?? '', opener ?? { section: '', row: '', action: '' }, lang)
   return useQuery({
     ...q,
-    queryFn: () => early?.take() ?? q.queryFn(),
     initialData: early?.data,
-    enabled: !!form && !!opener,
+    // A read that failed before the sheet opened is what the sheet shows; the person reads again with «Retry».
+    enabled: !!form && !!opener && early?.error === undefined,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,

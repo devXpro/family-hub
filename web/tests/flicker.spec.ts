@@ -5,8 +5,11 @@
 // - no layout shift at all (also none within 500 ms of the tap, which CLS itself ignores);
 // - no skeleton that lives less than 300 ms;
 // - no title, nav-bar or tab-bar text that changes after it first showed, and no control that appears after the content;
-// - no button dimmed while an action runs, and no skeleton in a form sheet that opened in time.
-// The same runs on the slow mock (`?slow=1`, answers in about 1.2 s), where the skeleton path is taken.
+// - no button dimmed while an action runs; a form's sheet opens with its own title, its fields and its final height;
+// - no empty frame between two screens (after the sign-in too), and the tab bar never leaves its place;
+// - the icons of a screen's tiles all come in one frame.
+// The same runs on the slow mock (`?slow=1`, answers in about 1.2 s), where the skeleton path is taken. The browser is a
+// phone's (isMobile): its viewport follows a document that gets wider, which a desktop window does not show.
 import { expect, test, type Page } from '@playwright/test'
 import { open } from './helpers'
 
@@ -19,6 +22,15 @@ interface Frame {
   sk: number
   ctl: number
   len: number
+  /** tiles that wait for their icon, and pictures drawn */
+  wait: number
+  pics: number
+  /** the tab bar's distance from the bottom of the viewport */
+  bar: number
+  /** the open sheet: its title and its height */
+  dlg: string
+  /** spinners in the page's header or content */
+  spin: number
   struct: string
 }
 
@@ -39,6 +51,8 @@ async function startSampler(page: Page) {
       const m = [...document.querySelectorAll('main')]
       const last = m[m.length - 1]
       const navs = [...document.querySelectorAll('nav')]
+      const bar = navs.map((n) => n.getBoundingClientRect()).find((r) => r.height > 0 && r.width > 0)
+      const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].pop()
       const f = {
         t: performance.now(),
         path: location.pathname,
@@ -48,9 +62,14 @@ async function startSampler(page: Page) {
         sk: document.querySelectorAll('.fh-skeleton').length,
         ctl: last ? last.querySelectorAll('button,a[href],input,textarea').length : 0,
         len: last?.textContent?.length ?? 0,
+        wait: document.querySelectorAll('main [data-tile="loading"]').length,
+        pics: [...document.querySelectorAll<HTMLImageElement>('main img')].filter((i) => i.complete && i.naturalWidth > 0).length,
+        bar: bar ? Math.round(bar.bottom - window.innerHeight) : 0,
+        dlg: dialog ? `${dialog.querySelector('h1,h2')?.textContent?.trim() ?? ''}|${dialog.offsetHeight}` : '',
+        spin: document.querySelectorAll('header .fh-spinner, main .fh-spinner').length,
         struct: '',
       }
-      f.struct = `${m.length}|${f.path}|${f.h1}|${f.hdr}|${f.tabs}|${f.sk}|${f.ctl}|${f.len}`
+      f.struct = [m.length, f.path, f.h1, f.hdr, f.tabs, f.sk, f.ctl, f.len, f.wait, f.pics, f.bar, f.dlg, f.spin].join('|')
       const p = w.__f[w.__f.length - 1]
       if (!p || p.struct !== f.struct) w.__f.push(f)
       requestAnimationFrame(loop)
@@ -82,6 +101,9 @@ async function record(page: Page, act: () => Promise<unknown>, settleMs: number)
 
 const shiftOf = (r: Recording) => r.shifts.reduce((a, s) => a + s.v, 0)
 
+/** empty is a frame with nothing of a screen on it: no content and no placeholder. */
+const empty = (f: Frame) => f.len === 0 && f.sk === 0
+
 /** expectWhole checks the screen at `path` (the frames once the URL is there): drawn once, whole. */
 function expectWhole(r: Recording, path: string, { stable = true }: { stable?: boolean } = {}) {
   expect(shiftOf(r), 'a layout shift after the tap').toBe(0)
@@ -103,8 +125,17 @@ function expectWhole(r: Recording, path: string, { stable = true }: { stable?: b
   }
   const content = screen.filter((f) => f.sk === 0 && f.len > 0)
   expect(content.length, `no content on ${path}`).toBeGreaterThan(0)
-  // The tab bar never changes once drawn.
-  for (const f of screen.filter((x) => x.tabs)) expect(f.tabs, 'the tab bar changed after it was drawn').toBe(screen.find((x) => x.tabs)?.tabs)
+  // The tab bar never changes once drawn, and never leaves the bottom of the screen.
+  for (const f of screen.filter((x) => x.tabs)) {
+    expect(f.tabs, 'the tab bar changed after it was drawn').toBe(screen.find((x) => x.tabs)?.tabs)
+    expect(f.bar, 'the tab bar left its place').toBe(0)
+  }
+  // Nothing empty once something of the screen was drawn.
+  const drawn = screen.findIndex((f) => !empty(f))
+  expect(screen.slice(drawn).some(empty), 'an empty frame after the screen was drawn').toBe(false)
+  // The tiles' icons: there from the start, or all of them in one frame.
+  const icons = [...new Set(content.map((f) => `${f.wait} waiting, ${f.pics} drawn`))]
+  expect(icons.length, `icons one by one: ${icons.join(' → ')}`).toBeLessThanOrEqual(content[0].wait > 0 ? 2 : 1)
   if (!stable) return
   // Once the content is there, its title, its nav bar and its controls never change again.
   for (const f of content) {
@@ -134,6 +165,9 @@ const minOpacity = (page: Page, ms: number) =>
     ms,
   )
 
+// Each test has a browser context of its own, so they can share the workers.
+test.describe.configure({ mode: 'parallel' })
+
 const P = 'tabs-polish'
 const ROW = '/tab/chores/logins/login-mail'
 
@@ -143,7 +177,7 @@ for (const speed of ['fast', 'slow'] as const) {
   const settle = speed === 'slow' ? 3500 : 1500
 
   test.describe(`whole screens (${speed})`, () => {
-    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, colorScheme: 'dark' })
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' })
 
     /** list opens the module tab of the scenario and waits until it is drawn. */
     async function list(page: Page, scenario = P) {
@@ -218,6 +252,22 @@ for (const speed of ['fast', 'slow'] as const) {
       expectWhole(await record(page, () => visibleClick(page, 'a[href="/connect"]'), settle * 2), '/connect', { stable: false })
     })
 
+    test('Services tapped at once, before anything of it was read, is whole too', async ({ page }) => {
+      await open(page, '/tab/chores', P, slow)
+      await expect(page.getByRole('heading', { level: 1, name: 'Reminders' })).toBeVisible()
+      expectWhole(await record(page, () => visibleClick(page, 'a[href="/connect"]'), settle * 2), '/connect', { stable: false })
+    })
+
+    test('a module that is not in the tab bar opens whole from Services, and the bar stays', async ({ page }) => {
+      await open(page, '/connect', 'tabs-unpinned', slow)
+      await expect(page.getByRole('heading', { level: 1, name: 'Services' })).toBeVisible()
+      await page.waitForTimeout(settle)
+      await page.locator('[data-resource="chores"] button[aria-expanded]').first().click()
+      await expect(page.locator('a[href="/module/chores"]').first()).toBeVisible()
+      await page.waitForTimeout(700)
+      expectWhole(await record(page, () => visibleClick(page, 'a[href="/module/chores"]'), settle), '/module/chores')
+    })
+
     test('the form sheet opens with its fields', async ({ page }) => {
       await list(page)
       await visibleClick(page, `a[href="${ROW}"]`)
@@ -226,9 +276,37 @@ for (const speed of ['fast', 'slow'] as const) {
       await page.waitForTimeout(settle)
       const r = await record(page, () => edit.click(), settle)
       expect(shiftOf(r), 'a layout shift after the tap').toBe(0)
-      const withSheet = r.frames.filter((f) => f.sk > 0)
-      if (speed === 'fast') expect(withSheet.length, 'the sheet showed a skeleton').toBe(0)
+      // The page waits for the form, its button spinning when that takes long; the sheet comes whole.
+      expect(r.frames.some((f) => f.sk > 0), 'a skeleton for the form').toBe(false)
+      expect([...new Set(r.frames.filter((f) => f.dlg).map((f) => f.dlg))], 'the sheet changed its title or its height').toHaveLength(1)
+      if (speed === 'slow') expect(r.frames.some((f) => !f.dlg && f.spin > 0), 'nothing said the form is on its way').toBe(true)
       await expect(page.getByRole('dialog')).toBeVisible()
+    })
+
+    test('a form from the list’s own «+» opens whole', async ({ page }) => {
+      await list(page)
+      const add = page.locator('main button[aria-label]').locator('visible=true').first()
+      await expect(add).toBeVisible()
+      const r = await record(page, () => add.click(), settle)
+      expect(shiftOf(r), 'a layout shift after the tap').toBe(0)
+      expect(r.frames.some((f) => f.sk > 0), 'a skeleton for the form').toBe(false)
+      expect([...new Set(r.frames.filter((f) => f.dlg).map((f) => f.dlg))], 'the sheet changed its title or its height').toHaveLength(1)
+    })
+
+    test('a link to a row that is gone leads to its list, with no page on the way', async ({ page }) => {
+      await list(page)
+      const r = await record(
+        page,
+        () =>
+          page.evaluate(() => {
+            history.pushState(null, '', '/tab/chores/logins/nobody')
+            dispatchEvent(new PopStateEvent('popstate'))
+          }),
+        settle,
+      )
+      expect(r.frames[r.frames.length - 1].path).toBe('/tab/chores')
+      expect(r.frames.some(empty), 'an empty frame').toBe(false)
+      if (speed === 'fast') expect(r.frames.some((f) => f.sk > 0), 'a skeleton of the page that is gone').toBe(false)
     })
 
     test("an action keeps the page's buttons as they are", async ({ page }) => {
@@ -272,6 +350,22 @@ for (const speed of ['fast', 'slow'] as const) {
       const landed = r.frames[r.frames.length - 1].path
       expect(landed).not.toBe('/login')
       expectWhole(r, landed, { stable: false })
+      // The sign-in page stays, its button waiting, until the next screen is there.
+      expect(r.frames.some(empty), 'an empty frame after the sign-in').toBe(false)
+      expect(r.frames.some((f) => f.sk > 0), 'a skeleton after the sign-in').toBe(false)
+    })
+
+    test('after the sign-in a module tab is whole', async ({ page }) => {
+      await list(page)
+      await page.evaluate(() => fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Family-Hub': '1', 'Content-Type': 'application/json' }, body: '{}' }))
+      await page.goto('/login')
+      const sign = page.getByRole('button', { name: 'Sign in' })
+      await expect(sign).toBeVisible()
+      await page.waitForTimeout(settle)
+      const r = await record(page, () => sign.click(), settle * 3)
+      expectWhole(r, '/tab/chores')
+      expect(r.frames.some(empty), 'an empty frame after the sign-in').toBe(false)
+      expect(r.frames.some((f) => f.sk > 0), 'a skeleton after the sign-in').toBe(false)
     })
   })
 }

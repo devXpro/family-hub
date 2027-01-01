@@ -38,11 +38,13 @@ the new one, never a list that fills in, a button that comes late or a row that 
 
 ### Changed
 
-- **The web app opens every screen whole** (MCP Gatekeeper v0.14.0). A tap keeps the old screen until the new one's data
-  is there, at most 300 ms; past it the new screen opens with a placeholder of its own shape, still bars that show only
-  after 150 ms and then stay at least 300 ms. The pages of the rows on screen are read ahead in one batch, so most taps
-  open at once. An action changes the list and the page in one step, and only the pressed button shows a spinner; a form
-  opens with its fields. A refresh never moves what is on screen.
+- **The web app opens every screen whole** (MCP Gatekeeper v0.14.1; [docs/DESIGN.md, "Screen = one
+  frame"](docs/DESIGN.md#41-screen--one-frame)). A tap keeps the old screen, the pressed row lit, until the new one's
+  data is there, at most 300 ms; past it the new screen opens with a placeholder of its own shape, still bars that show
+  only after 150 ms and then stay at least 300 ms. The pages of the rows on screen are read ahead in one batch, so most
+  taps open at once. The sign-in page stays until the first screen can be drawn, the services page comes with all its
+  cards and icons, and a form's window opens with its own title and fields. An action changes the list and the page in
+  one step, and only the pressed button shows a spinner. A refresh never moves what is on screen.
 - **The contract says what a page read means** ([docs/CONTRACT.md, "Row pages"](docs/CONTRACT.md#row-pages)): the apps
   read pages ahead of any tap, so `GET /hub/v1/tab/page` must change nothing, in the module or outside it, and does not
   mean that the person opened the row.

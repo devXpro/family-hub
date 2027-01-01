@@ -14,6 +14,7 @@ import {
   Section,
   Sheet,
   Skeleton,
+  Spinner,
   SKELETON_DELAY_MS,
   toast,
   useAccount,
@@ -28,7 +29,7 @@ import { Navigate, useParams, useSearchParams } from 'react-router'
 import { InlineTitle, PageTitle } from '@/components/ui/page-title'
 import type { FormResult } from '@/lib/forms'
 import { qk, useModuleTab, useTabDiscovery } from '@/lib/queries'
-import { applyAnswer, heldTooLong, openForm, prefetchPages, samePerson, visibleRows } from '@/lib/screen'
+import { applyAnswer, heldTooLong, prefetchPages, samePerson, visibleRows } from '@/lib/screen'
 import {
   actionKind,
   hasAnyPage,
@@ -55,7 +56,8 @@ import { copyWithToast } from '@/lib/tabui'
 import { useOpenLive } from '@/features/live/useOpenLive'
 import { isLiveSession } from '@/lib/live'
 import { TabSkeleton } from '@/components/ui/skeletons'
-import { FormSheet, type OpenForm } from './FormSheet'
+import { FormSheet } from './FormSheet'
+import { useFormOpening } from './useFormOpening'
 import { SectionView, TabView } from './TabView'
 
 // A module's tab (/tab/:id, DESIGN.md §8.9): the document the module writes for the person, in the language they read,
@@ -121,7 +123,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   // The link that waits for the person's yes: a row's `url`, or an action's that is not the module's own public file (R9).
   const [opening, setOpening] = useState<string>()
   const [busy, setBusy] = useState(false)
-  const [form, setForm] = useState<OpenForm>()
+  const form = useFormOpening(id)
   const [params] = useSearchParams()
   const openLive = useOpenLive(mod ?? { id })
   const label = tab ? tabLabel(tab, lang) : ''
@@ -195,18 +197,15 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     }
     // A form is its own question (the contract allows no `confirm` with it): the sheet opens, nothing is posted here.
     if (pick.action.form) {
-      // The sheet opens with its fields: the form is read first (at most 300 ms), the screen stays meanwhile.
-      const form = pick.action.form
-      const opener = { section: pick.section, row: pick.row, action: pick.action.id }
-      void openForm(qc, id, form, opener, lang).then((early) => setForm({ module: id, form, title: pick.action.title, opener, early }))
+      void form.open(pick.action.form, pick.action.title, { section: pick.section, row: pick.row, action: pick.action.id })
     } else if (pick.action.confirm) setAsking(pick)
     else void run(pick)
   }
 
   /** A form the module took: its answer is handled like an action's (the new document, else read the tab again). */
   const formDone = async (res: FormResult | undefined) => {
-    const opener = form?.opener ?? { section: '', row: '' }
-    setForm(undefined)
+    const opener = form.form?.opener ?? { section: '', row: '' }
+    form.close()
     applyAnswer(qc, id, lang, opener, res)
     if (!res?.document) await qc.invalidateQueries({ queryKey: key })
     done(res)
@@ -244,7 +243,11 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     onActions: (sectionId: string, row: TabRow) => setMenu({ section: sectionId, row }),
     onTap: (sectionId: string, row: TabRow, action: TabAction) => choose({ section: sectionId, row: row.id, action }),
     pageTo,
+    isWaiting: (sectionId: string, row: TabRow) => form.waiting?.section === sectionId && form.waiting.row === row.id,
   }
+  /** The document's own control whose form is on its way spins in its place. */
+  const own = form.waiting?.row === '' ? form.waiting.action : undefined
+  const spins = (a: TabAction) => own === a.id
   const content = err && !doc.data ? (
     <ErrorState text={errorText(err, t)} onRetry={() => void doc.refetch()} />
   ) : !shownDoc ? (
@@ -253,7 +256,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
     <div aria-busy={busy}>{sectionDoc ? (
         <SectionView s={sectionDoc} focusSearch={params.has('search')} {...handlers} />
       ) : (
-        <TabView doc={shownDoc} sectionTo={sectionTo} liveTo={(session) => livePath(id, session)} onAttention={(action) => choose({ section: '', row: '', action })} {...handlers} />
+        <TabView doc={shownDoc} sectionTo={sectionTo} liveTo={(session) => livePath(id, session)} onAttention={(action) => choose({ section: '', row: '', action })} waitingAction={own} {...handlers} />
       )}</div>
   )
   const menuItems = menuActions(menu?.row.actions)
@@ -306,7 +309,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
                       onClick={() => choose({ section: '', row: '', action: a })}
                       className="inline-grid size-11 place-items-center rounded-full bg-surface-2 text-label hover:opacity-80"
                     >
-                      <Icon aria-hidden className="size-[22px]" strokeWidth={2.2} />
+                      {spins(a) ? <Spinner size="sm" className="text-current" /> : <Icon aria-hidden className="size-[22px]" strokeWidth={2.2} />}
                     </button>
                   )
                 })}
@@ -320,6 +323,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
                 <Button
                   key={a.id}
                   variant={a.style === 'destructive' ? 'destructive' : 'tinted'}
+                  loading={spins(a)}
                   disabled={busy}
                   className="disabled:opacity-100"
                   onClick={() => choose({ section: '', row: '', action: a })}
@@ -341,7 +345,7 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
           {menuRows(menuItems.destructive)}
         </Section>
       </Sheet>
-      <FormSheet open={form} onClose={() => setForm(undefined)} onDone={(res) => void formDone(res)} onGone={() => void qc.invalidateQueries({ queryKey: key })} />
+      <FormSheet open={form.form} onClose={form.close} onDone={(res) => void formDone(res)} onGone={() => void qc.invalidateQueries({ queryKey: key })} />
       <ActionSheet
         open={!!asking}
         title={asking?.action.confirm ?? ''}

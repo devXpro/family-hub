@@ -1,18 +1,23 @@
 // «Screen = one frame» for the module screens (SPEC.md): the person sees the old screen or the new one, whole.
 // - hold(): a route's loader keeps the old screen until the new one's data is in the cache, at most HOLD_MS;
 // - warm(): on a press (and on a tab's hover or focus) the screen's code and data are loaded ahead; warmCode() is its
-//   code alone;
+//   code alone; ready() is both as a promise (after a sign-in);
+// - holdServices(), warmServices(): the same for the services page, which draws several answers;
+// - openForm(): a form's sheet opens once its fields are there;
 // - prefetchPages(): right after a list, the pages of its visible rows come in one batch read (SPEC-API §2);
 // - applyAnswer(): an action's or a form's answer carries the new list and the row's new page (SPEC-API §3), so a tap
 //   is one request and one change on screen;
 // - seedRow(): a row's page draws its header from the list's row while its body is on the way.
 
-import { api, seg } from '@devxpro/mcp-gatekeeper-ui'
+import { accountQuery, api, connectionsQuery, seg } from '@devxpro/mcp-gatekeeper-ui'
 import type { QueryClient } from '@tanstack/react-query'
-import { docQuery, PAGE_FRESH_MS, pageQuery, qk, tabDiscovery, tabDocKey, tabPageKey } from './queries'
+import { bundleQuery, docQuery, iconsQuery, PAGE_FRESH_MS, pageQuery, qk, tabDiscovery, tabDocKey, tabPageKey } from './queries'
 import { formsPath, type FormDef, type FormOpener } from './forms'
 import { revOfCopy, store } from './revs'
 import { previewOf, sectionsOf, type TabActionResult, type TabDocument, type TabPage, type TabPagesEntry, type TabRow } from './tabs'
+
+/** LIT is a pressed row's fill, kept while what the press opens is on its way. */
+export const LIT = 'bg-[var(--row-pressed)]'
 
 /** HOLD_MS: the longest the old screen stays after a tap; then the new one opens with its skeleton. */
 export const HOLD_MS = 300
@@ -61,6 +66,9 @@ type Target = { kind: 'doc'; id: string } | { kind: 'page'; id: string; section:
 const ROW = /^\/(?:tab|module)\/([^/]+)\/(?!section\/)([^/]+)\/([^/?#]+)$/
 const DOC = /^\/(?:tab|module)\/([^/?#]+)(?:\/section\/[^/?#]+)?$/
 
+/** isServices is true for the services page's path. */
+const isServices = (to: string) => to.split(/[?#]/)[0] === '/connect'
+
 /** targetOf reads which module screen a path opens (undefined: not one). */
 export function targetOf(to: string): Target | undefined {
   const path = to.split(/[?#]/)[0]
@@ -73,14 +81,45 @@ export function targetOf(to: string): Target | undefined {
   return doc ? { kind: 'doc', id: decodeURIComponent(doc[1]) } : undefined
 }
 
+/** The code of a module's screens. */
+const pageCode = () => import('@/features/tabs/RowPage')
+const docCode = () => import('@/features/tabs/ModuleTab')
+
 /**
  * warmCode loads the code of the screen at `to`, and reads nothing: for the pointer over a row or the keyboard on it.
  * Moving over a list must not spend the person's read limit, which all their devices share.
  */
 export function warmCode(to: string) {
   const t = targetOf(to)
-  if (!t) return
-  void (t.kind === 'page' ? import('@/features/tabs/RowPage') : import('@/features/tabs/ModuleTab'))
+  if (t) void (t.kind === 'page' ? pageCode() : docCode())
+}
+
+/** What the services page draws besides the account: who is connected, the card «All in one», the tiles' icons. */
+const SERVICES = [connectionsQuery, bundleQuery, iconsQuery] as const
+
+/** holdServices keeps the old screen until the services page can be drawn whole, as hold(). */
+export const holdServices = (qc: QueryClient) => hold(qc, ...(SERVICES as unknown as Query[]))
+
+/** warmServices reads the services page ahead (what was read a moment ago is not read again). */
+export function warmServices(qc: QueryClient) {
+  for (const q of SERVICES as unknown as Query[]) void qc.prefetchQuery(q)
+}
+
+/** warmAhead is for a quiet moment after the first screen: the code of every module screen, and the services page. */
+export function warmAhead(qc: QueryClient) {
+  void pageCode()
+  void docCode()
+  warmServices(qc)
+}
+
+/** ready ends when the screen at `to` can be drawn whole: its code and its data are here, or cannot be had. */
+export async function ready(qc: QueryClient, to: string, lang: string): Promise<void> {
+  const t = targetOf(to)
+  const reads: Query[] = [accountQuery as unknown as Query]
+  if (t?.kind === 'page') reads.push(pageQuery(t.id, t.section, t.row, lang) as unknown as Query, tabDiscovery as unknown as Query)
+  if (t?.kind === 'doc') reads.push(docQuery(t.id, lang) as unknown as Query, tabDiscovery as unknown as Query)
+  if (isServices(to)) reads.push(...(SERVICES as unknown as Query[]))
+  await Promise.allSettled([t && (t.kind === 'page' ? pageCode() : docCode()), ...reads.map((q) => qc.ensureQueryData(q))])
 }
 
 /**
@@ -88,6 +127,7 @@ export function warmCode(to: string) {
  * read again). For a press that starts, and for the few tabs of the bar also on hover and focus.
  */
 export function warm(qc: QueryClient, to: string, lang: string) {
+  if (isServices(to)) warmServices(qc)
   const t = targetOf(to)
   if (!t) return
   warmCode(to)
@@ -127,37 +167,26 @@ export function readFormEarly(qc: QueryClient, id: string, form: string, opener:
   }, EARLY_MS)
 }
 
-/** EarlyForm is what openForm hands the sheet: the form itself when it came in time, else the read still on its way. */
+/** EarlyForm is what was read before the sheet opened: the form, or why it could not be read. */
 export interface EarlyForm {
   data?: FormDef
-  /** the read on its way, for the sheet's first read only (undefined after) */
-  take: () => Promise<FormDef> | undefined
+  error?: unknown
 }
 
 /**
- * openForm is the read of a form about to open: the one a press started (if recent), else a new one. It waits for it at
- * most HOLD_MS (the screen stays meanwhile): the sheet then opens with its fields and its ✓ from its first frame, and
- * nothing is read twice.
+ * openForm is the read of a form about to open: the one a press started (if recent), else a new one. It ends with the
+ * form or the failure, so the sheet opens whole either way: with its own title and fields, or with the reason and
+ * «Retry». Meanwhile the screen stays, and the pressed control spins (features/tabs/useFormOpening.ts).
  */
 export async function openForm(qc: QueryClient, id: string, form: string, opener: FormOpener, lang: string): Promise<EarlyForm> {
   const key = earlyKey(qc, id, form, opener, lang)
   readFormEarly(qc, id, form, opener, lang)
   const read = early.get(key)?.read
   early.delete(key)
-  let data: FormDef | undefined
-  if (read) {
-    const got = await Promise.race([read.then((d) => d, () => 'failed' as const), sleep(HOLD_MS)])
-    if (got === 'late') heldTooLongAt = performance.now()
-    else if (got !== 'failed') data = got
-  }
-  let once = data ? undefined : read
-  return {
-    data,
-    take: () => {
-      const r = once
-      once = undefined
-      return r
-    },
+  try {
+    return { data: await read }
+  } catch (error) {
+    return { error }
   }
 }
 
