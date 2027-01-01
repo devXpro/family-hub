@@ -103,7 +103,7 @@ FakeHub's school diary into a people-and-pages sample (a "+" icon button opens a
 its "Edit" form; `-fakeTabLog <path>` also writes each form's values as sent to `<path>.values`
 (`PeoplePagesUITests`).
 
-**A screen in one frame** («Screen = one frame», hub v1.24.0's discovery `tab_etag`, `tab_pages_batch`,
+**A screen in one frame** («Screen = one frame», hub v1.25.0's discovery `tab_etag`, `tab_pages_batch`,
 `tab_action_page`; each part falls back to the older flow on a hub without its key). The person sees the old screen
 or the new one, whole. A placeholder shows only after 150 ms and then stays at least 300 ms (`LoadingGate`,
 `ScreenTiming`); the placeholders are the skeletons of the owner's pick (`Skeletons.swift`: still bars on the screen's

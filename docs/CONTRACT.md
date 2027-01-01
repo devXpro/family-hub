@@ -1958,7 +1958,7 @@ A row with `page: true` has a page of its own: a tap opens it (on the iPhone a p
 ```
 - Actions on a page post through `POST /hub/v1/tab/action` with the page's `section` and `row` and the action's `id`
   (or open their `form` with them); the result's `document` refreshes the list, and the app then reads the page again
-  (or goes back if it answers `gone`); a hub since v1.24.0 attaches the page to the answer itself
+  (or goes back if it answers `gone`); a hub since v1.25.0 attaches the page to the answer itself
   ([revisions](#revisions)).
 
 The hub checks the page with `contract.ParseTabPage` (`contract.ValidTabPage` for a value you decoded yourself, then
@@ -2050,7 +2050,7 @@ the file types their `tint`.
 ### Revisions
 
 The hub's apps draw a screen whole, once: a document that did not change is never sent or drawn again. For that the
-hub, not the module, versions every tab document, row page and form it answers (since v1.24.0). A module needs only
+hub, not the module, versions every tab document, row page and form it answers (since v1.25.0). A module needs only
 one thing: **two reads with no change between them answer the same bytes.** No fresh salt, nonce or token per read; a
 link with an expiry is deterministic per expiry bucket; a GET has no side effect that changes its answer. The
 conformance suite reads the tab, and the page of its first page row, twice in a row and fails when they differ (a third

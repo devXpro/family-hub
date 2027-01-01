@@ -112,7 +112,7 @@ public struct DiscoveryDocument: Sendable, Hashable, Codable {
     /// tab's `live` action and `TabActionResult.live` open the native viewer. A missing key is false: the app opens the
     /// module's tab instead.
     public var live: Bool
-    /// «Screen = one frame» (hub v1.24.0; a missing key is false, and the app keeps its older flow for that part):
+    /// «Screen = one frame» (hub v1.25.0; a missing key is false, and the app keeps its older flow for that part):
     /// `ETag` / `If-None-Match` → 304 on the tab, a page and a form, and the revs in answers.
     public var tabETag: Bool
     /// `GET …/tab/pages`: the pages of up to 20 rows in one read.

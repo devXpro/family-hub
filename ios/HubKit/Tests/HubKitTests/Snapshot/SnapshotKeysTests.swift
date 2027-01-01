@@ -28,7 +28,7 @@ struct SnapshotKeysTests {
         "live",
         // A module's `has_setup` (its manifest has setup fields): a flag. A setup's `codes` are never kept.
         "has_setup",
-        // Discovery's «Screen = one frame» flags (hub v1.24.0): what the hub supports, never a rev.
+        // Discovery's «Screen = one frame» flags (hub v1.25.0): what the hub supports, never a rev.
         "tab_etag", "tab_pages_batch", "tab_action_page",
         // A tab's shape without its payloads: a row's link is only marked (an action the app runs itself is marked
         // `held`; the scenarios' tabs have none, `TabElementsTests` checks it).

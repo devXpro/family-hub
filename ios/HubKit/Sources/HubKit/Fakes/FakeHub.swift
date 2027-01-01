@@ -44,7 +44,7 @@ public actor FakeHub: HubAPI {
         /// The hub serves rows' own pages and validates the new form field types (hub 1.13): discovery says
         /// `tab_pages` and `form_fields`. Off, it is an older hub.
         public var tabPages = true
-        /// «Screen = one frame» (hub v1.24.0): revs and 304s, batch pages and the page in answers (discovery
+        /// «Screen = one frame» (hub v1.25.0): revs and 304s, batch pages and the page in answers (discovery
         /// `tab_etag`, `tab_pages_batch`, `tab_action_page`). Off, it is an older hub: the app's own reads.
         public var screenFrames = true
         /// What the batch route answers (`FakeHubFrames`).

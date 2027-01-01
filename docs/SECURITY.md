@@ -1491,7 +1491,7 @@ so no message of one kind reads as another.
     the rule and the module, never the content or the sentence. The label and the icon of the tab come from the
     manifest, never from an answer.
     Every document's actions name only forms the manifest declares (`contract.CheckTabForms`), or it is a 502 too.
-  - *Revisions and batch pages* (CONTRACT.md "Revisions", since v1.24.0). The `ETag` of a tab, a page or a form is
+  - *Revisions and batch pages* (CONTRACT.md "Revisions", since v1.25.0). The `ETag` of a tab, a page or a form is
     an HMAC-SHA256 (16 bytes, base64url) under a 32-byte key drawn from `crypto/rand` at start, kept in memory only
     and never logged, over the account, the person, the module, the kind of document, its ids, the language and the
     exact bytes sent: a rev never matches for another person or module (so a 304 tells nobody anything about someone

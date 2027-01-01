@@ -93,13 +93,13 @@ type Discovery struct {
 	TabPages bool `json:"tab_pages"`
 	// TabETag says the hub sends an ETag with a module's tab, a row's page and a form, answers 304 to an If-None-Match
 	// that names it, and gives the revs of the document and the page in an action's and a form's answer
-	// (docs/CONTRACT.md, "Revisions"; since v1.24.0): always true. A hub without the key reads as false.
+	// (docs/CONTRACT.md, "Revisions"; since v1.25.0): always true. A hub without the key reads as false.
 	TabETag bool `json:"tab_etag"`
 	// TabPagesBatch says the hub serves the pages of up to 20 rows in one read (GET /api/account/modules/{id}/tab/pages,
-	// docs/CONTRACT.md "Batch pages"; since v1.24.0): always true. A hub without the key reads as false.
+	// docs/CONTRACT.md "Batch pages"; since v1.25.0): always true. A hub without the key reads as false.
 	TabPagesBatch bool `json:"tab_pages_batch"`
 	// TabActionPage says a tab action or a form submission with page=1 that names a row comes back with that row's page
-	// (docs/CONTRACT.md, "The page in the answer"; since v1.24.0): always true. A hub without the key reads as false.
+	// (docs/CONTRACT.md, "The page in the answer"; since v1.25.0): always true. A hub without the key reads as false.
 	TabActionPage bool `json:"tab_action_page"`
 	// FormFields lists the form field types beyond the setup form's own that this hub validates and passes on (since
 	// v1.13.0): FormFields. An app draws a form field of another type only when it is listed; an older hub has no such

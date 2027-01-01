@@ -1,6 +1,6 @@
 import Foundation
 
-// «Screen = one frame», the hub's side (hub v1.24.0, discovery `tab_etag`, `tab_pages_batch`, `tab_action_page`): a
+// «Screen = one frame», the hub's side (hub v1.25.0, discovery `tab_etag`, `tab_pages_batch`, `tab_action_page`): a
 // document's revision (`ETag` / `If-None-Match` → 304), the pages of up to 20 rows in one read, and the row's page in
 // an action's or a form's answer. A rev is opaque: compared only for equality, kept in memory only, next to the copy
 // it names.
