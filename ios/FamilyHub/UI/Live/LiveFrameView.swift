@@ -448,7 +448,8 @@ final class LiveFrameHandle {
 struct LiveFrameView: UIViewRepresentable {
     let image: CGImage?
     let pageSize: LiveSize
-    /// The local zoom and pan work (the screen is live, in watch or in control).
+    /// The local zoom and pan work (in watch or in control, and on the last picture while the line is away); off, the
+    /// picture goes back to zoom 1.
     let zoomable: Bool
     /// Taps and scrolls go to the page (control).
     let sendsInput: Bool

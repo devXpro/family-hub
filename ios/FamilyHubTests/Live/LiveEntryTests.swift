@@ -35,7 +35,7 @@ struct LiveEntryTests {
         let hub = await Self.hub()
         let app = await TestApp.make([hub])
         await app.model.openLive(module: "browser", session: Self.session, moduleName: "Браузер")
-        let target = try #require(app.model.live)
+        let target = try #require(app.model.live).target
         #expect(target.origin == hub.origin && target.module == "browser" && target.session == Self.session)
         #expect(target.moduleName == "Браузер")
     }
@@ -95,7 +95,7 @@ struct LiveEntryTests {
         let hub = await Self.hub()
         let app = await PushFlowTests.make([hub], decision: .allowed)
         await app.model.push.openNotification(try Self.liveAlert(app, on: hub))
-        let target = try #require(app.model.live)
+        let target = try #require(app.model.live).target
         #expect(target.session == Self.session && target.module == "browser" && target.origin == hub.origin)
         #expect(target.moduleName == "Браузер")
         #expect(app.opened.urls.isEmpty)
@@ -117,7 +117,7 @@ struct LiveEntryTests {
         #expect(app.model.active?.origin == first.origin)
         await app.model.push.openNotification(try Self.liveAlert(app, on: second))
         #expect(app.model.active?.origin == second.origin)
-        #expect(app.model.live?.origin == second.origin)
+        #expect(app.model.live?.target.origin == second.origin)
     }
 
     @Test func aLivePushOnAnOlderHubOpensTheModulesTab() async throws {
@@ -152,7 +152,7 @@ struct LiveEntryTests {
         let tap = Task { await model.push.openNotification(box.userInfo) }
         await model.start()
         await tap.value
-        #expect(model.live?.session == Self.session)
+        #expect(model.live?.target.session == Self.session)
     }
 
     @Test func theVectorsLiveCaseOpensTheViewer() async throws {

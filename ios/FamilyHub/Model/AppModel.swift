@@ -55,8 +55,12 @@ final class AppModel {
     var opensInstall = false
     /// The capsule on screen.
     var toast: Toast?
-    /// The screen viewer over the app (`openLive`, UI/Live), nil when none.
-    var live: LiveTarget?
+    /// The screen viewer over the app (`openLive`, UI/Live), nil when none. One that goes closes its line.
+    var live: LiveViewerModel? {
+        didSet { if let old = oldValue, old !== live { old.stop() } }
+    }
+    /// The live session that opens now: the control that was tapped for it spins.
+    var openingLive: LiveTarget?
     /// F13: the active hub's family was deleted; the farewell fills the screen until «Закрыть».
     var showsFarewell = false
     /// The farewell is for the person's own account (their self-deletion), not for the whole family.

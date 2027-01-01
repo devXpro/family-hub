@@ -20,7 +20,6 @@ struct LivePasteAddressTests {
         #expect(await eventually { opener.last != nil })
         let line = try #require(opener.last)
         line.emitMeta()
-        line.emitState("live")
         #expect(await eventually { model.acceptsInput })
         return (model, line)
     }

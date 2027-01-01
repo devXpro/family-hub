@@ -10,10 +10,14 @@ import UIKit
 // box. Nothing the hub or the module sends is markup or a link: the words, the page's title and its address are plain
 // text. In watch mode (the module's `watching`) the bottom bar is the hub's strip «Ассистент работает — вы смотрите»
 // with «Взять управление» in the words card's place; «Готово», the stick, the keyboard and taps on the page are off.
+//
+// «Screen = one frame»: `openLive` starts the model at the tap and presents this cover when the first picture is there,
+// or after a moment with still bars in the shape the module's screen had last time. Everything then comes in one turn. A
+// later change of the bars is one move, and a reconnect or the end moves nothing.
 
 struct LiveViewer: View {
+    let model: LiveViewerModel
     let hub: ActiveHub
-    @State private var model: LiveViewerModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
@@ -24,26 +28,29 @@ struct LiveViewer: View {
     /// «Тёмный экран»: the person's tap, kept on this iPhone ("" until they tap: the colour scheme decides).
     @AppStorage(LiveDarkScreen.key) private var darkStored = ""
 
-    init(target: LiveTarget, hub: ActiveHub, model: LiveViewerModel? = nil) {
-        self.hub = hub
-        _model = State(initialValue: model ?? LiveViewerModel(target: target, opener: ActiveHubLiveOpener(hub: hub)))
-    }
-
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 0) {
-                LiveTopBar(model: model, moduleName: moduleName, compact: compact, dark: darkScreen) { close() }
-                frameArea
-                // T1: no text bar; what is left (the words, the hub's lines, the watch strip) goes while typing.
-                if LiveBottomBar.shows(model) {
-                    LiveBottomBar(model: model)
+            // The cover was waited for already: its bars come with it.
+            Gate(isWhole: model.phase != .connecting, waitingSince: .now - ScreenTiming.threshold) { phase in
+                let still = phase != .whole
+                VStack(spacing: 0) {
+                    LiveTopBar(model: model, moduleName: moduleName, still: still, compact: compact,
+                               dark: darkScreen) { close() }
+                    frameArea(still: still)
+                    // T1: no text bar; what is left (the words, the hub's lines, the watch strip) goes while typing.
+                    if still {
+                        LiveBottomBars(bar: model.last?.bar ?? .none, compact: compact)
+                    } else if LiveBottomBar.shows(model) {
+                        LiveBottomBar(model: model)
+                    }
                 }
             }
+            .id(model.openings)
             .background(Color(.systemGroupedBackground))
             .onAppear {
+                // For the lines after the first one, which was opened at the tap.
                 model.hello = .hello(width: Int(proxy.size.width), height: Int(proxy.size.height),
                                      scale: Double(displayScale))
-                model.start()
             }
             #if DEBUG
             // `-fakeLive typing` (L03): the keyboard up by hand, once the screen is live.
@@ -100,62 +107,82 @@ struct LiveViewer: View {
 
     /// The whole free area between the bars (or the keyboard): the zoomable picture over all of it, and at zoom 1 the
     /// box of its aspect (the connecting state, and once over the dim and the card) at the same place; in control the
-    /// scroll stick and ⌨ float in a corner, and the hidden field holds the keyboard for the page.
-    private var frameArea: some View {
+    /// scroll stick and ⌨ float in a corner, and the hidden field holds the keyboard for the page. The scroll view is
+    /// there from the start, under the still box, so that the first picture is only a picture more.
+    private func frameArea(still: Bool) -> some View {
         ZStack {
             Color(.systemGroupedBackground)
-            if let frame = model.frame {
-                LiveFrameView(image: frame, pageSize: model.size, zoomable: model.zoomable,
-                              sendsInput: model.acceptsInput, darkScreen: darkScreen.wrappedValue,
-                              fitMargin: LiveFrameBox.margin,
-                              title: model.meta?.title ?? "",
-                              field: model.keyboard ? model.focus?.rect : nil,
-                              fieldCount: model.focusCount,
-                              handle: frameHandle,
-                              agentTap: model.agentTap,
-                              onTap: { p in model.tap(x: p.x, y: p.y) },
-                              onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
-                              onMiss: {
-                                  model.hideKeyboard()
-                                  model.editAddress(false)
-                              })
-            }
-            LiveFrameBox(model: model, moduleName: moduleName, close: close)
+            LiveFrameView(image: still ? nil : model.frame, pageSize: model.size, zoomable: !still && model.zoomable,
+                          sendsInput: model.acceptsInput, darkScreen: darkScreen.wrappedValue,
+                          fitMargin: LiveFrameBox.margin,
+                          title: model.meta?.title ?? "",
+                          field: model.keyboard ? model.focus?.rect : nil,
+                          fieldCount: model.focusCount,
+                          handle: frameHandle,
+                          agentTap: model.agentTap,
+                          onTap: { p in model.tap(x: p.x, y: p.y) },
+                          onScroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
+                          onMiss: {
+                              model.hideKeyboard()
+                              model.editAddress(false)
+                          })
+            LiveFrameBox(model: model, still: still, moduleName: moduleName, close: close)
                 .padding(LiveFrameBox.margin)
         }
         // A tap beside the picture lowers the keyboard (the picture's `onMiss`); a tap on it is the page's, and the
         // model decides (no tap gesture here that could race the page's tap).
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) {
-            LiveKeyField(active: model.keyboard, focus: model.focus,
+            LiveKeyField(active: !still && model.keyboard, focus: model.focus,
                          onText: { model.type($0) }, onKey: { model.press($0) }, onPaste: { model.paste($0) },
                          onHide: { model.hideKeyboard() })
                 .frame(width: 1, height: 1)
         }
         .overlay {
-            ZStack {
-                if model.showsStick {
-                    GeometryReader { g in
-                        LiveScrollStick(area: g.size, anchor: { frameHandle.centre },
-                                        scroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
-                                        showKeyboard: { model.showKeyboard() },
-                                        paste: { model.paste($0) })
-                    }
-                    .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: model.showsStick)
+            // Comes with the first picture at once; it fades only when it steps aside and back.
+            if !still { stick }
         }
+        .overlay(alignment: .top) { notice }
+    }
+
+    private var stick: some View {
+        ZStack {
+            if model.showsStick {
+                GeometryReader { g in
+                    LiveScrollStick(area: g.size, anchor: { frameHandle.centre },
+                                    scroll: { p, v in model.scroll(x: p.x, y: p.y, dx: v.dx, dy: v.dy) },
+                                    showKeyboard: { model.showKeyboard() },
+                                    paste: { model.paste($0) })
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.showsStick)
+    }
+
+    /// The module's answer to a paste or an address, over the picture for a moment.
+    private var notice: some View {
+        ZStack {
+            if let line = model.notice {
+                LiveNoticeView(line: line)
+                    .padding(LiveFrameBox.margin + 8)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.notice)
+        .allowsHitTesting(false)
     }
 }
 
 // MARK: The bars
 
 /// ✕, the tile and the title over the state pill (before the screen is live and once over) or the address pill,
-/// «Готово», the «Тёмный экран» moon; a `notice` line under them.
+/// «Готово», the «Тёмный экран» moon.
 private struct LiveTopBar: View {
     let model: LiveViewerModel
     let moduleName: String
+    /// Nothing of the screen is known yet: still bars in the last one's shape.
+    let still: Bool
     /// Landscape: one row, the address pill after the title.
     let compact: Bool
     /// «Тёмный экран».
@@ -163,26 +190,19 @@ private struct LiveTopBar: View {
     let close: () -> Void
 
     private var over: Bool { model.phase.isOver }
-    /// No «Готово»: the screen is over, or view-only.
-    private var noDone: Bool { over || model.watching }
 
-    /// The address pill shows in the title's place: the screen is live and the module said its address.
-    private var showsPill: Bool { model.phase == .live && model.meta != nil }
+    /// The address pill shows in the title's place: the module said its address, and the screen is not over.
+    private var showsPill: Bool { still || (model.meta != nil && !over) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Group {
             if model.editingAddress {
                 LiveAddressEditor(url: model.meta?.url ?? "", go: { model.navigate($0) },
                                   cancel: { model.editAddress(false) })
             } else {
                 row
             }
-            if let line = model.notice {
-                LiveNoticeView(line: line)
-                    .transition(.opacity)
-            }
         }
-        .animation(.easeOut(duration: 0.2), value: model.notice)
         .padding(.horizontal, 16)
         .padding(.top, compact ? 2 : 6)
         .padding(.bottom, compact ? 4 : 10)
@@ -207,22 +227,25 @@ private struct LiveTopBar: View {
             } else {
                 ModuleTileView(id: model.target.module, size: .row)
                 VStack(alignment: .leading, spacing: 2) {
-                    // Before `meta`, the module's name; then the page's title (its tile carries the module's name).
+                    // The page's title (the tile carries the module's name); without one, the module's name.
                     Text(verbatim: title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .skeletonLines(still)
                     // Once over, the pill goes and the title centres on the tile.
-                    if !over { LivePill(connected: model.phase == .live) }
+                    if !over { LivePill(connected: model.phase == .live).opacity(still ? 0 : 1) }
                 }
                 Spacer(minLength: 8)
                 if showsPill { pill.frame(maxWidth: 280) }
             }
-            Button { model.done() } label: { Text(L.Live.done).font(.headline).lineLimit(1) }
-                .buttonStyle(HubFilledButtonStyle())
-                .disabled(!model.acceptsInput)
-                // Once over or while watching, the control goes but keeps its place.
-                .opacity(noDone ? 0 : 1)
-                .accessibilityHidden(noDone)
+            Button { model.done() } label: {
+                Text(L.Live.done).font(.headline).lineLimit(1).opacity(still ? 0 : 1)
+            }
+            .buttonStyle(HubFilledButtonStyle())
+            .disabled(still || !model.acceptsInput)
+            // Once over or while watching, the control goes but keeps its place.
+            .opacity(showsDone ? 1 : 0)
+            .accessibilityHidden(still || !showsDone)
             // «Тёмный экран», last as on the web (a hidden «Готово» leaves no hole after it): a toggle, so
             // VoiceOver reads its state. Off, a grey circle with an outlined moon; on, a tinted one, the moon filled.
             Toggle(isOn: $dark) {
@@ -240,14 +263,21 @@ private struct LiveTopBar: View {
         }
     }
 
-    private var pill: some View {
-        LiveAddressPill(url: model.meta?.url ?? "", editable: model.addressEditable, compact: compact,
-                        status: compact ? nil : model.statusDot,
-                        edit: { model.editAddress(true) }, reload: { model.reload() })
+    /// «Готово» has its place: the person drives, or (still bars) did the last time.
+    private var showsDone: Bool { still ? model.last?.bar != .watching : model.drives }
+
+    @ViewBuilder private var pill: some View {
+        if still {
+            LiveAddressBars(compact: compact)
+        } else {
+            LiveAddressPill(url: model.meta?.url ?? "", drives: model.drives, editable: model.addressEditable,
+                            compact: compact, status: compact ? nil : model.statusDot,
+                            edit: { model.editAddress(true) }, reload: { model.reload() })
+        }
     }
 
     private var title: String {
-        let page = model.meta?.title ?? ""
+        let page = still ? "" : model.meta?.title ?? ""
         return page.isEmpty ? moduleName : page
     }
 }
@@ -269,7 +299,8 @@ private struct LivePill: View {
 
 /// What is left of the bottom bar after T1 (JOY: the text bar went; the page's own fields raise the keyboard): the
 /// session's words or the hub's control line, and while watching only the watch strip in their place (FB, option B:
-/// each mode uses all its space; the picture re-fits once when the bar changes). In landscape each is one row.
+/// each mode uses all its space; the picture re-fits once when the bar changes). In landscape each is one row. Once the
+/// screen is over the bar keeps what it said, drawn empty: the end moves nothing.
 struct LiveBottomBar: View {
     let model: LiveViewerModel
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -280,29 +311,86 @@ struct LiveBottomBar: View {
     /// The bar shows when it has something to say, and never while the keyboard is up (the picture gets the height).
     static func shows(_ model: LiveViewerModel) -> Bool {
         guard !model.keyboard else { return false }
-        return model.restart != nil || model.watching || model.words != nil || model.controlLine != nil
+        return model.restart != nil || kind(model) != .none
+    }
+
+    static func kind(_ model: LiveViewerModel) -> LiveShape.Bar {
+        if model.mode == .watching { return .watching }
+        return model.words != nil || model.controlLine != nil ? .words : .none
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 12) {
             // The program behind the screen restarted: the hub's line above the words card or the watch strip.
-            if let restart = model.restart, !over {
+            if let restart = model.restart {
                 LiveRestartLine(reason: restart, compact: compact)
             }
-            if model.watching {
-                LiveWatchStrip(model: model, compact: compact)
-            } else if model.words != nil || model.controlLine != nil {
-                LiveWordsView(words: model.words, line: model.controlLine, compact: compact)
+            switch Self.kind(model) {
+            case .watching: LiveWatchStrip(model: model, compact: compact)
+            case .words: LiveWordsView(words: model.words, line: model.controlLine, compact: compact)
+            case .none: EmptyView()
             }
         }
         .opacity(over ? 0 : 1)
         .accessibilityHidden(over)
-        .padding(.horizontal, 16)
-        .padding(.top, compact ? 6 : 12)
-        .padding(.bottom, compact ? 4 : 8)
         // Once over, the space stays but reads as the page: no bar, no hairline.
-        .background(over ? AnyShapeStyle(Color(.systemGroupedBackground)) : AnyShapeStyle(.bar))
-        .overlay(alignment: .top) { if !over { Divider() } }
+        .modifier(LiveBarChrome(compact: compact, isEmpty: over))
+    }
+}
+
+/// The bottom bar's surface.
+private struct LiveBarChrome: ViewModifier {
+    let compact: Bool
+    var isEmpty = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .padding(.top, compact ? 6 : 12)
+            .padding(.bottom, compact ? 4 : 8)
+            .background(isEmpty ? AnyShapeStyle(Color(.systemGroupedBackground)) : AnyShapeStyle(.bar))
+            .overlay(alignment: .top) { if !isEmpty { Divider() } }
+    }
+}
+
+/// The bottom bar before the screen is known: what it had the last time, as still bars of the same height.
+struct LiveBottomBars: View {
+    let bar: LiveShape.Bar
+    let compact: Bool
+
+    var body: some View {
+        switch bar {
+        case .none: EmptyView()
+        case .words:
+            line { Text(verbatim: compact ? " " : "\n").hidden().overlay(alignment: .leading) { bars } }
+                .modifier(LiveBarChrome(compact: compact))
+                .accessibilityHidden(true)
+        case .watching:
+            let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
+            layout {
+                line { Text(L.Live.watching).fontWeight(.semibold).lineLimit(compact ? 2 : nil).skeletonLines(true) }
+                Button {} label: { Text(L.Live.take).font(.headline).lineLimit(1).opacity(0) }
+                    .buttonStyle(HubFilledButtonStyle(fill: !compact))
+                    .disabled(true)
+            }
+            .modifier(LiveBarChrome(compact: compact))
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func line(@ViewBuilder _ words: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(Color(.systemFill)).frame(width: 20, height: 20)
+            words().font(.subheadline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var bars: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SkeletonBar(width: 236)
+            if !compact { SkeletonBar(width: 152) }
+        }
     }
 }
 
@@ -344,10 +432,10 @@ private struct LiveWatchStrip: View {
 
     private var take: some View {
         Button { model.take() } label: {
-            HStack(spacing: 8) {
-                if model.taking { ProgressView() }
-                Text(L.Live.take).font(.headline).lineLimit(1)
-            }
+            // The spinner takes the words' place, so the button keeps its width.
+            Text(L.Live.take).font(.headline).lineLimit(1)
+                .opacity(model.taking ? 0 : 1)
+                .overlay { if model.taking { ProgressView() } }
         }
         .buttonStyle(HubFilledButtonStyle())
         .disabled(!model.canTake)
@@ -445,11 +533,12 @@ private extension Text {
 
 // MARK: The frame's box
 
-/// The box of the frame's aspect, fitted where the picture sits at zoom 1: the connecting state before the first
-/// picture, and once over, the dim and the card. With a picture and the screen live it is empty and lets every touch
-/// through to the zoomable picture under it.
+/// The box of the frame's aspect, fitted where the picture sits at zoom 1: before the first picture a still box in the
+/// last screen's shape (the whole area the first time), and once over, the dim and the card. With a picture and the
+/// screen live it is empty and lets every touch through to the zoomable picture under it.
 private struct LiveFrameBox: View {
     let model: LiveViewerModel
+    let still: Bool
     let moduleName: String
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -458,39 +547,48 @@ private struct LiveFrameBox: View {
     static let margin: CGFloat = 8
 
     var body: some View {
-        let size = model.size
+        let isEmpty = still || model.frame == nil
+        let isOver = !still && model.phase.isOver
+        GeometryReader { area in
+            let box = aspect.map {
+                LiveFrameScrollView.fit(CGSize(width: $0, height: 1), in: area.size, margin: 0)
+            } ?? area.size
+            content(isEmpty: isEmpty, isOver: isOver)
+                .frame(width: box.width, height: box.height)
+                .frame(width: area.size.width, height: area.size.height)
+        }
+        .animation(.easeOut(duration: 0.2), value: isOver)
+        // Live with a picture: every touch goes to the zoomable picture under the box.
+        .allowsHitTesting(isEmpty || isOver)
+    }
+
+    private func content(isEmpty: Bool, isOver: Bool) -> some View {
         ZStack {
             Color.clear
-            if model.frame == nil {
-                Rectangle().fill(Color(.secondarySystemGroupedBackground))
-                if !model.phase.isOver {
-                    VStack(spacing: 12) {
-                        ProgressView().controlSize(.large)
-                        Text(L.Live.connecting).font(.subheadline).foregroundStyle(Color.secondary)
-                    }
-                }
-            }
-            if model.phase.isOver {
+            if isEmpty { Rectangle().fill(Color(.secondarySystemGroupedBackground)) }
+            if isOver {
                 // A uniform dim over the page: 55 % in light, 85 % in dark (no grey slab around the dark card).
                 Color.black.opacity(scheme == .dark ? 0.85 : 0.55)
             }
         }
-        .aspectRatio(size.aspect, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 8))
         .overlay {
             // The picture draws its own hairline (it zooms with it).
-            if model.frame == nil { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(.separator), lineWidth: 0.5) }
+            if isEmpty { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(.separator), lineWidth: 0.5) }
         }
         .overlay {
-            if let end = model.phase.end {
+            if !still, let end = model.phase.end {
                 LiveEndCard(end: end, moduleName: moduleName, reopen: { model.reopen() }, close: close)
                     .padding(8)
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: model.phase.isOver)
-        // Live with a picture: every touch goes to the zoomable picture under the box.
-        .allowsHitTesting(model.frame == nil || model.phase.isOver)
+    }
+
+    /// The page's shape; before it is known the last one's, and nil (all the area) when there was none.
+    private var aspect: CGFloat? {
+        let known = !still && (model.meta != nil || model.frame != nil)
+        return (known ? model.size : model.last?.size).map { CGFloat($0.aspect) }
     }
 }
 
