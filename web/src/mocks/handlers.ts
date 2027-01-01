@@ -17,7 +17,7 @@ import { pagesCheck, pagesPage } from './pages'
 import { configureTunnels, tunnelHandlers } from './tunnel'
 import { genericAction, genericDocument, genericPage, workersView } from './generic'
 import { cleanFreed, diskView, moduleResourcesView, resourcesView } from './resources'
-import { configureUneven, uneven, unevenDelay } from './uneven'
+import { configureUneven, hangs, uneven, unevenDelay } from './uneven'
 
 // ---------------------------------------------------------------- state
 
@@ -689,7 +689,9 @@ async function withPage(request: Request, id: string, lang: string, row: string,
 export const handlers = [
   // `?uneven=1`: every endpoint takes its own time (uneven.ts), then its handler below answers at once.
   http.all('*', async ({ request }) => {
-    if (uneven()) await delay(unevenDelay(request.method, new URL(request.url).pathname))
+    const { pathname } = new URL(request.url)
+    if (hangs(request.method, pathname)) await delay('infinite')
+    if (uneven()) await delay(unevenDelay(request.method, pathname))
   }),
   // ------------------------------------------------ discovery (the part the module tabs read)
   // A hub of this build serves the screen viewer of live sessions; "tabs-old-hub" predates it.

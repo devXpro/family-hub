@@ -206,8 +206,9 @@ function ModuleTab({ id, screen = false, section }: { id: string; screen?: boole
   }
 
   const err = doc.error
-  if (!doc.data && isApiError(err, 'not_found')) return <NotFoundPage />
-  if (!doc.data && isApiError(err) && err.status === 403) {
+  // Gone, or not for this person any more: what was on show goes too. Any other failure leaves it.
+  if (isApiError(err) && err.status === 404) return <NotFoundPage />
+  if (isApiError(err) && err.status === 403) {
     return (
       <Page title={label || t('tabpage.off.title')} back={back} largeTitle={false}>
         <ErrorState

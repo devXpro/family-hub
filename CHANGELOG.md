@@ -4,8 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.26.0] - 2027-01-01
+
 Now every screen of the web app and of the iPhone app opens whole. 1.25.0 said so, but it was true only of the modules'
 screens, the forms and Services: Family, Admin, their pages and the rest still filled in, one answer after another.
+
+### Upgrade notes
+
+- **Rebuild the hub only**: `docker compose build hub`, then `docker compose up -d --no-deps hub`. No module restarts, no
+  `.env` change, no data step; going back to 1.25.0 needs nothing but the older image. The deployer's conformance suite
+  has one new warning, which can wait for the next full release.
+- **A web page that is open over this update must be reloaded once.** From 1.26.0 on the app does that by itself.
+- MCP Gatekeeper v0.15.0. An application of your own on it: its routes need `reads` (its changelog).
 
 ### Changed
 
@@ -22,6 +32,14 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   until then.
 - **Web, newer data changes a page once**, and the old picture fades into the new one; nothing happens when nothing changed.
   What the person does changes the page once, with the hub's answer.
+- **Web, no answer holds the app back:** its start is blank for a second at most, also when the hub hangs, and an
+  administrator's takes no longer than a member's; the dots on the tabs, the icons and why a service is down fade in when
+  they are there. A start without a network comes back by itself.
+- **Web, an app that stays open over a hub update** opens every page: one whose code is gone is loaded from the hub again. No
+  tap ends on a bare error page.
+- **Web, rows open their pages again** after the hub's discovery document could not be read once (it took a reload), and the
+  update check of a module has a minute to answer.
+- **Web, a module's tab that the person may not see any more**, or that is gone, no longer shows its last content.
 - **Web, no entrances:** sign-in, setup, join and consent are there as a whole.
 - **Web, a module's update check keeps its row:** "Checking for updates…", then what there is; "What's new" is in the same row.
 - **Web, a service's setup and "Who can use it" open with their content**, the pressed row waiting; "Connect a device" asks for the

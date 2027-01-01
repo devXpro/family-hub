@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import en from '@/i18n/en.json'
 import ru from '@/i18n/ru.json'
-import { qk } from '@/lib/queries'
+import { fetchRelease, qk } from '@/lib/queries'
 import type { AdminModule, ModuleRelease } from '@/lib/types'
 import { ModulePage, UpdateRows } from './ModulePage'
 
@@ -104,8 +104,19 @@ describe('UpdateRows', () => {
   it('while the deployer is asked the row says so, and has its place and its link', () => {
     vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
     rows()
-    expect(screen.getByRole('link', { name: 'Checking for updates…' })).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    const row = screen.getByRole('link', { name: 'Checking for updates…' })
+    expect(row).toHaveAttribute('href', '/admin/deploy?module=tasks')
+    // No chevron yet, but its place: the row may turn out to lead nowhere.
+    expect(row.querySelector('.lucide-chevron-right')).toBeNull()
+    expect(row.querySelector('.w-4')).not.toBeNull()
   })
+})
+
+it('the release check has a minute: GitHub may take most of it', () => {
+  vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => undefined))
+  const limit = vi.spyOn(AbortSignal, 'timeout')
+  void fetchRelease('tasks')
+  expect(limit.mock.calls).toEqual([[60_000]])
 })
 
 describe('ModulePage', () => {

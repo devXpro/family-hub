@@ -149,6 +149,7 @@ export function ServiceEnd(props: CardSlotProps) {
 /** ServiceSwitch is the owner's on/off switch of a service. */
 function ServiceSwitch({ resource, owner }: CardSlotProps) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const lang = useLang()
   const refresh = useRefresh()
   const { withStepUp } = useStepUp()
@@ -166,7 +167,11 @@ function ServiceSwitch({ resource, owner }: CardSlotProps) {
     // The switch moves at once (`variables`) and goes back on an error or a cancelled confirmation; what follows from it
     // (the card's body, its setup) comes with the hub's answer, in one change.
     onError: (err) => toast(errorText(err, t), 'warning'),
-    onSettled: () => refresh(),
+    onSettled: async (done, _, on) => {
+      await refresh()
+      // The hub took it, also when the account could not be read again.
+      if (done) qc.setQueryData<FHAccount>(qk.account, (a) => a && { ...a, modules: a.modules?.map((x) => (x.id === m.id ? { ...x, enabled: on } : x)) ?? null })
+    },
   })
   if (!owner) return null
   return (

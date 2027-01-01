@@ -258,7 +258,8 @@ struct SnapshotLaunchTests {
         await app.model.adopt(signedIn, origin: origin, document: document, api: api, showsNotice: false)
         #expect(app.model.active === hub && hub.shell == shell, "the same page all the way")
         #expect(hub.state == .ready && !hub.showsSignIn)
-        #expect(hub.saved.lastUsedAt == app.model.hubs.first?.lastUsedAt)
+        let used = try #require(app.model.hubs.first?.lastUsedAt)
+        #expect(abs(hub.saved.lastUsedAt.timeIntervalSince(used)) < 1, "the record that was saved (to the second)")
     }
 
     @Test func whatIsNotTheHubsIsKnownAheadOfItsPages() async throws {

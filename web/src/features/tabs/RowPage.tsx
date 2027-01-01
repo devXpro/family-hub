@@ -74,7 +74,7 @@ export function RowPage() {
   const m = useAccount<FHAccount>().data?.modules?.find((x) => x.id === id)
   const base = m ? moduleScreenPath(m) : `/tab/${id}`
   const navigate = useNavigate()
-  const pagesOn = useTabDiscovery().data?.tab_pages === true
+  const discovery = useTabDiscovery().data
   const page = useTabPage(id, section, row, lang)
   const refresh = useRefresh()
   const [asking, setAsking] = useState<{ action: TabAction }>()
@@ -95,7 +95,7 @@ export function RowPage() {
   }, [gone, base, navigate])
 
   // A hub without pages never sent a row with one: the way here is a stale link.
-  if (!pagesOn) return <Navigate to={base} replace />
+  if (discovery && !discovery.tab_pages) return <Navigate to={base} replace />
   const err = page.error
   if (!gone && isApiError(err) && err.status === 404) return <NotFoundPage />
   if (isApiError(err) && err.status === 403) {

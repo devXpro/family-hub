@@ -288,17 +288,30 @@ final class SetupForm {
         }
     }
 
+    private func isNewStep(_ next: SetupState) -> Bool {
+        state != nil && SetupStepAt(steps: steps, current: next.step)?.step.id != shownStep
+    }
+
     /// A new state; a new step starts a fresh form, and moves in calmly.
     private func apply(_ next: SetupState) {
-        let isNewStep = state != nil && SetupStepAt(steps: steps, current: next.step)?.step.id != shownStep
-        if isNewStep { withAnimation(.calmChange) { take(next) } } else { take(next) }
+        guard isNewStep(next) else {
+            take(next)
+            return
+        }
+        let before = values.keys
+        withAnimation(.calmChange) { take(next) } completion: { [self] in
+            // The fields of the step before are gone now, and what was typed in them with them.
+            let shown = Set(fields.map(\.key))
+            for key in before where !shown.contains(key) { values[key] = nil }
+        }
     }
 
     private func take(_ next: SetupState) {
         state = next
         let step = at?.step.id
         if step != shownStep {
-            values = [:]
+            // The step before leaves as it was sent (`apply`): a field that empties on its way out is seen.
+            for field in fields { values[field.key] = nil }
             missing = []
             tooLong = []
             notice = nil
@@ -411,7 +424,7 @@ final class SetupForm {
             return .saved
         }
         // The sheet goes on, with another step or a problem: nothing of it waits for the services behind.
-        forgetSent()
+        if !isNewStep(next) { forgetSent() }
         apply(next)
         saving = false
         await changed(next)

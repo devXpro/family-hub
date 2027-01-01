@@ -1,4 +1,4 @@
-import { accountQuery, adminAccountsQuery, auditQuery, barsOf, currentLang, isApiError, makeQueryClient, meQuery, optional, seg, type BarSection, type ExtraReads, type LazyPage, type PageHandle, type Reads, type ScreenRoute } from '@devxpro/mcp-gatekeeper-ui'
+import { accountQuery, adminAccountsQuery, auditQuery, barsOf, currentLang, extra, isApiError, makeQueryClient, meQuery, needed, optional, seg, type BarSection, type ExtraReads, type LazyPage, type PageHandle, type Reads, type ScreenRoute } from '@devxpro/mcp-gatekeeper-ui'
 import { replace, type LoaderFunctionArgs } from 'react-router'
 import type * as AdminCode from '@/features/admin/routes'
 import type * as ModuleTabCode from '@/features/tabs/ModuleTab'
@@ -45,21 +45,23 @@ const services: Reads = ({ get }) => {
   return [
     bundleQuery,
     ...modules.flatMap((m) => [
-      ...(asksSetup(m) ? [setupQuery(m.id)] : []),
+      ...(asksSetup(m) ? [extra(setupQuery(m.id))] : []),
       ...(asksStatus(m, get(setupQuery(m.id))) ? [statusQuery(m.id)] : []),
     ]),
   ]
 }
 
-/** family: the confirmations come with the frame; only a family's owner has «Family internet». */
-const family: Reads = ({ get }) => [optional(notifyQuery), ...(get(meQuery)?.person.role === 'owner' ? [optional(tunnelQuery('family'))] : [])]
+/** family: the confirmations that wait are a section of the page; only a family's owner has «Family internet». */
+const family: Reads = ({ get }) => [confirmsQuery, optional(notifyQuery), ...(get(meQuery)?.person.role === 'owner' ? [optional(tunnelQuery('family'))] : [])]
 
 export const reads: ExtraReads = {
-  // The tiles' icons on every page, and the dots on the tabs.
-  frame: ({ get }) => [iconsQuery, confirmsQuery, ...(get(meQuery)?.person.superadmin ? [adminModulesQuery, alertsQuery] : [])],
+  // The tiles' icons on every page, and the dots on the tabs. The dot of «Admin» is asked for once it is known that the
+  // person is one, so nothing waits for it: an administrator's start takes no longer than a member's.
+  frame: ({ get }) => [iconsQuery, confirmsQuery, ...(get(meQuery)?.person.superadmin ? [extra(adminModulesQuery, 0), extra(alertsQuery, 0)] : [])],
   connect: services,
   account: family,
-  consent: () => [iconsQuery, accountQuery],
+  // The account only names a tile: the question does not wait for it.
+  consent: () => [iconsQuery, extra(accountQuery, 0)],
 }
 
 // ---------------------------------------------------------------- the modules' screens
@@ -144,7 +146,7 @@ export const routes: ScreenRoute[] = [
   ),
   page(
     'account/confirmations',
-    { page: 'account/confirmations', tab: 'account', depth: 1, reads: () => [confirmsQuery], Skeleton: barsOf('confirms.title', toAccount, [{ rows: 4, header: true, icon: false }], true) },
+    { page: 'account/confirmations', tab: 'account', depth: 1, reads: () => [needed(confirmsQuery)], Skeleton: barsOf('confirms.title', toAccount, [{ rows: 4, header: true, icon: false }], true) },
     async () => ({ Component: (await import('@/features/confirms/ConfirmsPage')).ConfirmsPage }),
   ),
   // The tunnel card (FORKS.md Part T): a family owner's «Family internet» and the superadmin's «Hub tunnel».

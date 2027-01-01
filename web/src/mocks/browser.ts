@@ -18,6 +18,8 @@ export async function startMocks() {
   configureFromUrl()
   const worker = setupWorker(...handlers)
   await worker.start({ onUnhandledFrame: 'bypass', quiet: true, serviceWorker: { url: `${base}mockServiceWorker.js`, options: { scope: base } } })
+  // `?offline=1`: the app starts without the hub, until a test brings it back.
+  if (new URLSearchParams(location.search).has('offline')) worker.use(offlineHandler)
   window.__fhMock = {
     setOffline: (v) => {
       if (v) worker.use(offlineHandler)
