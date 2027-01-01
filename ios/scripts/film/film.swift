@@ -213,7 +213,7 @@ final class Film {
                 guard high - low > 30 else { continue }
                 spots += 1
                 var best = Int.max
-                for dy in -4...4 { for dx in -4...4 where dx == 0 || dy == 0 {
+                for dy in -4...4 { for dx in -10...10 where (dx == 0 || dy == 0) && x + dx >= 0 && x + dx + cell <= W {
                     var d = 0
                     for j in 0..<cell { for i in 0..<cell { d += abs(Int(b.y[(y + j) * W + x + i]) - Int(a.y[(y + dy + j) * W + x + dx + i])) } }
                     best = min(best, d)
