@@ -52,6 +52,10 @@ struct ServiceView: View {
         .onChange(of: connector?.returns) { old, new in
             if let old, let new, new > old { connectOpen = true }
         }
+        // «Open» comes whole: the service's screen is read while its page shows (a pinned one was read with the tabs).
+        .task(id: model.card(id).map(model.hasScreen)) {
+            if let card = model.card(id), model.hasScreen(card) { await hub.document(of: id).read(asks: false) }
+        }
         .task {
             if connector == nil {
                 connector = AssistantConnector(hub: hub, app: app, refresh: { [model] in await model.load(force: true) })
