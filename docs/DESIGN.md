@@ -156,6 +156,8 @@ see to it by itself: each app has one mechanism that draws them all.
 drawn. "The hub has none of it" (a 404 of an older hub, a feature that is off) is an answer like any other. The screen is
 drawn when all of it is known, and a read of a screen changes it once, with all of it together.
 
+- **The start of the web app** is blank for a second at most. What only decorates the frame (the dots on the tabs, the icons)
+  comes later then. Without the account the frame stands there without its tabs, around the page's placeholder.
 - **A tap** keeps the old screen, the pressed row lit, until the new screen can be drawn: at most 300 ms on the web, 150 ms
   in the app, where the page then slides in. Past that the new screen comes with a placeholder of its own shape.
 - **A placeholder** is still bars in the screen's own shape (its sections, rows and tiles). It shows after 150 ms, at once
@@ -174,9 +176,12 @@ drawn when all of it is known, and a read of a screen changes it once, with all 
   opens as the reason and "Retry".
 - **Newer data** that came by itself (a poll, the window in front again) changes a screen on show once, and as one picture:
   the old one fades into the new one, no row slides. Nothing happens when nothing changed.
-- **A failed read** takes nothing away that is on show, except when the hub says that the person may not see it any more.
-- **A module that hangs** holds nobody up: what only explains (why a service is down, whether the person set it up) is waited
-  for 2.5 s at most. Then the screen comes without it, and it fades in when it is there.
+- **A failed read** takes nothing away that is on show, except when the hub says that it is
+  gone, or that the person may not see it any more.
+- **An answer that hangs** holds nobody up: what only explains or decorates (why a service is down, whether the person set it
+  up, an icon, a dot) is waited for 2.5 s at most. Then the screen comes without it, and it fades in when it is there. "There
+  is none" is only what the hub says, never a slow answer. What a screen is made of is waited for; in a refresh it has 10 s,
+  then the others go on without it and what is on show stays.
 - **What the person does** changes the screen once: the control moves at once, and everything that follows from it comes with
   the hub's answer. A page or a sheet closes before the thing it shows is gone. Only the pressed button spins; the others
   wait without dimming, and the spinner takes no room that was not there.

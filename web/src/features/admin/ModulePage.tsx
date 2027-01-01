@@ -294,9 +294,12 @@ export function UpdateRows({ module: m }: { module: AdminModule }) {
         leading={<IconTile icon={CircleCheck} color="green" />}
         title={latest}
         trailing={
-          <Button variant="plain" size="sm" loading={checking} onClick={() => void checkAgain()}>
-            {t('module.update.check')}
-          </Button>
+          <>
+            <Button variant="plain" size="sm" loading={checking} onClick={() => void checkAgain()}>
+              {t('module.update.check')}
+            </Button>
+            {ARROW}
+          </>
         }
       />
     )
@@ -309,8 +312,16 @@ export function UpdateRows({ module: m }: { module: AdminModule }) {
         to={to}
         leading={<IconTile icon={ArrowUpCircle} color="blue" />}
         title={look.kind === 'update' ? t('module.update.to', { from: look.from, to: look.to }) : t(release.isPending ? 'module.update.checking' : 'module.update')}
-        trailing={url && <span aria-hidden className="invisible px-4 type-subheadline">{t('module.update.news')}</span>}
-        chevron
+        trailing={
+          url ? (
+            <span aria-hidden className="invisible px-4 type-subheadline">
+              {t('module.update.news')}
+            </span>
+          ) : (
+            release.isPending && ARROW
+          )
+        }
+        chevron={!release.isPending}
       />
       {/* Over its room in the row: a link in a link is none. */}
       {url && (
@@ -322,6 +333,9 @@ export function UpdateRows({ module: m }: { module: AdminModule }) {
     </div>
   )
 }
+
+/** ARROW keeps the place of the chevron, which comes with the words of an update. */
+const ARROW = <span aria-hidden className="w-4" />
 
 /** The update row's place: the same height whatever it says, two lines at most. */
 const PLACE = { className: 'h-[60px]', titleClassName: 'line-clamp-2 type-subheadline', iconInset: true, wrap: true }

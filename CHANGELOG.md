@@ -22,6 +22,10 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   until then.
 - **Web, newer data changes a page once**, and the old picture fades into the new one; nothing happens when nothing changed.
   What the person does changes the page once, with the hub's answer.
+- **Web, no answer holds the app back:** its start is blank for a second at most, also when the hub hangs, and an
+  administrator's takes no longer than a member's; the dots on the tabs, the icons and why a service is down fade in when
+  they are there. A start without a network comes back by itself.
+- **Web, a module's tab that the person may not see any more**, or that is gone, no longer shows its last content.
 - **Web, no entrances:** sign-in, setup, join and consent are there as a whole.
 - **Web, a module's update check keeps its row:** "Checking for updates…", then what there is; "What's new" is in the same row.
 - **Web, a service's setup and "Who can use it" open with their content**, the pressed row waiting; "Connect a device" asks for the

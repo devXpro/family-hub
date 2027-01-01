@@ -1,16 +1,23 @@
 // `?uneven=1` gives every endpoint of the mock hub its own fixed time, 80 to 1100 ms, so that two parts of one page
 // never arrive together: what a page draws from several answers then shows as pieces, if it is not held for all of them.
 // A number scales the times (`?uneven=0.2`: a fast network, 16 to 220 ms); `?uneven=0` turns it off. Kept for the tab.
+// `?hang=/api/admin/alerts,/api/me` names reads that never answer (until the next address with a `hang`).
 
 const KEY = 'fh.mock.uneven'
+const HANG = 'fh.mock.hang'
 let scale = 0
+let hung: string[] = []
 
-/** configureUneven reads `?uneven=` or what this tab was given before. */
+/** configureUneven reads `?uneven=` and `?hang=`, or what this tab was given before. */
 export function configureUneven(q: URLSearchParams) {
   if (q.has('uneven')) sessionStorage.setItem(KEY, q.get('uneven') || '1')
   const n = Number(sessionStorage.getItem(KEY) ?? 0)
   scale = Number.isFinite(n) && n > 0 ? n : 0
+  if (q.has('hang')) sessionStorage.setItem(HANG, q.get('hang') ?? '')
+  hung = (sessionStorage.getItem(HANG) ?? '').split(',').filter(Boolean)
 }
+
+export const hangs = (method: string, path: string) => method === 'GET' && hung.includes(path)
 
 export const uneven = () => scale > 0
 
@@ -20,6 +27,7 @@ const TIMES: readonly (readonly [RegExp, number])[] = [
   [/^\/api\/me$/, 120],
   [/^\/api\/account$/, 300],
   [/^\/api\/account\/icons$/, 520],
+  [/^\/api\/account\/icons\/[^/]+$/, 200],
   [/^\/api\/account\/connections$/, 720],
   [/^\/api\/account\/bundle$/, 900],
   [/^\/api\/account\/audit$/, 600],
