@@ -46,8 +46,9 @@ struct ConfirmInPlaceView: View {
         #endif
         // The question, the receiver's name and what it will get are read first.
         try? await Task.sleep(for: .milliseconds(1200))
+        // Asked now: this task's `scenePhase` is the one from when it began.
         guard !Task.isCancelled,
-              form.startsFaceID(sceneActive: scenePhase == .active, voiceOver: voiceOver,
+              form.startsFaceID(sceneActive: UIApplication.shared.applicationState == .active, voiceOver: voiceOver,
                                 switchControl: UIAccessibility.isSwitchControlRunning)
         else { return }
         form.autoFaceIDStarted()
