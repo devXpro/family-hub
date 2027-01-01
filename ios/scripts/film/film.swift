@@ -156,6 +156,8 @@ final class Film {
             // The rounded corners of a page that slides away.
             let edge = Int(48 / points * Double(W) / Double(cell)), low = rows - Int(56 / points * Double(W) / Double(cell))
             if box.y0 >= low, box.x1 <= edge || box.x0 >= cols - edge { continue }
+            // The home indicator, which hides by itself.
+            if box.y0 >= rows - Int(22 / points * Double(W) / Double(cell)), box.h <= 4, box.x0 > cols / 4, box.x1 < cols * 3 / 4 { continue }
             if box.x1 <= 0 || box.x0 >= cols - 3 { continue }
             boxes.append(box)
         }
@@ -368,6 +370,13 @@ func judge(_ step: Step, _ shots: [(ms: Double, p: Picture)], film: Film, log: L
         // The capsule of an action comes and goes over the tab bar.
         let k = Double(W) / film.points / Double(cell)
         let capsule = Box(x0: 4, y0: film.rows - Int(150 * k), x1: film.cols - 5, y1: film.rows - Int(80 * k))
+        let boxes0 = film.changes(before.picture, look.picture, without: before.spinners + look.spinners)
+        // The glass of the tab bar settles for a moment after the finger.
+        if look.from < 1800, !boxes0.isEmpty, boxes0.allSatisfy({ $0.y0 >= film.rows - Int(96 * k) }) {
+            states[states.count - 1].to = look.to
+            states[states.count - 1].picture = look.picture
+            continue
+        }
         let hides = log.toasts.contains { $0 > step.start - 4000 && $0 < step.start + look.to } ? [capsule] : []
         let boxes = film.changes(before.picture, look.picture, without: before.spinners + look.spinners + hides)
         if boxes.isEmpty {
