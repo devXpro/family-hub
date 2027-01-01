@@ -116,7 +116,7 @@ place without animation; a change of its structure waits while the person is bus
 hub for the row's page (`page=1`): the list and the page change in one commit. The tab is read with its rev (304: nothing
 redraws). The snapshot keeps a tab's shape: a row's link and the actions the app runs itself are kept as markers
 (`linkHeld`, `held`) without their payloads, and do nothing until the fresh document. The shell animates only its
-dimming. DEBUG: `-fakePageLatency <s>` slows page reads, `-fakeFrames off` is an older hub, `-flickerProbe YES` records
+dimming. DEBUG: `-fakePageLatency <s>` slows page reads, `-fakeFrames off` is an older hub, `-flickerProbe <path>` writes
 what each screen committed (`FlickerProbe`, read by `FlickerUITests`, which print a `FLICKER` line per check).
 
 **Document actions and forms.** The document's own `actions` (at most two) are the screen's header buttons, sent with

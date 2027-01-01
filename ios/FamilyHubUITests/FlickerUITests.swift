@@ -1,8 +1,8 @@
 import XCTest
 
-/// «Screen = one frame»: a row's page appears whole. The app runs with `-flickerProbe YES`, which records what each
-/// screen committed (`FlickerProbe`: phases, a toolbar item that came after the content, how long each placeholder
-/// stayed) in the hidden `flicker.probe` element; each test prints a `FLICKER` line into the xcodebuild log and fails on
+/// «Screen = one frame»: a row's page appears whole. The app runs with `-flickerProbe <file>`, which records what each
+/// screen committed (`FlickerProbe`: phases, how a tap opened the page, a toolbar item that came after the content, how
+/// long each placeholder stayed) in that file; each test prints a `FLICKER` line into the xcodebuild log and fails on
 /// a page drawn piece by piece. On FakeHub's people-and-pages sample (`-fakePeople YES`), from the module's tab and
 /// from Services.
 @MainActor
@@ -15,12 +15,18 @@ final class FlickerUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// The probe's file for this launch.
+    private var probeFile = FileManager.default.temporaryDirectory.appending(path: "flicker-\(UUID().uuidString).log")
+
+    /// The app, with its probe writing to `probeFile`.
+    private func launch(_ arguments: [String]) -> (XCUIApplication, URL) {
+        UITestLaunch.app(arguments + ["-flickerProbe", probeFile.path])
+    }
+
     /// The probe's lines so far (`t=<ms> <event>`).
     private func probe(_ app: XCUIApplication) -> [String] {
-        let probe = element(app, "flicker.probe")
-        XCTAssertTrue(probe.waitForExistence(timeout: 5), "the probe is on")
-        let label = probe.label
-        return label.isEmpty || label == "none" ? [] : label.components(separatedBy: "; ")
+        let text = (try? String(contentsOf: probeFile, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
     }
 
     /// The row page's phases in these lines.
@@ -73,11 +79,13 @@ final class FlickerUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 10), "the page opens")
         XCTAssertTrue(app.buttons["page.edit"].exists, "«Edit» is there with the title")
         XCTAssertTrue(app.buttons["page.edit"].isEnabled, "and works")
+        // The probe's last lines (the skeleton's end) may land a moment after the title.
+        UITestLaunch.pause(0.5)
         return since(before, app)
     }
 
     func testAPageReadAheadOpensInOneFrameFromTheTab() throws {
-        let (app, _) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES", "-flickerProbe", "YES",
+        let (app, _) = launch(["-fakeHub", "default", "-fakePeople", "YES",
                                          "-fakeLatency", "0.05"])
         openDiary(app)
         let lines = openPage(app)
@@ -90,7 +98,7 @@ final class FlickerUITests: XCTestCase {
 
     func testAColdPageHoldsItsSkeletonAtLeast300ms() throws {
         // An older hub: nothing is read ahead, so the tap finds the page cold; each page read takes 0.6 s.
-        let (app, _) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES", "-flickerProbe", "YES",
+        let (app, _) = launch(["-fakeHub", "default", "-fakePeople", "YES",
                                          "-fakeFrames", "off", "-fakePageLatency", "0.6"])
         openDiary(app)
         let lines = openPage(app)
@@ -109,7 +117,7 @@ final class FlickerUITests: XCTestCase {
     }
 
     func testAPageOpensInOneFrameFromServices() throws {
-        let (app, _) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES", "-flickerProbe", "YES",
+        let (app, _) = launch(["-fakeHub", "default", "-fakePeople", "YES",
                                          "-fakeTabPins", "empty", "-servicesOpen", "school"])
         let button = app.buttons["service.open"]
         let cell = app.cells["service.open"]
@@ -124,7 +132,7 @@ final class FlickerUITests: XCTestCase {
     }
 
     func testAnActionChangesThePageInOneCommit() throws {
-        let (app, log) = UITestLaunch.app(["-fakeHub", "default", "-fakePeople", "YES", "-flickerProbe", "YES"])
+        let (app, log) = launch(["-fakeHub", "default", "-fakePeople", "YES"])
         openDiary(app)
         _ = openPage(app)
         let before = probe(app).count

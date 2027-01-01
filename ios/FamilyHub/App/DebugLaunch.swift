@@ -23,7 +23,8 @@ import UserNotifications
 /// - `-fakeLatency <seconds>`: every fake answer waits (loading states).
 /// - `-fakePageLatency <seconds>`: a row's page reads (single and batch) wait this long more (a cold page's skeleton).
 /// - `-fakeFrames off`: an older hub without revs, batch pages and the page in answers (discovery says none).
-/// - `-flickerProbe YES`: the app counts what each screen committed on its way (`FlickerProbe`, `FlickerUITests`).
+/// - `-flickerProbe <path>`: the app writes what each screen committed on its way to that file (`FlickerProbe`,
+///   `FlickerUITests`).
 /// - `-fakeStepUp ask|cancel`: the fake hub asks for a step-up before a sensitive action (it is fresh by default);
 ///   `cancel` also makes the Face ID step answer "cancelled".
 /// - `-fakeAppKeyOnly YES`: Alice holds only this app's own key on the fake hub (no browser passkey), so «Connect in
@@ -544,13 +545,15 @@ enum DebugLaunch {
             var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
                                    selfDelete: arg("fakeSelfDelete") != "off",
                                    selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
+            c.screenFrames = arg("fakeFrames") != "off"
             if kind == "offline" { c.offline = true } else { c.unreachable = true }
             await hub.setConditions(c)
             if kind == "offline" { model.env.network.set(online: false) }
             await model.active?.refreshBadges()
             guard let heal = arg("fakeHealAfter").flatMap(Double.init) else { return }
             try? await Task.sleep(for: .seconds(heal))
-            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms))
+            await hub.setConditions(FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
+                                                       screenFrames: arg("fakeFrames") != "off"))
             model.env.network.set(online: true)
         }
     }
@@ -608,6 +611,7 @@ enum DebugLaunch {
         var c = FakeHub.Conditions(appConnect: arg("fakeConnect") == "YES", tabPins: tabPins, confirm: hubConfirms,
                                    selfDelete: arg("fakeSelfDelete") != "off",
                                    selfDeleteRefusal: arg("fakeSelfDeleteRace") == "YES" ? .lastOwner : nil)
+        c.screenFrames = arg("fakeFrames") != "off"
         switch arg("fakeState") {
         case "offline": c.offline = true
         case "unreachable": c.unreachable = true

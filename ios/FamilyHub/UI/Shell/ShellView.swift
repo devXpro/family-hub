@@ -29,9 +29,6 @@ struct ShellView: View {
             .onChange(of: model.env.network.isOnline, initial: true) { _, online in
                 hub.connection.networkChanged(online: online)
             }
-            #if DEBUG
-            .overlay(alignment: .topLeading) { FlickerProbeView() }
-            #endif
     }
 
     private var tabs: some View {

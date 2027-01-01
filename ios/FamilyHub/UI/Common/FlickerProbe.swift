@@ -2,22 +2,14 @@ import Foundation
 import SwiftUI
 
 /// DEBUG: what a screen committed on its way to the person («Screen = one frame»): `FlickerUITests` reads it to fail
-/// on a screen drawn piece by piece. With `-flickerProbe YES` the app counts per screen the phase changes, the
-/// toolbar's late arrivals and how long each placeholder stayed, and shows the counts as the accessibility value of a
-/// hidden element (`flicker.probe`). Release builds and launches without the argument record nothing.
+/// on a screen drawn piece by piece. With `-flickerProbe <path>` the app appends a line per event to that file (a
+/// page's phases, how a tap opened it, a toolbar item that came after the content, how long each placeholder stayed),
+/// as `-fakeTabLog` does: nothing is drawn for it. Release builds and launches without the argument record nothing.
 @MainActor
 enum FlickerProbe {
     #if DEBUG
-    static let isOn = UserDefaults.standard.bool(forKey: "flickerProbe")
-    /// What was recorded, in order: one line per event.
-    private(set) static var lines: [String] = []
-    /// Grows with every line, so the hidden element redraws.
-    private(set) static var version = Observed()
-
-    @Observable
-    final class Observed {
-        var count = 0
-    }
+    private static let file: URL? = UserDefaults.standard.string(forKey: "flickerProbe").map { URL(filePath: $0) }
+    static var isOn: Bool { file != nil }
     #endif
 
     /// A placeholder appeared, or went after `after`.
@@ -64,28 +56,15 @@ enum FlickerProbe {
     }
 
     private static func record(_ event: String) {
-        lines.append("t=\(milliseconds(start.duration(to: .now))) \(event)")
-        version.count += 1
+        guard let file else { return }
+        let line = Data("t=\(milliseconds(start.duration(to: .now))) \(event)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(line)
+            try? handle.close()
+        } else {
+            try? line.write(to: file)
+        }
     }
     #endif
 }
-
-#if DEBUG
-/// The probe's element: a 1 pt text in no colour whose label is every recorded line, joined by «; » («none» before the
-/// first). Fully opaque, so the accessibility tree keeps it.
-struct FlickerProbeView: View {
-    var body: some View {
-        if FlickerProbe.isOn {
-            let _ = FlickerProbe.version.count
-            Text(verbatim: ".")
-                .font(.system(size: 1))
-                .foregroundStyle(.clear)
-                .frame(width: 1, height: 1)
-                .allowsHitTesting(false)
-                .accessibilityLabel(Text(verbatim: FlickerProbe.lines.isEmpty ? "none"
-                                                   : FlickerProbe.lines.joined(separator: "; ")))
-                .accessibilityIdentifier("flicker.probe")
-        }
-    }
-}
-#endif

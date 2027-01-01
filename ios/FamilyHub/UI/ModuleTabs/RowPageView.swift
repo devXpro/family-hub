@@ -114,13 +114,19 @@ final class RowPageModel {
         let held = list.pages.entry(PageStore.Key(section: route.section, row: route.row))?.page
         phase = held.map(Phase.ready) ?? .preview
         phases = [(phase.name, .now)]
-        FlickerProbe.phase("rowPage", phase.name)
-        if let held { list.remember(held, section: route.section) }
     }
+
+    /// The first phase was recorded (`start`, once per screen: SwiftUI may make a view's model more than once).
+    @ObservationIgnored private var started = false
 
     /// The screen came up: a cold page shows its skeleton after 150 ms while it is read; a page in memory is read
     /// again only when it is not fresh.
     func start() async {
+        if !started {
+            started = true
+            FlickerProbe.phase("rowPage", phase.name)
+            if let page { list.remember(page, section: route.section) }
+        }
         guard phase == .preview else {
             if !list.pages.isFresh(key) { await load() }
             return
