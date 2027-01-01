@@ -115,6 +115,8 @@ struct StepRow: Equatable, Identifiable {
     var index: Int
     var step: JobStep
     var look: StepLook
+    /// The job waits for its turn: the first step says so at its end, where it takes no row that would go away.
+    var waitsInLine = false
 
     var id: String { "\(index)-\(step.name)" }
 }
@@ -126,6 +128,8 @@ extension Job {
     var stepRows: [StepRow] {
         var rows = steps.enumerated().map { StepRow(index: $0.offset, step: $0.element, look: Self.look(of: $0.element.state)) }
         switch state {
+        case .queued:
+            if !rows.isEmpty { rows[0].waitsInLine = true }
         case .succeeded:
             for i in rows.indices { rows[i].look = .done }
         case .failed:
