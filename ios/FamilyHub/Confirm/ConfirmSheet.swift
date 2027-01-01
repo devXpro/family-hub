@@ -115,8 +115,7 @@ private struct RequestBars: View {
             }
             .padding(.vertical, 8)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L.loading))
+        .accessibilityHidden(true)
         Section {
             VStack(spacing: 14) {
                 SkeletonBar(width: 44, height: 10)

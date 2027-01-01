@@ -136,6 +136,23 @@ struct SnapshotStoreTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    @Test func shapesAreDroppedBeforeTheFileIsGivenUp() async throws {
+        let store = tempStore()
+        var s = HubSnapshot(origin: origin, personID: "per_alice")
+        s.passkeys = []
+        s.setTab("x", language: "en", TabShapeTests.tab)
+        // More than a file holds, in the pages' shapes alone.
+        let long = TabPage(title: "x", blocks: (0..<12).map { _ in TabBlock(type: "text", text: String(repeating: "y", count: 600)) })
+        for module in 0..<60 {
+            for section in 0..<12 { s.setPageShape("m\(module)", section: "s\(section)", long.shape) }
+        }
+        #expect(try HubJSON.encoder().encode(s).count > SnapshotStore.maxBytes)
+        #expect(await store.write(s))
+        let read = try #require(await store.read(origin: origin, personID: "per_alice"))
+        #expect(read.pageShapes == nil && read.passkeys == [])
+        #expect(read.tabShape("x") != nil, "the tabs' shapes are small, they go last")
+    }
+
     @Test func ofAFileOfAnotherSchemaOnlyTheShapesStay() async throws {
         let store = tempStore()
         var old = HubSnapshot(origin: origin, personID: "per_alice")

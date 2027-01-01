@@ -91,6 +91,17 @@ struct Gate<Content: View>: View {
 
     var body: some View {
         content(phase)
+            // The bars are hidden from VoiceOver; this is what it finds in their place. Nothing is drawn, and it is small:
+            // it covers no button of the screen.
+            .overlay {
+                if phase == .bars {
+                    Color.clear
+                        .frame(width: 120, height: 44)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel(Text(L.loading))
+                }
+            }
             .task(id: Known(whole: isWhole, confirmed: isConfirmed)) { await settle() }
     }
 

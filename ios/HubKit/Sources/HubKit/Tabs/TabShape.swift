@@ -3,13 +3,16 @@ import Foundation
 // What a tab and a row's page look like without their words («Screen = one frame», docs/DESIGN.md §4.1). A shape is a
 // document of its own: each text is stand-in letters of about the same width, each id a number, and nothing a tap could
 // do is left. The app draws it with the views that draw the real one, its texts as still bars, so the bars take the very
-// room of what comes after them. It says nothing of its module's data but how long the texts were: it may outlive the
-// document it was made of.
+// room of what comes after them. It says nothing of its module's data but how long the texts were, and of a code or a key
+// not even that: it may outlive the document it was made of.
 
 /// Letters that take the place of a text's own.
 enum StandIn {
     /// More of a text than this is below the screen's end.
     private static let limit = 600
+
+    /// The place of a key, a code or what a QR code holds: always the same, whatever its length.
+    static let code = "xxxxx xxxxx xxxx"
 
     /// A letter about as wide as `c` is in the system font.
     static func letter(_ c: Character) -> Character {
@@ -107,12 +110,13 @@ extension TabPage {
         TabPage(emoji: lead?.drawable == nil && emoji != nil ? "x" : nil, title: StandIn.words(title),
                 subtitle: subtitle.map(StandIn.words), badge: badge.map { TabBadge(text: StandIn.words($0.text)) },
                 blocks: blocks.prefix(TabLimits.maxBlocks).filter(\.isDrawable).map { block in
-                    TabBlock(type: block.type, title: block.title.map(StandIn.words), text: block.text.map(StandIn.words),
+                    TabBlock(type: block.type, title: block.title.map(StandIn.words),
+                             text: block.text.map { block.kind == .qr ? StandIn.code : StandIn.words($0) },
                              facts: block.facts.map {
-                                 TabFact(label: StandIn.words($0.label), value: StandIn.words($0.value), mono: $0.mono)
+                                 TabFact(label: StandIn.words($0.label), value: $0.mono ? StandIn.code : StandIn.words($0.value), mono: $0.mono)
                              },
                              people: block.people.prefix(TabLimits.maxPeople).shape,
-                             caption: block.caption.map(StandIn.words), steps: block.phoneSteps.map(StandIn.words))
+                             caption: block.caption == nil ? nil : StandIn.code, steps: block.phoneSteps.map(StandIn.words))
                 },
                 actions: actions.enumerated().map {
                     TabAction(id: "\($0)", title: StandIn.words($1.title), style: $1.style, held: true)

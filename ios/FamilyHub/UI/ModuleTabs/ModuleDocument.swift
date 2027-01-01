@@ -3,6 +3,17 @@ import HubKit
 import Observation
 import SwiftUI
 
+extension HubError {
+    /// It says something about the module or the person: the tab shown before is not theirs to see any more. Anything else
+    /// (no connection, too many reads, a module that is down or slow) says nothing about it.
+    fileprivate var endsTab: Bool {
+        switch code {
+        case .moduleOff, .notFound, .forbidden, .accessEnded: true
+        default: false
+        }
+    }
+}
+
 /// One module's tab as the app knows it: the document the module wrote for this person, its rows' pages read ahead and
 /// the shapes of its screens. There is one per module (`ActiveHub.document(of:)`): the module's tab and its screen opened
 /// from Services draw the same one, and the hub reads it ahead, so that the tab is whole when it is opened.
@@ -13,18 +24,21 @@ final class ModuleDocument {
     let language: String
     private weak var hub: ActiveHub?
 
-    /// The last document the module wrote; nil before the first answer, and after the hub's error state.
+    /// The last document the module wrote; nil before the first answer, and once the person may not see it.
     private(set) var document: TabDocument?
-    /// The first read failed, or the hub says the module cannot show its tab now (`502 upstream`, ...).
+    /// Why there is no document: the first read failed, or the hub or the document said that there is none any more.
     private(set) var loadError: (any Error)?
+    /// Why the last read failed; nil when it did not.
+    @ObservationIgnored private(set) var readError: (any Error)?
     /// The hub answered in this run: what is shown is not only the snapshot's.
     private(set) var isConfirmed = false
 
     /// The rows' pages in memory, with their revs: a tap opens a page that is already here.
     @ObservationIgnored let pages: PageStore
-    /// The tab's last shape: its still bars are drawn in it. It outlives the document.
+    /// The tab's last shape: its still bars are drawn in it. It outlives a document that cannot be read.
     @ObservationIgnored private(set) var shape: TabDocument
     /// The last shape of a page seen in each section: a cold page's still bars.
+    /// Keyed by `HubSnapshot.sectionKey`.
     @ObservationIgnored private var pageShapes: [String: TabPage]
     /// The last shape of each form, by its id (in memory only).
     @ObservationIgnored var formShapes: [String: FormShape] = [:]
@@ -119,21 +133,26 @@ final class ModuleDocument {
             case .same: warmShownRows()
             }
             confirm()
+            readError = nil
         } catch is CancellationError {
-        } catch let error as HubError where error.isConnectivity {
-            // The connection banner says it; what is on screen stays.
-            if document == nil { loadError = error }
-        } catch let error as HubError where error.code == .moduleOff || error.code == .notFound {
-            // The module went away or was switched off: its document is forgotten, and the tab bar reads the account
-            // again and drops the tab.
+        } catch let error as HubError where error.endsTab {
+            // Nothing of it stays, on screen or on disk.
             fail(error)
+            shape = .anyShape
+            pageShapes = [:]
+            formShapes = [:]
             hub.keep { [moduleID] in $0.forgetTabs(moduleID) }
-            await hub.refreshBadges()
-        } catch {
-            // The hub's error state, never a half-drawn tab: the module may refuse this person now (only it knows), so
-            // nothing of the document stays, on screen or on disk.
+            // A module that went away or was switched off: the tab bar reads the account again and drops the tab.
+            if error.code == .moduleOff || error.code == .notFound { await hub.refreshBadges() }
+        } catch let error as HubError where error.code == .badAnswer {
+            // A document this app cannot read: the hub's error state, never a half-drawn tab, nor one that may be wrong.
             fail(error)
             hub.keep { [moduleID, language] in $0.setTab(moduleID, language: language, nil) }
+        } catch {
+            // The module may answer the next time: what is there stays. With nothing there the error is the screen; a read
+            // ahead leaves that to the tab's own read.
+            readError = error
+            if document == nil, asks { loadError = error }
         }
     }
 
@@ -141,6 +160,7 @@ final class ModuleDocument {
         document = nil
         pages.clear()
         loadError = error
+        readError = error
     }
 
     private func confirm() {
@@ -213,13 +233,14 @@ final class ModuleDocument {
     }
 
     /// The still bars of a page of `section`.
-    func pageShape(_ section: String) -> TabPage { pageShapes[section] ?? .anyShape }
+    func pageShape(_ section: String) -> TabPage { pageShapes[HubSnapshot.sectionKey(section)] ?? .anyShape }
 
     /// A page was shown: the next cold one of its section has its shape.
     func remember(_ page: TabPage, section: String) {
         let shape = page.shape
-        guard pageShapes[section] != shape else { return }
-        pageShapes[section] = shape
+        let key = HubSnapshot.sectionKey(section)
+        guard pageShapes[key] != shape else { return }
+        pageShapes[key] = shape
         hub?.keep { [moduleID] in $0.setPageShape(moduleID, section: section, shape) }
     }
 }

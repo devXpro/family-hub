@@ -117,6 +117,22 @@ final class FlickerUITests: XCTestCase {
         assertNoFlash(probe(app))
     }
 
+    /// The bars are hidden from VoiceOver, so something says in their place that the screen is loading (`Gate`, which draws
+    /// the bars of every screen).
+    func testVoiceOverHearsLoadingWhileBarsShow() throws {
+        let (app, _) = launch(["-fakeHub", "default", "-fakePeople", "YES", "-fakeFrames", "off", "-fakePageLatency", "8"])
+        openDiary(app)
+        let row = element(app, "row.today.t1")
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        row.tap()
+        let loading = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Loading'"))
+        XCTAssertTrue(loading.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(loading.count, 1, "one element, not one per bar")
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable, "it covers no button")
+        XCTAssertTrue(app.buttons["page.edit"].waitForExistence(timeout: 15))
+        XCTAssertFalse(loading.firstMatch.exists)
+    }
+
     func testAPageOpensInOneFrameFromServices() throws {
         let (app, _) = launch(["-fakeHub", "default", "-fakePeople", "YES",
                                          "-fakeTabPins", "empty", "-servicesOpen", "school"])
