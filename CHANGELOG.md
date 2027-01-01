@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Web, every page comes whole, and is refreshed whole.** 1.25.0 did it for the module screens and Services; now one
+  mechanism draws every page: Family and its pages, Admin, sign-in, setup, join and consent too. A route names everything its
+  page draws from; the page is mounted when all of it is known, and a placeholder of its shape stands in until then. Rows, counts,
+  badges, icons and sections no longer arrive one by one ([docs/DESIGN.md](docs/DESIGN.md) §4.1).
+- **Web, newer data changes a page once**, and the old picture fades into the new one; nothing happens when nothing changed.
+  What the person does changes the page once, with the hub's answer.
+- **Web, no entrances:** sign-in, setup, join and consent are there as a whole.
+- **Web, a module's update check keeps its row:** "Checking for updates…", then what there is; "What's new" is in the same row.
+- **Web, a service's setup and "Who can use it" open with their content**, the pressed row waiting; "Connect a device" asks for the
+  passkey first and opens with the link.
+
+### Fixed
+
+- **Web, Admin → Alerts** said that Telegram is not set up until its answer came, and the consent page told an owner to ask
+  the owner.
+
 ## [1.25.0] - 2027-01-01
 
 Every screen of the web app and of the iPhone app (1.5.0) opens whole, in one frame: a person sees the old screen or
