@@ -674,6 +674,7 @@ final class ActiveHub: Identifiable {
         data.reset()
         documents = [:]
         model?.push.confirms.forget(origin)
+        LiveShape.forgetAll()
         guard let store = model?.env.snapshots else { return }
         let origin = origin
         enqueue { await store.deleteAll(origin: origin) }

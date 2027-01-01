@@ -217,8 +217,10 @@ struct SnapshotLaunchTests {
         let store = tempStore()
         let fake = FakeHub(scenario: .default, stepUpFresh: true, origin: origin)
         let (app, hub) = try await firstLaunch(fake, store: store)
+        LiveShape(width: 390, height: 844, bar: .words).keep(for: "wipe-test", in: .standard)
         await hub.signOut()
         #expect(hub.snapshot == nil)
+        #expect(LiveShape.last(of: "wipe-test", in: .standard) == nil, "nor the size of a page they looked at")
         #expect(await store.files().isEmpty)
         // A read that lands after signing out writes nothing.
         hub.keep { $0.connections = [] }

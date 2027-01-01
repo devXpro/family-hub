@@ -289,7 +289,8 @@ struct LiveShape: Codable, Equatable {
 
     var size: LiveSize { LiveSize(width: width, height: height) }
 
-    static func key(_ module: String) -> String { "fh.live.shape.\(module)" }
+    private static let prefix = "fh.live.shape."
+    static func key(_ module: String) -> String { prefix + module }
 
     static func last(of module: String, in defaults: UserDefaults) -> LiveShape? {
         defaults.data(forKey: key(module)).flatMap { try? JSONDecoder().decode(LiveShape.self, from: $0) }
@@ -297,6 +298,11 @@ struct LiveShape: Codable, Equatable {
 
     func keep(for module: String, in defaults: UserDefaults) {
         defaults.set(try? JSONEncoder().encode(self), forKey: Self.key(module))
+    }
+
+    /// The person left this iPhone: the sizes of the pages they looked at go too.
+    static func forgetAll(in defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) { defaults.removeObject(forKey: key) }
     }
 }
 
