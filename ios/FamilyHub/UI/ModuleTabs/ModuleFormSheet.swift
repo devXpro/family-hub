@@ -1,7 +1,7 @@
 import HubKit
 import SwiftUI
 
-/// A form that was tapped for and whose sheet is not up yet.
+/// A form that was tapped for, until its sheet is on the screen.
 struct FormWait: Equatable {
     /// The control that was pressed.
     let opener: TabActionRequest
@@ -56,7 +56,7 @@ private struct FormSheetPresenter<Host: FormHost>: ViewModifier {
     let closed: (Bool) -> Void
     let finish: (ModuleFormModel.Outcome) async -> Void
 
-    /// A form whose sheet is up, and since when the person waits for it.
+    /// A form whose sheet is up or coming up, and since when the person waits for it.
     private struct Risen {
         let form: ModuleFormModel
         let tapped: ContinuousClock.Instant
@@ -79,8 +79,14 @@ private struct FormSheetPresenter<Host: FormHost>: ViewModifier {
                     risen?.wasSent = true
                     await finish(outcome)
                 }
+                // The pressed control waits until here: a sheet may come well after it was asked for (the menu it was
+                // chosen in has to close first).
+                .onAppear { if host.openForm?.id == form.id { host.formWait = nil } }
             }
     }
+
+    /// A sheet that is not there by then does not come (something else is over the screen).
+    private static var sheetLimit: Duration { .seconds(5) }
 
     private func rise() async {
         // Of two pages of a stack with the same host the one in front takes the form (`task` runs there alone).
@@ -94,16 +100,24 @@ private struct FormSheetPresenter<Host: FormHost>: ViewModifier {
                 if isKnown { break }
                 if host.formWait?.spins == false { host.formWait?.spins = true }
             }
-            try? await Task.sleep(for: .milliseconds(8))
-            guard !Task.isCancelled else {
-                // The screen went away (another tab, a page over it, back): nothing may come up over what is there now.
-                if host.openForm?.id == form.id { host.leaveForm() }
-                return
-            }
+            guard await stays(form) else { return }
         }
         guard host.openForm?.id == form.id else { return }
         risen = Risen(form: form, tapped: tapped)
-        host.formWait = nil
+        let asked = ContinuousClock.now
+        while host.openForm?.id == form.id, host.formWait != nil {
+            if asked.duration(to: .now) >= Self.sheetLimit { return host.leaveForm() }
+            guard await stays(form) else { return }
+        }
+    }
+
+    /// A short step of the wait. False when the screen went away meanwhile (another tab, a page over it, back): nothing may
+    /// come up over what is there now.
+    private func stays(_ form: ModuleFormModel) async -> Bool {
+        try? await Task.sleep(for: .milliseconds(8))
+        guard Task.isCancelled else { return true }
+        if host.openForm?.id == form.id { host.leaveForm() }
+        return false
     }
 }
 

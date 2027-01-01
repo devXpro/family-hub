@@ -12,7 +12,10 @@ import UIKit
 struct FormSheetTests {
     @Observable @MainActor final class Host: FormHost {
         var openForm: ModuleFormModel?
-        var formWait: FormWait?
+        var formWait: FormWait? {
+            didSet { if oldValue != nil, formWait == nil { waitEnded() } }
+        }
+        @ObservationIgnored var waitEnded: @MainActor () -> Void = {}
         /// The screen with the control is in front.
         var isHere = true
         /// The pages on the stack over it: each draws the host's controls too (a section's own page).
@@ -74,7 +77,8 @@ struct FormSheetTests {
         let s = try await Setup()
         let cancelled = s.tap()
         try #require(await eventually(.seconds(3)) { s.isUp })
-        #expect(cancelled.form != nil && s.host.formWait == nil, "read before the sheet rose")
+        #expect(cancelled.form != nil, "read before the sheet rose")
+        try #require(await eventually(.seconds(3)) { s.host.formWait == nil })
         s.host.openForm = nil
         try #require(await eventually(.seconds(3)) { s.host.closed == [false] }, "nothing was sent: nobody reads again")
 
@@ -87,6 +91,8 @@ struct FormSheetTests {
 
     @Test func aFormOfAnUnknownShapeWaitsOnItsControlAndOpensWhole() async throws {
         let s = try await Setup()
+        var wasUp: [Bool] = []
+        s.host.waitEnded = { wasUp.append(s.isUp) }
         await s.scripted.hold("form")
         let form = s.tap()
         try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
@@ -94,7 +100,9 @@ struct FormSheetTests {
         #expect(!s.isUp && form.form == nil, "the screen stays")
         await s.scripted.release("form")
         try #require(await eventually(.seconds(3)) { s.isUp })
-        #expect(form.form != nil && s.host.formWait == nil)
+        #expect(form.form != nil)
+        try #require(await eventually(.seconds(3)) { s.host.formWait == nil })
+        #expect(wasUp == [true], "the control spins until the sheet is there, not only until the form is read")
         try #require(await eventually(.seconds(3)) { s.document.formShapes["note"] != nil }, "the next time it is known")
     }
 
@@ -106,7 +114,8 @@ struct FormSheetTests {
         try #require(await eventually(.seconds(3)) { s.host.spins(Self.opener) })
         await s.scripted.release("form")
         try #require(await eventually(.seconds(3)) { s.isUp })
-        #expect(form.form == nil && form.loadError != nil && s.host.formWait == nil)
+        #expect(form.form == nil && form.loadError != nil)
+        try #require(await eventually(.seconds(3)) { s.host.formWait == nil }, "nothing spins behind the reason")
     }
 
     @Test func aFormOfAKnownShapeRisesOverItsBarsAfterAMoment() async throws {
@@ -117,7 +126,7 @@ struct FormSheetTests {
         let form = s.tap()
         try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(tapped.duration(to: .now) >= ScreenTiming.pushHold, "it waits a moment first")
-        #expect(form.form == nil && s.host.formWait == nil, "the bars stand for it")
+        #expect(form.form == nil && !s.host.spins(Self.opener), "the bars stand for it")
         await s.scripted.release("form")
         try #require(await eventually(.seconds(3)) { form.form != nil })
     }
