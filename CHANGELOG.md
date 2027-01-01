@@ -21,6 +21,11 @@ screens, the forms and Services: Family, Admin, their pages and the rest still f
   tabs when they start or come back to the front, so `GET /hub/v1/tab` has no side effect and does not mean that the person
   looked.
 
+- **The contract says what of a tab stays still** ([docs/CONTRACT.md, "What stays
+  still"](docs/CONTRACT.md#what-stays-still)): the title is the tab's label, what waits for the person is the attention
+  card, ids and the list's shape do not follow the clock, and a module that has just started shows the last known state.
+  `hubctl module check` warns of a title that is not the label.
+
 ### Fixed
 
 - The iPhone app's Admin: the Telegram sheet opened before its settings were read showed an empty chat and saved it; after an

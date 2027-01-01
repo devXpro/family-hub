@@ -110,6 +110,7 @@ func (r *runner) tab(ctx context.Context) {
 		r.sameBytes(ctx, "tab: two reads, same bytes", "tab document", withScope(get, contract.ScopeTab), a.body)
 		r.actionIcons(*r.tabDoc)
 		r.attentionWords(*r.tabDoc)
+		r.tabTitles(ctx, withScope(get, contract.ScopeTab))
 		r.tabPage(ctx, *r.tabDoc)
 	}
 	if len(r.cfg.Manifest.Exports) > 0 {
@@ -171,6 +172,29 @@ func (r *runner) actionIcons(doc contract.TabDocument) {
 	if len(ids) > 0 {
 		r.warn("tab: document action icons", "the document action(s) %s have no icon; name one of contract.TabIcons "+
 			"(docs/CONTRACT.md, \"Tabs\")", strings.Join(ids, ", "))
+	}
+}
+
+// tabTitles warns of a document title that is not the tab's label, in any language the label has (docs/CONTRACT.md,
+// "What stays still"): the apps draw the label until the document is there, so another title changes in front of the
+// person. get is the read of the tab; its language is replaced.
+func (r *runner) tabTitles(ctx context.Context, get call) {
+	var other []string
+	for _, lang := range slices.Sorted(maps.Keys(r.cfg.Manifest.Tab.Title)) {
+		get.header = http.Header{"Accept-Language": {lang}}
+		a, err := r.do(ctx, get)
+		if err != nil {
+			continue // the tab's own checks say what is wrong with it
+		}
+		doc, err := contract.ParseTabDocument(a.body)
+		if err == nil && doc.Title != "" && doc.Title != r.cfg.Manifest.Tab.Title[lang] {
+			other = append(other, lang)
+		}
+	}
+	if len(other) > 0 {
+		r.warn("tab: title", "the document's title is not the tab's label in %s, so the large title changes once the tab "+
+			"has loaded; leave title out, or send the label's word (docs/CONTRACT.md, \"What stays still\")",
+			strings.Join(other, ", "))
 	}
 }
 

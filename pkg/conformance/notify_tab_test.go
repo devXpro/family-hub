@@ -320,6 +320,22 @@ func TestRunTabTwoReads(t *testing.T) {
 	assert.True(t, r.OK(), r.String())
 }
 
+// TestRunTabTitle: a document title that is not the tab's label is a warning that names the languages; the label's own
+// word, or no title, is none.
+func TestRunTabTitle(t *testing.T) {
+	run := func(title string, labels map[string]string) string {
+		m := notifyTabManifest()
+		m.Tab.Title = labels
+		r := runWith(t, notifyTabModule(notifyTabFaults{tabBody: `{"version":1,"title":"` + title + `","sections":[]}`}), m)
+		assert.True(t, r.OK(), r.String())
+		return r.String()
+	}
+	out := run("Notes", map[string]string{"en": "Notes", "de": "Notizen", "pl": "Notatki"})
+	assert.Contains(t, out, "tab: title: the document's title is not the tab's label in de, pl,")
+	assert.NotContains(t, run("Notes", map[string]string{"en": "Notes"}), "tab: title")
+	assert.NotContains(t, run("", map[string]string{"en": "Notes", "de": "Notizen"}), "tab: title")
+}
+
 func TestRunNotifyTabAbsentWhenNotDeclared(t *testing.T) {
 	// The routes are there, but a manifest without notify and tab never asks for them.
 	r := runWith(t, notifyTabModule(notifyTabFaults{outboxUnsigned: true, tabUnsigned: true}), manifest())
