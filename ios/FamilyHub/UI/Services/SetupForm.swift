@@ -118,8 +118,8 @@ final class SetupForm {
     /// the app" and nothing is sent.
     var isDrawable: Bool { FieldRule.isDrawable(fields) && FieldRule.validKeys((state?.fields ?? []).map(\.key)) }
 
-    /// Something is typed: closing asks first.
-    var isDirty: Bool { values.values.contains { !$0.isEmpty } }
+    /// Something is typed in this step: closing asks first.
+    var isDirty: Bool { fields.contains { !(values[$0.key] ?? "").isEmpty } }
 
     /// A step of only `code` fields: it waits for something outside the hub (the person types the code elsewhere), so
     /// it offers "Check" instead of ✓ and is read again while it shows.
@@ -299,8 +299,11 @@ final class SetupForm {
             return
         }
         let before = values.keys
-        withAnimation(.calmChange) { take(next) } completion: { [self] in
-            // The fields of the step before are gone now, and what was typed in them with them.
+        withAnimation(.calmChange) { take(next) }
+        // What was typed in the step before is forgotten once its fields are out of sight, also on a phone that is late with
+        // its pictures (the animation's own completion counts the time, not the frames).
+        Task {
+            try? await Task.sleep(for: .seconds(1))
             let shown = Set(fields.map(\.key))
             for key in before where !shown.contains(key) { values[key] = nil }
         }

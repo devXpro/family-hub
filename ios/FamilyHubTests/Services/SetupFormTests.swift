@@ -104,7 +104,9 @@ struct SetupFormTests {
         #expect(form.at?.index == 1)
         #expect(form.fields.map(\.key) == ["code", "password"])
         #expect(form.fields.last?.type == .sealed)
-        #expect(form.values.isEmpty)
+        #expect(form.values == ["login": "alice@example.com"], "the step before leaves as it was sent")
+        #expect(!form.isDirty)
+        #expect(await eventually { form.values.isEmpty }, "then what was typed in it is forgotten")
         #expect(form.offersStartOver)
         form.values = ["code": "123456", "password": "notebook password"]
         #expect(await form.submit() == .saved)
