@@ -14,7 +14,7 @@ struct RootView: View {
                     .transition(.opacity)
             } else if let hub = model.active {
                 ActiveHubView(hub: hub)
-                    .id(hub.origin)
+                    .id(hub.shell)
                     .transition(.opacity)
             }
         }
@@ -59,9 +59,8 @@ struct RootView: View {
                     }
             }
         }
-        .onChange(of: model.active?.origin) { _, origin in
-            if let live = model.live, live.target.origin != origin { model.live = nil }
-        }
+        // Another hub, or another person on it: the session was not theirs.
+        .onChange(of: model.active?.shell) { model.live = nil }
         .onChange(of: model.linkEpoch) { model.live = nil }
     }
 

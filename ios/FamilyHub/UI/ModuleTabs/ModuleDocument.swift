@@ -98,6 +98,12 @@ final class ModuleDocument {
         await task.value
     }
 
+    /// Writes the document into a snapshot that began after it was read.
+    func keepAgain() {
+        guard let document else { return }
+        hub?.keep { [moduleID, language] in $0.setTab(moduleID, language: language, document) }
+    }
+
     /// The next `read` asks again whatever the age of the last one (a confirmation closed meanwhile).
     func invalidate() {
         asOf = nil

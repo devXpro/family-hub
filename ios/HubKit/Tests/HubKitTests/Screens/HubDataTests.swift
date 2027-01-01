@@ -233,7 +233,7 @@ struct HubDataTests {
         #expect(hub.kept.serviceDetails["a"] == "A")
     }
 
-    @Test("a slow part that only explains does not hold the first frame; the next read waits for it")
+    @Test("a slow part that only explains holds nothing back, the first time and later; it comes in when it is there")
     func patience() async {
         let hub = Script(), data = hub.data()
         let a = hub.read("a"), slow = hub.read("slow") { $0.patience = .milliseconds(30) }
@@ -241,21 +241,131 @@ struct HubDataTests {
             need(a)
             need(slow)
         }
-        let first = Task { await data.refresh(screen) }
-        await hub.answer("a", "A")
-        _ = await first.value
-        #expect(data.isWhole(screen))
-        #expect(data[slow] == nil)
-        await hub.answer("slow", "too late")
-        #expect(data[slow] == nil, "it does not come in on its own")
-        let second = Task { await data.refresh(screen, maxAge: .zero) }
-        await hub.answer("a", "A")
-        try? await Task.sleep(for: .milliseconds(60))
-        #expect(hub.changes.count == 1)
-        await hub.answer("slow", "why")
-        _ = await second.value
-        #expect(data[slow] == "why")
+        for (i, value) in ["A", "B"].enumerated() {
+            let refresh = Task { await data.refresh(screen, maxAge: .zero) }
+            await hub.answer("a", value)
+            _ = await refresh.value
+            #expect(data.isWhole(screen))
+            #expect(data.isConfirmed(screen))
+            #expect(data[a] == value)
+            #expect(data[slow] == (i == 0 ? nil : "why A"), "what is shown stays until the answer is there")
+            await hub.answer("slow", "why \(value)")
+            #expect(data[slow] == "why \(value)")
+        }
+        #expect(hub.changes.map(\.keys) == [["a", "slow"], ["slow"], ["a"], ["slow"]])
+        #expect(hub.changes.map(\.isFirst) == [true, false, false, false])
+    }
+
+    @Test("what follows from a late answer comes with it")
+    func lateNeeds() async {
+        let hub = Script(), data = hub.data()
+        let slow = hub.read("slow") { $0.patience = .milliseconds(20) }, why = hub.read("why") { $0.patience = .milliseconds(20) }
+        let screen = Screen("s") { known, need in
+            need(slow)
+            if known[slow] == "down" { need(why) }
+        }
+        let refresh = Task { await data.refresh(screen) }
+        _ = await refresh.value
+        #expect(data.isWhole(screen), "drawn without it")
+        await hub.answer("slow", "down")
+        #expect(data[slow] == nil, "not without its reason")
+        try? await Task.sleep(for: .milliseconds(40))
+        await hub.answer("why", "the disk is full")
+        #expect([data[slow], data[why]] == ["down", "the disk is full"])
         #expect(hub.changes.count == 2)
+    }
+
+    @Test("an answer that comes after the person left is nobody's: not shown, not kept, not fresh for the next one")
+    func anotherPerson() async {
+        let hub = Script(), data = hub.data()
+        let a = hub.read("a") { $0.keep = { $0.serviceDetails["a"] = $1 } }
+        let b = hub.read("b"), slow = hub.read("slow") { $0.patience = .milliseconds(20) }
+        let screen = Screen("s") { _, need in
+            need(a)
+            need(b)
+        }
+        let refresh = Task { await data.refresh(screen) }
+        await hub.answer("a", "Alice's")
+        data.reset()
+        await hub.answer("b", "Alice's")
+        #expect(await refresh.value.isEmpty)
+        #expect(data[a] == nil)
+        #expect(hub.changes.isEmpty)
+        #expect(hub.kept.serviceDetails.isEmpty)
+        #expect(data.waitingSince(screen) == nil)
+        // Bob's own read asks for everything.
+        let next = Task { await data.refresh(screen) }
+        await hub.answer("a", "Bob's")
+        await hub.answer("b", "Bob's")
+        _ = await next.value
+        #expect([data[a], data[b]] == ["Bob's", "Bob's"])
+        // A late one too.
+        let other = Screen("other") { _, need in need(slow) }
+        _ = await data.refresh(other)
+        data.reset()
+        await hub.answer("slow", "Bob's")
+        #expect(data[slow] == nil)
+    }
+
+    @Test("a screen whose needs grew while it was read asks for the new ones too")
+    func grew() async {
+        let hub = Script(), data = hub.data()
+        let list = hub.read("list"), slow = hub.read("slow"), more = hub.read("more")
+        let bar = Screen("bar") { _, need in need(list) }
+        let screen = Screen("s") { known, need in
+            need(list)
+            need(slow)
+            if known[list] == "two" { need(more) }
+        }
+        let first = Task { await data.refresh(screen) }
+        await hub.answer("list", "one")
+        let second = Task { await data.refresh(bar, maxAge: .zero) }
+        await hub.answer("list", "two")
+        _ = await second.value
+        await hub.answer("slow", "S")
+        await hub.answer("more", "M")
+        _ = await first.value
+        #expect(data.isWhole(screen), "nobody else would read it")
+        #expect([data[list], data[slow], data[more]] == ["two", "S", "M"])
+    }
+
+    @Test("«none» is not asked for again by itself, but it is when the person pulls")
+    func noneAgain() async {
+        let hub = Script(), data = hub.data()
+        let a = hub.read("a") { $0.hasNone = { $0.code == .notFound } }
+        let screen = Screen("s") { _, need in need(a) }
+        let first = Task { await data.refresh(screen) }
+        await hub.refuse("a", .notFound)
+        _ = await first.value
+        await data.refresh(screen, maxAge: .milliseconds(1))
+        #expect(hub.asked == ["a"])
+        let pull = Task { await data.refresh(screen, maxAge: .zero) }
+        await hub.answer("a", "A")
+        _ = await pull.value
+        #expect(data[a] == "A")
+    }
+
+    @Test("a snapshot that begins later than the answers has them all")
+    func keepsAll() async {
+        let hub = Script(), data = hub.data()
+        let a = hub.read("a") { $0.keep = { $0.serviceDetails["a"] = $1 } }
+        let b = hub.read("b") {
+            $0.hasNone = { $0.code == .notFound }
+            $0.keep = { $0.serviceDetails["b"] = $1 }
+        }
+        let screen = Screen("s") { _, need in
+            need(a)
+            need(b)
+        }
+        let refresh = Task { await data.refresh(screen) }
+        await hub.answer("a", "A")
+        await hub.refuse("b", .notFound)
+        _ = await refresh.value
+        hub.kept = HubSnapshot(origin: hub.kept.origin, personID: hub.kept.personID)
+        hub.kept.serviceDetails["b"] = "of the last run"
+        data.keepAll()
+        #expect(hub.kept.serviceDetails == ["a": "A"])
+        #expect(hub.kept.none == ["b"])
     }
 
     @Test("a reduced read asks once for both, and the snapshot keeps only the reduced one")

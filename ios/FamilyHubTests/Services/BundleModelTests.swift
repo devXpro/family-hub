@@ -33,9 +33,11 @@ struct BundleModelTests {
     @Test func aHubWithoutTheBundleShowsNoCardAndIsNotAskedAgain() async throws {
         let (_, model, _, script) = try await ready(conditions: .init(bundle: false), scripted: true)
         #expect(model.bundle == nil && model.bundleCard == nil)
-        await model.load(force: true)
-        await model.load(force: true)
+        await model.load()
+        await model.load()
         #expect(await script?.count("bundle") == 1)
+        await model.load(force: true)
+        #expect(await script?.count("bundle") == 2, "a pull asks for everything: the hub may have been updated")
     }
 
     @Test func aCardWithOneServiceIsNotShown() async throws {
@@ -65,6 +67,27 @@ struct BundleModelTests {
         #expect(app.ceremony.count == 1)
         let name = try #require(model.card("photos")).name
         #expect(app.ceremony.reasons.first?.contains(name) == true, "\(app.ceremony.reasons)")
+    }
+
+    @Test func aSwitchStartsFromWhatTheHubHasNow() async throws {
+        let (_, model, fake, _) = try await ready()
+        #expect(model.bundle?.selectedIDs == ["photos", "school"])
+        // Taken out on the web; this iPhone still shows it.
+        _ = try await fake.setBundle(modules: ["school"])
+        model.hub.data.forget(.bundle)
+        await model.setBundle("school", on: false)
+        #expect(try await fake.bundle().selectedIDs.isEmpty, "the service taken out elsewhere stays out")
+        #expect(model.bundle?.selectedIDs.isEmpty == true)
+    }
+
+    @Test func aSwitchThatCannotReadTheCardWritesNothing() async throws {
+        let (_, model, fake, script) = try await ready(scripted: true)
+        model.hub.data.forget(.bundle)
+        await script?.fail("bundle", with: HubError(code: .other("busy"), status: 503))
+        await model.setBundle("school", on: false)
+        #expect(await script?.count("setBundle") == 0)
+        #expect(try await fake.bundle().selectedIDs == ["photos", "school"])
+        #expect(model.error != nil && model.bundlePending.isEmpty)
     }
 
     @Test func aCancelledFaceIDChangesNothingAndSaysNothing() async throws {

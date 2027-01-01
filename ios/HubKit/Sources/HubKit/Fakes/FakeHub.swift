@@ -172,6 +172,9 @@ public actor FakeHub: HubAPI {
     /// Grants a fresh step-up.
     public func grantStepUp() { db.stepUpUntil = now().addingTimeInterval(Self.stepUpWindow) }
 
+    /// Whose key answers the next sign-in (they need one).
+    public func nextSignIn(as person: String) { db.lastPerson = person }
+
     /// Ends the session on the hub's side: the next call answers `no_session`.
     public func endSession() {
         if let id = db.sessionID { db.sessions.removeAll { $0.id == id } }

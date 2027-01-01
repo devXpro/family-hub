@@ -15,7 +15,8 @@ enum AuditScope: Sendable {
 final class AuditModel {
     let hub: ActiveHub
     let scope: AuditScope
-    /// The pages «Show more» brought, after the newest one.
+    /// What was on show when «Show more» brought its last page, and that page. The newest page moves on meanwhile, and what
+    /// falls out of it is still here.
     private var older: [AuditEntry] = []
     /// Whether there are more after `older`; nil: nothing was asked for yet.
     private var olderHasMore: Bool?
@@ -31,14 +32,24 @@ final class AuditModel {
 
     private var newest: [AuditEntry]? { hub.data[.audit(hub: scope == .hub)] }
 
-    /// The newest page, then the older ones; an entry the newest page took over meanwhile is there once.
+    /// The newest page, then the older ones; an entry that both have is there once.
     var entries: [AuditEntry]? {
         guard let newest else { return nil }
+        guard isJoined else { return newest }
         let known = Set(newest.map(\.id))
         return newest + older.filter { !known.contains($0.id) }
     }
 
-    var hasMore: Bool { olderHasMore ?? ((newest?.count ?? 0) >= HubRead<[AuditEntry]>.auditPage) }
+    var hasMore: Bool {
+        (isJoined ? olderHasMore : nil) ?? ((newest?.count ?? 0) >= HubRead<[AuditEntry]>.auditPage)
+    }
+
+    /// The older pages follow on the newest one. Not after more than a page of new entries: what lies between is in
+    /// neither, so the log goes on from the newest page.
+    private var isJoined: Bool {
+        let known = Set(older.map(\.id))
+        return known.isEmpty || newest?.contains { known.contains($0.id) } == true
+    }
 
     /// A member's own entries (what they did or what concerned them).
     var isMine: Bool { scope == .family && hub.me?.person.role == .member }
@@ -61,7 +72,7 @@ final class AuditModel {
 
     /// «Показать ещё»: the entries before the last one.
     func loadMore() async {
-        guard let last = entries?.last, !loadingMore else { return }
+        guard let shown = entries, let last = shown.last, !loadingMore else { return }
         loadingMore = true
         moreError = nil
         defer { loadingMore = false }
@@ -71,7 +82,7 @@ final class AuditModel {
             case .family: try await hub.call { try await $0.accountAudit(before: last.id, limit: size) }
             case .hub: try await hub.call { try await $0.adminAudit(before: last.id, limit: size) }
             }
-            older += page
+            older = shown + page
             olderHasMore = page.count >= size
         } catch is CancellationError {
         } catch {

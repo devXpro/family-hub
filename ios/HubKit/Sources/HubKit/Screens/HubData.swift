@@ -68,7 +68,7 @@ public final class HubData {
         case value(any Sendable)
         /// The hub has none of it.
         case none
-        /// It took longer than a screen waits for it: drawn without it until the next read.
+        /// It takes longer than a screen waits for it: drawn without it until it is there.
         case late
         /// Nothing to show and the read failed.
         case failed(any Error)
@@ -102,6 +102,8 @@ public final class HubData {
     @Observable
     @MainActor
     final class Slot {
+        /// What it is an answer to.
+        @ObservationIgnored let read: AnyHubRead
         var content: Content
         /// The hub answered in this run.
         var isConfirmed = false
@@ -110,7 +112,10 @@ public final class HubData {
         /// The read on its way, and whether it may ask the person to sign in again.
         @ObservationIgnored var running: (asked: ContinuousClock.Instant, asks: Bool, task: Task<Outcome, Never>)?
 
-        init(_ content: Content) { self.content = content }
+        init(_ content: Content, of read: AnyHubRead) {
+            self.content = content
+            self.read = read
+        }
     }
 
     /// The answers of a refresh before they are shown.
@@ -189,6 +194,8 @@ public final class HubData {
     private var slots: [String: Slot] = [:]
     /// The screens with nothing to draw that are being read, and since when.
     private var waiting: [String: ContinuousClock.Instant] = [:]
+    /// Whose answers these are: grows with `reset`. What a read that began before it brings belongs to somebody else.
+    private var epoch = 0
 
     public init(host: Host, now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.host = host
@@ -276,7 +283,7 @@ public final class HubData {
                 content = .none
             }
         }
-        let slot = Slot(content)
+        let slot = Slot(content, of: read)
         slots[read.key] = slot
         return slot
     }
@@ -284,34 +291,88 @@ public final class HubData {
     // MARK: Reading
 
     /// Reads everything the screen draws and shows it in one change. Answers asked for less than `maxAge` ago are not
-    /// asked for again. Returns the errors of reads whose older answers stay on show.
+    /// asked for again (`.zero`: every one is, also those the hub had none of). Returns the errors of reads whose older
+    /// answers stay on show.
     ///
-    /// It goes on when the caller is cancelled (the person left the screen): what it reads is there the next time.
+    /// - It goes on when the caller is cancelled (the person left the screen): what it reads is there the next time.
+    /// - An answer that takes longer than its `patience` does not hold the others back. It is shown when it comes, in one
+    ///   more change.
     ///
     /// - Parameter asks: a session that ended may ask the person to sign in again (Face ID). Off for what the app reads
     ///   ahead by itself.
     @discardableResult
     public func refresh(_ screen: Screen, maxAge: Duration = .seconds(10), asks: Bool = true) async -> [any Error] {
-        let notBefore = now().advanced(by: .zero - maxAge)
-        let isFirst = !isWhole(screen)
-        if isFirst, waiting[screen.name] == nil { waiting[screen.name] = now() }
-        let draft = Draft()
-        while true {
+        let order = Order(notBefore: now().advanced(by: .zero - maxAge), again: maxAge <= .zero, asks: asks, epoch: epoch)
+        if !isWhole(screen), waiting[screen.name] == nil { waiting[screen.name] = now() }
+        var errors: [any Error] = []
+        var late: [Late] = []
+        var asked: Set<String> = []
+        repeat {
+            let draft = Draft()
+            late += await fill(draft, for: screen, order, but: asked, waits: false)
+            guard order.epoch == epoch else { return [] }
+            errors += commit(draft, for: screen)
+            asked.formUnion(draft.outcomes.keys)
+            // Another screen's read brought a newer answer meanwhile, and this screen needs more with it.
+        } while needs(of: screen, draft: nil).reads.contains { !slot($0).content.isSettled && !asked.contains($0.key) }
+        waiting[screen.name] = nil
+        if !late.isEmpty { Task { await take(late, for: screen, order) } }
+        return errors
+    }
+
+    /// What a refresh asks for, and for whom.
+    private struct Order {
+        /// Answers asked for before it are asked for again.
+        let notBefore: ContinuousClock.Instant
+        /// "The hub has none" too, whatever its age: the person pulled, or something was changed.
+        let again: Bool
+        let asks: Bool
+        let epoch: Int
+    }
+
+    /// A read that took longer than the screen waits for it.
+    private typealias Late = (read: AnyHubRead, answer: Task<Outcome, Never>)
+
+    /// Asks for everything the screen needs and has no recent answer to, and for what those answers need, until nothing
+    /// new is named. Returns the reads that are late.
+    private func fill(_ draft: Draft, for screen: Screen, _ order: Order, but asked: Set<String> = [], waits: Bool) async
+        -> [Late] {
+        var late: [Late] = []
+        while order.epoch == epoch {
             let wanted = needs(of: screen, draft: draft).reads.filter { read in
-                draft.outcomes[read.key] == nil && !isFresh(read, notBefore: notBefore)
+                draft.outcomes[read.key] == nil && !asked.contains(read.key) && !isFresh(read, order)
             }
             guard !wanted.isEmpty else { break }
-            let asked = wanted.map { read in
-                (read, Task { await self.outcome(of: read, notBefore: notBefore, waits: !isFirst, asks: asks) })
+            let running = wanted.map { read in
+                let (asked, answer) = start(read, order)
+                let limit = waits ? nil : read.patience
+                return (read, answer, Task { () -> Outcome in
+                    guard let limit else { return await answer.value }
+                    return await Self.first(of: answer, within: limit) ?? Outcome(asked: asked, result: .late)
+                })
             }
-            for (read, answer) in asked { draft.take(await answer.value, of: read) }
+            for (read, answer, outcome) in running {
+                let outcome = await outcome.value
+                if case .late = outcome.result { late.append((read, answer)) }
+                draft.take(outcome, of: read)
+            }
         }
-        return commit(draft, for: screen)
+        return late
+    }
+
+    /// Shows the late answers of a refresh once all of them are there, with what follows from them.
+    private func take(_ late: [Late], for screen: Screen, _ order: Order) async {
+        let draft = Draft()
+        for (read, answer) in late { draft.take(await answer.value, of: read) }
+        _ = await fill(draft, for: screen, order, waits: true)
+        guard order.epoch == epoch else { return }
+        _ = commit(draft, for: screen)
     }
 
     /// Takes what this iPhone's own files have of the screen (`HubRead.local`), before the hub is asked: the first frame
     /// of a launch has its icons.
     public func prime(_ screen: Screen) async {
+        let epoch = epoch
         var asked: Set<String> = []
         while true {
             let wanted = needs(of: screen, draft: nil).reads.filter { read in
@@ -319,37 +380,35 @@ public final class HubData {
             }
             guard !wanted.isEmpty else { return }
             for read in wanted {
-                if let value = await read.local?(), !slot(read).content.isSettled { slot(read).content = .value(value) }
+                let value = await read.local?()
+                guard epoch == self.epoch else { return }
+                if let value, !slot(read).content.isSettled { slot(read).content = .value(value) }
             }
         }
     }
 
-    private func isFresh(_ read: AnyHubRead, notBefore: ContinuousClock.Instant) -> Bool {
+    private func isFresh(_ read: AnyHubRead, _ order: Order) -> Bool {
         let slot = slot(read)
         guard slot.content.isAnswer, let asOf = slot.asOf else { return false }
         // What the hub has none of it does not get from one minute to the next.
-        if case .none = slot.content, asOf.duration(to: now()) < Self.noneLasts { return true }
-        return asOf >= notBefore
+        if !order.again, case .none = slot.content, asOf.duration(to: now()) < Self.noneLasts { return true }
+        return asOf >= order.notBefore
     }
 
-    /// How long "the hub has none" is not asked for again (`forget` asks at once).
+    /// How long "the hub has none" is not asked for again by itself (a pull, `forget` and a change here ask at once).
     private static let noneLasts: Duration = .seconds(600)
 
-    /// The answer to `read`: the one on its way when it was asked for late enough, else a new one. A screen that was never
-    /// drawn does not wait longer than the read's `patience`.
-    private func outcome(of read: AnyHubRead, notBefore: ContinuousClock.Instant, waits: Bool, asks: Bool) async -> Outcome {
-        let (asked, task) = start(read, notBefore: notBefore, asks: asks)
-        guard !waits, let patience = read.patience else { return await task.value }
-        return await Self.first(of: task, within: patience) ?? Outcome(asked: asked, result: .late)
-    }
-
-    private func start(_ read: AnyHubRead, notBefore: ContinuousClock.Instant, asks: Bool)
+    /// The answer to `read`: the one on its way when it was asked for late enough, else a new one.
+    private func start(_ read: AnyHubRead, _ order: Order)
         -> (asked: ContinuousClock.Instant, task: Task<Outcome, Never>) {
+        let asks = order.asks
         // A read made out of another one asks for that one: both share the answer on its way.
         let read = read.source?() ?? read
         let slot = slot(read)
         // One that may not ask the person is no use to a screen that needs the answer: it is dropped when the session ended.
-        if let running = slot.running, running.asked >= notBefore, running.asks || !asks { return (running.asked, running.task) }
+        if let running = slot.running, running.asked >= order.notBefore, running.asks || !asks {
+            return (running.asked, running.task)
+        }
         let asked = now()
         let task = Task { @MainActor [host] in
             let result: Outcome.Result
@@ -418,7 +477,6 @@ public final class HubData {
             }
         }
         show(changes, screen: screen.name, isFirst: !isWhole(screen))
-        waiting[screen.name] = nil
         // In the same turn: what stayed as it was is confirmed too.
         for (read, outcome) in draft.outcomes.values {
             if case .dropped = outcome.result { continue }
@@ -488,8 +546,20 @@ public final class HubData {
     /// The next read asks for it again, whatever its age; what is shown stays.
     public func forget<Value>(_ read: HubRead<Value>) { slot(read.erased).asOf = nil }
 
-    /// Forgets everything: another person, or nobody, is signed in now.
+    /// Forgets everything, and drops what is on its way: another person, or nobody, is signed in now.
     public func reset() {
+        epoch += 1
         slots = [:]
+        waiting = [:]
+    }
+
+    /// Writes every answer of this run into the snapshot: one that could not be written while they came (the iPhone was
+    /// locked) has all of them from the start.
+    public func keepAll() {
+        let answered = slots.values.filter { $0.asOf != nil && $0.content.isAnswer }
+        guard !answered.isEmpty else { return }
+        host.keep { snapshot in
+            for slot in answered { Self.write(slot.content, of: slot.read, into: &snapshot) }
+        }
     }
 }

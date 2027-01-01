@@ -214,6 +214,14 @@ final class ConfirmCenter {
         show(list.filter(isOpen), of: hub)
     }
 
+    /// The person of this hub left this iPhone: their confirmations go with them.
+    func forget(_ origin: HubOrigin) {
+        guard pendingOrigin == origin else { return }
+        expiry?.cancel()
+        pending = []
+        pendingOrigin = nil
+    }
+
     private func show(_ open: [PendingConfirm], of hub: ActiveHub) {
         expiry?.cancel()
         if let next = open.compactMap(\.expiresDate).min() {

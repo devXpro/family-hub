@@ -13,8 +13,9 @@ public struct HubRead<Value: Sendable & Equatable>: Sendable {
     /// The refusals that mean the hub has none of it (an older hub's 404): the screen is drawn without it, which is an
     /// answer like any other.
     var hasNone: @Sendable (HubError) -> Bool = { _ in false }
-    /// How long a screen that was never drawn waits for it; nil: as long as it takes. For a part that explains (why a
-    /// service is down, asked of the service itself), never for one the screen is made of.
+    /// How long a screen waits for it; nil: as long as it takes. Then it is drawn without it (or with what it showed), and
+    /// the answer comes in when it is there. For a part that explains (why a service is down, asked of the service itself),
+    /// never for one the screen is made of.
     var patience: Duration?
     /// A refusal takes away what is shown: the hub may have decided that this person sees it no more.
     var forgets = false
