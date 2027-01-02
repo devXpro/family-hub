@@ -198,15 +198,29 @@ final class ConfirmSheetModel: Identifiable {
         return .another
     }
 
-    /// Two receiver names a person would read as one: the same once spaces around them, case, accents and
-    /// full-width forms are set aside, and a number a service adds to a name that is taken (`macbook-pro-2`).
+    /// Two receiver names a person would read as one: the same once characters nobody sees, spaces around them, case,
+    /// accents and full-width forms are set aside, and a number a service adds to a name that is taken (`macbook-pro-2`).
     static func sameName(_ a: String, _ b: String) -> Bool {
         func same(_ x: String, _ y: String) -> Bool {
             x.compare(y, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame
         }
-        let a = a.trimmingCharacters(in: .whitespacesAndNewlines)
-        let b = b.trimmingCharacters(in: .whitespacesAndNewlines)
+        let a = seen(a).trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = seen(b).trimmingCharacters(in: .whitespacesAndNewlines)
         return same(a, b) || same(withoutNumber(a), withoutNumber(b))
+    }
+
+    /// A name as it is seen: without control, format and other characters drawn as nothing, nor the blank braille
+    /// pattern (U+2800), and with a plain space for every kind of space.
+    private static func seen(_ name: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in name.unicodeScalars {
+            switch u.properties.generalCategory {
+            case .control, .format: continue
+            case _ where u.properties.isDefaultIgnorableCodePoint || u.value == 0x2800: continue
+            default: out.append(u.properties.isWhitespace ? " " : u)
+            }
+        }
+        return String(out)
     }
 
     /// A name without a trailing `-<digits>` (`macbook-pro-2` → `macbook-pro`); the name itself when it has none or is

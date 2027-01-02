@@ -22,7 +22,10 @@ struct ScanFormView: View {
         Group {
             switch form.scanMode {
             case .camera: ScanCameraView(form: form, field: field, submit: submit)
-            case .code: ScanCodeView(form: form, field: field, submit: submit)
+            case .code:
+                ScanCodeView(form: form, field: field, submit: submit)
+                    // A field that became a receiver's code: the view's own copy of the hub's text goes with it.
+                    .id(field.pinsReceiver)
             }
         }
         .onAppear {
@@ -177,7 +180,7 @@ private struct ScanCameraView: View {
         }
         wrong = false
         recognized += 1
-        form.values[field.key] = field.pinsReceiver ? ReceiverCode.normalized(text) : text
+        form.enter(field.pinsReceiver ? ReceiverCode.normalized(text) : text, in: field)
         form.markScanned()
         checking = text
         Task {
@@ -366,7 +369,7 @@ private struct ScanCodeView: View {
 
     /// What is typed goes into the form (a receiver's code without its spaces); its 16th character sends it.
     private func typedChanged(_ now: String) {
-        form.values[field.key] = pins ? ReceiverCode.normalized(now) : now
+        form.enter(pins ? ReceiverCode.normalized(now) : now, in: field)
         form.markTyped()
         if pins, ModuleFormModel.codeCount(now) == ModuleFormModel.codeLength, !form.saving {
             Task { await send() }

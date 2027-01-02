@@ -245,6 +245,7 @@ struct PairingTests {
         let form = await Self.form(app)
         #expect(form.values["code"] == FakeHub.strangerCode, "a plain field shows its prefill")
         form.markScanned()
+        let plain = try #require(form.fields.first)
         await app.hub.servePairingCode(value: FakeHub.strangerCode, pins: true)
         await line.fail("submitForm", with: refusal)
         guard case .stays = await form.submit() else { Issue.record("the form stays"); return }
@@ -258,8 +259,11 @@ struct PairingTests {
         #expect(await line.count("submitForm") == 1)
         #expect(Self.kept(app).isEmpty)
 
+        // The plain field's input, still on the screen for a moment, says its text once more.
+        form.enter(FakeHub.strangerCode, in: plain)
+        #expect(form.values["code"] == "")
         // The person scans the real Mac: that code is the one kept, and the stranger's key does not pass for it.
-        form.values["code"] = FakeHub.pairingCode
+        form.enter(FakeHub.pairingCode, in: try #require(form.fields.first))
         guard case .done = await form.submit() else { Issue.record("the form was taken"); return }
         #expect(Self.kept(app) == [FakeHub.pairingCode] && form.sentCode == FakeHub.pairingCode)
         let sheet = try await Self.openLatest(app)

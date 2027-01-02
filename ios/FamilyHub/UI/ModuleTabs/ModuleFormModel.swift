@@ -176,11 +176,18 @@ final class ModuleFormModel: Identifiable {
     /// The options of a `choice` or `people` field for this opening.
     func options(_ field: FormField) -> [FormOption] { form?.options(for: field) ?? [] }
 
+    /// Takes what the person enters in `field` as it was drawn. An input drawn for a plain field may outlive, by a moment,
+    /// the read that made the field a receiver's code, with the hub's text in it: what that one says is not taken.
+    func enter(_ text: String, in field: FormField) {
+        guard fields.contains(where: { $0.key == field.key && $0.pinsReceiver == field.pinsReceiver }) else { return }
+        values[field.key] = text
+    }
+
     /// Toggles one person of a `people` field: the value is the chosen ids joined by ",", in the options' order.
     func toggle(_ id: String, in field: FormField) {
         var chosen = Set((values[field.key] ?? "").split(separator: ",").map(String.init))
         if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) }
-        values[field.key] = options(field).map(\.id).filter(chosen.contains).joined(separator: ",")
+        enter(options(field).map(\.id).filter(chosen.contains).joined(separator: ","), in: field)
     }
 
     /// The form starts with an `emoji` field followed by a `text` field: the apps draw the emoji tile and that field
@@ -307,14 +314,14 @@ final class ModuleFormModel: Identifiable {
     // MARK: Reading
 
     /// Reads the form. The first answer fills the fields with the module's prefill; a later one (a new key) keeps
-    /// what is in them. A `pins: receiver` field always starts empty, whatever the form brings: only what the person
-    /// scans or types on this iPhone is ever kept as a receiver's code.
+    /// what is in them, as `replaceForm` says. A `pins: receiver` field always starts empty, whatever the form brings:
+    /// only what the person scans or types on this iPhone is ever kept as a receiver's code.
     func load() async {
         do {
             let fresh = try await read()
             if let weak = try checkSeals(fresh) {
                 dropOpened()
-                form = fresh
+                replaceForm(with: fresh)
                 weakened = weak
                 loadError = nil
                 return
@@ -347,7 +354,7 @@ final class ModuleFormModel: Identifiable {
             // A later read never prefills (A1); in prefilled mode it must keep the form's schema (SR1 P-M4).
             if !first { checkFrozen(fresh) }
             if first, fresh.bundle != nil { sealedMode = .opening }
-            form = fresh
+            replaceForm(with: fresh)
             loadError = nil
             updateGate()
             updateMasks(fresh)
@@ -362,6 +369,25 @@ final class ModuleFormModel: Identifiable {
         } catch {
             if form == nil { loadError = error } else { self.error = error }
         }
+    }
+
+    /// Puts a read of the form in the place of the one on show: the only way `form` changes. What is in the fields stays,
+    /// but not in one that is `pins: receiver` now and was not shown as such: the hub's text may be there, and a
+    /// receiver's code is only what the person enters in a field shown as one. It starts empty, and nothing says any
+    /// more that it was scanned. True when there is such a field.
+    @discardableResult
+    private func replaceForm(with fresh: ModuleForm) -> Bool {
+        let asked = fresh.pinsFieldKeys.subtracting(form?.pinsFieldKeys ?? [])
+        for key in asked {
+            values[key] = ""
+            initialValues[key] = ""
+        }
+        if !asked.isEmpty {
+            markTyped()
+            sentCode = ""
+        }
+        form = fresh
+        return !asked.isEmpty
     }
 
     private func read() async throws -> ModuleForm {
@@ -473,7 +499,8 @@ final class ModuleFormModel: Identifiable {
                                             page: withPage)
                 }
                 // A receiver's code this iPhone sent: kept, so the module's pairing confirmation is checked against
-                // it (docs/CONTRACT.md "Pairing a receiver").
+                // it (docs/CONTRACT.md "Pairing a receiver"). `form` is the one on show when the person pressed the
+                // button, never a read since: only what was entered in a field shown as `pins` counts.
                 if let pins = form.pinsField, let value = typed[pins.key], let confirms {
                     sentCode = ReceiverCode.normalized(value)
                     await confirms.keepReceiverCode(value, module: moduleID, on: hub)
@@ -497,18 +524,24 @@ final class ModuleFormModel: Identifiable {
                         let fresh = try await read()
                         if let weak = try checkSeals(fresh) {
                             dropOpened()
-                            self.form = fresh
+                            replaceForm(with: fresh)
                             weakened = weak
                             return .stays
                         }
                         if pinsDropped {
                             dropOpened()
-                            self.form = fresh
+                            replaceForm(with: fresh)
                             return .stays
                         }
                         checkFrozen(fresh)
-                        self.form = fresh
+                        let asksCode = replaceForm(with: fresh)
                         updateGate()
+                        if asksCode {
+                            // A receiver's code is asked for now, which the person has not entered: nothing goes
+                            // without it.
+                            problem = Problem(text: refusal.refusal ?? String(localized: L.Services.errorGeneric))
+                            return .stays
+                        }
                         key = fresh.key
                         continue
                     } catch is CancellationError {

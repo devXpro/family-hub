@@ -139,6 +139,9 @@ struct FieldRow: View {
                             .padding(.trailing, hasAccessory ? 11 : 0)
                         accessory
                     }
+                    // A field that became a receiver's code is a new input: the undo history of the old one holds the
+                    // module's text. (The row itself keeps its identity, which the form scrolls to.)
+                    .id(field.pins)
                     FieldNotes(error: error, help: help, helpSymbol: sealedHint ? "lock.fill" : nil)
                 }
             }

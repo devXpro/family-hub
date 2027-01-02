@@ -164,6 +164,8 @@ form again. DEBUG: `-fakeTabForm school:portal_login` opens that document action
 button shows only where VisionKit can scan and the camera is not restricted (never on the simulator); a denied camera
 is explained in the sheet with «Open Settings». A field with `pins: receiver` carries a receiver's code (its key's
 fingerprint): once the form is taken, the app keeps the code it sent (see [Confirmations](#confirmations), "Pairing").
+Only what was entered while the field was shown as `pins` counts: a field that becomes one when the form is read again
+starts empty, and nothing is sent by itself.
 DEBUG: `-fakePairing YES` makes the school diary's second header button "Pair a Mac" (a code field with both), whose
 waiting Mac's code is `FakeHub.pairingCode`; `-fakeScan <text>` shows the camera button everywhere and fills the field
 with the text, as a scan would (`PairingUITests`); a form with only that field has the scan layout (below).

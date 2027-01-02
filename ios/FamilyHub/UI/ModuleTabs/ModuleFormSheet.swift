@@ -811,7 +811,7 @@ private struct ModuleFormFields: View {
         switch chunk {
         case .plain(let fields):
             ForEach(fields) { field in
-                FieldRow(field: spec(field), value: binding(field.key), error: error(field), focus: $focus,
+                FieldRow(field: spec(field), value: binding(field), error: error(field), focus: $focus,
                          returnKey: next(after: field.key) == nil ? .done : .next,
                          onReturn: { focus = next(after: field.key) })
                     .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
@@ -820,7 +820,7 @@ private struct ModuleFormFields: View {
         case .device(let fields):
             // A wipe makes these rows again (their undo stacks go with them); a cover hides them.
             ForEach(fields) { field in
-                FieldRow(field: spec(field), value: binding(field.key), error: error(field), focus: $focus,
+                FieldRow(field: spec(field), value: binding(field), error: error(field), focus: $focus,
                          returnKey: next(after: field.key) == nil ? .done : .next,
                          onReturn: { focus = next(after: field.key) }, covered: form.cardCovered)
                     .id("\(field.key).\(form.wipeCount)")
@@ -892,8 +892,8 @@ private struct ModuleFormFields: View {
         return form.tooLong.contains(field.key) ? Text(L.Services.sealedLong) : nil
     }
 
-    private func binding(_ key: String) -> Binding<String> {
-        Binding(get: { form.values[key] ?? "" }, set: { form.values[key] = $0 })
+    private func binding(_ field: FormField) -> Binding<String> {
+        Binding(get: { form.values[field.key] ?? "" }, set: { form.enter($0, in: field) })
     }
 }
 
@@ -909,12 +909,14 @@ private struct EmojiTitleHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             AdaptiveHStack(alignment: .center, spacing: 14) {
-                EmojiTile(value: Binding(get: { form.values[emoji.key] ?? "" }, set: { form.values[emoji.key] = $0 }),
+                EmojiTile(value: Binding(get: { form.values[emoji.key] ?? "" }, set: { form.enter($0, in: emoji) }),
                           label: form.label(emoji), identifier: "field.\(emoji.key)")
                     .padding(.trailing, 4)
                     .padding(.bottom, 4)
-                TextField(text: Binding(get: { form.values[title.key] ?? "" }, set: { form.values[title.key] = $0 }),
+                TextField(text: Binding(get: { form.values[title.key] ?? "" }, set: { form.enter($0, in: title) }),
                           axis: .vertical) { Text(verbatim: form.label(title)) }
+                    // As in `FieldRow`: a field that became a receiver's code is a new input.
+                    .id(title.pinsReceiver)
                     .font(.title3.weight(.semibold))
                     .lineLimit(1...3)
                     .formFocus($focus, key: title.key)
@@ -1035,7 +1037,7 @@ private struct RichField: View {
 
     private var label: String { form.label(field) }
     private var value: Binding<String> {
-        Binding(get: { form.values[field.key] ?? "" }, set: { form.values[field.key] = $0 })
+        Binding(get: { form.values[field.key] ?? "" }, set: { form.enter($0, in: field) })
     }
 
     var body: some View {
