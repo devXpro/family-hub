@@ -18,6 +18,8 @@ struct ConfirmSheetModelTests {
         let hub: FakeHub
         let clock: PushClock
         let verifier: SwitchVerifier
+        /// The line to the hub, for a test that scripts its failures (`make(scripted: true)`).
+        var scripted: ScriptedHub? = nil
         var center: ConfirmCenter { model.push.confirms }
         var active: ActiveHub { model.active! }
 
@@ -55,15 +57,16 @@ struct ConfirmSheetModelTests {
     }
 
     /// Alice's app on a hub with confirmations, pushes allowed and registered; keys turned on unless `keys` is false.
-    static func make(keys: Bool = true, pins: (any ReceiverPinStore)? = nil, masks: (any FormSealPinStore)? = nil)
-        async throws -> ConfirmApp {
+    static func make(keys: Bool = true, pins: (any ReceiverPinStore)? = nil, masks: (any FormSealPinStore)? = nil,
+                     scripted: Bool = false) async throws -> ConfirmApp {
         let clock = PushClock(Date(timeIntervalSince1970: 1_800_000_000))
         let hub = FakeHub(conditions: .init(confirm: true), stepUpFresh: true, origin: TestOrigins.main,
                           now: { clock.now })
         let verifier = SwitchVerifier()
+        let line = scripted ? ScriptedHub(hub) : nil
         var env = AppEnvironment.fake(hubs: [hub], suite: "familyhub.tests.\(UUID().uuidString)",
                                       presenter: RecordingPresenter(), pushSystem: FakePushSystem())
-        env.connector = TestConnector(fakes: [hub.origin: hub], scripted: [:])
+        env.connector = TestConnector(fakes: [hub.origin: hub], scripted: line.map { [hub.origin: $0] } ?? [:])
         env.push.defaults.set(PushCenter.Decision.allowed.rawValue, forKey: PushCenter.decisionKey)
         env.push.keyring = DeviceKeyring(store: InMemoryDeviceKeyStore(),
                                          provider: SoftwareDeviceKeyProvider(verifier: verifier))
@@ -77,7 +80,7 @@ struct ConfirmSheetModelTests {
         model.restartFromSavedHubs()
         await model.start()
         await model.push.registrar.idle()
-        let app = ConfirmApp(model: model, hub: hub, clock: clock, verifier: verifier)
+        let app = ConfirmApp(model: model, hub: hub, clock: clock, verifier: verifier, scripted: line)
         if keys {
             let active = try #require(model.active)
             let target = try #require(model.push.target(active))
@@ -416,6 +419,27 @@ struct ConfirmSheetModelTests {
         #expect(!ConfirmSheetModel.sameName("macbook-pro", "macbook"))
         #expect(!ConfirmSheetModel.sameName("mac-mini", "mac"))
         #expect(!ConfirmSheetModel.sameName("-2", "-3"), "a name that is only a number stays itself")
+    }
+
+    /// What nobody sees in a name makes no other name of it, wherever it stands: also at its end, where it would hide
+    /// the space or the number before it.
+    @Test(arguments: [0x200D, 0x200C, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x200B, 0x00AD, 0xFE0F, 0x202E, 0x0007])
+    func aCharacterNobodySeesMakesNoOtherName(code: Int) throws {
+        let unseen = String(try #require(Unicode.Scalar(code)))
+        for name in ["mac\(unseen)book-pro", "\(unseen)macbook-pro", "macbook-pro\(unseen)", "macbook-pro \(unseen)",
+                     "macbook-pro-2\(unseen)", "macbook-pro-\(unseen)2", "macbook-pro\(unseen)-2",
+                     "macbook-pro-2 \(unseen)"] {
+            #expect(ConfirmSheetModel.sameName(name, "macbook-pro"), "\(name.debugDescription)")
+            #expect(ConfirmSheetModel.sameName("MacBook-Pro", name), "\(name.debugDescription)")
+        }
+        #expect(!ConfirmSheetModel.sameName("Mac (Paseo)\(unseen)", "Mac (Work)"))
+        #expect(!ConfirmSheetModel.sameName("mac\(unseen)book", "mac book"), "a space is seen")
+        #expect(!ConfirmSheetModel.sameName("-2\(unseen)", "-3"))
+    }
+
+    @Test func aSpaceOfAnotherKindLooksLikeASpace() {
+        #expect(ConfirmSheetModel.sameName("Mac\u{A0}(Paseo)", "Mac (Paseo)"))
+        #expect(!ConfirmSheetModel.sameName("Mac\u{A0}(Paseo)", "Mac(Paseo)"))
     }
 
     // MARK: This iPhone failing on its own (SR1 L4)

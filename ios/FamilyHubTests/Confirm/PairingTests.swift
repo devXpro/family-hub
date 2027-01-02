@@ -17,8 +17,8 @@ struct PairingTests {
     static let opener = TabActionRequest.document("pair")
 
     /// Alice's app with confirmation keys, the school diary offering "Pair a Mac".
-    static func make() async throws -> App {
-        let app = try await ConfirmSheetModelTests.make()
+    static func make(scripted: Bool = false) async throws -> App {
+        let app = try await ConfirmSheetModelTests.make(scripted: scripted)
         await app.hub.offerPairing()
         return app
     }
@@ -223,6 +223,98 @@ struct PairingTests {
         await app.model.push.forget(app.hub.origin, api: nil)
         await app.hub.servePairingCode(value: nil, pins: true)
         #expect(!(await Self.form(app)).pinsDropped)
+    }
+
+    // MARK: A field that becomes `pins: receiver` when the form is read again
+
+    /// The module's key changed: the form is read again for the new one.
+    nonisolated static let keyExpired = HubError(code: .formRefused, status: 422,
+                                                 message: "The form expired. Send it again.",
+                                                 details: ["code": .string("key_expired")])
+    nonisolated static let invalid = HubError(code: .invalid, status: 400, message: "for the logs only")
+    nonisolated static let deviceRequired = HubError(code: .deviceRequired, status: 403, message: "only the app")
+
+    /// The hub's own text stood in a plain field; the refused submit reads the form again, and there the field is a
+    /// receiver's code. Nothing says any more that the person entered it, and nothing is sent by itself.
+    @Test(arguments: [invalid, deviceRequired, keyExpired])
+    func aFieldThatBecomesPinsNeverKeepsTheHubsText(refusal: HubError) async throws {
+        let app = try await Self.make(scripted: true)
+        let line = try #require(app.scripted)
+        await app.hub.servePairingCode(value: FakeHub.strangerCode, pins: false)
+        await app.hub.pairAnyCode()
+        let form = await Self.form(app)
+        #expect(form.values["code"] == FakeHub.strangerCode, "a plain field shows its prefill")
+        form.markScanned()
+        await app.hub.servePairingCode(value: FakeHub.strangerCode, pins: true)
+        await line.fail("submitForm", with: refusal)
+        guard case .stays = await form.submit() else { Issue.record("the form stays"); return }
+        #expect(await line.count("submitForm") == 1, "nothing is sent again by itself")
+        #expect(form.form?.pinsField != nil && !form.pinsDropped)
+        #expect(form.values["code"] == "" && form.initialValues["code"] == "" && !form.isDirty)
+        #expect(!form.scanned && form.scannedAt == nil && form.sentCode.isEmpty)
+        #expect(form.problem?.text == refusal.message, "the person is told that it was not taken")
+        #expect(!form.canSubmit)
+        guard case .stays = await form.submit() else { Issue.record("nothing to send"); return }
+        #expect(await line.count("submitForm") == 1)
+        #expect(Self.kept(app).isEmpty)
+
+        // The person scans the real Mac: that code is the one kept, and the stranger's key does not pass for it.
+        form.values["code"] = FakeHub.pairingCode
+        guard case .done = await form.submit() else { Issue.record("the form was taken"); return }
+        #expect(Self.kept(app) == [FakeHub.pairingCode] && form.sentCode == FakeHub.pairingCode)
+        let sheet = try await Self.openLatest(app)
+        #expect(sheet.trustCheck == .mismatch(fingerprint: ReceiverCode.grouped(FakeHub.strangerCode)))
+        #expect(!sheet.isApprovable)
+    }
+
+    @Test(arguments: [SetupFieldType.textarea, .secret, .emoji])
+    func aFieldOfAnotherTypeThatBecomesPinsStartsEmptyToo(type: SetupFieldType) async throws {
+        let app = try await Self.make()
+        await app.hub.addFormField(FormField(key: "code", label: LocalizedText(["en": "Code"]), type: type,
+                                             value: FakeHub.strangerCode), module: "school", form: "pair")
+        let form = await Self.form(app)
+        form.values["code"] = FakeHub.strangerCode
+        await app.hub.servePairingCode(value: FakeHub.strangerCode, pins: true)
+        await form.load()
+        #expect(form.form?.pinsField != nil && form.values["code"] == "")
+    }
+
+    /// The same key twice, plain and `pins`: such a form is not drawn, and what it brought for the plain one is not in
+    /// the code's field when a later read is.
+    @Test func aKeyServedTwiceLeavesNothingInThePinsField() async throws {
+        let app = try await Self.make()
+        await app.hub.appendFormField(FormField(key: "code", label: LocalizedText(["en": "Code"]), type: .text,
+                                                value: FakeHub.strangerCode), module: "school", form: "pair")
+        let form = await Self.form(app)
+        #expect(!form.isDrawable && !form.canSubmit)
+        #expect(form.values["code"] == "")
+    }
+
+    @Test func aCodeEnteredInAPinsFieldIsSentAgainForANewKeyAndKept() async throws {
+        let app = try await Self.make(scripted: true)
+        let line = try #require(app.scripted)
+        await line.fail("submitForm", with: Self.keyExpired)
+        guard case .done = try await Self.pair(app, code: FakeHub.pairingCode) else {
+            Issue.record("sent once more, and taken")
+            return
+        }
+        #expect(await line.count("submitForm") == 2)
+        #expect(await app.hub.receivedForms().last?.request.values["code"] == FakeHub.pairingCode)
+        #expect(Self.kept(app) == [FakeHub.pairingCode])
+    }
+
+    @Test(arguments: [invalid, deviceRequired])
+    func aCodeEnteredInAPinsFieldStaysWhenTheFormIsReadAgain(refusal: HubError) async throws {
+        let app = try await Self.make(scripted: true)
+        let form = await Self.form(app)
+        form.values["code"] = FakeHub.pairingCode
+        form.markScanned()
+        await app.scripted?.fail("submitForm", with: refusal)
+        guard case .stays = await form.submit() else { Issue.record("the form stays"); return }
+        #expect(form.values["code"] == FakeHub.pairingCode && form.scanned, "not asked for twice")
+        #expect(Self.kept(app).isEmpty, "refused: not kept")
+        guard case .done = await form.submit() else { Issue.record("the form was taken"); return }
+        #expect(Self.kept(app) == [FakeHub.pairingCode])
     }
 
     // MARK: The trust step's protections on the pairing sheet

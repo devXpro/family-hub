@@ -42,13 +42,14 @@ struct FormSheetTests {
     @MainActor
     private struct Setup {
         let host = Host()
+        let fake: FakeHub
         let scripted: ScriptedHub
         let document: ModuleDocument
         let list: ModuleTabModel
         let window: UIWindow
 
         init() async throws {
-            let fake = FakeHub(scenario: .default, stepUpFresh: true)
+            fake = FakeHub(scenario: .default, stepUpFresh: true)
             scripted = ScriptedHub(fake)
             let app = await TestApp.make([fake], scripted: [scripted])
             let hub = try #require(app.model.active)
@@ -66,11 +67,25 @@ struct FormSheetTests {
         var isUp: Bool { window.rootViewController?.presentedViewController != nil }
 
         /// A tap on «Add a note».
-        func tap() -> ModuleFormModel {
-            let form = list.makeForm("note", title: "Add a note", opener: FormSheetTests.opener)
+        func tap() -> ModuleFormModel { tap("note", title: "Add a note", opener: FormSheetTests.opener) }
+
+        func tap(_ id: String, title: String, opener: TabActionRequest) -> ModuleFormModel {
+            let form = list.makeForm(id, title: title, opener: opener)
             host.openForm = form
             return form
         }
+
+        /// The sheet's text inputs: a `UITextField`, or the `UITextView` of a field of several lines.
+        var inputs: [UIView] {
+            func under(_ view: UIView) -> [UIView] {
+                view is UITextField || view is UITextView ? [view] : view.subviews.flatMap(under)
+            }
+            return window.rootViewController?.presentedViewController.map { under($0.view) } ?? []
+        }
+
+        func input(showing text: String) -> UIView? { inputs.first { Self.text($0) == text } }
+
+        static func text(_ input: UIView) -> String? { (input as? UITextField)?.text ?? (input as? UITextView)?.text }
     }
 
     @Test func aFormReadAtOnceRisesWholeAndSaysWhetherItWasSent() async throws {
@@ -179,5 +194,48 @@ struct FormSheetTests {
         await s.scripted.release("form")
         try #require(await eventually(.seconds(3)) { s.isUp })
         #expect(s.host.openForm?.id == second.id)
+    }
+
+    /// How the field is drawn that a later read makes a receiver's code.
+    enum Drawn: CaseIterable { case scanLayout, row, header }
+
+    /// An input holds its text, its undo history and, in the scan layout, a copy of the text in the view: none of it may
+    /// bring the hub's text back into a field that became `pins: receiver`.
+    @Test(arguments: Drawn.allCases)
+    func aFieldThatBecomesPinsIsANewInput(drawn: Drawn) async throws {
+        let s = try await Setup()
+        let hubsText = FakeHub.strangerCode
+        await s.fake.offerPairing()
+        func serve(pins: Bool) async {
+            await s.fake.servePairingCode(value: hubsText, pins: pins)
+            let label = LocalizedText(["en": "Name"])
+            switch drawn {
+            case .scanLayout: break
+            case .row: await s.fake.addFormField(FormField(key: "name", label: label, type: .text), module: "school",
+                                                 form: "pair")
+            case .header:
+                await s.fake.addFormField(FormField(key: "code", label: label, type: .emoji), module: "school",
+                                          form: "pair")
+                await s.fake.addFormField(FormField(key: "title", label: label, type: .text, value: hubsText,
+                                                    pins: pins ? FormFieldPins.receiver : nil),
+                                          module: "school", form: "pair")
+            }
+        }
+        await serve(pins: false)
+        let form = s.tap("pair", title: "Pair a Mac", opener: .document("pair"))
+        #expect(await eventually(.seconds(5)) { s.input(showing: hubsText) != nil }, "a plain field shows its prefill")
+        let old = try #require(s.input(showing: hubsText))
+
+        await serve(pins: true)
+        await s.scripted.fail("submitForm", with: HubError(code: .invalid, status: 400, message: "invalid"))
+        guard case .stays = await form.submit() else { Issue.record("the form stays"); return }
+        let key = try #require(form.form?.pinsField?.key)
+        #expect(await eventually(.seconds(3)) { s.input(showing: hubsText) == nil }, "the input is empty")
+        #expect(await eventually(.seconds(3)) { old.window == nil }, "a new input, without the old one's undo history")
+        for input in s.inputs where input.undoManager?.canUndo == true { input.undoManager?.undo() }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(form.values[key] == "" && s.input(showing: hubsText) == nil)
+        s.host.openForm = nil
+        try #require(await eventually(.seconds(3)) { s.host.closed == [false] })
     }
 }
